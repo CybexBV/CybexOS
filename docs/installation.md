@@ -136,7 +136,10 @@ The flow is **Welcome → System → Disk → You → Software → Review → In
   and can occasionally cause issues. You can change your choice on Review.
   After installation, switching systems requires a fresh installation.
 - **Disk** lists usable whole disks with model, size and contents; the only
-  usable disk is preselected. **More options** shows serial numbers and the
+  usable disk is preselected. The service lists what is on each disk: up to
+  twelve partitions with their label, filesystem and size, where a disk's main
+  NTFS or BitLocker partition beside an EFI or Microsoft reserved one is
+  called Windows. **More options** shows serial numbers and the
   disks that cannot be used, with the reason. Encryption (LUKS2) is on by
   default; the layout (16 GiB ESP, 64 GiB minimum) is the shared module contract.
 - **You** asks for an optional name, a username, the password twice, the time
@@ -153,8 +156,9 @@ The flow is **Welcome → System → Disk → You → Software → Review → In
   Only clicking **Erase … & install** authorizes erasure; Enter never does, and
   there is no serial or ERASE typing. The worker binds that click to the reviewed
   plan with a fresh token and rechecks the disk's identity before writing.
-- **Installing** reports the worker's six real stages and the elapsed time,
-  without an invented percentage or estimate. **Show installation details**
+- **Installing** reports the worker's six real stages, the elapsed time and a
+  [real count of packages](#the-package-count), without an invented
+  percentage or estimate. **Show installation details**
   opens the most recent 256 KiB of the private log `/run/cybexos-installer.log`,
   refreshed every two seconds; it can be saved to another USB stick (the medium
   itself is read-only). Arrow keys, Page Up/Down, Home and End scroll the log.
@@ -182,12 +186,47 @@ and transfer time, and the completion status retains the elapsed time.
 A stop before any disk change explains the cause and the next steps: Secure Boot
 (with **Restart into firmware settings**; the installer never turns Secure Boot
 off), a legacy BIOS boot, a medium whose bundled source does not match it or a
-missing network. A
+missing network. A missing network is not an error of the medium: the service
+says which of the two it is and checks again by itself once NetworkManager
+reports a connection. A
 failure after the disk was changed says so and opens the log. The menu (⋯) has
 the installation log, a recovery shell on tty2 (Alt+F1 returns), the text
 installer, restart into firmware settings, **Reduce motion** for this session
 (animations hold still; also on when the boot sets `QS_REDUCED_MOTION=1`), restart
 and power off.
+
+#### The package count
+
+While packages are copied, downloaded or built, the service reports how many
+are done, how many there are and which one is being handled. The numbers are
+counted in the new system, about twice a second, without a process per package
+(`lifecycle/cybexos/install_progress.py`), so a download that starts over
+counts once:
+
+- **NixOS:** the store paths of the chosen machine that are complete in the
+  target's Nix store. The total is the paths copied from the medium plus what
+  a dry run says is still to be downloaded or built. That answer comes a
+  moment after the copy starts and raises the total once.
+- **Arch Linux:** pacman's own number of packages, each counted when its file
+  is downloaded and again when it is installed, so the total is twice the
+  number of packages.
+
+The count never goes down or past its total. If counting fails, the
+installation goes on without it. The private log records the last count.
+
+#### When it fails
+
+A failed installation names what kind of problem it was: `network` (the
+connection did not return), `download`, `build`, `disk`, `space`, `account`,
+`arch-hold`, `interrupted` (the worker was stopped) or `unknown`, with the
+stage and the time it took. The technical message and the log stay available.
+A transfer that stalls is tried three times before that.
+
+**Try again** starts a new worker, which checks the medium, the network and
+the disk again, and returns to the review with the same choices. The disk must
+be the same one, by its identity; nothing is erased until the person confirms
+it there once more. It needs the password the service still holds in memory,
+and is not offered against a hold on Arch Linux or a full disk.
 
 If the installation target cannot be unmounted, the worker retains its workspace
 and reports the target path in Installation details and on stderr. Unmount it
@@ -255,13 +294,38 @@ One password of at least eight characters, without character-class rules, sets
 both the login and the LUKS2 key, so it is typed twice. It is held only in the
 screen and service memory until the final click, then passed to the worker over
 its private stdin; it never appears in a snapshot, the draft, a log or an
-argument. On an encrypted disk, unlocking it at startup signs you in: SDDM
+argument. The service keeps it until the installation completes, for **Try
+again**; starting over, another keyboard, restart or power off, and stopping
+the service drop it. On an encrypted disk, unlocking it at startup signs you in: SDDM
 logs in automatically once per boot after verifying the encryption, and the
 disk passphrase, cached for 2.5 minutes, unlocks GNOME Keyring. Logging out,
 restarting the login manager or a failed check returns to password login.
 Without encryption every desktop login asks for the password.
 
-Changing the keyboard writes `/run/cybexos-installer/keyboard.env` and loads the
+### Keyboards
+
+Both installers offer the same keyboards (`LAYOUTS` in
+`lifecycle/cybexos/install_features.py`): the common European layouts,
+Brazilian, Canadian French, Turkish, Greek, Ukrainian, Japanese, Dvorak,
+Colemak, and US with its International and AltGr accents variants. Each names
+an XKB layout, with a variant after a colon (`us:intl`), and a console keymap.
+The keyboard becomes the desktop's own first layout, the login screen's, and
+the console's.
+
+The password is typed with the XKB layout in the installer and with the
+console keymap at disk unlock, so every keymap types the same letters and
+digits on the same keys. A test compares each pair key by key, with the pinned
+kbd and xkeyboard-config. Czech and Slovak therefore use kbd's `cz-us-qwertz`,
+the only one of its maps with both right, and Lithuanian is the variant with
+digits on the number row. A few symbols remain that kbd types elsewhere or not
+at all, such as `~` on the German keyboard; the test lists them.
+
+Greek and Ukrainian have no Latin letters. The desktop and the login screen get
+US first and that layout second (Alt+Shift switches), and the installer and
+the disk unlock use US.
+
+Changing the keyboard writes `/run/cybexos-installer/keyboard.env`
+(`XKB_DEFAULT_LAYOUT` and `XKB_DEFAULT_VARIANT`) and loads the
 matching console keymap; the screen restarts with the new layout, because
 Slint's KMS backend reads the XKB layout when it starts, and clears any typed
 password so it is retyped with the layout that will unlock the disk.
@@ -304,8 +368,17 @@ The network sheet's **Refresh** requests a new Wi-Fi scan. Joining a secured
 network creates a profile and supplies its password privately over stdin.
 NetworkManager retains that profile for this live boot and reconnects when the
 access point returns. Ethernet reconnects automatically when its cable returns.
-As the sheet states, these live Wi-Fi credentials are used for installation;
-join the network again in the installed desktop.
+
+The installed system gets the Wi-Fi network the installation used (`keepNetwork`,
+on by default), so its desktop starts online. The worker copies
+NetworkManager's own profile to the new system's
+`/etc/NetworkManager/system-connections`, readable by root only, and leaves out
+what was true of this boot alone, such as the adapter's name. NixOS does not
+manage that folder, and Arch updates carry it along. The password goes from
+file to file: never into a log, a command, the Nix store or the machine's
+configuration. A company network is kept when it needs only a user name and
+password; one with a certificate or key file is not. A network that cannot be
+kept is joined again on the desktop and never stops the installation.
 
 If a download fails after disk preparation, the installer keeps the mounted
 target and waits up to 15 minutes for verified connectivity to return. Open
@@ -320,7 +393,8 @@ disk was erased; a later failure reports that the selected disk was changed.
 
 The serial console and tty2 are root shells on the physical medium; there is no
 SSH, live account or sudo. `nmtui` configures the network. `cybexos-install
---terminal` is the same installer as text; the text-mode boot entry runs it on
+--terminal` is the same installer as text, with the same keyboards (it takes any
+other console keymap by name too) and the same Wi-Fi choice; the text-mode boot entry runs it on
 tty1, and the screen's menu switches tty1 to it after cancelling the idle
 graphical worker. `cybex install`, `./install` and `./bootstrap` enter the same
 fresh installer and refuse outside the installation medium. Only one installer
@@ -423,8 +497,9 @@ screen offers **Restart into firmware settings** so you can turn it off. See
 Automated isolated installation accepts a non-secret JSON plan with `disk`,
 `serial`, `hostname`, `username`, `timezone`, `locale`, `keyboard`, `encrypted`,
 `autoLogin`, `nvidiaOpen`, optionally `fullName`, `features`,
-`software` (`{"packages": [...]}`, Nixpkgs attributes for `local/software.json`)
-and `desktopKeyboard`, plus `{"password":"…"}` JSON through `--secrets-fd`. Stop
+`software` (`{"packages": [...]}`, Nixpkgs attributes for `local/software.json`),
+`desktopKeyboard` (an XKB layout) with `desktopKeyboardVariant`, and `keepNetwork`
+(off unless the plan says `true`), plus `{"password":"…"}` JSON through `--secrets-fd`. Stop
 `cybexos-installer-ui.service` and `cybexos-installerd.service` first; stopping the
 service cancels its idle worker and releases the installer lock. The same
 validation and disk-erasure guard run in every mode. No installer reboots
