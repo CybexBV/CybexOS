@@ -6,7 +6,8 @@
 # 1Password does not know Ardia, so its name is in
 # /etc/1password/custom_allowed_browsers, and an extension with 1Password's id
 # must reach the running app from Ardia. A program of the same name that a
-# person could have put in their own home must still be refused. Polkit must
+# person could have put in their own home must still be refused, and so must
+# one that is not on the list, which is what puts Ardia on it. Polkit must
 # know the question Ardia asks before it shows saved passwords, and not the
 # action of its own updater. Ardia must start with the GNOME keyring for its
 # passwords. The guide's Claude sign-in must open in Ardia, and not in Chrome,
@@ -51,6 +52,10 @@ let
     time.sleep(8)
     print("CXO-IMPOSTOR " + ("running" if helper.poll() is None else "refused"), flush=True)
     helper.kill()
+  '';
+  # The same program where only root can write, under a name that is not on the list.
+  unlisted = pkgs.runCommand "cybexos-unlisted-browser" { } ''
+    install -D -m 755 ${pkgs.python3.interpreter} $out/bin/unlisted
   '';
   claude = pkgs.writeShellScript "cybexos-claude-sign-in" ''
     state=/home/tester/claude-sign-in
@@ -142,6 +147,12 @@ in pkgs.testers.runNixOSTest {
     output = user("PYTHONHOME=${pkgs.python3} timeout 60 /home/tester/ardia ${impostor}")
     before = support()
     machine.log("impostor: " + output + before[-1500:])
+    assert "CXO-IMPOSTOR refused" in output and "BinaryPermissions" in before, (output, before)
+    # Nor is a browser that is not on the list.
+    output = user("PYTHONHOME=${pkgs.python3} timeout 60 ${unlisted}/bin/unlisted ${impostor}")
+    before = support()
+    machine.log("unlisted: " + output + before[-1500:])
+    assert "CXO-IMPOSTOR refused" in output, output
     assert "verified successfully" not in before and "Connected to the desktop app" not in before, before
 
     # Ardia finds 1Password's host, 1Password accepts Ardia, and the app answers.
@@ -159,7 +170,7 @@ in pkgs.testers.runNixOSTest {
     machine.log(after[-2500:])
     assert "CXO-PROBE open" in found, found
     assert "verified successfully" in after and "Connected to the desktop app" in after, after
-    browser = machine.succeed("ps -eo args= | grep '[/]lib/ardia/ardia ' | head -n 1")
+    browser = machine.succeed("ps -eo args= | grep '[/]lib/ardia/ardia '").splitlines()[0]
     assert "--password-store=gnome-libsecret" in browser and "--ozone-platform=wayland" in browser, browser
     machine.succeed("pkill -u tester -x ardia")
     machine.wait_until_fails("pgrep -u tester -x ardia", timeout=60)
