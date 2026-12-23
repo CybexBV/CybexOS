@@ -60,6 +60,7 @@ class PacmanCountTests(unittest.TestCase):
             fetching = cache / 'download-Ab12'
             fetching.mkdir()
             (fetching / 'linux-6.18.2.arch1-1-x86_64.pkg.tar.zst.part').touch()
+            (fetching / 'a52dec-0.8.0-3-x86_64.pkg.tar.zst.sig.part').touch()
             self.assertEqual(count.scan(), (0, 4, 'linux-6.18.2.arch1'))
             (fetching / 'linux-6.18.2.arch1-1-x86_64.pkg.tar.zst.part').rename(fetching / 'linux-6.18.2.arch1-1-x86_64.pkg.tar.zst')
             (fetching / 'linux-6.18.2.arch1-1-x86_64.pkg.tar.zst.sig').touch()

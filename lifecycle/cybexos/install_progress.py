@@ -97,7 +97,8 @@ class PacmanCount:
         # pacman 7 downloads into its own folder and moves the files afterwards.
         names = listed + [name for folder in listed if folder.startswith('download-') for name in entries(self.cache / folder)]
         files = {name for name in names if PACMAN_FILE.fullmatch(name)}
-        partial = sorted(name[:-len('.part')] for name in names if name.endswith('.part'))
+        partial = sorted(name[:-len('.part')] for name in names
+                         if name.endswith('.part') and PACMAN_FILE.fullmatch(name[:-len('.part')]))
         # A package's desc is written once its files are in place.
         installed = {name for name in entries(self.database)
                      if name in self.installed or (self.database / name / 'desc').is_file()}
