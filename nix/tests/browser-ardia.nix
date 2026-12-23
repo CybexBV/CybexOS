@@ -108,7 +108,7 @@ in pkgs.testers.runNixOSTest {
         return {c["class"].lower() for c in json.loads(user("hyprctl -i 0 -j clients"))}
 
     def run(script):
-        user(f"hyprctl -i 0 dispatch 'hl.dsp.exec_cmd(\\"{script}\\")'")
+        user(f"hyprctl -i 0 dispatch 'hl.dsp.exec_cmd(\"{script}\")'")
 
     def support():
         return machine.succeed(f"cat {LOGS}/BrowserSupport/* 2>/dev/null || true")
