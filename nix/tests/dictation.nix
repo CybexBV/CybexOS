@@ -211,15 +211,16 @@ in pkgs.testers.runNixOSTest {
     machine.wait_until_succeeds(f"runuser -u tester -- env {session} hyprctl -i 0 -j activewindow | grep -q cxo-typed", timeout=30)
 
     # A correction rewrites a word, live and typed; a kept recording sits
-    # beside its entry; Polish without an agent types basic tidy-up.
+    # beside its entry; Polish, the default, without a signed-in agent types
+    # basic tidy-up and says nothing of it.
     ipc("addCorrection test trial")
     ipc("keepRecordings true")
-    ipc("tidy polish")
+    assert dictation()["tidy"] == "polish", dictation()
     wait(lambda: "trial" in machine.succeed("cat /home/tester/.config/cybexos/shell.json"), 15, "the correction saved")
     corrected = dictate("${speech}/english.wav", "corrected-english")
     assert "trial" in corrected and not re.search(r"\btest\b", corrected), corrected
     result = dictation()["lastResult"]
-    assert result["polishFailed"] and result["tidy"] == "basic", result
+    assert not result["polishFailed"] and result["tidy"] == "basic", result
     entry = history()[0]
     assert entry["audio"] is True, entry
     machine.succeed(f"test -s /home/tester/.local/state/cybexos/dictation/recordings/{entry['id']}.wav")

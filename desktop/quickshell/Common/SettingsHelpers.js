@@ -303,7 +303,7 @@ function defaultModOpts() {
             dictationVocabulary: "",
             dictationPrompted: false,
             dictationCorrections: [],
-            dictationTidy: "basic",
+            dictationTidy: "polish",
             dictationPolishAgent: "claude",
             dictationTidyCode: false,
             dictationHistory: "month",

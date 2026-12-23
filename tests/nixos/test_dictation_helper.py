@@ -525,6 +525,36 @@ class PolishTests(unittest.TestCase):
         self.assertIn("<dictation>\nSo can you", process.written.getvalue())
         self.assertTrue(kwargs["start_new_session"])
 
+    def test_a_missing_or_signed_out_agent_is_told_apart_from_a_failure(self) -> None:
+        with mock.patch.object(MODULE, "agent_path", lambda name: None), self.assertRaises(MODULE.NoAgent):
+            MODULE.polish("words", "claude", popen=FakeProcess())
+        with self.assertRaises(MODULE.NoAgent):
+            MODULE.polish("words", "claude", popen=FakeProcess("Not logged in · Please run /login", code=1))
+        with self.assertRaises(RuntimeError) as failed:
+            MODULE.polish("words", "claude", popen=FakeProcess("overloaded", code=1))
+        self.assertNotIsInstance(failed.exception, MODULE.NoAgent)
+
+    def test_without_a_network_the_wait_is_short(self) -> None:
+        with mock.patch.object(MODULE, "online", lambda: False), mock.patch.object(MODULE, "OFFLINE_TIMEOUT", 0.1), \
+                mock.patch.object(MODULE.os, "killpg"), self.assertRaisesRegex(RuntimeError, "too long"):
+            MODULE.polish("words", "claude", popen=FakeProcess(hang=True))
+
+    def test_a_default_route_means_online(self) -> None:
+        header = "Iface Destination Gateway Flags RefCnt Use Metric Mask MTU Window IRTT\n"
+        local = "eth0 00000A0A 00000000 0001 0 0 100 00FEFFFF 0 0 0\n"
+        reject = f"{'0' * 32} 00 {'0' * 32} 00 {'0' * 32} ffffffff 00000001 00000000 00200200 lo\n"
+        with tempfile.TemporaryDirectory() as directory:
+            proc = Path(directory)
+            self.assertTrue(MODULE.online(proc), "unknown is not offline")
+            (proc / "ipv6_route").write_text(reject)
+            (proc / "route").write_text(header + local)
+            self.assertFalse(MODULE.online(proc))
+            (proc / "route").write_text(header + local + "eth0 00000000 01000A0A 0003 0 0 100 00000000 0 0 0\n")
+            self.assertTrue(MODULE.online(proc))
+            (proc / "route").write_text(header)
+            (proc / "ipv6_route").write_text(reject + reject.replace("lo", "wlan0"))
+            self.assertTrue(MODULE.online(proc))
+
     def test_codex_runs_ephemeral_read_only_and_answers_in_a_file(self) -> None:
         process = FakeProcess("“Ship it on Tuesday.”")
         self.assertEqual(MODULE.polish("ship it monday i mean tuesday", "codex", popen=process), "Ship it on Tuesday.")
@@ -624,6 +654,12 @@ class DeliverTests(HelperTest):
         self.deliver("um so send it", tidy="polish", polisher=broken)
         self.assertEqual(self.typed[-1], "So send it.")
         self.assertTrue(self.events[-1]["polishFailed"])
+
+        def signed_out(*_args, **_kwargs):
+            raise MODULE.NoAgent("claude is not signed in")
+        self.deliver("um so send it", tidy="polish", polisher=signed_out)
+        self.assertEqual(self.typed[-1], "So send it.")
+        self.assertEqual((self.events[-1]["polishFailed"], self.events[-1]["tidy"]), (False, "basic"))
 
     def test_the_original_can_be_asked_for_while_polishing(self) -> None:
         def slow(text, agent, abandoned):

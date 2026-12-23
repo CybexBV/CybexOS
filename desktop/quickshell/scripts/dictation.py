@@ -607,6 +607,32 @@ POLISH_PROMPT = (
     "quotes or comments."
 )
 POLISH_TIMEOUT = 30
+OFFLINE_TIMEOUT = 5  # enough to hear "not signed in", which needs no network
+SIGNED_OUT = re.compile(r"not logged in|please run /login|codex login", re.IGNORECASE)
+
+
+class NoAgent(RuntimeError):
+    """The agent is not installed or not signed in: nothing went wrong.
+
+    Polish is the default, so most people without an agent never chose it.
+    They get basic tidy-up without a notice; Settings says why.
+    """
+
+
+def online(proc: Path = Path("/proc/net")) -> bool:
+    """Whether there is a default route. Without one an agent retries for minutes."""
+    try:
+        for line in (proc / "route").read_text().splitlines()[1:]:
+            fields = line.split()
+            if fields[0] != "lo" and fields[1] == fields[7] == "00000000":
+                return True
+        for line in (proc / "ipv6_route").read_text().splitlines():
+            fields = line.split()
+            if fields[-1] != "lo" and fields[0] == "0" * 32 and fields[1] == "00":
+                return True
+    except (OSError, IndexError):
+        return True
+    return False
 
 
 def agent_path(name: str) -> str | None:
@@ -651,7 +677,9 @@ def polish(text: str, agent: str, abandoned: Callable[[], bool] = lambda: False,
     """
     executable = agent_path("codex" if agent == "codex" else "claude")
     if not executable:
-        raise RuntimeError(f"{agent} is not installed")
+        raise NoAgent(f"{agent} is not installed")
+    if not online():
+        timeout = min(timeout, OFFLINE_TIMEOUT)
     import tempfile
     with tempfile.TemporaryDirectory(prefix="cybexos-polish-") as scratch:
         output = Path(scratch) / "reply.txt"
@@ -673,7 +701,11 @@ def polish(text: str, agent: str, abandoned: Callable[[], bool] = lambda: False,
             time.sleep(0.05)
         reply = process.stdout.read()
         if process.returncode != 0:
-            raise RuntimeError((process.stderr.read() or "").strip()[-300:] or f"{agent} failed")
+            # Claude says so on stdout, Codex on stderr.
+            reason = (reply + "\n" + (process.stderr.read() or "")).strip()
+            if SIGNED_OUT.search(reason):
+                raise NoAgent(f"{agent} is not signed in")
+            raise RuntimeError(reason[-300:] or f"{agent} failed")
         if agent == "codex":
             try:
                 reply = output.read_text(encoding="utf-8")
@@ -997,7 +1029,7 @@ def deliver(transcript: Path, options: dict, events: Callable[[dict], None] = em
                 if original_flag.exists():
                     text, applied = original, "off"
                 else:
-                    polish_failed = True
+                    polish_failed = not isinstance(error, NoAgent)
                     print(f"polish: {error}", file=sys.stderr)
         if original_flag.exists():
             text, applied = original, "off"
