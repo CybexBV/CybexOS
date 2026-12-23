@@ -366,6 +366,32 @@ class ArchMachineTests(unittest.TestCase):
         payload = json.loads(ok.stdout)
         self.assertIn('/etc/pacman.conf', payload['written'])
 
+    def test_the_login_screen_types_with_the_desktop_keyboard(self):
+        # The login screen types with the desktop's keyboard, but only one XKB has:
+        # Weston does not start with another.
+        # As Arch's xkeyboard-config installs it, its link pointing out of this root.
+        symbols = self.root / 'usr/share/xkeyboard-config-2/symbols'
+        symbols.mkdir(parents=True), (self.root / 'usr/share/X11').mkdir(parents=True)
+        (self.root / 'usr/share/X11/xkb').symlink_to('/usr/share/xkeyboard-config-2')
+        (symbols / 'us').write_text('xkb_symbols "basic" {};\nxkb_symbols "intl" {};\n')
+        (symbols / 'gr').write_text('xkb_symbols "basic" {};\n')
+        weston = self.root / 'etc/cybexos/weston.ini'
+        for keyboard, settings in (({'desktopKeyboard': 'us', 'desktopKeyboardVariant': 'intl'},
+                                    'keymap_layout=us\nkeymap_variant=intl\n'),
+                                   ({'desktopKeyboard': 'us', 'desktopKeyboardVariant': 'missing'}, None),
+                                   ({'desktopKeyboard': 'gr'}, 'keymap_layout=us,gr\nkeymap_options=grp:alt_shift_toggle\n'),
+                                   ({'desktopKeyboard': 'de-latin1'}, None), ({'desktopKeyboard': 'us'}, 'keymap_layout=us\n')):
+            with self.subTest(keyboard=keyboard):
+                machine.apply_machine_config(self.root, sample_machine_json(**keyboard))
+                sddm_conf = (self.root / 'etc/sddm.conf.d/cybexos.conf').read_text()
+                command = 'weston --shell=kiosk' + (' -c /etc/cybexos/weston.ini' if settings else '')
+                self.assertIn(f'CompositorCommand={command}\n', sddm_conf)
+                self.assertEqual(weston.read_text() if weston.exists() else None,
+                                 settings and machine.MANAGED_HEADER + '[keyboard]\n' + settings)
+        for bad in ('intl;x', 5, None):
+            with self.assertRaises(Failure):
+                machine.validate_machine_config(sample_machine_json(desktopKeyboardVariant=bad))
+
     def test_hardened_pam_sddm_services_dkms_cadence_repo_url_and_release_version(self):
         # Install a cybexos-system package in the root so release.json derives its version.
         pkg_dir = self.root / 'usr/lib/sysimage/pacman/local/cybexos-system-2.1.4-1'

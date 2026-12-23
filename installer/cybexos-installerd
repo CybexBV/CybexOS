@@ -9,9 +9,11 @@ disk-writing worker, `cybexos-install --json-ui`, over its unchanged private
 stdin/stdout protocol. A screen restart (keyboard change, crash, Ctrl+Alt+
 Backspace) resumes on the same step; the installation itself keeps running.
 
-Passwords are held in memory only between review and the final click, are
-sent to the worker only with the reviewed token, and never appear in a
-snapshot, log line or argument.
+The password is held in memory only, from the review until the installation
+completes, so a failed installation can be tried again without typing it once
+more. Starting over, a power action, another keyboard layout and stopping the
+service drop it too. It is sent to the worker only with the reviewed token and
+never appears in a snapshot, file, log line or argument.
 """
 import argparse
 import asyncio
@@ -45,6 +47,14 @@ INSTALLER_LOCK = Path('/run/cybexos-installer.lock')
 MAX_LINE = 1024 * 1024
 NAME = re.compile(r'[a-z][a-z0-9-]{0,30}')
 STAGES = 6
+PROGRESS_INTERVAL = 0.25
+FAILURES = ('network', 'download', 'build', 'disk', 'space', 'account', 'arch-hold', 'interrupted', 'unknown')
+# Trying again does not help against a hold or a disk that is too small.
+FINAL_FAILURES = ('arch-hold', 'space')
+# Seconds the last answer about Arch Linux stands. One that could not be had is
+# asked for again sooner.
+ARCH_INTERVAL = 30 * 60
+ARCH_RETRY = 60
 # Installing downloads packages, so review and install wait for a connection.
 OFFLINE = 'Connect to the internet to continue: Cybex OS downloads its packages while it installs. Your choices are kept.'
 GEO_URL = 'https://ipapi.co/json/'
@@ -62,7 +72,7 @@ SOFTWARE = Path(os.environ.get('CYBEXOS_INSTALLER_SOFTWARE') or Path(__file__).r
 SCREENS = ('welcome', 'system', 'disk', 'account', 'software')
 DRAFT_STRINGS = {'screen': 64, 'disk': 64, 'fullName': 64, 'username': 31, 'hostname': 31,
                  'timezone': 64, 'tzSource': 16, 'locale': 32, 'layout': 16, 'base': 16}
-DRAFT_BOOLS = ('encrypted', 'userEdited', 'hostEdited', 'nvidiaOpen')
+DRAFT_BOOLS = ('encrypted', 'userEdited', 'hostEdited', 'nvidiaOpen', 'keepNetwork')
 
 
 def read_json(path, default=None):
@@ -283,6 +293,9 @@ class Daemon:
         # order, so only the answer to the last one may be shown and installed.
         self.reviews_in_flight = 0
         self.started_at = None
+        # The plan of a failed installation, reviewed again once the new
+        # worker is ready (try-again).
+        self.resume = None
         # A catalogue with entries the installer cannot offer still shows the
         # rest, but no plan is made from it, as in the terminal installer.
         self.catalogue, self.catalogue_problem = {'profiles': [], 'apps': {}}, ''
@@ -309,22 +322,32 @@ class Daemon:
                       'profiles': chosen, 'appsOff': [],
                       'features': {key: defaults[key] and (key in self.provided(chosen) or key not in self.provided())
                                    for key, _, _ in SYSTEM_FEATURES},
-                      'nvidiaOpen': True}
+                      'nvidiaOpen': True,
+                      # The installed system gets the Wi-Fi network joined here.
+                      'keepNetwork': True}
         # A daemon restart keeps the non-secret draft from this boot only.
         for key, value in (saved.get('draft') or {}).items():
             self.apply_draft_value(key, value)
+        # What stopped the check before setup: 'network' (only the connection
+        # is missing) or 'medium'. Shown in phase preflight only.
+        self.preflight_kind = 'medium'
         self.state = {'phase': 'loading', 'message': 'Checking this installation medium…', 'error': '',
-                      'stage': 0, 'stages': STAGES, 'elapsed': 0, 'release': '', 'unreleased': False,
+                      'stage': 0, 'stages': STAGES, 'elapsed': 0, 'progress': None, 'release': '', 'unreleased': False,
                       'disks': [], 'hardware': detect(), 'network': {'busy': False, 'error': '', 'message': ''},
                       'region': {'busy': False, 'message': '', 'detected': ''},
                       'firmware': firmware_facts(), 'memory': memory_bytes(), 'graphics': graphics_names(),
-                      'review': None, 'result': None, 'diskTouched': False,
+                      'review': None, 'result': None, 'diskTouched': False, 'failure': None,
+                      # Whether Arch Linux can be installed today (check_arch).
+                      'arch': {'state': 'unknown', 'reason': ''},
                       'power': {'busy': False, 'kind': '', 'error': ''}}
+        self.arch_task = None
+        self.arch_checked = None
         self.region_attempted = False
         self.region_task = None
         self.network_task = None
         self.pending_network = None
         self.pending_push = None
+        self.progress_push = None
         self.persisted_draft = None
         self.queries = {}
 
@@ -355,6 +378,10 @@ class Daemon:
         state = dict(self.state)
         if self.started_at is not None and state['phase'] == 'installing':
             state['elapsed'] = int(time.monotonic() - self.started_at)
+        if state['failure'] is not None:
+            # Trying again needs the password this service still holds.
+            state['failure'] = {**state['failure'], 'retry': state['failure']['retry'] and bool(self.password)}
+        state['preflight'] = {'kind': self.preflight_kind} if state['phase'] == 'preflight' else None
         return {'type': 'state', 'schema': SCHEMA, **state, 'draft': self.draft, 'software': self.software()['summary'],
                 'reviewPending': self.review_pending, 'screens': len(self.screens)}
 
@@ -402,14 +429,25 @@ class Daemon:
             self.screens.discard(writer)
 
     # ── worker ───────────────────────────────────────────────────────────────
-    async def start_worker(self):
+    async def start_worker(self, resume=None):
+        """Start the worker. With `resume`, a failed installation's plan, the password is kept for its review."""
         if self.worker is not None and self.worker.returncode is None:
             return
-        self.password, self.token, self.reviewed, self.review_pending = '', '', None, False
+        if self.worker_task is not None:
+            # The old worker has exited, but its last lines may still be on
+            # their way: they must not be taken for the new worker's.
+            await asyncio.wait({self.worker_task}, timeout=5)
+            self.worker_task.cancel()
+        self.resume = resume
+        if resume is None:
+            self.password = ''
+        self.token, self.reviewed, self.review_pending = '', None, False
         self.reviews_in_flight = 0
         self.started_at = None
-        self.update(phase='loading', message='Checking this installation medium…', error='', stage=0,
-                    review=None, result=None, diskTouched=False)
+        # Trying again does not bring back a disk that was already erased.
+        self.update(phase='loading', message='Checking this installation medium…', error='', stage=0, elapsed=0,
+                    failure=None, progress=None, review=None, result=None,
+                    diskTouched=resume is not None and self.state['diskTouched'])
         self.worker = await asyncio.create_subprocess_exec(
             'cybexos-install', '--json-ui', *self.worker_args,
             stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
@@ -440,20 +478,53 @@ class Daemon:
         self.worker.stdin.write((json.dumps(request) + '\n').encode())
 
     def worker_exited(self):
-        self.password = ''
         if self.state['phase'] not in ('complete', 'error', 'cancelled'):
             message = ('The installation worker stopped. Your disk may have been changed. See the installation details.'
                        if self.state['diskTouched'] else 'The installation worker stopped before changing any disk.')
-            self.update(phase='error', error=message)
+            self.failed('interrupted', message)
+
+    def failed(self, code, message, retry=True):
+        """Show what stopped it, and whether try-again can work: only an installation that had begun has a plan to repeat."""
+        code = code if code in FAILURES else 'unknown'
+        installing = self.state['phase'] == 'installing'
+        elapsed = int(time.monotonic() - self.started_at) if installing and self.started_at is not None else 0
+        retry = retry and installing and self.reviewed is not None and code not in FINAL_FAILURES
+        if not retry:
+            self.password = ''
+        self.resume = None
+        self.update(phase='error', error=message, elapsed=elapsed,
+                    failure={'code': code, 'retry': retry, 'stage': self.state['stage'], 'elapsed': elapsed})
+
+    def resume_review(self):
+        """Review the failed installation again, on the disk it had. The person confirms the erase again there."""
+        plan, self.resume = self.resume, None
+        disk = next((d for d in self.state['disks'] if d['path'] == plan['disk']), None)
+        try:
+            # Another disk may have this name by now: never review that one unasked.
+            if disk is None or disk['identity'] != plan['serial']:
+                raise Failure('The disk you chose is no longer available. Choose the installation disk again.')
+            if not disk['available']:
+                raise Failure(disk['reason'] or 'The disk you chose cannot be used now.')
+            if not self.password:  # Dropped meanwhile, by another keyboard.
+                raise Failure('Type your password again to continue.')
+            self.draft['disk'] = disk['path']
+            self.request_review()
+        except Failure as error:
+            self.password, self.draft['screen'] = '', 'disk'
+            self.update(phase='setup', error=str(error))
 
     def handle_event(self, value):
         kind = value['event']
         if kind == 'network':
             self.state['network'] = {**self.state['network'], 'message': str(value.get('message', ''))[:200]}
             self.push()
+        elif kind == 'development-required' and self.resume is not None:
+            # Consent was given before the installation being tried again.
+            self.worker_send({'action': 'development', 'consent': True})
         elif kind == 'development-required':
             self.update(phase='development', message=str(value.get('message', '')), error='')
         elif kind == 'preflight-error':
+            self.preflight_kind = 'network' if value.get('kind') == 'network' else 'medium'
             self.update(phase='preflight', error=str(value.get('message', ''))[:600])
         elif kind == 'ready':
             self.other_installer = False  # This worker acquired the exclusive lock.
@@ -464,6 +535,10 @@ class Daemon:
             recommended = self.state['hardware'].get('nvidiaOpen')
             if not self.nvidia_edited and type(recommended) is bool:
                 self.draft['nvidiaOpen'] = recommended
+            if self.resume is not None:
+                self.update(phase='loading', message='Checking your choices again…', error='')
+                self.resume_review()
+                return
             available = [disk['path'] for disk in disks if disk['available']]
             if self.draft['disk'] not in available:
                 self.draft['disk'] = available[0] if len(available) == 1 else ''
@@ -477,6 +552,8 @@ class Daemon:
         elif kind == 'validation-error':
             self.review_pending = False
             self.token, self.reviewed = '', None
+            if self.state['phase'] == 'loading':
+                self.draft['screen'] = 'software'  # A second try's review failed: the person continues from there.
             self.update(phase='setup', review=None, error=str(value.get('message', ''))[:600])
         elif kind == 'review':
             self.review_pending = False
@@ -487,6 +564,8 @@ class Daemon:
             self.update(phase='installing', message='Preparing installation…', error='', stage=0)
         elif kind == 'disk-writing':
             self.update(diskTouched=True)
+        elif kind == 'progress':
+            self.progress(value)
         elif kind in ('stage', 'activity'):
             stage = value.get('stage', self.state['stage'])
             self.update(message=str(value.get('message', ''))[:200], stage=stage if isinstance(stage, int) else self.state['stage'])
@@ -496,18 +575,36 @@ class Daemon:
             elapsed = int(time.monotonic() - self.started_at) if self.started_at is not None else self.state['elapsed']
             self.update(phase='complete', result=result, error='', stage=STAGES, elapsed=elapsed)
         elif kind == 'error':
-            self.password = ''
             message = str(value.get('message', ''))[:600]
-            if 'Another installer is running' in message:
+            other = 'Another installer is running' in message
+            if other:
                 self.other_installer = True
                 # This service restarted while an installation it started
                 # keeps running (KillMode=process); its log shows progress.
                 message = ('An installation that started before this screen restarted is still running. '
                            'Follow it under Installation details, and restart when it has finished.')
-            self.update(phase='error', error=message)
+            self.failed('interrupted' if other else value.get('code'), message, retry=not other)
         elif kind == 'cancelled':
             self.password = ''
             self.update(phase='cancelled', error='')
+
+    def progress(self, value):
+        """The worker's real count of packages: it never goes down or past its total.
+
+        The last value stays until the next installation. At most four
+        snapshots a second come from it; other changes carry it along.
+        """
+        done, total = value.get('done'), value.get('total')
+        if type(done) is not int or type(total) is not int or not 0 <= done <= total or not total:
+            return
+        last = self.state['progress'] or {'done': 0, 'total': 0}
+        total = max(total, last['total'])
+        self.state['progress'] = {'done': max(done, last['done']), 'total': total, 'name': str(value.get('name') or '')[:64]}
+        if self.progress_push is None:
+            def push():
+                self.progress_push = None
+                self.push()
+            self.progress_push = asyncio.get_running_loop().call_later(PROGRESS_INTERVAL, push)
 
     def latest_review(self):
         """Count one answer, and say whether it answers the last request still wanted.
@@ -536,14 +633,18 @@ class Daemon:
                 'identity': str(disk.get('identity') or disk.get('serial') or '')[:256],
                 'model': str(disk.get('model') or '').strip()[:80], 'size': int(disk.get('size') or 0),
                 'available': bool(disk.get('available')), 'reason': str(disk.get('reason') or '')[:200],
-                'filesystems': [str(f) for f in disk.get('filesystems') or []][:8], 'bus': bus}
+                'filesystems': [str(f) for f in disk.get('filesystems') or []][:8],
+                # What is on it, in disk order (cybexos-install's disk_parts).
+                'parts': [{'label': str(part.get('label') or '')[:64], 'kind': str(part.get('kind') or '')[:32],
+                           'size': int(part.get('size') or 0)}
+                          for part in disk.get('parts') or [] if isinstance(part, dict)][:12], 'bus': bus}
 
     @staticmethod
     def public_plan(plan):
         if not isinstance(plan, dict):
             return None
         return {key: plan.get(key) for key in ('base', 'disk', 'serial', 'hostname', 'username', 'fullName', 'timezone',
-                                               'locale', 'keyboard', 'desktopKeyboard', 'encrypted', 'autoLogin', 'nvidiaOpen',
+                                               'locale', 'keyboard', 'desktopKeyboard', 'desktopKeyboardVariant', 'encrypted', 'autoLogin', 'nvidiaOpen',
                                                'features', 'software', 'arch')}
 
     # ── software ─────────────────────────────────────────────────────────────
@@ -621,11 +722,13 @@ class Daemon:
         if zone is None:
             raise Failure('Choose a time zone from the list.')
         console = next(entry[2] for entry in LAYOUTS if entry[0] == draft['layout'])
+        layout, variant = install_features.split_layout(draft['layout'])
         plan = {'base': draft['base'], 'disk': disk['path'], 'serial': disk['identity'], 'hostname': hostname,
                 'username': draft['username'],
-                'timezone': zone, 'locale': draft['locale'], 'keyboard': console, 'desktopKeyboard': draft['layout'],
+                'timezone': zone, 'locale': draft['locale'], 'keyboard': console, 'desktopKeyboard': layout,
+                **({'desktopKeyboardVariant': variant} if variant else {}),
                 'encrypted': bool(draft['encrypted']), 'autoLogin': bool(draft['encrypted']),
-                'nvidiaOpen': bool(draft['nvidiaOpen'])}
+                'nvidiaOpen': bool(draft['nvidiaOpen']), 'keepNetwork': bool(draft['keepNetwork'])}
         software = self.software()
         plan['features'] = software['features']
         # Arch Linux plans name the catalogue's stable app ids (cybexos-install).
@@ -699,8 +802,10 @@ class Daemon:
                     self.draft['features'][key] = key in after
         if 'timezone' in changed and values.get('tzSource') is None:
             self.draft['tzSource'] = 'manual'
+        if 'base' in changed and self.draft['base'] == 'arch':
+            self.check_arch()
         plan_keys = set(changed) - {'screen', 'userEdited', 'hostEdited', 'tzSource'}
-        if self.state['phase'] == 'review' and plan_keys:
+        if self.reviewing() and plan_keys:
             # Customizing on the review page re-reviews with the held password,
             # so the final click is always bound to exactly what is shown.
             try:
@@ -712,6 +817,10 @@ class Daemon:
         if self.state['phase'] == 'setup' and plan_keys:
             self.state['error'] = ''
         self.push()
+
+    def reviewing(self):
+        """A review is shown, or a second try's is on its way: a changed choice needs a new one."""
+        return self.state['phase'] == 'review' or (self.state['phase'] == 'loading' and self.review_pending)
 
     def back(self):
         self.password, self.token, self.reviewed, self.review_pending = '', '', None, False
@@ -767,7 +876,8 @@ class Daemon:
         elif action == 'install' and phase == 'review' and self.token and not self.review_pending and self.password:
             secrets = {'password': self.password}
             self.worker_send({'action': 'install', 'token': self.token, 'confirmed': True, 'secrets': secrets})
-            self.password, self.token = '', ''
+            # The password stays for try-again, until the installation completes.
+            self.token = ''
             secrets.clear()
             self.update(phase='installing', message='Checking the selected disk…', error='', stage=0)
         elif action == 'start-over' and phase in ('error', 'cancelled'):
@@ -778,6 +888,15 @@ class Daemon:
                     await asyncio.wait_for(self.worker.wait(), 5)
             self.draft['screen'] = 'welcome'
             await self.start_worker()
+        elif action == 'try-again' and phase == 'error' and (self.snapshot()['failure'] or {}).get('retry'):
+            if self.worker is not None and self.worker.returncode is None:
+                # The worker reports its error just before it exits.
+                with contextlib.suppress(asyncio.TimeoutError):
+                    await asyncio.wait_for(self.worker.wait(), 30)
+            if self.worker is not None and self.worker.returncode is None:
+                raise Failure('The failed installation is still stopping. Try again in a moment.')
+            if self.state['phase'] == 'error':
+                await self.start_worker(resume=self.reviewed)
         elif action == 'keyboard' and request.get('layout') in {entry[0] for entry in LAYOUTS}:
             self.set_keyboard(request['layout'])
             self.send_all({'type': 'restart', 'reason': 'keyboard'})
@@ -803,6 +922,7 @@ class Daemon:
                 self.update(power={'busy': True, 'kind': kind, 'error': ''})
                 try:
                     await request_power(kind)
+                    self.password = ''
                 except Failure as error:
                     self.update(power={'busy': False, 'kind': kind, 'error': str(error)})
         elif action == 'shell':
@@ -819,13 +939,18 @@ class Daemon:
         # gone, so it is retyped with the layout that will unlock the disk.
         RUNTIME.mkdir(parents=True, exist_ok=True)
         temporary = KEYBOARD_ENV.with_suffix('.tmp')
-        temporary.write_text(f'XKB_DEFAULT_LAYOUT={layout}\n')
+        # Where the layout has no Latin letters, the installer types with the
+        # US layout the disk is unlocked with.
+        name, variant = install_features.desktop_layouts(*install_features.split_layout(layout))[0]
+        temporary.write_text(f'XKB_DEFAULT_LAYOUT={name}\nXKB_DEFAULT_VARIANT={variant}\n')
         temporary.chmod(0o644)
         os.replace(temporary, KEYBOARD_ENV)
         console = next(entry[2] for entry in LAYOUTS if entry[0] == layout)
         asyncio.get_running_loop().create_task(run_quiet(['loadkeys', console]))
-        if self.state['phase'] == 'review':
+        if self.reviewing():
             self.back()
+        # Also after a failure: a second try would unlock with the new layout.
+        self.password = ''
         self.push()
 
     # ── network ──────────────────────────────────────────────────────────────
@@ -907,7 +1032,10 @@ class Daemon:
             if self.state['network'].get('connected'):
                 if not self.region_attempted:
                     self.start_region()
-                if self.state['phase'] == 'preflight':
+                self.refresh_arch()
+                # A returned connection cures only a missing network; a problem
+                # with the medium waits for its own Retry.
+                if self.state['phase'] == 'preflight' and self.preflight_kind == 'network':
                     with contextlib.suppress(Failure):
                         self.update(phase='loading', message='Checking this installation medium…', error='')
                         self.worker_send({'action': 'retry'})
@@ -922,6 +1050,34 @@ class Daemon:
             if self.network_task is None or self.network_task.done():
                 self.network('snapshot', None)
             await asyncio.sleep(10 if self.state['network'].get('connected') else 4)
+
+    # ── Arch Linux ───────────────────────────────────────────────────────────
+    def refresh_arch(self):
+        """Once a network is up, and again when the last answer is old."""
+        wait = ARCH_INTERVAL if self.state['arch']['state'] in ('ok', 'hold') else ARCH_RETRY
+        if self.arch_checked is None or time.monotonic() - self.arch_checked >= wait:
+            self.check_arch()
+
+    def check_arch(self):
+        """Ask whether Arch Linux can be installed today, in the background. The review still checks for itself."""
+        if ((self.arch_task is not None and not self.arch_task.done()) or not self.state['network'].get('connected')
+                or self.state['phase'] in ('installing', 'complete', 'error', 'cancelled')):
+            return
+        self.arch_checked = time.monotonic()
+        # An earlier answer stands until the new one is there.
+        if self.state['arch']['state'] not in ('ok', 'hold'):
+            self.state['arch'] = {'state': 'checking', 'reason': ''}
+        self.arch_task = asyncio.create_task(self.ask_arch())
+        self.push()
+
+    async def ask_arch(self):
+        result = await self.worker_answer(['--arch-availability', str(RUNTIME / 'arch')], 90)
+        state = result.get('state') if result else None
+        if state not in ('ok', 'hold', 'unreachable'):
+            result = {'state': 'unreachable', 'reason': 'The check of Arch Linux’s records did not finish.'}
+        self.state['arch'] = {'state': result['state'], 'reason': str(result.get('reason') or '')[:300]}
+        self.arch_checked = time.monotonic()
+        self.push()
 
     # ── region ───────────────────────────────────────────────────────────────
     def start_region(self, manual=False):
@@ -949,7 +1105,7 @@ class Daemon:
             region.update(detected=zone, message=f'Detected {zone} from your internet connection.')
             if self.draft['tzSource'] != 'manual' and self.state['phase'] not in ('installing', 'complete'):
                 self.draft.update(timezone=zone, tzSource='detected')
-                if self.state['phase'] == 'review':
+                if self.reviewing():
                     with contextlib.suppress(Failure):
                         self.request_review()
         self.state['region'] = region
@@ -978,19 +1134,25 @@ class Daemon:
         return {'type': 'usb', 'targets': await asyncio.to_thread(usb_targets), 'error': ''}
 
     async def details(self):
+        result = await self.worker_answer(['--diagnostics'], 20)
+        if result is None or not isinstance(result.get('text'), str):
+            return {'type': 'details', 'text': '', 'truncated': False,
+                    'error': 'Installation details could not be read. On the recovery shell, run: less /run/cybexos-installer.log'}
+        return {'type': 'details', 'text': result['text'], 'truncated': bool(result.get('truncated')), 'error': ''}
+
+    @staticmethod
+    async def worker_answer(arguments, timeout):
+        """One JSON object from a read-only run of the worker's program, or None."""
         process = None
         try:
             process = await asyncio.create_subprocess_exec(
-                'cybexos-install', '--diagnostics', stdout=asyncio.subprocess.PIPE,
+                'cybexos-install', *arguments, stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.DEVNULL, limit=MAX_LINE)
-            output, _ = await asyncio.wait_for(process.communicate(), 20)
+            output, _ = await asyncio.wait_for(process.communicate(), timeout)
             result = json.loads(output)
-            if process.returncode != 0 or not isinstance(result.get('text'), str):
-                raise ValueError('invalid details')
-            return {'type': 'details', 'text': result['text'], 'truncated': bool(result.get('truncated')), 'error': ''}
-        except (TimeoutError, OSError, ValueError, AttributeError):
-            return {'type': 'details', 'text': '', 'truncated': False,
-                    'error': 'Installation details could not be read. On the recovery shell, run: less /run/cybexos-installer.log'}
+            return result if process.returncode == 0 and isinstance(result, dict) else None
+        except (TimeoutError, OSError, ValueError):
+            return None
         finally:
             if process is not None and process.returncode is None:
                 with contextlib.suppress(ProcessLookupError):
@@ -1046,6 +1208,7 @@ class Daemon:
         service restart. Before installation starts, cancelling releases the
         installer lock for the text installer or the next daemon.
         """
+        self.password = ''
         worker = self.worker
         if worker is not None and worker.returncode is None and self.state['phase'] not in ('installing',):
             with contextlib.suppress(Failure, OSError, RuntimeError):
@@ -1077,6 +1240,10 @@ class Daemon:
         await stop.wait()
         for task in tasks:
             task.cancel()
+        if self.arch_task is not None:
+            self.arch_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await self.arch_task
         if self.network_task is not None:
             self.network_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):

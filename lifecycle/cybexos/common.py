@@ -11,12 +11,22 @@ _LIBC = None
 
 
 class Failure(RuntimeError):
-    pass
+    # What kind of problem this is, where a person can act on it: the
+    # installer's failure codes (docs/installation.md).
+    code = ''
+
+
+def coded(code, message):
+    """A Failure that says what kind of problem it is."""
+    failure = Failure(message)
+    failure.code = code
+    return failure
 
 
 class CommandFailure(Failure):
     def __init__(self, command, returncode, output=''):
         self.returncode = returncode
+        self.command = Path(str(command)).name
         # Keep diagnostics private: callers may inspect them, but str(error)
         # and public status files must never include command output/secrets.
         self.output = output
@@ -158,7 +168,7 @@ class Runner:
         self.log = log
         self.observer = None
 
-    def __call__(self, *args, capture=True, timeout=7200, input=None, sensitive=False, diagnostics=False):
+    def __call__(self, *args, capture=True, timeout=7200, input=None, sensitive=False, diagnostics=False, watch=None):
         """Run a command; return its stdout.
 
         `input` is written to the command's stdin from a thread, so a long
@@ -170,6 +180,9 @@ class Runner:
         deletes). `diagnostics=True` returns stdout and stderr in full, for
         the few answers written to stderr (`nix build --dry-run`); everything
         else keeps only the last TAIL bytes of the combined output.
+
+        `watch` is called with each piece of stdout as it arrives, for a
+        progress count; its errors never reach the command.
         """
         # A fixed system PATH is supplied by the package wrapper; callers never
         # pass shell text or include credentials in argv.
@@ -219,6 +232,9 @@ class Runner:
                             if key.data:
                                 if output is not None:
                                     output.extend(data)
+                                if watch:
+                                    with contextlib.suppress(Exception):
+                                        watch(data)
                             else:
                                 observe(data)
                             combined.extend(data)

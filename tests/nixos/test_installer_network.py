@@ -157,8 +157,10 @@ class DownloadRecoveryTests(unittest.TestCase):
         self.assertIn('Resuming installation', notify.call_args.args[0])
 
     def test_fast_reconnect_retries_transfer_error_but_never_a_build_error(self):
-        operation = Mock(side_effect=[self.failure(), 'installed'])
-        self.assertEqual(retry_download(operation, Mock(), Mock(), wait=Mock()), 'installed')
+        # pacman's words for a mirror that stalled, seen in a real installation.
+        for output in (self.failure().output, "error: failed retrieving file 'python-1-any.pkg.tar.zst' from mirror : Operation too slow."):
+            operation = Mock(side_effect=[self.failure(output), 'installed'])
+            self.assertEqual(retry_download(operation, Mock(), Mock(), wait=Mock()), 'installed')
         for output in ('error: undefined variable', 'SSL peer certificate cannot be authenticated', 'HTTP error 403'):
             operation = Mock(side_effect=self.failure(output))
             with self.subTest(output=output), self.assertRaises(CommandFailure):

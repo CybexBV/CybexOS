@@ -278,7 +278,15 @@ touches files Cybex OS does not manage.
 
 ## Installation
 
-The shared live ISO installs both bases. When the person picks Arch Linux:
+The shared live ISO installs both bases. Once it is online, the installer's
+service asks in the background whether Arch Linux can be installed today, from
+the same signed records the review uses (`cybexos-install --arch-availability`):
+at the start, every 30 minutes and when the person picks Arch. Its answer is
+`ok`, `hold` (a hold, or a canary record that is missing or expired) or
+`unreachable` (the records could not be fetched or checked). It informs the
+screen only; the review below decides.
+
+When the person picks Arch Linux:
 
 1. **Review.** The installer fetches and verifies the channel manifest and
    the canary's hold record, and refuses a held channel. The review binds the
@@ -316,12 +324,20 @@ The shared live ISO installs both bases. When the person picks Arch Linux:
    required permissions. Software offers the same native package because the
    Flatpak cannot connect to Chrome.
    Existing Flatpaks remain available to update or remove.
+   The screen counts pacman's packages as they arrive in the new root
+   ([the package count](installation.md#the-package-count)).
 6. **Settings.** The same steps as an update follow: `machine.json`, DKMS,
    `/etc`. The chosen locale is enabled in `/etc/locale.gen`, `locale.conf`
    names it, and `locale-gen` builds it in the new root; the installation
    stops if `locale -a` does not then list it. The Orca screen reader is
    installed and off by default. To turn it on at login and start it now,
    run `systemctl --user enable --now orca.service`.
+   `machine.json` holds the keyboard: the console keymap (`keyboard`), the XKB
+   layout (`desktopKeyboard`) and its variant (`desktopKeyboardVariant`, left out
+   without one). The login screen uses the XKB one through
+   `/etc/cybexos/weston.ini`, when this root's XKB data has it. The Wi-Fi network
+   of the installation is kept
+   ([network](installation.md#network)).
 7. **Boot.** The installer selects the Cybex OS Plymouth theme before building
    the initramfs, including the disk unlock screen on encrypted installations.
    It writes the standalone GRUB and the blob store to `/efi` and

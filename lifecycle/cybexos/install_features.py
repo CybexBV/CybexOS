@@ -51,21 +51,70 @@ SYSTEM_FEATURES = (
     ('connectedWidgets', 'Calendar and online accounts', 'GNOME Calendar, online accounts and events in the clock'),
     ('proprietary', 'Proprietary applications', 'Chrome, 1Password, Claude Code, Steam and vendor apps'),
 )
-# The keyboards both installers offer: the desktop (XKB) layout, its display
-# name, and the console keymap used for disk unlock. The names differ, so a
-# console keymap never doubles as a desktop layout (sv-latin1 is XKB's se).
+# The keyboards both installers offer: the desktop (XKB) layout, with its
+# variant after a colon, its display name, and the console keymap used for disk
+# unlock. The names differ, so a console keymap never doubles as a desktop
+# layout (sv-latin1 is XKB's se).
+#
+# The password is typed on the installer's screen with the XKB layout and at
+# disk unlock with the console keymap, so the keymap is the one that types the
+# same letters and digits on the same keys, whatever its name (checked by
+# tests/nixos/test_installer_keyboards.py). kbd's own Czech and Slovak maps
+# swap Y and Z or have no digits where the desktop has them; cz-us-qwertz has
+# both right. Lithuanian is the variant with digits on the number row, as kbd's
+# map has them.
 LAYOUTS = (
-    ('us', 'English (US)', 'us'), ('gb', 'English (UK)', 'uk'), ('nl', 'Dutch', 'nl'),
-    ('de', 'German', 'de-latin1'), ('fr', 'French', 'fr-latin9'), ('es', 'Spanish', 'es'),
-    ('it', 'Italian', 'it'), ('pt', 'Portuguese', 'pt-latin1'), ('se', 'Swedish', 'sv-latin1'),
-    ('no', 'Norwegian', 'no-latin1'), ('dk', 'Danish', 'dk-latin1'), ('fi', 'Finnish', 'fi'),
-    ('pl', 'Polish', 'pl'), ('cz', 'Czech', 'cz'),
+    ('us', 'English (US)', 'us'), ('us:intl', 'English (US International)', 'us-acentos'),
+    ('us:altgr-intl', 'English (US, AltGr accents)', 'us'), ('gb', 'English (UK)', 'uk'), ('ie', 'Irish', 'ie'),
+    ('nl', 'Dutch', 'nl'), ('be', 'Belgian', 'be-latin1'),
+    ('de', 'German', 'de-latin1'), ('at', 'Austrian', 'de-latin1'), ('ch', 'Swiss German', 'de_CH-latin1'),
+    ('ch:fr', 'Swiss French', 'fr_CH-latin1'), ('fr', 'French', 'fr-latin9'), ('ca', 'Canadian French', 'cf'),
+    ('es', 'Spanish', 'es'), ('it', 'Italian', 'it'), ('pt', 'Portuguese', 'pt-latin1'),
+    ('br', 'Portuguese (Brazil)', 'br-abnt2'), ('se', 'Swedish', 'sv-latin1'),
+    ('no', 'Norwegian', 'no-latin1'), ('dk', 'Danish', 'dk-latin1'), ('fi', 'Finnish', 'fi'), ('is', 'Icelandic', 'is-latin1'),
+    ('ee', 'Estonian', 'et'), ('lv', 'Latvian', 'lv-tilde'), ('lt:us', 'Lithuanian', 'lt'),
+    ('pl', 'Polish', 'pl'), ('cz', 'Czech', 'cz-us-qwertz'), ('sk', 'Slovak', 'cz-us-qwertz'), ('hu', 'Hungarian', 'hu'),
+    ('ro', 'Romanian', 'ro'), ('si', 'Slovenian', 'slovene'), ('hr', 'Croatian', 'croat'), ('tr', 'Turkish', 'trq'),
+    ('gr', 'Greek', 'us'), ('ua', 'Ukrainian', 'us'), ('jp', 'Japanese', 'jp106'),
+    ('us:dvorak', 'Dvorak', 'dvorak'), ('us:colemak', 'Colemak', 'colemak'),
 )
+# Layouts without Latin letters. Passwords and user names are typed with the
+# US layout, which the desktop gets first, beside the layout itself.
+NOT_LATIN = ('gr', 'ua')
+LAYOUT_SWITCH = 'grp:alt_shift_toggle'
 
 
 def desktop_layout(console):
     """The desktop layout for a console keymap; a keymap not listed keeps its own name."""
     return next((layout for layout, _, keymap in LAYOUTS if keymap == console), console)
+
+
+def split_layout(key):
+    """A keyboard's XKB layout and variant: us:intl is ('us', 'intl')."""
+    layout, _, variant = key.partition(':')
+    return layout, variant
+
+
+def desktop_layouts(layout, variant=''):
+    """The (layout, variant) pairs a desktop gets for one keyboard, the one it starts with first."""
+    return [('us', ''), (layout, variant)] if layout in NOT_LATIN else [(layout, variant)]
+
+
+def input_preferences(layout, variant=''):
+    """The new account's own input.json (desktop/hypr/input_preferences.lua)."""
+    layouts = desktop_layouts(layout, variant)
+    keyboard = {'layouts': [{'layout': name, **({'variant': kind} if kind else {})} for name, kind in layouts]}
+    if len(layouts) > 1:
+        keyboard['shortcut'] = LAYOUT_SWITCH
+    return {'v': 1, 'keyboard': keyboard}
+
+
+def xkb_settings(layout, variant=''):
+    """XKB's comma-separated names for the same keyboard, for the login screen; empty ones left out."""
+    layouts = desktop_layouts(layout, variant)
+    return {'layout': ','.join(name for name, _ in layouts),
+            **({'variant': ','.join(kind for _, kind in layouts)} if any(kind for _, kind in layouts) else {}),
+            **({'options': LAYOUT_SWITCH} if len(layouts) > 1 else {})}
 
 
 # Features whose software is itself unfree, off without proprietary applications.
