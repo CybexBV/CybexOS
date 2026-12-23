@@ -1111,7 +1111,7 @@ subprocess.run(prefix + ['systemd-run', '--user', '--quiet', '--collect', '--uni
             time.sleep(interval)
         raise RuntimeError(f'Timed out waiting for {what}; last phase {state.get("phase")}, error {state.get("error")!r}')
 
-    def graphical_install(self, encrypted, applications, screenshots=None):
+    def graphical_install(self, encrypted, applications, screenshots=None, base='nixos'):
         """Install through the real tty1 screen with real keyboard and pointer input.
 
         The screen (cybexos-installer) and its state service (cybexos-installerd)
@@ -1154,6 +1154,11 @@ subprocess.run(prefix + ['systemd-run', '--user', '--quiet', '--collect', '--uni
         if state['draft']['base'] != 'nixos':
             raise RuntimeError('The installer did not default to NixOS')
         shot('system.png')
+        if base == 'arch':
+            self.press('right')
+            self.wait_installer(lambda s: s['draft']['base'] == 'arch', 'Arch Linux as the base system')
+            time.sleep(1)
+            shot('system-arch.png')
         self.press('ret')
         state = self.wait_installer(lambda s: s['draft']['screen'] == 'disk', 'the disk step')
         if len([d for d in state['disks'] if d['available']]) == 1 and not state['draft']['disk']:
