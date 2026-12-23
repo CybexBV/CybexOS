@@ -22,9 +22,9 @@ something else meanwhile. `Super+Shift+I` (**Shell: Ask the assistant about
 the selection**) opens the panel with the selected text attached. See
 [Cybex OS Assistant](assistant.md).
 
-`F9` or `Super+Ctrl+X` (**Dictation: Start or stop dictation**) dictates into
-the focused window: your words appear while you speak and are typed when you
-press it again. See [Dictation](dictation.md).
+`Alt+Space`, `F9` or `Super+Ctrl+X` (**Dictation: Start or stop dictation**)
+dictates into the focused window: an orb listens, and your words are typed when
+you press it again. See [Dictation](dictation.md).
 
 `Super+Tab` (**Windows: Overview**) opens the window overview: every
 workspace's windows as live thumbnails, with arrow-key, filter and

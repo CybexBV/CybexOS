@@ -102,6 +102,8 @@ if features.developer_tools then
     { description = "Dictation: Start or stop dictation" }, "dictation.toggle")
   bind(mainMod .. " + CTRL + SHIFT + X", hl.dsp.global("quickshell:dictationHistory"),
     { description = "Dictation: Show dictation history" }, "dictation.history")
+  bind("ALT + SPACE", hl.dsp.global("quickshell:dictationToggle"),
+    { description = "Dictation: Start or stop dictation" }, "dictation.toggle")
   bind("F9", hl.dsp.global("quickshell:dictationToggle"),
     { description = "Dictation: Start or stop dictation" }, "dictation.toggle")
 end
