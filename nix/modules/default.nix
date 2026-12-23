@@ -112,6 +112,7 @@ in {
         ../patches/voxtype/02-parakeet-sliding-window.patch
         ../patches/voxtype/03-sliding-window-backlog-and-whole-transcript.patch
         ../patches/voxtype/04-daemon-live-preview-and-recordings.patch
+        ../patches/voxtype/05-long-dictations-without-seams.patch
       ];
       # Nixpkgs' Rust builds link native crates to system libraries instead of
       # bundled copies: this build's onig_sys (RUSTONIG_SYSTEM_LIBONIG) and
