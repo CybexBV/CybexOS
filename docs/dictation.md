@@ -1,11 +1,12 @@
 # Dictation
 
 Press **Alt+Space** (or **F9**, **Super+Ctrl+X**, or the microphone mute key)
-and speak. A small glass [orb](#the-orb) near the top of the screen listens and shows
-your voice. Press the key again to stop: the finished words are tidied up
-and typed into the window you were using, which keeps its focus the whole time.
-A click on the orb also stops it. The menubar's microphone action does the same; a middle
-click on it, or **Super+Ctrl+Shift+X**, opens the [history](#history).
+and speak. A small glass [orb](#the-orb) near the top of the screen listens and
+shows your voice. Stop speaking and it stops after two seconds of silence, or
+press the key again: the finished words are tidied up and typed into the window
+you were using, which keeps its focus the whole time. A click on the orb also
+stops it. The menubar's microphone action does the same; a middle click on it,
+or **Super+Ctrl+Shift+X**, opens the [history](#history).
 
 Dictation comes with the developer tooling feature
 (`cybexos.features.developer`, default on). When it was left out at
@@ -80,6 +81,11 @@ indicator's module options (`modOpts.indicators.dictation*` in `shell.json`).
     which the shell does not offer). It tells them apart by itself; a later
     change to a language it does not know falls back to Accurate, or
     Standard. It cannot take the names and terms below.
+  - **Stop when you stop speaking**: **After 2 seconds** of silence (default),
+    3 or 5, or **Off**. It waits for your first words as long as you need, and
+    a sound in the room must last a moment to count as speech
+    (`Common/VoiceLevel.js`). Steady music or talk around you can keep it
+    listening; the shortcut always stops it.
   - **Orb position**: **Top** (default), **Center** or **Bottom** of the
     screen you are on, or where you dragged it.
   - **Live text** (default off): your words while you speak, beside the orb and

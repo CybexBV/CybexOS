@@ -182,7 +182,7 @@ test("indicator settings cover ordering, display, actions, and feature defaults"
     const dictationPage = read("Settings/DictationPage.qml");
     for (const key of [
         "dictationPrimaryLanguage", "dictationSecondaryLanguage", "dictationModel",
-        "dictationLiveText", "dictationOrb", "dictationVocabulary", "dictationCorrections", "dictationTidy",
+        "dictationLiveText", "dictationAutoStop", "dictationOrb", "dictationVocabulary", "dictationCorrections", "dictationTidy",
         "dictationPolishAgent", "dictationTidyCode", "dictationHistory", "dictationKeepAudio"
     ])
         assert.match(dictationPage, new RegExp(`(?:page\\.opts\\.|page\\.(?:set|reset|dirty)(?:Opt)?\\(\")${key}`),

@@ -173,6 +173,10 @@ ShellRoot {
         function liveText(enabled: bool): void {
             Settings.setModuleOption("indicators", "dictationLiveText", enabled);
         }
+        // Seconds of silence that end a dictation: 2, 3 or 5, or 0 for never.
+        function autoStop(seconds: int): void {
+            Settings.setModuleOption("indicators", "dictationAutoStop", seconds);
+        }
         function refreshModel(): void { Dictation.refreshStatus(); }
         // Settings → Assistant → Dictation, where dictation's choices are.
         function settings(): void { Dictation.openSettings(); }

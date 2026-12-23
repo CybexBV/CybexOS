@@ -1,6 +1,7 @@
 # Dictation end to end on a booted Cybex OS desktop (docs/dictation.md): F9
 # through Hyprland's binding and the shell's global shortcut, the real Voxtype
-# daemon recording PipeWire's default source, the orb while speech plays, and
+# daemon recording PipeWire's default source, the orb while speech plays, a
+# dictation that ends by itself in the silence after it, and
 # the finished words typed into the focused
 # window with wtype, which keeps its focus throughout.
 #
@@ -130,7 +131,7 @@ in pkgs.testers.runNixOSTest {
             wait(lambda: voxtype_pid() not in ("0", previous_pid), 60, "a restarted daemon")
         machine.wait_until_succeeds(f"grep -qx idle /run/user/{uid}/voxtype/state", timeout=240)
 
-    def dictate(wav, label, expect_live=True, key="f9"):
+    def dictate(wav, label, expect_live=True, key="f9", stop=True):
         before = typed()
         machine.send_key(key)
         wait(lambda: dictation()["phase"] == "listening", 30, f"{label}: listening")
@@ -142,8 +143,11 @@ in pkgs.testers.runNixOSTest {
             machine.screenshot(f"{label}-live")
         else:
             assert not dictation()["liveText"], f"{label}: {dictation()}"
-        time.sleep(1)
-        machine.send_key(key)
+        if stop:
+            time.sleep(1)
+            machine.send_key(key)
+        else:
+            wait(lambda: dictation()["phase"] != "listening", 15, f"{label}: stopping by itself")
         wait(lambda: dictation()["phase"] not in ("finishing", "tidying", "typing"), 180, f"{label}: finished")
         status = dictation()
         assert status["phase"] in ("", "done") and status["failure"] == "", f"{label}: {status}"
@@ -178,7 +182,9 @@ in pkgs.testers.runNixOSTest {
     machine.wait_until_succeeds(f"runuser -u tester -- env {session} hyprctl -i 0 -j activewindow | grep -q cxo-typed", timeout=30)
 
     # ---- dictation with the built-in model --------------------------------------------
-    english = dictate("${speech}/english.wav", "base-english", expect_live=False, key="alt-spc")
+    # The silence after the words ends it; the rest of the test stops by key.
+    english = dictate("${speech}/english.wav", "base-english", expect_live=False, key="alt-spc", stop=False)
+    ipc("autoStop 0")
     assert "morning" in english and "test" in english, english
 
     # It is in the history, as typed, with the app it went to.
@@ -193,7 +199,8 @@ in pkgs.testers.runNixOSTest {
     wait(lambda: dictation()["offerShown"], 15, "the offer")
     assert dictation()["recommendedModel"] == "parakeet", dictation()
     machine.screenshot("offer")
-    machine.succeed("grep -q '\"dictationPrompted\": *true' /home/tester/.config/cybexos/shell.json")
+    # The shell saves its settings a moment after a change.
+    machine.wait_until_succeeds("grep -q '\"dictationPrompted\": *true' /home/tester/.config/cybexos/shell.json", timeout=15)
     layers = json.loads(user("hyprctl -i 0 -j layers"))
     names = {layer.get("namespace") for monitor in layers.values()
              for level in monitor.get("levels", {}).values() for layer in level}

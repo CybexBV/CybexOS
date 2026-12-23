@@ -50,6 +50,7 @@ var ROWS = [
     { page: "assistant", tab: "dictation", pageLabel: "Assistant", group: "Speech", label: "Dictation language", key: "", terms: "dictate dictation speech voice second language dutch whisper parakeet" },
     { page: "assistant", tab: "dictation", pageLabel: "Assistant", group: "Speech", label: "Speech model", key: "", terms: "dictate dictation model whisper parakeet accurate fast download offline local" },
     { page: "assistant", tab: "dictation", pageLabel: "Assistant", group: "Speech", label: "Live text", key: "", terms: "dictate dictation live words streaming" },
+    { page: "assistant", tab: "dictation", pageLabel: "Assistant", group: "Speech", label: "Stop when you stop speaking", key: "", terms: "dictate dictation automatic auto stop silence pause finish end" },
     { page: "assistant", tab: "dictation", pageLabel: "Assistant", group: "Speech", label: "Orb position", key: "", terms: "dictate dictation orb place top center bottom listening pill" },
     { page: "assistant", tab: "dictation", pageLabel: "Assistant", group: "Words", label: "Names and corrections", key: "", terms: "dictate dictation vocabulary names terms corrections replace misheard words spelling" },
     { page: "assistant", tab: "dictation", pageLabel: "Assistant", group: "Tidy up", label: "Tidy up dictation", key: "", terms: "dictate dictation filler um uh repeat stutter punctuation capitals polish rewrite clean claude codex ai" },
