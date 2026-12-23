@@ -6,13 +6,14 @@ import Quickshell.Services.Pipewire
 import Quickshell.Wayland
 import "Common"
 
-// A dictation on screen (docs/dictation.md): a glass orb that listens. It
-// moves with the voice, winds up while the words are understood, turns gold
-// while they are polished and settles in green once they are typed. The words
-// themselves stay off the screen unless Live text is on. It is on the overlay
-// layer and never takes the keyboard, so the window you are dictating into
-// keeps its focus. A line under it appears only when there is something to
-// say: polishing, what went wrong, or the original words a click away.
+// A dictation on screen (docs/dictation.md): a small glass orb that listens.
+// A waveform inside it follows the voice; it winds up while the words are
+// understood, turns gold while they are polished and settles in green once
+// they are typed. The words themselves stay off the screen unless Live text is
+// on. It is on the overlay layer and never takes the keyboard, so the window
+// you are dictating into keeps its focus. A line beside it appears only when
+// there is something to say: polishing, what went wrong, or the original words
+// a click away. Drag the orb to keep it somewhere else.
 PanelWindow {
     id: root
 
@@ -42,8 +43,6 @@ PanelWindow {
             settle.stop();
         if (phase === "starting")
             orb.begin();
-        else if (phase === "done")
-            orb.sendRing();
     }
 
     Timer {
@@ -52,33 +51,76 @@ PanelWindow {
         onTriggered: root.settled = true
     }
 
-    visible: phase !== "" || orb.appear > 0.004 || orb.opacity > 0.001 || caption.opacity > 0.001
+    visible: phase !== "" || dragging || orb.appear > 0.004 || orb.opacity > 0.001 || caption.opacity > 0.001
     screen: Screens.focused
 
     // ---- place ------------------------------------------------------------------------
-    // Not anchored to an edge, a layer surface sits in the middle.
-    readonly property string place: Settings.modOpts.indicators.dictationOrb
-    readonly property int barClearance: Theme.barTopMargin + Theme.barHeight + 12
+    // The middle of the sphere on this screen: where Settings puts it, or
+    // where it was dragged, kept as a part of the room there is.
+    readonly property var options: Settings.modOpts.indicators
+    readonly property int screenWidth: screen ? screen.width : 1280
+    readonly property int screenHeight: screen ? screen.height : 800
+    readonly property int sphereSize: Theme.scaled(68)
+    readonly property int edgeRoom: Math.round(sphereSize / 2) + 8
     readonly property bool sharesBarScreen: Screens.hasBar(root.screen)
+    readonly property int barClearance: sharesBarScreen ? Theme.barTopMargin + Theme.barHeight : 0
     // Clear of the welcome guide's resume pill, which sits at the bottom
     // while the guide is set aside (WelcomeWindow.qml).
     readonly property int welcomeClearance: Welcome.open && Welcome.aside ? Theme.scaled(56) : 0
-    anchors {
-        top: root.place === "top"
-        bottom: root.place === "bottom"
+    readonly property point home: {
+        const across = screenWidth - 2 * edgeRoom;
+        const down = screenHeight - 2 * edgeRoom;
+        switch (options.dictationOrb) {
+        case "custom":
+            return Qt.point(Math.round(edgeRoom + across * options.dictationOrbX),
+                Math.round(edgeRoom + down * options.dictationOrbY));
+        case "center":
+            return Qt.point(Math.round(screenWidth / 2), Math.round(screenHeight / 2));
+        case "bottom":
+            return Qt.point(Math.round(screenWidth / 2), screenHeight - edgeRoom - Theme.scaled(16)
+                - (Settings.position === "bottom" ? barClearance : 0) - welcomeClearance);
+        default:
+            return Qt.point(Math.round(screenWidth / 2), edgeRoom + Theme.scaled(16)
+                + (Settings.position === "top" ? barClearance : 0));
+        }
     }
-    // The room for the glow is empty at rest: it may reach under the bar.
+    property bool dragging: false
+    property point dragged: Qt.point(0, 0)
+    readonly property point center: dragging ? dragged : home
+
+    function dragTo(x, y) {
+        dragged = Qt.point(
+            Math.round(Math.max(edgeRoom, Math.min(screenWidth - edgeRoom, x))),
+            Math.round(Math.max(edgeRoom, Math.min(screenHeight - edgeRoom, y))));
+        dragging = true;
+    }
+
+    function drop() {
+        if (!dragging)
+            return;
+        Settings.setModuleOptions("indicators", {
+            dictationOrb: "custom",
+            dictationOrbX: (dragged.x - edgeRoom) / Math.max(1, screenWidth - 2 * edgeRoom),
+            dictationOrbY: (dragged.y - edgeRoom) / Math.max(1, screenHeight - 2 * edgeRoom)
+        });
+        dragging = false;
+    }
+
+    // The window is centred on the sphere, with room for its glow and its line;
+    // near an edge a part of it hangs off the screen.
+    anchors {
+        top: true
+        left: true
+    }
     // PanelWindow.margins is a Quickshell group qmllint cannot resolve.
     // qmllint disable unqualified
     margins {
-        top: root.place === "top" && Settings.position === "top" && sharesBarScreen
-            ? Math.max(0, barClearance - Theme.scaled(34)) : 0
-        bottom: root.place !== "bottom" ? 0
-            : (Settings.position === "bottom" && sharesBarScreen ? barClearance : 12) + welcomeClearance
+        left: root.center.x - Math.round(root.implicitWidth / 2)
+        top: root.center.y - Math.round(root.implicitHeight / 2)
     }
     // qmllint enable unqualified
-    implicitWidth: Math.max(orb.width, maxCaptionWidth + captionPad * 2)
-    implicitHeight: orb.height + Theme.scaled(64)
+    implicitWidth: 2 * Math.round(Math.max(orb.width, maxCaptionWidth + captionPad * 2) / 2)
+    implicitHeight: 2 * Math.round(orb.height / 2 + Theme.scaled(48))
     exclusionMode: ExclusionMode.Ignore
     color: "transparent"
 
@@ -86,19 +128,88 @@ PanelWindow {
     WlrLayershell.namespace: "qs-dictation"
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
 
-    // Only the sphere and its line take clicks, not the glow.
+    // Only its line takes clicks here; the sphere's are the handle's.
     mask: Region {
-        item: sphere
-        shape: RegionShape.Ellipse
+        item: caption
+    }
 
-        Region {
-            item: caption
+    // What the pointer holds. It stays put during a drag, while the orb's own
+    // window follows the pointer: positions measured from a window that moves
+    // along would swing back and forth.
+    PanelWindow {
+        id: handle
+
+        visible: root.visible && (root.orbShown || root.dragging)
+        screen: root.screen
+        anchors {
+            top: true
+            left: true
+        }
+        // qmllint disable unqualified
+        margins {
+            left: root.home.x - Math.round(root.sphereSize / 2)
+            top: root.home.y - Math.round(root.sphereSize / 2)
+        }
+        // qmllint enable unqualified
+        implicitWidth: root.sphereSize
+        implicitHeight: root.sphereSize
+        exclusionMode: ExclusionMode.Ignore
+        color: "transparent"
+
+        WlrLayershell.layer: WlrLayer.Overlay
+        WlrLayershell.namespace: "qs-dictation"
+        WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
+
+        mask: Region {
+            item: sphere
+            shape: RegionShape.Ellipse
+        }
+
+        // A click stops a dictation that is listening; while tidy-up runs it
+        // types the words as they were said instead. A drag moves the orb.
+        MouseArea {
+            id: sphere
+
+            readonly property bool clickable: root.listening || (root.tidying && !Dictation.originalRequested)
+            property point grabbed: Qt.point(0, 0)
+            property bool moved: false
+
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: root.dragging ? Qt.ClosedHandCursor : clickable ? Qt.PointingHandCursor : Qt.OpenHandCursor
+            Accessible.role: Accessible.StatusBar
+            Accessible.name: root.words !== "" ? root.words + ". " + root.statusText : root.statusText
+
+            onPressed: event => {
+                grabbed = Qt.point(event.x, event.y);
+                moved = false;
+            }
+            onPositionChanged: event => {
+                if (!pressed)
+                    return;
+                const x = event.x - grabbed.x;
+                const y = event.y - grabbed.y;
+                if (!moved && Math.hypot(x, y) < Application.styleHints.startDragDistance)
+                    return;
+                moved = true;
+                root.dragTo(root.home.x + x, root.home.y + y);
+            }
+            onReleased: root.drop()
+            onCanceled: root.drop()
+            onClicked: {
+                if (moved || !clickable)
+                    return;
+                if (root.listening)
+                    Dictation.stop();
+                else
+                    Dictation.typeOriginal();
+            }
         }
     }
 
     // ---- words ------------------------------------------------------------------------
     readonly property int captionPad: Theme.scaled(20)
-    readonly property real maxCaptionWidth: Math.min(Theme.scaled(460), (screen ? screen.width : 1280) - 64)
+    readonly property real maxCaptionWidth: Math.min(Theme.scaled(460), screenWidth - 64)
 
     // The end of what was said, cut at a word.
     function tail(text) {
@@ -112,7 +223,7 @@ PanelWindow {
 
     readonly property string words: Settings.modOpts.indicators.dictationLiveText && (listening || phase === "finishing")
         ? tail(Dictation.shownText) : ""
-    // What is happening, for a screen reader and, when it needs saying, below the orb.
+    // What is happening, for a screen reader and, when it needs saying, beside the orb.
     readonly property string statusText: {
         switch (phase) {
         case "starting": return I18n.tr("Starting…");
@@ -120,7 +231,7 @@ PanelWindow {
         case "finishing": return I18n.tr("Finishing…");
         case "tidying":
             return Dictation.tidyMode !== "polish" ? I18n.tr("Tidying…")
-                : sphereMouse.containsMouse ? I18n.tr("Click to type it as said")
+                : sphere.containsMouse ? I18n.tr("Click to type it as said")
                 : I18n.format("Polishing with %1…", [agentName]);
         case "typing": return I18n.tr("Typing…");
         case "done":
@@ -148,7 +259,7 @@ PanelWindow {
         id: microphone
         node: Audio.source
         // It holds a capture stream open while enabled: only while the orb listens.
-        enabled: root.listening && orb.animate && !!Audio.source && !Audio.sourceMuted
+        enabled: root.listening && !!Audio.source && !Audio.sourceMuted
     }
 
     Item {
@@ -167,8 +278,6 @@ PanelWindow {
         property real level: 0
         property real swell: 0
         property real loudest: -26
-        property real sinceRing: 1
-        property vector4d rings: Qt.vector4d(1, 1, 1, 1)
 
         property real appear: root.orbShown ? 1 : 0
         property real think: root.working ? 1 : 0
@@ -176,10 +285,9 @@ PanelWindow {
         property real done: root.phase === "done" || root.phase === "copied" ? 1 : 0
         property real fail: root.problem ? 1 : 0
 
-        width: Theme.scaled(236)
+        width: Math.round(root.sphereSize / sphereRatio)
         height: width
-        anchors.horizontalCenter: parent.horizontalCenter
-        y: 0
+        anchors.centerIn: parent
         // Without motion it fades instead of growing.
         opacity: animate ? 1 : appear
 
@@ -187,20 +295,10 @@ PanelWindow {
             level = 0;
             swell = 0;
             loudest = -26;
-            rings = Qt.vector4d(1, 1, 1, 1);
-            sendRing();
-        }
-
-        // The oldest ring starts again from the sphere.
-        function sendRing() {
-            if (!animate)
-                return;
-            sinceRing = 0;
-            rings = Qt.vector4d(0, rings.x, rings.y, rings.z);
         }
 
         // 0..1 from the microphone's peak. The scale follows the loudest
-        // recent speech, so a quiet microphone moves the orb as well.
+        // recent speech, so a quiet microphone shows as well.
         function heard(seconds) {
             const peak = microphone.enabled ? microphone.peak : 0;
             const db = peak > 0.00001 ? 20 * Math.log(peak) / Math.LN10 : -100;
@@ -213,27 +311,23 @@ PanelWindow {
             // Quick to rise, slower to fall: speech reads as movement, not flicker.
             level += (voice - level) * (1 - Math.exp(-seconds * (voice > level ? 26 : 7)));
             swell += (level - swell) * (1 - Math.exp(-seconds * 4));
+            if (!animate)
+                return;
             time += seconds;
-            flow += seconds * (0.5 + 2.4 * level + 1.1 * think);
-            const aged = seconds / 1.5;
-            rings = Qt.vector4d(Math.min(1, rings.x + aged), Math.min(1, rings.y + aged),
-                Math.min(1, rings.z + aged), Math.min(1, rings.w + aged));
-            sinceRing += seconds;
-            if (root.listening && sinceRing > 0.34 && voice > 0.5 && voice - swell > 0.24)
-                sendRing();
+            flow += seconds * (0.5 + 2.0 * level + 1.1 * think);
         }
 
         FrameAnimation {
             id: clock
-            running: root.visible && orb.animate
+            // Without motion only the light follows the voice.
+            running: root.visible && (orb.animate || root.listening)
             onTriggered: orb.advance(Math.min(frameTime, 0.05))
         }
 
         Behavior on appear {
             NumberAnimation {
-                duration: !orb.animate ? Theme.panelFadeDuration : root.orbShown ? Theme.seconds(0.52) : Theme.seconds(0.26)
-                easing.type: !orb.animate ? Easing.OutCubic : root.orbShown ? Easing.OutBack : Easing.InCubic
-                easing.overshoot: 1.5
+                duration: !orb.animate ? Theme.panelFadeDuration : root.orbShown ? Theme.seconds(0.36) : Theme.seconds(0.24)
+                easing.type: root.orbShown || !orb.animate ? Easing.OutCubic : Easing.InCubic
             }
         }
         Behavior on think { NumberAnimation { duration: Theme.seconds(0.45); easing.type: Easing.InOutCubic } }
@@ -247,8 +341,9 @@ PanelWindow {
             sourceComponent: ShaderEffect {
                 readonly property real u_time: orb.time
                 readonly property real u_flow: orb.flow
-                readonly property real u_level: orb.animate ? orb.level : 0.25
-                readonly property real u_swell: orb.animate ? orb.swell : 0.2
+                readonly property real u_level: orb.level
+                readonly property real u_swell: orb.swell
+                readonly property real u_wave: orb.animate ? orb.level : 0.35
                 readonly property real u_appear: orb.animate ? orb.appear : 1
                 readonly property real u_think: orb.think
                 readonly property real u_warm: orb.warm
@@ -256,7 +351,6 @@ PanelWindow {
                 readonly property real u_fail: orb.fail
                 readonly property real u_radius: orb.sphereRatio
                 readonly property real u_pixel: 2 / Math.max(1, width * Screen.devicePixelRatio)
-                readonly property vector4d u_rings: orb.rings
                 // A colourful accent tints the light; a grey one would drain it.
                 readonly property vector4d u_accent: Qt.vector4d(Theme.accent.r, Theme.accent.g, Theme.accent.b,
                     Theme.accent.hslSaturation > 0.3 ? 0.28 : 0)
@@ -269,14 +363,22 @@ PanelWindow {
             anchors.centerIn: parent
             active: !orb.glassActive && root.visible
             sourceComponent: Rectangle {
-                width: orb.width * orb.sphereRatio * 0.8
-                    * (orb.animate ? Math.min(1, orb.appear) * (1 + 0.16 * orb.swell) : 1)
+                width: root.sphereSize * (orb.animate ? orb.appear : 1)
                 height: width
                 radius: width / 2
                 color: Theme.background
                 border.width: Theme.scaled(3)
                 border.color: root.problem ? Theme.redText : root.phase === "done" ? Theme.ok
                     : orb.warm > 0.5 ? Theme.amber : Theme.accentText
+
+                // It fills with light while it hears a voice.
+                Rectangle {
+                    anchors.fill: parent
+                    anchors.margins: Theme.scaled(7)
+                    radius: width / 2
+                    color: Theme.accentText
+                    opacity: root.listening ? 0.55 * orb.level : 0
+                }
 
                 Sym {
                     anchors.centerIn: parent
@@ -289,30 +391,6 @@ PanelWindow {
             }
         }
 
-        // A click stops a dictation that is listening; while tidy-up runs it
-        // types the words as they were said instead.
-        Item {
-            id: sphere
-            anchors.centerIn: parent
-            width: root.orbShown ? orb.width * orb.sphereRatio : 0
-            height: width
-            Accessible.role: Accessible.StatusBar
-            Accessible.name: root.words !== "" ? root.words + ". " + root.statusText : root.statusText
-
-            MouseArea {
-                id: sphereMouse
-                anchors.fill: parent
-                hoverEnabled: true
-                enabled: root.listening || (root.tidying && !Dictation.originalRequested)
-                cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-                onClicked: {
-                    if (root.listening)
-                        Dictation.stop();
-                    else
-                        Dictation.typeOriginal();
-                }
-            }
-        }
     }
 
     // ---- its line -------------------------------------------------------------------------
@@ -350,9 +428,13 @@ PanelWindow {
             function onActionChanged() { caption.take(); }
         }
 
-        anchors.horizontalCenter: parent.horizontalCenter
-        // Close under the sphere, over the faint end of its glow.
-        y: orb.height * (0.5 + orb.sphereRatio / 2) + Theme.scaled(20)
+        // On the side of the sphere with the most room, over the faint end of
+        // its glow, and never off the screen.
+        readonly property bool above: root.center.y > root.screenHeight * 0.6
+        readonly property real windowLeft: root.center.x - root.width / 2
+        x: Math.max(8 - windowLeft, Math.min(root.screenWidth - 8 - width - windowLeft, (root.width - width) / 2))
+        y: above ? (root.height - root.sphereSize) / 2 - Theme.scaled(14) - height
+            : (root.height + root.sphereSize) / 2 + Theme.scaled(14)
         width: shown || opacity > 0.001 ? captionRow.implicitWidth + Theme.scaled(28) : 0
         height: captionRow.implicitHeight + Theme.scaled(14)
         radius: Math.min(height / 2, Theme.popRadius * 2)

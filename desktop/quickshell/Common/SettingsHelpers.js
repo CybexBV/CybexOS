@@ -301,6 +301,8 @@ function defaultModOpts() {
             dictationModel: "base",
             dictationLiveText: false,
             dictationOrb: "top",
+            dictationOrbX: 0.5,
+            dictationOrbY: 0.5,
             dictationVocabulary: "",
             dictationPrompted: false,
             dictationCorrections: [],
@@ -727,6 +729,11 @@ function normalizeMods(raw) {
     return next;
 }
 
+// A part of a whole, 0 to 1.
+function partIn(v, d) {
+    return typeof v === "number" && isFinite(v) ? Math.round(Math.max(0, Math.min(1, v)) * 10000) / 10000 : d;
+}
+
 // Per-key validators for module options. Shared by normalizeModOpts and any
 // UI that needs a key's bounds; fallback comes from defaultModOpts.
 var MOD_OPT_CHECKS = {
@@ -759,8 +766,11 @@ var MOD_OPT_CHECKS = {
         },
         dictationModel: function(v, d) { return enumIn(v, DICTATION_MODELS, d); },
         dictationLiveText: boolIn,
-        // Where the orb floats while you dictate.
-        dictationOrb: function(v, d) { return enumIn(v, ["top", "center", "bottom"], d); },
+        // Where the orb floats while you dictate; "custom" is where it was
+        // dragged, as parts of the screen's width and height.
+        dictationOrb: function(v, d) { return enumIn(v, ["top", "center", "bottom", "custom"], d); },
+        dictationOrbX: partIn,
+        dictationOrbY: partIn,
         dictationVocabulary: dictationVocabularyIn,
         dictationPrompted: boolIn,
         dictationCorrections: dictationCorrectionsIn,

@@ -1,8 +1,8 @@
 # Dictation
 
 Press **Alt+Space** (or **F9**, **Super+Ctrl+X**, or the microphone mute key)
-and speak. A glass [orb](#the-orb) near the top of the screen listens and moves
-with your voice. Press the key again to stop: the finished words are tidied up
+and speak. A small glass [orb](#the-orb) near the top of the screen listens and shows
+your voice. Press the key again to stop: the finished words are tidied up
 and typed into the window you were using, which keeps its focus the whole time.
 A click on the orb also stops it. The menubar's microphone action does the same; a middle
 click on it, or **Super+Ctrl+Shift+X**, opens the [history](#history).
@@ -22,13 +22,18 @@ push-to-talk (Super+I) uses the same daemon and settings
 ### The orb
 
 The orb (`DictationOrb.qml`, `Shaders/voice_orb.frag`) shows each step without
-words. While it listens it swells, stirs and sends out rings with your voice
-(the default microphone's peak, scaled to your loudest recent speech). It winds
-up while the words are understood, turns gold while they are polished, settles
-in green once they are typed and turns red when something went wrong. A line
-below it appears only for polishing, a problem or **Copy original**. Only the
-sphere and that line take clicks. With reduced motion it does not move; with
-optical effects off or no GPU, a plain disc with an icon shows the same steps.
+words. It is small, always round and keeps its size. In silence it is calm; when
+it hears you, a waveform inside it follows your voice and it lights up (the
+default microphone's peak, scaled to your loudest recent speech). It winds up
+while the words are understood, turns gold while they are polished, settles in
+green once they are typed and turns red when something went wrong. A line beside
+it appears only for polishing, a problem or **Copy original**.
+
+Drag it to keep it anywhere on the screen; the place is kept as a part of the
+screen's size, so it fits another screen too. **Orb position** in Settings puts
+it back. Only the sphere and its line take the pointer. With reduced motion only
+its light changes; with optical effects off or no GPU, a plain disc with an icon
+shows the same steps and fills with light while it hears you.
 
 ## First use
 
@@ -76,8 +81,8 @@ indicator's module options (`modOpts.indicators.dictation*` in `shell.json`).
     change to a language it does not know falls back to Accurate, or
     Standard. It cannot take the names and terms below.
   - **Orb position**: **Top** (default), **Center** or **Bottom** of the
-    screen you are on.
-  - **Live text** (default off): your words while you speak, below the orb and
+    screen you are on, or where you dragged it.
+  - **Live text** (default off): your words while you speak, beside the orb and
     in the assistant's field. It keeps
     the speech model loaded so the words can follow you; off, the model
     loads when a dictation starts and is released afterwards, and the words

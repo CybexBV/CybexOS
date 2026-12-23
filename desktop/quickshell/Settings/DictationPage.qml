@@ -622,10 +622,10 @@ SettingsPage {
                     {value: "top", label: I18n.tr("Top")},
                     {value: "center", label: I18n.tr("Center")},
                     {value: "bottom", label: I18n.tr("Bottom")}
-                ]
+                ].concat(page.opts.dictationOrb === "custom" ? [{value: "custom", label: I18n.tr("Where you dragged it")}] : [])
                 current: page.opts.dictationOrb
                 dirty: page.dirty("dictationOrb")
-                hint: I18n.tr("Where the orb floats while you dictate.")
+                hint: I18n.tr("Where the orb floats while you dictate. You can also drag it.")
                 onPicked: value => page.setOpt("dictationOrb", value)
                 onResetRequested: page.resetOpt("dictationOrb")
             }
@@ -633,7 +633,7 @@ SettingsPage {
             SwitchRow {
                 width: parent.width
                 label: I18n.tr("Live text")
-                description: I18n.tr("Show your words while you speak, below the orb and in Ask Cybex. Keeps the speech model loaded, which uses more memory.")
+                description: I18n.tr("Show your words while you speak, beside the orb and in Ask Cybex. Keeps the speech model loaded, which uses more memory.")
                 checked: page.opts.dictationLiveText
                 dirty: page.dirty("dictationLiveText")
                 onToggled: value => page.setOpt("dictationLiveText", value)

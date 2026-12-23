@@ -70,7 +70,7 @@ test("the offer comes once, after typed words, and only while it can help", () =
 test("tidy-up can be skipped for the words as said, and the original is a click away", () => {
     assert.match(dictation, /function typeOriginal\(\) \{[\s\S]*?Quickshell\.execDetached\(\["touch", transcriptPath \+ "\.original"\]\);/);
     assert.match(dictation, /function copyOriginal\(\) \{[\s\S]*?Quickshell\.execDetached\(\["wl-copy", "--", text\]\);/);
-    assert.match(orb, /enabled: root\.listening \|\| \(root\.tidying && !Dictation\.originalRequested\)/);
+    assert.match(orb, /readonly property bool clickable: root\.listening \|\| \(root\.tidying && !Dictation\.originalRequested\)/);
     assert.match(orb, /if \(root\.phase === "done"\)\s*Dictation\.copyOriginal\(\);\s*else\s*Dictation\.openHistory\(\);/);
     // The orb says something of a finished dictation only when there is something to say.
     assert.match(orb, /readonly property bool doneNote: phase === "done" && \(result\.tidied === true \|\| result\.polishFailed === true\)/);
@@ -95,10 +95,12 @@ test("the history opens from the menubar, a shortcut and Settings, and gives the
 });
 
 test("neither surface takes the keyboard from the window being dictated into", () => {
-    assert.match(orb, /WlrLayershell\.keyboardFocus: WlrKeyboardFocus\.None/);
-    assert.match(orb, /WlrLayershell\.layer: WlrLayer\.Overlay/);
+    // Two windows: the orb, and what the pointer holds to click or drag it.
+    assert.equal(orb.match(/WlrLayershell\.keyboardFocus: WlrKeyboardFocus\.None/g).length, 2);
+    assert.equal(orb.match(/WlrLayershell\.layer: WlrLayer\.Overlay/g).length, 2);
     // The glow around the sphere lets clicks through.
-    assert.match(orb, /mask: Region \{\s*item: sphere\s*shape: RegionShape\.Ellipse\s*Region \{\s*item: caption\s*\}\s*\}/);
+    assert.match(orb, /mask: Region \{\s*item: caption\s*\}/);
+    assert.match(orb, /mask: Region \{\s*item: sphere\s*shape: RegionShape\.Ellipse\s*\}/);
     assert.match(offer, /WlrLayershell\.keyboardFocus: shown \? WlrKeyboardFocus\.OnDemand : WlrKeyboardFocus\.None/);
     assert.doesNotMatch(offer, /WlrKeyboardFocus\.Exclusive/);
 });
@@ -165,9 +167,9 @@ test("the seeded Voxtype configuration reads the finished recording, detects sil
 
 test("the orb listens only while it is asked to, and rests under reduced motion", () => {
     // The peak monitor holds the microphone open: only while recording.
-    assert.match(orb, /enabled: root\.listening && orb\.animate && !!Audio\.source && !Audio\.sourceMuted/);
+    assert.match(orb, /enabled: root\.listening && !!Audio\.source && !Audio\.sourceMuted/);
     assert.match(orb, /readonly property bool animate: !Theme\.reducedMotion/);
-    assert.match(orb, /running: root\.visible && orb\.animate/);
+    assert.match(orb, /running: root\.visible && \(orb\.animate \|\| root\.listening\)/);
     // Without a GPU or optical effects a plain disc says the same.
     assert.match(orb, /active: !orb\.glassActive && root\.visible/);
 });
@@ -177,8 +179,26 @@ test("the orb floats where Settings puts it, and listens without showing words",
     const defaults = helpers.normalizeModOpts({}).indicators;
     assert.equal(defaults.dictationOrb, "top");
     assert.equal(defaults.dictationLiveText, false);
-    for (const [value, kept] of [["center", "center"], ["bottom", "bottom"], ["left", "top"]])
+    for (const [value, kept] of [["center", "center"], ["bottom", "bottom"], ["custom", "custom"], ["left", "top"]])
         assert.equal(helpers.normalizeModOpts({ indicators: { dictationOrb: value } }).indicators.dictationOrb, kept);
-    assert.match(orb, /Settings\.modOpts\.indicators\.dictationOrb/);
+    for (const [value, kept] of [[0.25, 0.25], [-1, 0], [7, 1], ["0.2", 0.5], [NaN, 0.5]])
+        assert.equal(helpers.normalizeModOpts({ indicators: { dictationOrbX: value } }).indicators.dictationOrbX, kept);
+    assert.match(orb, /switch \(options\.dictationOrb\) \{\s*case "custom":/);
     assert.match(page, /page\.setOpt\("dictationOrb", value\)/);
+});
+
+test("a drag moves the orb and keeps it there, and is not a click", () => {
+    // The window under the pointer stays put: only the orb's own follows.
+    assert.match(orb, /left: root\.home\.x - Math\.round\(root\.sphereSize \/ 2\)/);
+    assert.match(orb, /left: root\.center\.x - Math\.round\(root\.implicitWidth \/ 2\)/);
+    assert.match(orb, /Settings\.setModuleOptions\("indicators", \{\s*dictationOrb: "custom",/);
+    assert.match(orb, /onClicked: \{\s*if \(moved \|\| !clickable\)\s*return;/);
+    // It never leaves the screen, nor hides under a drag that ends the dictation.
+    assert.match(orb, /visible: phase !== "" \|\| dragging \|\|/);
+});
+
+test("the orb keeps its shape and size whatever it hears", () => {
+    const shader = fs.readFileSync(path.join(shellDir, "Shaders/voice_orb.frag"), "utf8");
+    assert.match(shader, /float radius = ubuf\.u_radius \* clamp\(ubuf\.u_appear, 0\.0, 1\.0\);/);
+    assert.match(shader, /vec3 voice = waveform\(q\);/);
 });

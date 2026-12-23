@@ -1,8 +1,9 @@
 #version 440
 
-// The dictation orb: a glass sphere with light folding inside it. The voice
-// swells the sphere, stirs the light and sends rings outward; thinking winds
-// it up, polishing turns it gold, and done lets it settle in green.
+// The dictation orb: a glass sphere with light folding inside it, always round
+// and the same size. The voice draws a waveform inside the glass and lights it
+// up; thinking winds the light up, polishing turns it gold, and done lets it
+// settle in green.
 layout(location = 0) in vec2 qt_TexCoord0;
 layout(location = 0) out vec4 fragColor;
 
@@ -13,14 +14,14 @@ layout(std140, binding = 0) uniform buf {
     float u_flow;     // the light's own clock: runs faster while there is voice
     float u_level;    // 0..1, the voice now
     float u_swell;    // 0..1, the voice over the last half second
-    float u_appear;   // 0 gone, 1 here; may overshoot a little
+    float u_wave;     // 0..1, how far the waveform swings
+    float u_appear;   // 0 gone, 1 here
     float u_think;    // 0..1, understanding or polishing
     float u_warm;     // 0..1, polishing
     float u_done;     // 0..1
     float u_fail;     // 0..1
     float u_radius;   // sphere radius, as a part of half the item
     float u_pixel;    // one pixel, in the same unit
-    vec4 u_rings;     // ages of the last four rings, 0..1; 1 is gone
     vec4 u_accent;    // the theme's accent; alpha is how much it tints
 } ubuf;
 
@@ -75,21 +76,41 @@ vec3 spectrum(float x) {
     return ink[0] * w.x + ink[1] * w.y + ink[2] * w.z + ink[3] * w.w;
 }
 
+// The voice, as three strands of light across the glass. They lie still and
+// dark until there is one.
+vec3 waveform(vec2 q) {
+    float heard = smoothstep(0.03, 0.30, ubuf.u_level);
+    if (heard <= 0.0)
+        return vec3(0.0);
+    // Tied down where the glass ends.
+    float room = max(1.0 - q.x * q.x * 1.12, 0.0);
+    float swing = ubuf.u_wave * room * room;
+    float t = ubuf.u_flow * 2.6;
+    vec3 sum = vec3(0.0);
+    for (int i = 0; i < 3; ++i) {
+        float k = float(i);
+        float a = q.x * (5.2 + 1.5 * k) + t * (1.0 + 0.23 * k) + k * 2.1;
+        float b = q.x * (9.4 - 1.7 * k) - t * 1.37 + k * 1.3;
+        float y = swing * (0.60 - 0.12 * k) * (sin(a) * 0.72 + sin(b) * 0.36);
+        // Distance to the strand itself, not straight up to it.
+        float slope = swing * (0.60 - 0.12 * k) * (cos(a) * 0.72 * (5.2 + 1.5 * k) + cos(b) * 0.36 * (9.4 - 1.7 * k));
+        float d = abs(q.y - y) / sqrt(1.0 + slope * slope);
+        float strand = exp(-pow(d / (0.044 - 0.008 * k), 2.0));
+        float haze = exp(-d * 8.5) * 0.34;
+        vec3 tint = spectrum(0.06 + 0.27 * k + 0.10 * q.x);
+        sum += (mix(tint, vec3(1.0), 0.62 - 0.24 * k) * strand * (1.0 - 0.22 * k) + tint * haze) * smoothstep(0.0, 0.42, room);
+    }
+    return sum * heard;
+}
+
 void main() {
     mixInks();
     vec2 p = (qt_TexCoord0 - 0.5) * 2.0;
     p.y = -p.y;
     float dist = length(p);
     float angle = atan(p.y, p.x);
-    vec2 dir = p / max(dist, 1e-4);
 
-    // The surface breathes at rest and gives way to the voice.
-    float ripple = gyroid(vec3(dir * 1.9, ubuf.u_flow * 0.9)) * 0.55
-                 + gyroid(vec3(dir * 4.1, -ubuf.u_flow * 1.3)) * 0.25;
-    float radius = ubuf.u_radius * max(ubuf.u_appear, 0.0)
-                 * (0.965 + 0.015 * sin(ubuf.u_time * 1.7) + 0.13 * ubuf.u_swell
-                    + ripple * (0.010 + 0.075 * ubuf.u_level)
-                    - 0.09 * ubuf.u_think + 0.02 * ubuf.u_think * sin(ubuf.u_time * 5.0));
+    float radius = ubuf.u_radius * clamp(ubuf.u_appear, 0.0, 1.0);
     if (radius < 0.004) {
         fragColor = vec4(0.0);
         return;
@@ -127,12 +148,13 @@ void main() {
             float hue = 0.30 * d + 0.42 * r + 0.26 * s.y + 0.14 * s.x + 0.05 * ubuf.u_time;
             glow += spectrum(hue) * sheet * body;
         }
-        glow *= stepLen * (1.75 + 1.15 * ubuf.u_level + 0.10 * ubuf.u_think);
+        // Calm while it waits, brighter once it hears something.
+        glow *= stepLen * (1.05 + 0.75 * ubuf.u_swell + 0.80 * ubuf.u_think + 0.70 * ubuf.u_done + 0.70 * ubuf.u_fail);
 
         // A core that lights up with the voice.
         float core = exp(-rr * 5.5);
         glow += mix(spectrum(0.02 + 0.05 * ubuf.u_time), vec3(1.0), 0.40) * core
-              * (0.08 + 0.55 * ubuf.u_level + 0.16 * ubuf.u_think + 0.40 * ubuf.u_done);
+              * (0.06 + 0.22 * ubuf.u_swell + 0.16 * ubuf.u_think + 0.40 * ubuf.u_done);
 
         vec3 deep = mix(vec3(0.016, 0.018, 0.060), spectrum(0.35) * 0.10, 0.5);
         vec3 c = deep + glow;
@@ -152,6 +174,11 @@ void main() {
         float grey = dot(c, vec3(0.30, 0.55, 0.15));
         c = clamp(mix(vec3(grey), c, 1.38), 0.0, 1.0);
 
+        // The waveform, over the silk, which makes way for it.
+        vec3 voice = waveform(q);
+        c = c * (1.0 - 0.42 * smoothstep(0.03, 0.30, ubuf.u_level)) + voice;
+        c = min(c, vec3(1.0));
+
         // Reflections: a soft window above, a small spark, light pooled below.
         float window = smoothstep(0.60, 0.0, length((q - vec2(-0.26, 0.56)) * vec2(0.85, 1.75)));
         c += vec3(0.92, 0.96, 1.0) * window * 0.24;
@@ -163,28 +190,17 @@ void main() {
         cover = 0.965 * inside;
     }
 
-    // Around it: a halo that swells with the voice, and rings that leave it.
+    // Around it: an even halo that brightens with the voice.
     float outside = 1.0 - inside;
     if (outside > 0.0) {
         float away = max(edge, 0.0);
         float room = 1.0 - smoothstep(0.72, 0.99, dist);
         vec3 hue = spectrum(angle / TAU + 0.06 * ubuf.u_time);
-        float rays = 0.72 + 0.28 * gyroid(vec3(dir * 2.6, ubuf.u_flow * 0.8 + away * 3.0));
-        float strength = 0.26 + 0.62 * ubuf.u_swell + 0.30 * ubuf.u_level + 0.16 * ubuf.u_think + 0.35 * ubuf.u_done;
-        float halo = (exp(-away * 17.0) * 0.62 + exp(-away * 5.6) * 0.34) * strength * rays;
+        float strength = 0.24 + 0.70 * ubuf.u_swell + 0.16 * ubuf.u_think + 0.35 * ubuf.u_done;
+        float halo = (exp(-away * 17.0) * 0.62 + exp(-away * 5.6) * 0.34) * strength;
         halo *= smoothstep(0.0, 0.6, ubuf.u_appear);
-
-        float ring = 0.0;
-        for (int i = 0; i < 4; ++i) {
-            float age = ubuf.u_rings[i];
-            if (age >= 1.0)
-                continue;
-            float reach = (0.96 - radius) * (1.0 - pow(1.0 - age, 2.2));
-            float width = 0.007 + 0.022 * age;
-            ring += exp(-pow((away - reach) / width, 2.0)) * pow(1.0 - age, 1.8) * smoothstep(0.0, 0.06, age);
-        }
-        float a = clamp((halo + ring * 0.52) * room, 0.0, 0.85) * outside;
-        light += mix(hue, vec3(1.0), 0.18 * ring + 0.12 * exp(-away * 30.0)) * a;
+        float a = clamp(halo * room, 0.0, 0.85) * outside;
+        light += mix(hue, vec3(1.0), 0.12 * exp(-away * 30.0)) * a;
         cover += a * 0.82;
     }
 
