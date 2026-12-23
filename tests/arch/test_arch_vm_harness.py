@@ -4,7 +4,7 @@ No KVM, QEMU, or network access required.
 """
 from __future__ import annotations
 
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 import io
 import json
 import os
@@ -374,6 +374,66 @@ class LocalRepoServerTests(unittest.TestCase):
             self.assertEqual(tvm.configure_guest_staging_sources(vm, srv)['mirrorUrl'],
                              srv.guest_mirror_url)
             self.assertEqual(srv.mirror_url, mirror)
+
+    def test_the_relay_reconnects_when_the_archive_stalls(self):
+        """The archive can go silent for longer than pacman waits (ten seconds)."""
+        package = bytes(range(256)) * 1024
+        seen = []
+
+        class Upstream(BaseHTTPRequestHandler):
+            def log_message(self, *_args):
+                pass
+
+            def do_GET(self):
+                seen.append((self.path, self.headers.get('Range')))
+                if self.path.startswith('/fast/') and 'old-' in self.path:
+                    self.send_response(404)
+                    self.send_header('Content-Length', '0')
+                    self.end_headers()
+                    return
+                start = int((self.headers.get('Range') or 'bytes=0-').removeprefix('bytes=').rstrip('-'))
+                self.send_response(206 if start else 200)
+                self.send_header('Content-Length', str(len(package) - start))
+                self.end_headers()
+                if self.path.startswith('/slow/') and not start:
+                    self.wfile.write(package[:100_000])
+                    self.wfile.flush()
+                    done.wait(20)
+                    return
+                self.wfile.write(package[start:])
+
+        done = threading.Event()
+        upstream = ThreadingHTTPServer(('127.0.0.1', 0), Upstream)
+        upstream.daemon_threads = True
+        threading.Thread(target=upstream.serve_forever, daemon=True).start()
+        base = f'http://127.0.0.1:{upstream.server_address[1]}'
+        self.addCleanup(upstream.server_close)
+        self.addCleanup(upstream.shutdown)
+        self.addCleanup(done.set)
+        with tempfile.TemporaryDirectory() as tmp, \
+                patch.object(vm_harness, 'ARCHIVE', base + '/slow/'), \
+                patch.object(vm_harness, 'FAST_MIRROR', base + '/fast'), \
+                patch.object(vm_harness, 'STALL_SECONDS', 0.5), \
+                vm_harness.LocalArchRepoServer(mirror_url=base + '/slow/2026/01/03', work_dir=tmp, tls=False) as srv:
+            def fetch(name):
+                with urllib.request.urlopen(f'{srv.host_url}/mirror/core/os/x86_64/{name}', timeout=15) as response:
+                    self.assertEqual(int(response.headers['Content-Length']), len(package))
+                    return response.read()
+
+            # A package comes from the fast mirror: pacman checks its signature.
+            self.assertEqual(fetch('new-1-1-x86_64.pkg.tar.zst'), package)
+            self.assertEqual(seen, [('/fast/core/os/x86_64/new-1-1-x86_64.pkg.tar.zst', None)])
+            # One that mirror dropped comes from the archive, resumed after a stall.
+            seen.clear()
+            self.assertEqual(fetch('old-1-1-x86_64.pkg.tar.zst'), package)
+            archive = '/slow/2026/01/03/core/os/x86_64/old-1-1-x86_64.pkg.tar.zst'
+            self.assertEqual(seen, [('/fast/core/os/x86_64/old-1-1-x86_64.pkg.tar.zst', None),
+                                    (archive, None), (archive, 'bytes=100000-')])
+            # The whole file is kept; the day's database only ever comes from the archive.
+            self.assertEqual(fetch('old-1-1-x86_64.pkg.tar.zst'), package)
+            self.assertEqual(len(seen), 3)
+            self.assertEqual(fetch('core.db'), package)
+            self.assertTrue(all(path.startswith('/slow/2026/01/03/') for path, _range in seen[3:]))
 
     def test_explicit_pair_serves_baseline_channels_only_during_installation(self):
         baseline = vm_harness.ARCHIVE + '2026/01/01'
