@@ -57,7 +57,7 @@ class PlanTests(unittest.TestCase):
         invalid = [('autoLogin', 'true'), ('encrypted', False), ('hostname', '../etc'),
                    ('username', 'root'), ('disk', '/dev/vda1'), ('timezone', '../../etc'), ('timezone', '/etc/passwd'), ('locale', 'en/US'),
                    ('features', {'unknown': True}), ('features', {'steam': 1}),
-                   ('desktopKeyboard', 'us;echo unsafe'), ('serial', 'a\nb'), ('locale', None)]
+                   ('desktopKeyboard', 'us;echo unsafe'), ('keepNetwork', 'yes'), ('serial', 'a\nb'), ('locale', None)]
         for key, value in invalid:
             choice = plan(); choice[key] = value
             with self.subTest(key=key, value=value), self.assertRaises(installer.Failure):

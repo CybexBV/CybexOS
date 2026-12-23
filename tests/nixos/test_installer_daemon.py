@@ -631,6 +631,7 @@ class DaemonTests(unittest.IsolatedAsyncioTestCase):
         # Unlocking an encrypted disk signs the owner in.
         self.assertTrue(plan['autoLogin'])
         self.assertTrue(plan['encrypted'])
+        self.assertIs(plan['keepNetwork'], True)
         self.assertEqual(set(plan['features']), set(daemon.FEATURES))
         # The recommended profile: Development's tools, containers and apps.
         self.assertEqual(plan['software'], {'packages': ['bruno', 'dbeaver-bin', 'meld', 'zed-editor']})

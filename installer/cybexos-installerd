@@ -719,7 +719,7 @@ class Daemon:
                 'username': draft['username'],
                 'timezone': zone, 'locale': draft['locale'], 'keyboard': console, 'desktopKeyboard': draft['layout'],
                 'encrypted': bool(draft['encrypted']), 'autoLogin': bool(draft['encrypted']),
-                'nvidiaOpen': bool(draft['nvidiaOpen'])}
+                'nvidiaOpen': bool(draft['nvidiaOpen']), 'keepNetwork': bool(draft['keepNetwork'])}
         software = self.software()
         plan['features'] = software['features']
         # Arch Linux plans name the catalogue's stable app ids (cybexos-install).

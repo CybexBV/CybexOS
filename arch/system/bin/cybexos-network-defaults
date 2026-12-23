@@ -2,13 +2,14 @@
 # Install the editable wired default once, on a fresh system
 # (cybexos-network-defaults.service, as nix/modules/networking.nix).
 # Personal, packaged and initrd-made profiles always win: when any profile
-# exists, this never edits or replaces it.
+# exists, this never edits or replaces it. Wi-Fi profiles say nothing about
+# wired connections: the installer keeps the network it was used with.
 set -eu
 profile=${CYBEXOS_WIRED_PROFILE:-/usr/share/cybexos/network/cybexos-wired.nmconnection}
 marker=/var/lib/cybexos-network/defaults-initialized
 for directory in /etc/NetworkManager/system-connections /run/NetworkManager/system-connections /usr/lib/NetworkManager/system-connections; do
   for existing in "$directory"/*; do
-    if [ -f "$existing" ]; then
+    if [ -f "$existing" ] && ! grep -Eq '^type=(wifi|802-11-wireless)$' "$existing"; then
       touch "$marker"
       exit 0
     fi

@@ -23,7 +23,7 @@ from urllib.parse import urlencode
 
 from cybexos.common import CommandFailure, Failure, Runner, atomic, coded, parse, read
 from cybexos.engine import Engine, copy_config
-from cybexos import install_features
+from cybexos import install_features, installer_wifi
 from cybexos.install_features import BASE_KEYS, FEATURES, UNFREE_FEATURES
 from cybexos.install_progress import PacmanCount, StoreCount, Watch
 from cybexos.inputs import supported_branch
@@ -82,16 +82,18 @@ def event(kind, /, **values):
                     sys.stdout = open(os.devnull, 'w')
 
 
+def note(message):
+    """A line of the installer's own in the private log."""
+    if os.geteuid() == 0 and (ETC / 'installer').is_file():
+        with contextlib.suppress(OSError), INSTALL_LOG.open('a') as log:
+            log.write(time.strftime('%Y-%m-%d %H:%M:%S UTC', time.gmtime()) + ' · ' + message + '\n')
+
+
 def ensure_network(run, *, disk_touched=False, base='nixos', mirror=ARCH_MIRROR, channel='stable'):
     def notify(message):
         event('network', message=message)
         if not JSON_UI:
             print(message, flush=True)
-
-    def note(message):
-        if os.geteuid() == 0 and (ETC / 'installer').is_file():
-            with INSTALL_LOG.open('a') as log:
-                log.write(time.strftime('%Y-%m-%d %H:%M:%S UTC', time.gmtime()) + ' · ' + message + '\n')
 
     try:
         servers = [line.split()[1] for line in Path('/etc/resolv.conf').read_text().splitlines()
@@ -247,9 +249,22 @@ def build_progress(count):
     finally:
         finished.set()
         reporter.join()
-        if JSON_UI or os.geteuid() == 0:
-            with contextlib.suppress(OSError), INSTALL_LOG.open('a') as log:
-                log.write('Counted {} of {} package steps.\n'.format(*counted))
+        note('Counted {} of {} package steps.'.format(*counted))
+
+
+def keep_network(plan, target, run):
+    """The installed system joins the Wi-Fi network of the installation, unless the person turned that off.
+
+    A network that cannot be kept is joined again on the installed desktop, so
+    nothing here stops the installation.
+    """
+    if not plan.get('keepNetwork'):
+        return
+    try:
+        kept = installer_wifi.keep(run, target)
+        note('The Wi-Fi network was kept for the installed system.' if kept else 'There was no Wi-Fi network to keep.')
+    except (Failure, OSError, ValueError) as error:
+        note(f'The Wi-Fi network could not be kept ({type(error).__name__}).')
 
 
 def vendor_nixpkgs(source):
@@ -406,7 +421,8 @@ def validate_full_name(value):
 
 def validate(plan):
     required = {'disk', 'serial', 'hostname', 'username', 'timezone', 'locale', 'keyboard', 'encrypted', 'autoLogin', 'nvidiaOpen'}
-    optional = {'features', 'software', 'serialConsole', 'desktopKeyboard', 'fullName', 'base', 'arch', 'extraKernelParams'}
+    optional = {'features', 'software', 'serialConsole', 'desktopKeyboard', 'fullName', 'base', 'arch', 'extraKernelParams',
+                'keepNetwork'}
     if not isinstance(plan, dict) or not required.issubset(plan) or set(plan) - required - optional:
         raise Failure('Installation plan has missing or unknown fields')
     # A plan without a base installs NixOS, exactly as before Arch Linux.
@@ -447,6 +463,8 @@ def validate(plan):
         software_packages(software['packages'])
     if type(plan.get('serialConsole', False)) is not bool:
         raise Failure('Invalid serial console choice')
+    if type(plan.get('keepNetwork', False)) is not bool:
+        raise Failure('Invalid Wi-Fi choice')
     if plan['autoLogin'] and not plan['encrypted']:
         raise Failure('Automatic login requires encryption')
     validate_field('desktopKeyboard', plan.get('desktopKeyboard', plan['keyboard']))
@@ -911,6 +929,7 @@ def install(plan, secrets, source, revision, nar_hash, run=None, *, channel):
             # activation. No credential belongs in the flake or Nix store.
             run('nixos-enter', '--root', target, '--command', '/run/current-system/sw/bin/chpasswd -e',
                 input=(plan['username'] + ':' + password_hash + '\n').encode(), sensitive=True)
+            keep_network(plan, target, run)
             # Seed the initial desktop layout as personal runtime data. Later
             # preferences do not require an OS rebuild or edits to vendor Lua.
             passwd = next(line.split(':') for line in (target / 'etc/passwd').read_text().splitlines()
@@ -2093,6 +2112,7 @@ def install_arch(plan, secrets, run=None, *, channel, workspace=ARCH_WORKSPACE):
                             *(['-c', plan['fullName']] if plan.get('fullName') else []), plan['username'])
                 arch_target(run, bootstrap, target, 'chpasswd', '-e',
                             input=(plan['username'] + ':' + password_hash + '\n').encode(), sensitive=True)
+                keep_network(plan, target, run)
                 passwd = next(line.split(':') for line in (target / 'etc/passwd').read_text().splitlines()
                               if line.split(':', 1)[0] == plan['username'])
                 user_config = target / passwd[5].lstrip('/') / '.config/cybexos'
