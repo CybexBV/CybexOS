@@ -1,9 +1,9 @@
 #version 440
 
 // The dictation orb: a glass sphere with light folding inside it, always round
-// and the same size. The voice draws a waveform inside the glass and lights it
-// up; thinking winds the light up, polishing turns it gold, and done lets it
-// settle in green.
+// and the same size. The voice stirs that light: it surges, runs faster and glows
+// from the middle; thinking winds it up, polishing turns it gold, and done lets
+// it settle in green.
 layout(location = 0) in vec2 qt_TexCoord0;
 layout(location = 0) out vec4 fragColor;
 
@@ -14,7 +14,7 @@ layout(std140, binding = 0) uniform buf {
     float u_flow;     // the light's own clock: runs faster while there is voice
     float u_level;    // 0..1, the voice now
     float u_swell;    // 0..1, the voice over the last half second
-    float u_wave;     // 0..1, how far the waveform swings
+    float u_surge;    // 0..1, how far the voice pushes the light outward
     float u_appear;   // 0 gone, 1 here
     float u_think;    // 0..1, understanding or polishing
     float u_warm;     // 0..1, polishing
@@ -76,33 +76,6 @@ vec3 spectrum(float x) {
     return ink[0] * w.x + ink[1] * w.y + ink[2] * w.z + ink[3] * w.w;
 }
 
-// The voice, as three strands of light across the glass. They lie still and
-// dark until there is one.
-vec3 waveform(vec2 q) {
-    float heard = smoothstep(0.03, 0.30, ubuf.u_level);
-    if (heard <= 0.0)
-        return vec3(0.0);
-    // Tied down where the glass ends.
-    float room = max(1.0 - q.x * q.x * 1.12, 0.0);
-    float swing = ubuf.u_wave * room * room;
-    float t = ubuf.u_flow * 2.6;
-    vec3 sum = vec3(0.0);
-    for (int i = 0; i < 3; ++i) {
-        float k = float(i);
-        float a = q.x * (5.2 + 1.5 * k) + t * (1.0 + 0.23 * k) + k * 2.1;
-        float b = q.x * (9.4 - 1.7 * k) - t * 1.37 + k * 1.3;
-        float y = swing * (0.60 - 0.12 * k) * (sin(a) * 0.72 + sin(b) * 0.36);
-        // Distance to the strand itself, not straight up to it.
-        float slope = swing * (0.60 - 0.12 * k) * (cos(a) * 0.72 * (5.2 + 1.5 * k) + cos(b) * 0.36 * (9.4 - 1.7 * k));
-        float d = abs(q.y - y) / sqrt(1.0 + slope * slope);
-        float strand = exp(-pow(d / (0.044 - 0.008 * k), 2.0));
-        float haze = exp(-d * 8.5) * 0.34;
-        vec3 tint = spectrum(0.06 + 0.27 * k + 0.10 * q.x);
-        sum += (mix(tint, vec3(1.0), 0.62 - 0.24 * k) * strand * (1.0 - 0.22 * k) + tint * haze) * smoothstep(0.0, 0.42, room);
-    }
-    return sum * heard;
-}
-
 void main() {
     mixInks();
     vec2 p = (qt_TexCoord0 - 0.5) * 2.0;
@@ -142,19 +115,19 @@ void main() {
             float r = length(s);
             s.xz = spin * s.xz;
             s.xy = rot(wind * (1.0 - r) + ubuf.u_think * ubuf.u_time * 1.9) * s.xy;
-            float d = silk(s * 1.55, ubuf.u_flow);
+            float d = silk(s * (1.55 - 0.50 * ubuf.u_surge), ubuf.u_flow);
             float sheet = 0.0165 / (0.0150 + d * d * (1.55 - 0.5 * ubuf.u_level));
             float body = smoothstep(1.02, 0.55, r);
             float hue = 0.30 * d + 0.42 * r + 0.26 * s.y + 0.14 * s.x + 0.05 * ubuf.u_time;
             glow += spectrum(hue) * sheet * body;
         }
         // Calm while it waits, brighter once it hears something.
-        glow *= stepLen * (1.05 + 0.75 * ubuf.u_swell + 0.80 * ubuf.u_think + 0.70 * ubuf.u_done + 0.70 * ubuf.u_fail);
+        glow *= stepLen * (1.30 + 1.70 * ubuf.u_level + 0.55 * ubuf.u_think + 0.45 * ubuf.u_done + 0.45 * ubuf.u_fail);
 
         // A core that lights up with the voice.
         float core = exp(-rr * 5.5);
         glow += mix(spectrum(0.02 + 0.05 * ubuf.u_time), vec3(1.0), 0.40) * core
-              * (0.06 + 0.22 * ubuf.u_swell + 0.16 * ubuf.u_think + 0.40 * ubuf.u_done);
+              * (0.05 + 0.85 * ubuf.u_level + 0.16 * ubuf.u_think + 0.40 * ubuf.u_done);
 
         vec3 deep = mix(vec3(0.016, 0.018, 0.060), spectrum(0.35) * 0.10, 0.5);
         vec3 c = deep + glow;
@@ -173,11 +146,6 @@ void main() {
         c = 1.0 - exp(-c * 1.35);
         float grey = dot(c, vec3(0.30, 0.55, 0.15));
         c = clamp(mix(vec3(grey), c, 1.38), 0.0, 1.0);
-
-        // The waveform, over the silk, which makes way for it.
-        vec3 voice = waveform(q);
-        c = c * (1.0 - 0.42 * smoothstep(0.03, 0.30, ubuf.u_level)) + voice;
-        c = min(c, vec3(1.0));
 
         // Reflections: a soft window above, a small spark, light pooled below.
         float window = smoothstep(0.60, 0.0, length((q - vec2(-0.26, 0.56)) * vec2(0.85, 1.75)));

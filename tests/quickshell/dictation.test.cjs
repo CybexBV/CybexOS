@@ -200,5 +200,6 @@ test("a drag moves the orb and keeps it there, and is not a click", () => {
 test("the orb keeps its shape and size whatever it hears", () => {
     const shader = fs.readFileSync(path.join(shellDir, "Shaders/voice_orb.frag"), "utf8");
     assert.match(shader, /float radius = ubuf\.u_radius \* clamp\(ubuf\.u_appear, 0\.0, 1\.0\);/);
-    assert.match(shader, /vec3 voice = waveform\(q\);/);
+    // The voice shows in the light inside.
+    assert.match(shader, /glow \*= stepLen \* \([^;]*ubuf\.u_level/);
 });

@@ -7,7 +7,7 @@ import Quickshell.Wayland
 import "Common"
 
 // A dictation on screen (docs/dictation.md): a small glass orb that listens.
-// A waveform inside it follows the voice; it winds up while the words are
+// The light inside it follows the voice; it winds up while the words are
 // understood, turns gold while they are polished and settles in green once
 // they are typed. The words themselves stay off the screen unless Live text is
 // on. It is on the overlay layer and never takes the keyboard, so the window
@@ -314,7 +314,7 @@ PanelWindow {
             if (!animate)
                 return;
             time += seconds;
-            flow += seconds * (0.5 + 2.0 * level + 1.1 * think);
+            flow += seconds * (0.5 + 2.4 * level + 1.1 * think);
         }
 
         FrameAnimation {
@@ -343,7 +343,7 @@ PanelWindow {
                 readonly property real u_flow: orb.flow
                 readonly property real u_level: orb.level
                 readonly property real u_swell: orb.swell
-                readonly property real u_wave: orb.animate ? orb.level : 0.35
+                readonly property real u_surge: orb.animate ? orb.swell : 0
                 readonly property real u_appear: orb.animate ? orb.appear : 1
                 readonly property real u_think: orb.think
                 readonly property real u_warm: orb.warm
