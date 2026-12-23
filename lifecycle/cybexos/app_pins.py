@@ -1,7 +1,8 @@
 """Machine-managed upstream release pins for Cybex OS vendor applications.
 
-Cybex OS bundles six vendor applications whose upstream releases live outside
-Nixpkgs (Folio, Omasnap, Omawrite, Codex, Claude Code and Brave Origin). Each
+Cybex OS bundles vendor applications whose upstream releases live outside
+Nixpkgs (Folio, Omasnap, Omawrite, Codex, Claude Code, Brave Origin and
+Ardia, Stable or Nightly). Each
 machine discovers, verifies and pins newer releases locally in
 /etc/nixos/app-pins.json without waiting for a Cybex OS release.
 
@@ -10,7 +11,7 @@ and direct release checksum files rather than api.github.com so they consume
 zero anonymous GitHub API quota (preserving the shared 60 req/hr IP budget for
 Cybex OS releases) and avoid multi-megabyte release-list JSON responses.
 
-- Codex and Brave Origin verify their release archive against the vendor's
+- Codex, Brave Origin and Ardia verify their release archive against the vendor's
   published SHA-256 checksum file over HTTPS; Nix checks the downloaded bytes.
 - Claude Code is accepted only when Anthropic's pinned OpenPGP release key has
   signed both release manifests (packed download and unpacked executable).
@@ -41,6 +42,7 @@ SRI = re.compile(r'^sha256-[A-Za-z0-9+/]{43}=$')
 HEX64 = re.compile(r'^[0-9a-f]{64}$')
 HEX40 = re.compile(r'^[0-9a-f]{40}$')
 SEMVER = re.compile(r'^\d+\.\d+\.\d+$')
+NIGHTLY = re.compile(r'^\d+\.\d+\.\d+(-nightly\.\d+)?$')
 # A pin whose build failed on this machine is skipped by automatic discovery
 # for a week unless upstream ships a newer version or Cybex OS itself updates.
 FAILED_PINS_TTL = 7 * 24 * 3600
@@ -82,7 +84,9 @@ def sri(hex_digest):
 def version_key(value):
     if not isinstance(value, str) or not value:
         return ()
-    return tuple(int(part) for part in re.findall(r'\d+', value))
+    # A nightly comes before the release it leads to: 0.2.53-nightly.9 < 0.2.53.
+    base, _, nightly = value.partition('-nightly.')
+    return (*(int(part) for part in re.findall(r'\d+', base)), *((-1, int(nightly)) if nightly.isdigit() else (0,)))
 
 
 def newer(candidate, current):
@@ -353,6 +357,56 @@ class BraveOrigin:
         return {'version': ver, 'url': url, 'hash': sri(digest)}
 
 
+class Ardia:
+    """Ardia's releases, checksum verified, on the channel that is installed.
+
+    Nightly users get stable releases too (ardia.dev/docs, "Stable or
+    Nightly"). Ardia's own Linux updater finds nightlies in the feed attached
+    to its latest stable release, which names every version, without GitHub's
+    API; a version can be there before, or without, its Linux download.
+    """
+    repository = 'ardia-browser/ardia'
+    feed = 'https://github.com/ardia-browser/ardia/releases/latest/download/appcast.xml'
+    listed = re.compile(r'<sparkle:shortVersionString>([^<]{1,40})</sparkle:shortVersionString>')
+
+    def __init__(self, name, title, nightly):
+        self.name, self.title, self.nightly = name, title, nightly
+
+    def asset(self, ver):
+        return f'Ardia-{ver}-linux-x64.tar.xz'
+
+    def download(self, ver):
+        return f'https://github.com/{self.repository}/releases/download/v{ver}/{self.asset(ver)}'
+
+    def latest(self, fetcher):
+        if not self.nightly:
+            tag = fetcher.latest_tag(self.repository)
+            ver = tag.removeprefix('v')
+            if not SEMVER.fullmatch(ver):
+                raise Failure(f'Unexpected {self.title} release tag {tag!r}')
+            return {'version': ver, 'tag': tag}
+        feed = fetcher.get(self.feed, limit=8 * 1024 * 1024).decode(errors='replace')
+        versions = sorted({ver for ver in self.listed.findall(feed) if NIGHTLY.fullmatch(ver)}, key=version_key, reverse=True)
+        error = Failure(f'{self.title} release feed lists no versions')
+        for ver in versions[:5]:
+            try:
+                fetcher.text(self.download(ver) + '.sha256')
+            except Failure as missing:
+                error = missing
+                continue
+            return {'version': ver, 'tag': 'v' + ver}
+        raise error
+
+    def resolve(self, info, fetcher, run):
+        del run
+        ver = info['version']
+        fields = fetcher.text(self.download(ver) + '.sha256', max_age=0).split()
+        digest = fields[0].lower() if fields else ''
+        if not HEX64.fullmatch(digest) or (len(fields) > 1 and fields[1].lstrip('*') != self.asset(ver)):
+            raise Failure(f'{self.title} {ver} checksum file is invalid')
+        return {'version': ver, 'url': self.download(ver), 'hash': sri(digest)}
+
+
 APPS = {
     app.name: app
     for app in (
@@ -362,6 +416,8 @@ APPS = {
         Codex(),
         ClaudeCode(),
         BraveOrigin(),
+        Ardia('ardia', 'Ardia', nightly=False),
+        Ardia('ardia-nightly', 'Ardia Nightly', nightly=True),
     )
 }
 
@@ -488,7 +544,7 @@ def validate_pin(name, record):
     if not isinstance(record, dict):
         raise Failure(f'Invalid pin record for {name}')
     ver, url, digest = record.get('version'), record.get('url'), record.get('hash')
-    if not isinstance(ver, str) or not SEMVER.fullmatch(ver):
+    if not isinstance(ver, str) or not (NIGHTLY if name == 'ardia-nightly' else SEMVER).fullmatch(ver):
         raise Failure(f'Invalid version for {name}: {ver!r}')
     if not isinstance(url, str):
         raise Failure(f'Missing URL for {name}')

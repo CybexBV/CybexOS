@@ -56,7 +56,8 @@ class VendorPinTests(unittest.TestCase):
             (self.root / 'nix/packages' / name).mkdir(parents=True)
             (self.root / 'nix/packages' / name / 'release.json').write_text(json.dumps(record) + '\n')
         (self.root / 'arch/vendor').mkdir(parents=True)
-        shutil.copy2(ROOT / 'arch/vendor/ardia.json', self.root / 'arch/vendor/ardia.json')
+        for name in ('ardia.json', 'ardia-nightly.json'):
+            shutil.copy2(ROOT / 'arch/vendor' / name, self.root / 'arch/vendor' / name)
         patch = mock.patch.object(pins, 'ROOT', self.root)
         patch.start()
         self.addCleanup(patch.stop)
@@ -131,10 +132,42 @@ class VendorPinTests(unittest.TestCase):
         self.assertEqual(json.loads(recipe.read_text()), original)
         self.files[url + '.sha256'] = f'{digest}  {asset}'.encode()
         change, = pins.update(['ardia'])
-        self.assertEqual(change['checks'], ['packages.x86_64-linux.ardia'])
+        self.assertEqual(change['checks'], ['packages.x86_64-linux.ardia', 'checks.x86_64-linux.browser-ardia'])
         original.update(version='2.0.1', sha256=digest, url=url)
         original['source'].update(tag='v2.0.1', checksumAsset=asset + '.sha256')
         self.assertEqual(json.loads(recipe.read_text()), original)
+
+    def test_ardia_nightly_moves_its_own_pin_through_nightlies_and_stable_releases(self):
+        pin = self.pin('ardia-nightly')
+        recipe, stable = self.root / pin.file, self.root / 'arch/vendor/ardia.json'
+        record = json.loads(recipe.read_text()) | {'version': '3.0.0-nightly.9'}
+        recipe.write_text(json.dumps(record))
+        before = stable.read_text()
+        digest = 'bc' * 32
+
+        def offer(*versions, linux):
+            self.files[pin.feed] = ''.join(
+                f'<sparkle:shortVersionString>{v}</sparkle:shortVersionString>' for v in versions).encode()
+            for version in versions:
+                asset = f'Ardia-{version}-linux-x64.tar.xz'
+                url = f'https://github.com/ardia-browser/ardia/releases/download/v{version}/{asset}'
+                self.files[url + '.sha256'] = f'{digest}  {asset}'.encode()
+                self.pages[f'/repos/ardia-browser/ardia/releases/tags/v{version}'] = {'assets': [
+                    {'name': asset, 'digest': 'sha256:' + digest, 'browser_download_url': url},
+                    {'name': asset + '.sha256', 'browser_download_url': url + '.sha256'}] if version in linux else []}
+
+        offer('2.9.0', '3.0.0-nightly.9', linux=('3.0.0-nightly.9',))
+        with self.assertRaisesRegex(SystemExit, 'already current'):
+            pins.update(['ardia-nightly'])
+        offer('3.0.0-nightly.11', '3.0.0-nightly.10', '3.0.0-nightly.9', linux=('3.0.0-nightly.10',))
+        change, = pins.update(['ardia-nightly'])
+        self.assertEqual((change['to'], change['file']), ('3.0.0-nightly.10', 'arch/vendor/ardia-nightly.json'))
+        offer('3.0.0-nightly.10', '3.0.0', linux=('3.0.0',))
+        change, = pins.update(['ardia-nightly'])
+        self.assertEqual((change['from'], change['to']), ('3.0.0-nightly.10', '3.0.0'))
+        written = json.loads(recipe.read_text())
+        self.assertEqual((written['version'], written['source']['tag'], written['package']['name']), ('3.0.0', 'v3.0.0', 'ardia-nightly'))
+        self.assertEqual(stable.read_text(), before)
 
     def test_codex_follows_stable_releases_only(self):
         self.serve_codex([codex_release('0.169.0-alpha.7', prerelease=True), dict(codex_release('0.168.0'), draft=True),
@@ -204,6 +237,9 @@ class VendorPinTests(unittest.TestCase):
     def test_status_reports_every_pin_behind_upstream(self):
         self.pages['/repos/brave/brave-browser/releases?per_page=100'] = []
         self.pages['/repos/ardia-browser/ardia/releases/latest'] = {'tag_name': 'v2.0.1'}
+        self.files[self.pin('ardia-nightly').feed] = b'<sparkle:shortVersionString>9.0.0-nightly.2</sparkle:shortVersionString>'
+        self.pages['/repos/ardia-browser/ardia/releases/tags/v9.0.0-nightly.2'] = {
+            'assets': [{'name': 'Ardia-9.0.0-nightly.2-linux-x64.tar.xz'}]}
         for name in ('t3-code', 'omawrite', 'folio'):
             pin = self.pin(name)
             patch = mock.patch.object(pin, 'pinned', return_value='1.0.0')
@@ -214,6 +250,7 @@ class VendorPinTests(unittest.TestCase):
             rows = {row['name']: row for row in pins.status()}
         self.assertTrue(rows['codex']['behind'])
         self.assertTrue(rows['claude-code']['behind'])
+        self.assertTrue(rows['ardia-nightly']['behind'])
         self.assertFalse(rows['brave-origin']['behind'])
         self.assertEqual(rows['claude-code']['published'], '2026-11-10')
         report = pins.markdown(list(rows.values()))
@@ -357,14 +394,18 @@ class VendorBranchTests(unittest.TestCase):
         self.assertEqual(self.git('ls-remote', '--tags', 'origin'), '')
         self.assertFalse(self.log.exists())
 
-    def test_shared_ardia_recipe_is_an_allowed_pin(self):
-        recipe = 'arch/vendor/ardia.json'
+    def test_shared_ardia_recipes_are_allowed_pins(self):
         (self.work / 'arch/vendor').mkdir(parents=True)
-        (self.work / recipe).write_text('{"version":"2.0.1"}')
-        self.changes.write_text(json.dumps([{'file': recipe, 'title': 'Ardia', 'to': '2.0.1', 'notes': 'Update Ardia.'}]))
+        changes = []
+        for name, title in (('ardia', 'Ardia'), ('ardia-nightly', 'Ardia Nightly')):
+            recipe = f'arch/vendor/{name}.json'
+            (self.work / recipe).write_text('{"version":"2.0.1"}')
+            changes.append({'file': recipe, 'title': title, 'to': '2.0.1', 'notes': f'Update {title}.'})
+        self.changes.write_text(json.dumps(changes))
         result = self.branch('--dry-run')
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('Update Ardia to 2.0.1', result.stdout)
+        self.assertIn('Update Ardia Nightly to 2.0.1', result.stdout)
 
     def test_dry_run_pushes_nothing(self):
         self.both()

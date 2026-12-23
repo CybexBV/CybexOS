@@ -6,7 +6,8 @@ are pinned in this repository, so they only move when it does:
 
   auto    the vendor-updates workflow updates the pin, verifies it and puts
           it on the vendor-update branch for the next release: Brave Origin and
-          Ardia (their stable releases carry security fixes)
+          Ardia (their stable releases carry security fixes), Ardia's
+          Nightly channel
           and the agent CLIs Codex and Claude Code (the vendors' own builds,
           so an update never waits for NixOS's build farm).
   report  shown in the workflow's report when upstream is ahead, for a person
@@ -64,6 +65,12 @@ def fetch_text(url):
 
 def version_key(version):
     return tuple(int(part) for part in re.findall(r'\d+', version))
+
+
+def channel_key(version):
+    """Ardia's order: 0.2.53-nightly.9 comes before 0.2.53."""
+    base, _, nightly = version.partition('-nightly.')
+    return version_key(base), int(nightly) if nightly else float('inf')
 
 
 def sri(digest):
@@ -137,7 +144,7 @@ class Ardia(ReleaseJson):
     title = 'Ardia'
     file = 'arch/vendor/ardia.json'
     repository = 'ardia-browser/ardia'
-    checks = ['packages.x86_64-linux.ardia']
+    checks = ['packages.x86_64-linux.ardia', 'checks.x86_64-linux.browser-ardia']
 
     def latest(self):
         release = github(f'/repos/{self.repository}/releases/latest')
@@ -155,6 +162,30 @@ class Ardia(ReleaseJson):
         record.update(version=version, url=url, sha256=digest)
         record['source'].update(tag='v' + version, checksumAsset=asset + '.sha256')
         return {'record': record, 'notes': f'Ardia moves to {version}, its latest stable browser release.'}
+
+
+class ArdiaNightly(Ardia):
+    """Nightlies and the stable releases between them, as Ardia's own updater
+    finds them: in the feed attached to its latest stable release."""
+    name = 'ardia-nightly'
+    title = 'Ardia Nightly'
+    file = 'arch/vendor/ardia-nightly.json'
+    feed = 'https://github.com/ardia-browser/ardia/releases/latest/download/appcast.xml'
+    checks = ['packages.x86_64-linux.ardia-nightly']
+
+    def latest(self):
+        listed = re.findall(r'<sparkle:shortVersionString>(\d+\.\d+\.\d+(?:-nightly\.\d+)?)</sparkle:shortVersionString>',
+                            fetch(self.feed, limit=8 << 20).decode())
+        # A version can be listed before, or without, its Linux download.
+        for version in sorted(set(listed), key=channel_key, reverse=True)[:5]:
+            release = github(f'/repos/{self.repository}/releases/tags/v{version}')
+            if any(asset['name'] == f'Ardia-{version}-linux-x64.tar.xz' for asset in release.get('assets', [])):
+                return {'version': version, 'release': release}
+        raise SystemExit('vendor-pins: no Ardia Nightly release has a Linux download')
+
+    def update(self, latest):
+        return super().update(latest) | {
+            'notes': f"Ardia's Nightly channel moves to {latest['version']}."}
 
 
 class Brave(ReleaseJson):
@@ -305,6 +336,7 @@ class GitHubRelease:
 PINS = [
     Brave(),
     Ardia(),
+    ArdiaNightly(),
     Codex(),
     ClaudeCode(),
     GitHubRelease('t3-code', 'T3 Code', 'pingdotgg/t3code', 'nix/packages/t3-code.nix',
@@ -331,7 +363,8 @@ def status():
             latest = pin.latest()
             row['latest'] = latest['version']
             row['published'] = (latest['release'].get('published_at') or '')[:10]
-            row['behind'] = base_version(row['latest']) > base_version(row['pinned'])
+            key = channel_key if isinstance(pin, Ardia) else base_version
+            row['behind'] = key(row['latest']) > key(row['pinned'])
         except (urllib.error.URLError, KeyError, ValueError, TimeoutError) as error:
             row.update(latest=None, behind=False, error=f'{type(error).__name__}: {error}')
         rows.append(row)
@@ -365,7 +398,8 @@ def update(names):
     planned = []
     for pin in pins:
         before, latest = pin.pinned(), pin.latest()
-        if version_key(latest['version']) <= version_key(before):
+        key = channel_key if isinstance(pin, Ardia) else version_key
+        if key(latest['version']) <= key(before):
             raise SystemExit(f'vendor-pins: {pin.title} {before} is already current')
         planned.append((pin, before, latest, pin.update(latest)))
     changes = []
