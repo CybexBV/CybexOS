@@ -212,7 +212,7 @@ export component NameSheet inherits Panel {
                     self.set-caret(r.caret);
                 }
             }
-            accepted => { if (Store.hostname-tone != 2) { Store.close-sheet(); } }
+            accepted => { Store.hostname-done(); }
         }
         Help {
             height: 22px;
@@ -226,8 +226,8 @@ export component NameSheet inherits Panel {
                 small: true;
                 kind: "primary";
                 text: @tr("Done");
-                enabled: Store.hostname-tone != 2;
-                clicked => { Store.close-sheet(); }
+                enabled: Store.hostname-tone != 2 && Store.hostname != "";
+                clicked => { Store.hostname-done(); }
             }
         }
     }

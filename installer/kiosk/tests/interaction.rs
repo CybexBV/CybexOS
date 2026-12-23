@@ -1084,6 +1084,9 @@ fn arch_downloads_every_profile_and_the_review_changes_its_base_in_place() {
     assert_eq!(store.get_screen(), "system");
     assert!(store.get_editing());
     sent.take();
+    let mut step = review("nixos");
+    (step["phase"], step["draft"]["screen"]) = ("setup".into(), "system".into());
+    app.borrow_mut().apply_state(state_from(step));
     app.borrow_mut().apply_state(state_from(review("nixos")));
     draw(&surface);
     let system = summary(store.get_summary_right()).remove(0);
@@ -1173,6 +1176,7 @@ fn whoever_cannot_hold_a_button_presses_twice() {
     let (ui, _app, surface, sent) = on_review();
     press(&ui, &surface, "I can't hold a button");
     assert!(sent.take().is_empty());
+    frames_over(&surface, 900); // too soon could be the same double click
     press(&ui, &surface, "Yes, erase the disk and install");
     assert_eq!(sent.take().iter().filter(|r| r["action"] == "install").count(), 1);
 }
@@ -1236,4 +1240,252 @@ fn caps_lock_is_said_beside_the_password() {
     assert!(!store.get_caps_lock());
     key(&ui, &surface, "1");
     assert!(!store.get_caps_lock());
+}
+
+// ── what an independent review of the red button found (2026-12-23) ────────
+
+fn advance(ms: u64) { CLOCK.with(|c| c.set(c.get() + Duration::from_millis(ms))); }
+fn paint(surface: &MinimalSoftwareWindow) -> bool {
+    let mut pixels = vec![slint::Rgb8Pixel::default(); 1280 * 800];
+    surface.draw_if_needed(|r| { r.render(&mut pixels, 1280); })
+}
+/// Slint allows one platform a thread: run `f` on a thread of its own.
+fn alone<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T { std::thread::spawn(f).join().unwrap() }
+/// One pass of the KMS loop: clock, timers, change handlers, drawing.
+fn pass(surface: &MinimalSoftwareWindow) { slint::platform::update_timers_and_animations(); paint(surface); }
+/// The KMS loop left alone for `ms`: it wakes for timers, and every 16 ms while something animates.
+fn idle(ui: &InstallerWindow, surface: &MinimalSoftwareWindow, ms: u64) {
+    let mut left = ms;
+    loop {
+        pass(surface);
+        let mut step = slint::platform::duration_until_next_timer_update().map_or(u64::MAX, |d| d.as_millis() as u64);
+        if ui.window().has_active_animations() { step = step.min(16); }
+        if step == 0 { step = 1; }
+        if step >= left { advance(left); return; }   // input arrives now, before another pass
+        advance(step);
+        left -= step;
+    }
+}
+fn down(ui: &InstallerWindow, t: impl Into<slint::SharedString>) { ui.window().dispatch_event(WindowEvent::KeyPressed { text: t.into() }); }
+fn up(ui: &InstallerWindow, t: impl Into<slint::SharedString>) { ui.window().dispatch_event(WindowEvent::KeyReleased { text: t.into() }); }
+fn installs(sent: &cybexos_installer::client::Recorder) -> usize { sent.take().iter().filter(|r| r["action"] == "install").count() }
+fn focused_label(ui: &InstallerWindow) -> String {
+    let w = i_slint_core::window::WindowInner::from_pub(ui.window());
+    let item = w.focus_item.borrow().upgrade();
+    let Some(mut item) = item else { return "<none>".into() };
+    loop {
+        if let Some(l) = item.accessible_string_property(Said::Label) { if !l.is_empty() { return l.to_string(); } }
+        match item.parent_item(i_slint_core::item_tree::ParentItemTraversalMode::StopAtPopups) { Some(p) => item = p, None => return "<page>".into() }
+    }
+}
+fn focus_red(ui: &InstallerWindow, surface: &MinimalSoftwareWindow) {
+    for _ in 0..40 { if focused_label(ui) == "Hold to erase and install" { return; } key(ui, surface, Key::Tab); }
+    panic!("never reached the red button; at {}", focused_label(ui));
+}
+fn review_state(extra: serde_json::Value) -> State {
+    let mut v = serde_json::json!({"type": "state", "schema": "cybexos.installer-state.v1",
+        "phase": "review", "network": {"connected": true},
+        "draft": {"screen": "software", "profiles": ["development"], "disk": "/dev/vda", "username": "ada", "fullName": "Ada Lovelace"},
+        "disks": [{"path": "/dev/vda", "size": 85899345920u64, "available": true, "model": "QA", "filesystems": ["ntfs"]}],
+        "software": {"profiles": ["development"], "online": true}});
+    for (k, x) in extra.as_object().unwrap() { v[k] = x.clone(); }
+    state_from(v)
+}
+/// Whether a press of `held` milliseconds erases, `idle_ms` after the loop last woke up.
+fn try_hold(space: bool, idle_ms: u64, held: u64) -> bool {
+    alone(move || {
+        let (ui, _app, surface, sent) = on_review();
+        if space { focus_red(&ui, &surface); }
+        sent.take();
+        let (x, y) = node(&ui, AccessibleRole::Button, "Hold to erase and install").origin();
+        let position = slint::LogicalPosition::new(x + 60.0, y + 38.0);
+        let button = slint::platform::PointerEventButton::Left;
+        loop { pass(&surface); let d = slint::platform::duration_until_next_timer_update().unwrap().as_millis() as u64; if d >= 995 { break; } advance(d.min(5).max(1)); }
+        idle(&ui, &surface, idle_ms);
+        if space { down(&ui, " "); } else { ui.window().dispatch_event(WindowEvent::PointerPressed { position, button }); }
+        idle(&ui, &surface, held);
+        if space { up(&ui, " "); } else { ui.window().dispatch_event(WindowEvent::PointerReleased { position, button }); }
+        idle(&ui, &surface, 600);
+        installs(&sent) > 0
+    })
+}
+
+
+#[test]
+fn a_hold_is_timed_by_the_clock_whenever_it_starts() {
+    // Slint's animation clock can be a second old when a key arrives.
+    for space in [true, false] {
+        for idle_ms in [20u64, 600, 990] {
+            assert!(!try_hold(space, idle_ms, 900), "a short press erased (space: {space}, after {idle_ms} ms)");
+            assert!(try_hold(space, idle_ms, 1240), "a full hold did nothing (space: {space}, after {idle_ms} ms)");
+        }
+    }
+}
+
+#[test]
+fn nothing_erases_once_the_button_is_let_go_covered_or_disabled() {
+    let (ui, app, surface, sent) = on_review();
+    let store = ui.global::<Store>();
+    // Disabled while Space is down, the focus elsewhere, then enabled again.
+    focus_red(&ui, &surface);
+    down(&ui, " ");
+    frames_over(&surface, 300);
+    app.borrow_mut().apply_state(review_state(serde_json::json!({"network": {"connected": false}})));
+    assert!(!store.get_erase_held());
+    press(&ui, &surface, "Network: Offline");
+    up(&ui, " ");
+    app.borrow_mut().apply_state(review_state(serde_json::json!({})));
+    key(&ui, &surface, Key::Escape);
+    assert_eq!(store.get_sheet(), "");
+    frames_over(&surface, 2500);
+    assert_eq!(installs(&sent), 0, "a key nobody holds erased the disk");
+    // Space let go with AltGr down comes as a no-break space.
+    focus_red(&ui, &surface);
+    down(&ui, " ");
+    frames_over(&surface, 120);
+    up(&ui, "\u{202f}");
+    frames_over(&surface, 2500);
+    assert_eq!(installs(&sent), 0);
+    // A held key that repeats doesn't start a new hold after a refusal.
+    down(&ui, " ");
+    frames_over(&surface, 1300);
+    assert_eq!(installs(&sent), 1);
+    for _ in 0..60 {
+        ui.window().dispatch_event(WindowEvent::KeyPressRepeated { text: " ".into() });
+        frames_over(&surface, 40);
+    }
+    assert_eq!(installs(&sent), 0);
+    up(&ui, " ");
+    // The service refused; the next full hold works.
+    app.borrow_mut().apply_state(review_state(serde_json::json!({"error": "Checking failed"})));
+    let red = node(&ui, AccessibleRole::Button, "Hold to erase and install").origin();
+    hold(&ui, &surface, red, 1400);
+    assert_eq!(installs(&sent), 1, "the button went dead after a refusal");
+    // Sliding off the button is a way out.
+    let button = slint::platform::PointerEventButton::Left;
+    ui.window().dispatch_event(WindowEvent::PointerPressed { position: slint::LogicalPosition::new(red.0 + 60.0, red.1 + 38.0), button });
+    frames_over(&surface, 400);
+    ui.window().dispatch_event(WindowEvent::PointerMoved { position: slint::LogicalPosition::new(red.0 + 60.0, red.1 - 60.0) });
+    frames_over(&surface, 2000);
+    ui.window().dispatch_event(WindowEvent::PointerReleased { position: slint::LogicalPosition::new(red.0 + 60.0, red.1 - 60.0), button });
+    assert_eq!(installs(&sent), 0);
+    // Losing the service ends a hold too.
+    focus_red(&ui, &surface);
+    down(&ui, " ");
+    frames_over(&surface, 300);
+    App::handle(&app, cybexos_installer::client::Event::Disconnected);
+    frames_over(&surface, 2000);
+    assert_eq!(installs(&sent), 0);
+}
+
+#[test]
+fn a_double_click_on_the_other_way_erases_nothing() {
+    let (ui, _app, surface, sent) = on_review();
+    let (x, y) = node(&ui, AccessibleRole::Button, "I can't hold a button").origin();
+    for _ in 0..3 {
+        click(&ui, &surface, x + 0.5, y + 8.0);
+    }
+    assert_eq!(installs(&sent), 0);
+}
+
+#[test]
+fn leaving_review_is_not_undone_by_a_snapshot_from_before() {
+    let (ui, app, surface, sent) = on_review();
+    let store = ui.global::<Store>();
+    store.invoke_change("system".into());
+    app.borrow_mut().apply_state(review_state(serde_json::json!({"network": {"connected": true, "busy": true}})));
+    assert_eq!((store.get_screen().as_str(), store.get_editing()), ("system", true));
+    let step = |extra: serde_json::Value| {
+        let mut patch = serde_json::json!({"phase": "setup", "draft": {"screen": "system", "username": "ada", "fullName": "Ada Lovelace", "disk": "/dev/vda"}});
+        for (key, value) in extra.as_object().unwrap() { patch[key] = value.clone(); }
+        review_state(patch)
+    };
+    app.borrow_mut().apply_state(step(serde_json::json!({})));
+    draw(&surface);
+    assert!(store.get_editing());
+    sent.take();
+    // Offline the plan can't be checked again: the button says why.
+    app.borrow_mut().apply_state(step(serde_json::json!({"network": {"connected": false}})));
+    draw(&surface);
+    assert_eq!(node(&ui, AccessibleRole::Button, "Back to Review").said(Said::Enabled), "false");
+    // Back on the first step goes back to Review instead of nowhere.
+    app.borrow_mut().apply_state(step(serde_json::json!({"phase": "setup"})));
+    draw(&surface);
+    key(&ui, &surface, Key::Escape);
+    assert_eq!(sent.take()[0]["action"], "review");
+    assert!(store.get_review_busy());
+    // The same refusal twice is still an answer, and Base shows it.
+    for _ in 0..2 {
+        app.borrow_mut().apply_state(step(serde_json::json!({"error": "Arch Linux updates are on hold."})));
+        assert!(!store.get_review_busy());
+        store.set_review_busy(true);
+    }
+    assert_eq!(store.get_base_error(), "Arch Linux updates are on hold.");
+}
+
+#[test]
+fn a_computer_name_is_sent_once_it_is_one() {
+    let (ui, _app, surface, sent) = on_review();
+    let store = ui.global::<Store>();
+    store.invoke_change("hostname".into());
+    draw(&surface);
+    for name in ["n", "nixos"] {
+        store.invoke_hostname_edited(name.into(), "".into());
+    }
+    store.invoke_hostname_done();
+    assert_eq!(store.get_sheet(), "hostname", "nixos is not a name to use");
+    assert!(sent.take().is_empty(), "every letter was sent and reviewed");
+    store.invoke_hostname_edited("nixos-pc".into(), "".into());
+    store.invoke_hostname_done();
+    assert_eq!(store.get_sheet(), "");
+    assert_eq!(sent.take(), [serde_json::json!({"action": "draft", "values": {"hostname": "nixos-pc", "hostEdited": true}})]);
+    // Closed without Done, the name stays what the service has.
+    store.invoke_change("hostname".into());
+    store.invoke_hostname_edited("half-a-na".into(), "".into());
+    store.invoke_close_sheet();
+    assert_eq!(store.get_hostname(), "ada-cybexos");
+    assert!(sent.take().is_empty());
+}
+
+#[test]
+fn keys_work_again_after_a_sheet_and_a_chosen_base_can_go_on_hold() {
+    let (ui, app, surface, sent) = software_setup(serde_json::json!({"screen": "system"}), true);
+    let store = ui.global::<Store>();
+    let state = |arch: &str| state_from(serde_json::json!({"type": "state", "schema": "cybexos.installer-state.v1", "phase": "setup",
+        "network": {"connected": true}, "draft": {"screen": "system", "base": "arch"}, "arch": {"state": arch, "reason": "test"}}));
+    app.borrow_mut().apply_state(state("hold"));
+    draw(&surface);
+    sent.take();
+    assert_eq!(node(&ui, AccessibleRole::Button, "Continue").said(Said::Enabled), "false");
+    key(&ui, &surface, Key::Return);
+    assert!(sent.take().is_empty(), "went on with a base that is on hold");
+    app.borrow_mut().apply_state(state("ok"));
+    store.invoke_open_sheet("wifi".into());
+    draw(&surface);
+    key(&ui, &surface, Key::Escape);
+    draw(&surface);
+    sent.take();
+    key(&ui, &surface, Key::Return);
+    assert_eq!(store.get_screen(), "disk", "Enter did nothing after a sheet");
+}
+
+#[test]
+fn the_start_waits_for_the_first_word_about_the_network_and_a_second_try_says_so() {
+    let (ui, app, surface, sent) = software_setup(serde_json::json!({}), true);
+    let store = ui.global::<Store>();
+    app.borrow_mut().apply_state(state_from(serde_json::json!({"type": "state", "schema": "cybexos.installer-state.v1", "phase": "loading",
+        "network": {"busy": true}, "firmware": {"uefi": true}, "draft": {}})));
+    assert!(!store.get_needs_network(), "nobody knows yet whether there is a network");
+    let failed = serde_json::json!({"type": "state", "schema": "cybexos.installer-state.v1", "phase": "error", "diskTouched": true,
+        "network": {"connected": true}, "failure": {"code": "download", "retry": true}, "error": "curl", "draft": {}});
+    app.borrow_mut().apply_state(state_from(failed));
+    draw(&surface);
+    sent.take();
+    press(&ui, &surface, "Try again");
+    assert_eq!(sent.take(), [serde_json::json!({"action": "try-again"})]);
+    app.borrow_mut().apply_state(state_from(serde_json::json!({"type": "state", "schema": "cybexos.installer-state.v1", "phase": "loading",
+        "network": {"connected": true}, "draft": {}})));
+    draw(&surface);
+    assert_eq!(store.get_screen(), "failed");
+    assert_eq!(node(&ui, AccessibleRole::Button, "Checking again…").said(Said::Enabled), "false");
 }

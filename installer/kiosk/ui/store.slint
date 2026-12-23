@@ -70,6 +70,7 @@ export global Store {
     in-out property <bool> arch;
     // Whether Arch Linux can be installed today: "", hold or unreachable.
     in-out property <string> arch-state;
+    in-out property <string> base-error;
 
     // Disk.
     in-out property <[DiskRow]> disks;
@@ -84,7 +85,7 @@ export global Store {
     in-out property <string> disk-name;
     in-out property <string> disk-bus;
     in-out property <[DiskPart]> disk-parts;
-    in-out property <string> disk-goes;
+    in-out property <string> disk-takes;           // what happens to it, after "Cybex OS"
     in-out property <int> other-disks;
     in-out property <string> other-disk;
     in-out property <string> other-disk-path;
@@ -146,6 +147,8 @@ export global Store {
     in-out property <[SummaryRow]> summary-left;
     in-out property <[SummaryRow]> summary-right;
     in-out property <bool> review-busy;
+    // The red button is being held (App::press_erase).
+    in-out property <bool> erase-held;
     in-out property <string> review-error;
 
     // Installing.
@@ -174,6 +177,7 @@ export global Store {
     in-out property <string> fail-reason;
     in-out property <string> fail-next;
     in-out property <bool> fail-retry;
+    in-out property <bool> retrying;
     in-out property <string> fail-where;
     in-out property <string> fail-message;
 
@@ -223,6 +227,9 @@ export global Store {
     pure callback filter-name(string, int) -> Filtered;
     callback username-edited(string, string);
     callback hostname-edited(string, string);
+    callback hostname-done();
+    callback erase-press();
+    callback erase-release();
     callback passwords-edited();
     callback tz-query-edited(string);
     callback tz-pick(string);

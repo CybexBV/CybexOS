@@ -11,7 +11,7 @@ use crate::lang::{t as lang_t, tf};
 use crate::names;
 use crate::{Filtered, InstallerWindow, Store};
 
-use super::{s, Shared};
+use super::{s, App, Shared};
 
 /// Wire every Store callback to the controller.
 pub(super) fn bind(app: &Shared, window: &InstallerWindow) {
@@ -35,10 +35,12 @@ pub(super) fn bind(app: &Shared, window: &InstallerWindow) {
     on!(on_go_back, |this, store, screen: SharedString| {
         let reviewing = store.get_screen() == "review" || store.get_editing();
         if store.get_editing() && !matches!(screen.as_str(), "system" | "disk" | "account" | "software") {
+            // Before the first step a change goes back where it came from.
+            this.request_review(&store);
             return;
         }
         if store.get_screen() == "review" {
-            this.send(json!({"action": "back"}));
+            this.leave_review(&store);
         }
         store.set_editing(reviewing);
         store.set_screen(screen.clone());
@@ -67,6 +69,8 @@ pub(super) fn bind(app: &Shared, window: &InstallerWindow) {
     });
     on!(on_try_again, |this, store| {
         store.set_sheet(s(""));
+        this.retrying = true;
+        store.set_retrying(true);
         this.send(json!({"action": "try-again"}));
     });
     on!(on_open_sheet, |this, store, sheet: SharedString| {
@@ -81,10 +85,14 @@ pub(super) fn bind(app: &Shared, window: &InstallerWindow) {
             "wifi" => this.send(json!({"action": "network-refresh"})),
             _ => {}
         }
+        this.release_erase(&store);
         store.set_sheet(sheet);
     });
     on!(on_close_sheet, |this, store| {
-        let _ = &this;
+        if store.get_sheet() == "hostname" {
+            // Closed without Done: the name stays what it was.
+            this.restore_hostname(&store);
+        }
         store.set_sheet(s(""));
     });
     on!(on_start, |this, store| {
@@ -183,8 +191,24 @@ pub(super) fn bind(app: &Shared, window: &InstallerWindow) {
     on!(on_hostname_edited, |this, store, text: SharedString, note: SharedString| {
         store.set_hostname(text.clone());
         this.host_edited = !text.is_empty();
-        this.draft(json!({"hostname": text.as_str(), "hostEdited": this.host_edited}));
         this.update_account(&store, "", &note);
+    });
+    // Sent once it is a name: every change of a reviewed plan is reviewed again.
+    on!(on_hostname_done, |this, store| {
+        if store.get_hostname_tone() == 2 || store.get_hostname().is_empty() {
+            return;
+        }
+        this.draft(json!({"hostname": store.get_hostname().as_str(), "hostEdited": this.host_edited}));
+        store.set_sheet(s(""));
+    });
+    let pressed = Rc::downgrade(app);
+    store.on_erase_press(move || {
+        if let Some(app) = pressed.upgrade() {
+            App::press_erase(&app);
+        }
+    });
+    on!(on_erase_release, |this, store| {
+        this.release_erase(&store);
     });
     on!(on_passwords_edited, |this, store| {
         this.update_account(&store, "", "");
@@ -283,21 +307,19 @@ pub(super) fn bind(app: &Shared, window: &InstallerWindow) {
         this.pick(&store, &id);
     });
     on!(on_back_to_software, |this, store| {
-        let _ = &store;
-        this.send(json!({"action": "back"}));
+        this.leave_review(&store);
     });
+    // The two presses of whoever can't hold a button.
     on!(on_install, |this, store| {
-        // Installing downloads packages; the daemon refuses it offline too.
-        if store.get_offline() {
-            return;
+        if this.may_erase(&store) {
+            this.send(json!({"action": "install"}));
         }
-        this.send(json!({"action": "install"}));
     });
     on!(on_change, |this, store, action: SharedString| {
         match action.as_str() {
             "system" | "account" | "disk" | "software" => {
                 store.set_sheet(s(""));
-                this.send(json!({"action": "back"}));
+                this.leave_review(&store);
                 store.set_editing(true);
                 store.set_screen(action.clone());
                 this.draft(json!({"screen": action.as_str()}));

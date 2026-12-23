@@ -179,9 +179,11 @@ export component AccountScreen inherits Rectangle {
     }
     Next {
         to: "software";
-        enabled: Store.can-review && !Store.review-busy;
+        ready: Store.can-review;
     }
     Back { clicked => { Store.go-back("disk"); } }
+    property <string> open-sheet: Store.sheet;
+    changed open-sheet => { if (self.open-sheet == "") { password-field.focus-input(); } }
     init => {
         if (Store.username == "") {
             name-field.focus-input();

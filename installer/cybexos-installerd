@@ -541,7 +541,10 @@ class Daemon:
                 return
             available = [disk['path'] for disk in disks if disk['available']]
             if self.draft['disk'] not in available:
-                self.draft['disk'] = available[0] if len(available) == 1 else ''
+                # The only disk is chosen ahead, unless it is an external one:
+                # that could be somebody's backup.
+                own = [disk['path'] for disk in disks if disk['available'] and disk['bus'] not in ('USB', 'SD card')]
+                self.draft['disk'] = available[0] if len(available) == 1 and own else ''
             if self.state['phase'] in ('loading', 'preflight', 'development'):
                 self.state['phase'] = 'setup'
             self.update(error=self.catalogue_problem)
@@ -619,7 +622,9 @@ class Daemon:
     @staticmethod
     def disk_view(disk):
         path = str(disk.get('path', ''))
-        bus = 'NVMe' if '/nvme' in path else 'Virtual' if '/vd' in path else 'Disk'
+        # An external disk must never read as the computer's own.
+        bus = {'usb': 'USB', 'nvme': 'NVMe', 'sata': 'SATA', 'ata': 'SATA'}.get(
+            str(disk.get('tran') or '').lower(), 'NVMe' if '/nvme' in path else 'Virtual' if '/vd' in path else 'Disk')
         if '/mmcblk' in path:
             # The MMC core reports built-in eMMC as MMC and a card in a reader as SD.
             try:

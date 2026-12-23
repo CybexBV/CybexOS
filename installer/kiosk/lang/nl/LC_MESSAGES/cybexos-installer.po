@@ -179,22 +179,6 @@ msgid "Change the computer name"
 msgstr "Wijzig de naam van de computer"
 
 #: disk.slint
-msgid "Cybex OS takes the whole disk."
-msgstr "Cybex OS neemt de hele schijf."
-
-#: disk.slint
-msgid "Cybex OS takes the whole disk. {} goes."
-msgstr "Cybex OS neemt de hele schijf. {} verdwijnt."
-
-#: disk.slint
-msgid "takes the whole disk."
-msgstr "neemt de hele schijf."
-
-#: disk.slint
-msgid "takes the whole disk. {} goes."
-msgstr "neemt de hele schijf. {} verdwijnt."
-
-#: disk.slint
 msgid "Where should Cybex OS live?"
 msgstr "Waar komt Cybex OS te staan?"
 
@@ -319,6 +303,10 @@ msgid "halfway."
 msgstr "gestopt."
 
 #: outcomes.slint
+msgid "Checking again…"
+msgstr "Opnieuw controleren…"
+
+#: outcomes.slint
 msgid "Start over"
 msgstr "Begin opnieuw"
 
@@ -419,6 +407,10 @@ msgid "Continue"
 msgstr "Verder"
 
 #: shared.slint
+msgid "Connect to the internet to go back to Review."
+msgstr "Maak verbinding met internet om terug te gaan naar controle."
+
+#: shared.slint
 msgid "Back"
 msgstr "Terug"
 
@@ -473,6 +465,10 @@ msgstr "Vandaag even niet."
 #: system.slint
 msgid "Its daily test hasn't passed. Try again tomorrow, or use NixOS."
 msgstr "De dagelijkse test is mislukt. Probeer het morgen, of neem NixOS."
+
+#: system.slint
+msgid "Can't check today's test. It needs the internet."
+msgstr "De test van vandaag is niet te lezen. Daar is internet voor nodig."
 
 #: system.slint
 msgid "Choose your base system."
@@ -1211,12 +1207,32 @@ msgid "no serial number"
 msgstr "geen serienummer"
 
 #: screens.rs
-msgid "removable"
-msgstr "los"
+msgid "connected by USB"
+msgstr "aangesloten met USB"
+
+#: screens.rs
+msgid "SD card"
+msgstr "SD-kaart"
 
 #: screens.rs
 msgid "built in"
 msgstr "ingebouwd"
+
+#: screens.rs
+msgid "takes the whole disk."
+msgstr "neemt de hele schijf."
+
+#: screens.rs
+msgid "takes the whole disk. {} goes."
+msgstr "neemt de hele schijf. {} verdwijnt."
+
+#: screens.rs
+msgid "takes the whole disk. {} and {} go."
+msgstr "neemt de hele schijf. {} en {} verdwijnen."
+
+#: screens.rs
+msgid "takes the whole disk. Everything on it goes."
+msgstr "neemt de hele schijf. Alles wat erop staat verdwijnt."
 
 #: screens.rs
 msgid "Also opens your disk, so remember it."
@@ -1279,12 +1295,12 @@ msgid "Disk {}"
 msgstr "Schijf {}"
 
 #: screens.rs
-msgid "Everything on it"
-msgstr "Alles wat erop staat"
-
-#: screens.rs
 msgid "the disk."
 msgstr "de schijf."
+
+#: screens.rs
+msgid "everything."
+msgstr "alles."
 
 #: screens.rs
 msgid "This erases"
@@ -1487,6 +1503,10 @@ msgid "The installation worker stopped."
 msgstr "De installatie is gestopt."
 
 #: screens.rs
+msgid "Files"
+msgstr "Bestanden"
+
+#: screens.rs
 msgid "Encrypted data"
 msgstr "Versleutelde gegevens"
 
@@ -1627,6 +1647,10 @@ msgid "Dec"
 msgstr "dec"
 
 # What the installer service and worker say, as they say it.
+
+#: service
+msgid "removable"
+msgstr "los"
 
 #: service
 msgid "Connect to the internet to continue: Cybex OS downloads its packages while it installs. Your choices are kept."

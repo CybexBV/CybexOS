@@ -178,7 +178,10 @@ export component InstallerWindow inherits Window {
     init => { Theme.hair = root.hair; Theme.rule = root.rule; }
     property <string> active-sheet: Store.sheet;
     changed active-sheet => {
-        if (self.active-sheet == "") { page-focus.focus(); }
+        // The steps take the keys back themselves.
+        if (self.active-sheet == "" && (Store.screen == "installing" || Store.screen == "done" || Store.screen == "stopped" || Store.screen == "failed")) {
+            page-focus.focus();
+        }
     }
     property <int> step: Store.screen == "system" ? 1 : Store.screen == "disk" ? 2 : Store.screen == "account" ? 3
         : Store.screen == "software" ? 4 : Store.screen == "review" ? 5 : 0;

@@ -122,6 +122,8 @@ fn scenarios() -> Vec<(&'static str, Value, Setup)> {
         ("02-welcome", json!({}), none),
         ("02a-system", json!({"draft": {"screen": "system"}}), none),
         ("02c-system-hold", json!({"draft": {"screen": "system"}, "arch": {"state": "hold", "reason": "The daily Arch test has not passed."}}), none),
+        ("02d-system-error", json!({"draft": {"screen": "system", "base": "arch"}, "arch": {"state": "unreachable", "reason": ""},
+            "error": "The signed Cybex OS repository for Arch Linux is not available: the connection timed out. Install NixOS or try again later. Nothing has been erased."}), none),
         ("02b-system-arch", json!({"draft": {"screen": "system", "base": "arch"},
             "network": {"kind": "wifi", "name": "Lovelace Research Laboratory 5G"}}), none),
         ("03-welcome-development", json!({"phase": "development", "message": "This is an unreleased development build. Use it only for testing on a backed-up or disposable disk.", "disks": []}), none),
@@ -136,6 +138,10 @@ fn scenarios() -> Vec<(&'static str, Value, Setup)> {
         ("05b-disk-open", json!({"draft": {"screen": "disk", "encrypted": false}}), none),
         ("05c-disk-none", json!({"disks": [], "draft": {"screen": "disk", "disk": ""}}), none),
         ("05d-disk-pick", json!({"draft": {"screen": "disk", "disk": ""}}), none),
+        ("05e-disk-usb-two-systems", json!({"draft": {"screen": "disk", "disk": "/dev/sda"}, "disks": [
+            {"path": "/dev/sda", "model": "Samsung PSSD T7", "size": 2000398934016u64, "available": true, "bus": "USB", "filesystems": ["ntfs", "ext4"],
+             "parts": [{"label": "", "kind": "vfat", "size": 272629760u64}, {"label": "Windows", "kind": "ntfs", "size": 900000000000u64},
+                       {"label": "", "kind": "ext4", "size": 1000000000000u64}]}]}), none),
         ("06-disk-details", json!({"draft": {"screen": "disk", "encrypted": false}}), |store| {
             store.invoke_open_sheet(SharedString::from("disks"));
         }),

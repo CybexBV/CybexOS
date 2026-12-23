@@ -494,7 +494,7 @@ def disks():
     # PATH alone does not enable lsblk's JSON children. The safety checks must
     # see mounted partitions and open mappings beneath each whole disk.
     return parse(subprocess.check_output(['lsblk', '--json', '--tree', '--bytes', '--output',
-                                          'PATH,TYPE,SIZE,MODEL,SERIAL,WWN,FSTYPE,LABEL,PARTTYPE,START,MOUNTPOINTS,RO']))['blockdevices']
+                                          'PATH,TYPE,TRAN,SIZE,MODEL,SERIAL,WWN,FSTYPE,LABEL,PARTTYPE,START,MOUNTPOINTS,RO']))['blockdevices']
 
 
 # Partition types as lsblk's PARTTYPE names them: a GUID, or an MBR type.
@@ -2386,7 +2386,7 @@ def graphical_session(args, runner):
                 disk_guard({'disk': disk['path'], 'serial': disk_identity(disk)})
             except Failure as error:
                 reason = str(error)
-            choices.append({key: disk.get(key) for key in ('path', 'serial', 'model', 'size')} | {'identity': disk_identity(disk),
+            choices.append({key: disk.get(key) for key in ('path', 'serial', 'model', 'size', 'tran')} | {'identity': disk_identity(disk),
                 'available': not reason, 'reason': reason, 'parts': disk_parts(disk),
                 'filesystems': sorted({node.get('fstype') for node in disk.get('children', []) if node.get('fstype')})})
         event('ready', disks=choices, defaults=defaults, region=regions, layout=layout(),

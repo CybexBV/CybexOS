@@ -72,9 +72,11 @@ component Base inherits Rectangle {
         x: 0;
         y: 508px;
         height: 26px;
-        icon: root.arch ? Icons.download : Icons.usb;
-        text: root.way;
-        tone: root.soft;
+        // Its records can't be read: it can still be chosen, and is checked again then.
+        property <bool> unread: root.arch && Store.arch-state == "unreachable";
+        icon: self.unread ? Icons.alert : root.arch ? Icons.download : Icons.usb;
+        text: self.unread ? @tr("Can't check today's test. It needs the internet.") : root.way;
+        tone: self.unread ? Theme.amber : root.soft;
     }
     if focus.ring: Rectangle {
         x: -16px;
@@ -105,13 +107,15 @@ component Base inherits Rectangle {
 export component SystemScreen inherits Rectangle {
     width: 1280px;
     height: 800px;
+    // Arch Linux can go on hold after it was chosen.
+    property <bool> held: Store.arch && Store.arch-state == "hold";
     keys := FocusScope {
         enabled: Store.sheet == "";
         focus-on-tab-navigation: false;
         key-pressed(event) => {
             if (Store.sheet != "" || event.repeat) { return reject; }
             if (event.text == Key.Return) {
-                Store.finish-step("disk");
+                if (!root.held) { Store.finish-step("disk"); }
                 return accept;
             }
             if (event.text == Key.Escape) {
@@ -147,15 +151,30 @@ export component SystemScreen inherits Rectangle {
             option: base;
             clicked => { Store.choose-base(base.key); }
         }
-        Note {
+        if Store.base-error != "": Text {
+            x: 56px;
+            y: 656px;
+            width: 900px;
+            text: Store.base-error;
+            font-size: 17px;
+            color: Theme.amber;
+            wrap: word-wrap;
+        }
+        if Store.base-error == "": Note {
             x: 56px;
             y: 670px;
             height: 26px;
             icon: Icons.refresh;
             text: @tr("On both, an update that won't start is undone.");
         }
-        Next { to: "disk"; }
+        Next {
+            to: "disk";
+            ready: !root.held;
+        }
         Back { clicked => { Store.go-back("welcome"); } }
     }
+    // Enter, Escape and the arrows work again once a sheet is gone.
+    property <string> open-sheet: Store.sheet;
+    changed open-sheet => { if (self.open-sheet == "") { keys.focus(); } }
     init => { keys.focus(); }
 }

@@ -187,6 +187,16 @@ class DaemonTests(unittest.IsolatedAsyncioTestCase):
                     return message
         return await asyncio.wait_for(wait(), timeout)
 
+    async def test_an_external_disk_says_so_and_is_never_chosen_ahead(self):
+        for tran, path, bus in (('usb', '/dev/sda', 'USB'), ('sata', '/dev/sda', 'SATA'), ('nvme', '/dev/nvme0n1', 'NVMe'),
+                                (None, '/dev/sda', 'Disk'), (None, '/dev/vda', 'Virtual')):
+            self.assertEqual(self.service.disk_view({'path': path, 'tran': tran})['bus'], bus)
+        for tran, chosen in (('usb', ''), ('sata', '/dev/sda')):
+            self.service.draft['disk'] = ''
+            disk = {'path': '/dev/sda', 'model': 'T7', 'size': 10**12, 'available': True, 'reason': '', 'tran': tran}
+            self.service.handle_event({'event': 'ready', 'hardware': {'nvidia': False}, 'disks': [disk]})
+            self.assertEqual(self.service.draft['disk'], chosen, 'an external disk can be a backup')
+
     def requests(self):
         return [json.loads(line) for line in self.log.read_text().splitlines()] if self.log.exists() else []
 

@@ -196,10 +196,13 @@ export component SoftwareScreen inherits Rectangle {
             clicked => { Store.open-sheet("apps"); }
         }
         Next {
-            enabled: !Store.review-busy && !Store.offline;
+            ready: !Store.offline;
             clicked => { Store.continue-software(); }
         }
         Back { clicked => { Store.go-back("account"); } }
     }
+    // Enter, Escape and the arrows work again once a sheet is gone.
+    property <string> open-sheet: Store.sheet;
+    changed open-sheet => { if (self.open-sheet == "") { keys.focus(); } }
     init => { keys.focus(); }
 }

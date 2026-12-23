@@ -133,7 +133,8 @@ screen: it shows the steps, any finished one can be opened again, and it becomes
   the system during installation and brings new versions every week, each batch after it started in a test machine. When
   [that daily test](arch.md#canary-and-hold) has not passed, Arch Linux says **On hold today** here and can't be chosen.
 - **Disk** shows the chosen disk large, what is on it and that Cybex OS takes all of it; the only usable disk is
-  preselected. The service lists what is on each disk: up to twelve partitions with their label, filesystem and size,
+  preselected, unless it is an external one, which could be somebody's backup. How a disk is connected is said only when
+  it is known. One system on it is called by its name; with more on it, all of it is said to go. The service lists what is on each disk: up to twelve partitions with their label, filesystem and size,
   where a disk's main NTFS or BitLocker partition beside an EFI or Microsoft reserved one is called Windows. **Details**
   shows every disk with its serial number, the ones that cannot be used with the reason, and the layout. Encryption
   (LUKS2), **Lock it with my password**, is on by default; the layout (16 GiB ESP, 64 GiB minimum) is the shared module
@@ -147,7 +148,8 @@ screen: it shows the steps, any finished one can be opened again, and it becomes
   that step's button goes straight back to Review; a changed plan is reviewed again automatically. **Everything** lists
   every choice, such as the graphics driver and the computer name. Erasing takes **holding the red button for a second**,
   by mouse, touch or space bar; a click or Enter never does. **I can't hold a button** gives two separate presses
-  instead. The worker binds that confirmation to the reviewed plan with a fresh token and rechecks the disk's identity
+  instead. The hold is timed by the clock, starts from nothing at every press, and ends when the button is let go,
+  covered or disabled. The worker binds that confirmation to the reviewed plan with a fresh token and rechecks the disk's identity
   before writing.
 - **Installing** shows a [real count of packages](#the-package-count), the one being handled and the elapsed time,
   without an estimate. The X behind it has fifty rows of light, two percent each; the last one lights only when

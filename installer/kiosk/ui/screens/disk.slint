@@ -17,7 +17,7 @@ component Takeover inherits Rectangle {
     border-radius: 22px;
     background: #26262b;
     accessible-role: text;
-    accessible-label: Store.disk-goes == "" ? @tr("Cybex OS takes the whole disk.") : @tr("Cybex OS takes the whole disk. {} goes.", Store.disk-goes);
+    accessible-label: "Cybex OS " + Store.disk-takes;
     animate swept { duration: 1500ms; delay: 900ms; easing: cubic-bezier(0.6, 0, 0.2, 1); }
     init => { if (!Store.reduced-motion) { self.swept = 1; } }
     HorizontalLayout {
@@ -71,7 +71,7 @@ component Takeover inherits Rectangle {
                     vertical-alignment: center;
                 }
                 Text {
-                    text: Store.disk-goes == "" ? @tr("takes the whole disk.") : @tr("takes the whole disk. {} goes.", Store.disk-goes);
+                    text: Store.disk-takes;
                     font-size: 23px;
                     color: Theme.line-2;
                     vertical-alignment: center;
@@ -254,9 +254,12 @@ export component DiskScreen inherits Rectangle {
         }
         Next {
             to: "account";
-            enabled: Store.disk-chosen && !Store.review-busy;
+            ready: Store.disk-chosen;
         }
         Back { clicked => { Store.go-back("system"); } }
     }
+    // Enter, Escape and the arrows work again once a sheet is gone.
+    property <string> open-sheet: Store.sheet;
+    changed open-sheet => { if (self.open-sheet == "") { keys.focus(); } }
     init => { keys.focus(); }
 }

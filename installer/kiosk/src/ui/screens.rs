@@ -121,7 +121,7 @@ impl App {
         let needs_network = !net.connected
             && match &state.preflight {
                 Some(preflight) => preflight.kind == "network",
-                None => !started && phase != "development",
+                None => phase == "preflight",
             };
         let line = checks.iter().find(|c| c.state >= 3 && !(started && c.label == t("Release"))).map_or(String::new(), |c| {
             if c.detail.is_empty() || c.state == 4 { c.value.to_string() } else { format!("{} · {}", c.value, c.detail) }
@@ -166,8 +166,19 @@ impl App {
         if let Some(disk) = state.disks.iter().find(|d| d.available && d.path == state.draft.disk) {
             store.set_disk_size(s(human_size(disk.size)));
             store.set_disk_name(s(disk_name(disk)));
-            store.set_disk_bus(s(t(if disk.bus == "USB" || disk.bus == "SD card" { text!("removable") } else { text!("built in") })));
-            store.set_disk_goes(s(goes(disk)));
+            // Only what is certain: an unknown connection says nothing.
+            store.set_disk_bus(s(t(match disk.bus.as_str() {
+                "USB" => text!("connected by USB"),
+                "SD card" => text!("SD card"),
+                "NVMe" | "SATA" | "eMMC" => text!("built in"),
+                _ => "",
+            })));
+            store.set_disk_takes(s(match loss(disk) {
+                Loss::Nothing => t("takes the whole disk."),
+                Loss::Known(systems) if systems.len() == 1 => tf("takes the whole disk. {} goes.", &[&systems[0]]),
+                Loss::Known(systems) => tf("takes the whole disk. {} and {} go.", &[&systems[..systems.len() - 1].join(", "), &systems[systems.len() - 1]]),
+                Loss::Everything => t("takes the whole disk. Everything on it goes."),
+            }));
             store.set_disk_parts(model(store.get_disk_parts(), parts(disk)));
         }
         let others: Vec<&Disk> = state.disks.iter().filter(|d| d.available && d.path != state.draft.disk).collect();
@@ -176,6 +187,7 @@ impl App {
             store.set_other_disk(s(format!("{} {}", human_size(other.size), disk_name(other))));
             store.set_other_disk_path(s(&other.path));
         }
+        store.set_base_error(s(if state.phase == "setup" && state.draft.screen == "system" { t(&state.error) } else { String::new() }));
         store.set_disk_error(s(if state.phase == "setup" && state.draft.screen == "disk" { t(&state.error) } else { String::new() }));
     }
 
@@ -262,6 +274,25 @@ impl App {
                 && length >= 8
                 && confirm == password,
         );
+    }
+
+    /// Back from Review, to a step or to Apps.
+    pub(super) fn leave_review(&mut self, store: &Store) {
+        self.release_erase(store);
+        self.leaving_review = Some(std::time::Instant::now());
+        self.send(json!({"action": "back"}));
+    }
+
+    /// The computer name the service has, or the one that follows the username.
+    pub(super) fn restore_hostname(&mut self, store: &Store) {
+        let Some(draft) = self.state.as_ref().map(|state| state.draft.clone()) else { return };
+        self.host_edited = draft.host_edited;
+        store.set_hostname(s(if draft.host_edited && !draft.hostname.is_empty() {
+            draft.hostname
+        } else {
+            names::hostname_for(&store.get_username())
+        }));
+        self.update_account(store, "", "");
     }
 
     /// Ask the worker for a review of the plan. The passwords stay here until then.
@@ -417,8 +448,11 @@ impl App {
         store.set_gpu_names(s(if state.graphics.is_empty() { t("NVIDIA graphics") } else { state.graphics.join(" + ") }));
         let Some(disk) = state.disks.iter().find(|d| d.path == draft.disk) else { return };
         let model_name = if disk.model.is_empty() { tf("Disk {}", &[&disk.path]) } else { disk.model.clone() };
-        let lost = goes(disk);
-        let lost = if lost.is_empty() || lost == t("Everything on it") { t("the disk.") } else { format!("{lost}.") };
+        let lost = match loss(disk) {
+            Loss::Nothing => t("the disk."),
+            Loss::Known(systems) if systems.len() == 1 => format!("{}.", systems[0]),
+            _ => t("everything."),
+        };
         store.set_erase_heading(model(store.get_erase_heading(), vec![s(t("This erases")), s(lost)]));
         store.set_plan_disk(s(disk_name(disk)));
         store.set_plan_base(s(if draft.arch() { "Arch Linux" } else { "NixOS" }));
@@ -662,28 +696,62 @@ fn disk_name(disk: &Disk) -> String {
     if words.is_empty() { tf("Disk {}", &[&disk.path]) } else { words.join(" ") }
 }
 
-/// A partition's short name for its place on the bar.
-fn part_name(label: &str, kind: &str) -> String {
+/// The system a filesystem belongs to, when nothing on the disk says more.
+fn system_of(kind: &str) -> Option<&'static str> {
     match kind {
-        _ if !label.is_empty() => label.to_string(),
-        "ntfs" | "BitLocker" => "Windows".into(),
-        "apfs" | "hfsplus" => "macOS".into(),
-        "ext4" | "ext3" | "ext2" | "btrfs" | "xfs" => "Linux".into(),
-        "crypto_LUKS" => t("Encrypted data"),
-        _ => String::new(),
+        "ntfs" | "BitLocker" => Some("Windows"),
+        "apfs" | "hfsplus" => Some("macOS"),
+        "ext4" | "ext3" | "ext2" | "btrfs" | "xfs" => Some("Linux"),
+        _ => None,
     }
 }
 
-/// What erasing this disk costs, in one word where possible.
-fn goes(disk: &Disk) -> String {
-    let mut named: Vec<String> = disk.parts.iter().map(|p| part_name(&p.label, &p.kind)).collect();
-    named.extend(disk.filesystems.iter().map(|kind| part_name("", kind)));
-    for known in ["Windows", "macOS", "Linux"] {
-        if named.iter().any(|n| n == known) {
-            return known.into();
+/// A partition's short name for its place on the bar: its label (the service
+/// calls Windows by its name), else what it holds.
+fn part_name(label: &str, kind: &str) -> String {
+    match kind {
+        _ if !label.is_empty() => label.to_string(),
+        "ntfs" | "BitLocker" | "exfat" => t("Files"),
+        "crypto_LUKS" => t("Encrypted data"),
+        _ => system_of(kind).unwrap_or("").to_string(),
+    }
+}
+
+/// What erasing a disk costs.
+#[derive(Debug, PartialEq)]
+enum Loss {
+    Nothing,
+    /// One or more operating systems, and nothing else worth a word.
+    Known(Vec<&'static str>),
+    Everything,
+}
+
+fn loss(disk: &Disk) -> Loss {
+    let mut systems = Vec::new();
+    let mut other = false;
+    let mut add = |system: &'static str| if !systems.contains(&system) { systems.push(system) };
+    for part in &disk.parts {
+        let name = part_name(&part.label, &part.kind);
+        // Start-up, recovery and swap space goes along with its system.
+        let small = part.size as f64 / (disk.size.max(1) as f64) < 0.02;
+        match ["Windows", "macOS", "Linux"].into_iter().find(|system| *system == name) {
+            Some(system) => add(system),
+            None if small || part.kind == "swap" || part.kind == "vfat" && part.label.is_empty() => {}
+            None => other = true,
         }
     }
-    if disk.parts.is_empty() && disk.filesystems.is_empty() { String::new() } else { t("Everything on it") }
+    if disk.parts.is_empty() {
+        // An older service names only the filesystems.
+        disk.filesystems.iter().filter_map(|kind| system_of(kind)).for_each(&mut add);
+        other = systems.is_empty() && !disk.filesystems.is_empty();
+    }
+    if other {
+        Loss::Everything
+    } else if systems.is_empty() {
+        Loss::Nothing
+    } else {
+        Loss::Known(systems)
+    }
 }
 
 /// The disk as the bar shows it: every part's share, and what is free.
@@ -697,7 +765,11 @@ fn parts(disk: &Disk) -> Vec<DiskPart> {
     }).collect();
     if parts.is_empty() {
         // An older service names only the filesystems.
-        let label = goes(disk);
+        let label = match loss(disk) {
+            Loss::Nothing => String::new(),
+            Loss::Known(systems) => systems.join(", "),
+            Loss::Everything => t("Files"),
+        };
         return vec![DiskPart { system: !label.is_empty(), label: s(if label.is_empty() { t("Empty") } else { label }), size: s(human_size(disk.size)), share: 1.0 }];
     }
     let free = 1.0 - parts.iter().map(|p| p.share).sum::<f32>();
@@ -724,13 +796,20 @@ mod tests {
     fn a_disk_is_named_and_shown_as_people_know_it() {
         let windows = disk(&[("", "vfat", 5), ("Windows", "ntfs", 900), ("", "ntfs", 15)]);
         assert_eq!(disk_name(&windows), "Samsung SSD 990 PRO");
-        assert_eq!(goes(&windows), "Windows");
+        assert_eq!(loss(&windows), Loss::Known(vec!["Windows"]));
         let shown = parts(&windows);
-        assert_eq!(shown.iter().map(|p| p.label.to_string()).collect::<Vec<_>>(), ["", "Windows", "Windows", "Free"]);
+        assert_eq!(shown.iter().map(|p| p.label.to_string()).collect::<Vec<_>>(), ["", "Windows", "Files", "Free"]);
         assert!((shown.iter().map(|p| p.share).sum::<f32>() - 1.0).abs() < 1e-4);
-        assert_eq!(goes(&disk(&[])), "");
         assert_eq!(parts(&disk(&[]))[0].label, "Empty");
-        assert_eq!(goes(&disk(&[("Photos", "exfat", 900)])), "Everything on it");
+        // Nobody may think that what isn't named stays.
+        assert_eq!(loss(&disk(&[])), Loss::Nothing);
+        assert_eq!(loss(&disk(&[("Windows", "ntfs", 500), ("", "ext4", 400), ("", "swap", 50)])), Loss::Known(vec!["Windows", "Linux"]));
+        assert_eq!(loss(&disk(&[("Windows", "ntfs", 500), ("", "ntfs", 400)])), Loss::Everything, "a second drive letter");
+        assert_eq!(loss(&disk(&[("Windows", "ntfs", 500), ("Photos", "exfat", 400)])), Loss::Everything);
+        assert_eq!(loss(&disk(&[("", "", 900)])), Loss::Everything, "something unreadable");
+        let mut old = disk(&[]);
+        old.filesystems = vec!["ntfs".into(), "ext4".into(), "vfat".into()];
+        assert_eq!(loss(&old), Loss::Known(vec!["Windows", "Linux"]));
         assert_eq!(disk_name(&Disk { path: "/dev/vda".into(), ..Disk::default() }), "Disk /dev/vda");
     }
 }

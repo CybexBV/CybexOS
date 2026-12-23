@@ -187,7 +187,8 @@ export component FailedScreen inherits Rectangle {
         Btn {
             kind: "primary";
             icon: Icons.refresh;
-            text: Store.fail-retry ? @tr("Try again") : @tr("Start over");
+            text: Store.retrying ? @tr("Checking again…") : Store.fail-retry ? @tr("Try again") : @tr("Start over");
+            enabled: !Store.retrying;
             clicked => {
                 if (Store.fail-retry) { Store.try-again(); } else { Store.start-over(); }
             }

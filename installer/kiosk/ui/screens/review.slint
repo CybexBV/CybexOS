@@ -26,28 +26,17 @@ component Part inherits LinkButton {
 
 // Erasing takes a deliberate second: hold the button until it is full. Short
 // presses and Enter do nothing. Whoever can't hold a button uses two presses.
+// The button only says when it is pressed and let go; the controller keeps the
+// time (App::press_erase), because the fill is an animation, not a clock.
 component HoldToErase inherits Rectangle {
     in property <bool> enabled: true;
-    callback erase;
     property <bool> active: root.enabled && Store.sheet == "";
-    property <bool> held: root.active && (touch.pressed || focus.down);
-    property <bool> fired;
-    out property <bool> short;
-    property <float> full: root.held ? 1 : 0;
+    property <float> full: Store.erase-held ? 1 : 0;
     accessible-role: button;
     accessible-label: @tr("Hold to erase and install");
     accessible-description: @tr("Hold the button, or the space bar, for a second.");
     accessible-enabled: root.active;
-    animate full { duration: root.held ? 1100ms : 260ms; easing: root.held ? linear : ease-out; }
-    changed held => {
-        if (!self.held && !self.fired) { self.short = true; }
-    }
-    changed full => {
-        if (self.full >= 1 && self.held && !self.fired) {
-            self.fired = true;
-            root.erase();
-        }
-    }
+    animate full { duration: Store.erase-held ? 1100ms : 260ms; easing: Store.erase-held ? linear : ease-out; }
     width: label.preferred-width + 84px;
     height: 76px;
     border-radius: 38px;
@@ -67,17 +56,17 @@ component HoldToErase inherits Rectangle {
         color: #ffffff;
     }
     focus := KeyFocus {
-        property <bool> down;
         enabled: root.active;
         key-pressed(event) => {
-            if (event.text == " ") { self.down = true; return accept; }
+            if (event.text == " ") {
+                if (!event.repeat) { Store.erase-press(); }
+                return accept;
+            }
             return reject;
         }
-        key-released(event) => {
-            if (event.text == " ") { self.down = false; return accept; }
-            return reject;
-        }
-        focus-lost => { self.down = false; }
+        // Any key let go ends it: with AltGr down a space is another character.
+        key-released(event) => { Store.erase-release(); return accept; }
+        focus-lost => { Store.erase-release(); }
     }
     if focus.ring: Rectangle {
         x: 5px;
@@ -91,6 +80,20 @@ component HoldToErase inherits Rectangle {
     touch := PressArea {
         enabled: root.active;
         mouse-cursor: pointer;
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down) {
+                Store.keyboard-modality = false;
+                if (event.button == PointerEventButton.left) { Store.erase-press(); }
+            } else if (event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) {
+                Store.erase-release();
+            }
+        }
+        // Sliding off the button is a way out.
+        moved => {
+            if (self.pressed && (self.mouse-x < 0px || self.mouse-y < 0px || self.mouse-x > self.width || self.mouse-y > self.height)) {
+                Store.erase-release();
+            }
+        }
     }
 }
 
@@ -98,6 +101,14 @@ export component ReviewScreen inherits Rectangle {
     width: 1280px;
     height: 800px;
     property <bool> two-step;
+    // The second way's button takes the first one's place: a double click on
+    // the link must not reach it.
+    property <bool> settled: true;
+    Timer {
+        interval: 700ms;
+        running: !root.settled;
+        triggered => { root.settled = true; }
+    }
     property <bool> ready: !Store.review-busy && !Store.offline;
     keys := FocusScope {
         enabled: Store.sheet == "";
@@ -181,15 +192,14 @@ export component ReviewScreen inherits Rectangle {
             height: 76px;
             spacing: 26px;
             alignment: start;
-            if !root.two-step: hold := HoldToErase {
+            if !root.two-step: HoldToErase {
                 enabled: root.ready;
-                erase => { Store.install(); }
             }
             if root.two-step: VerticalLayout {
                 alignment: center;
                 Btn {
                     text: @tr("Yes, erase the disk and install");
-                    enabled: root.ready;
+                    enabled: root.ready && root.settled;
                     clicked => { Store.install(); }
                 }
             }
@@ -206,11 +216,13 @@ export component ReviewScreen inherits Rectangle {
                     text: root.two-step ? @tr("Hold the button instead") : @tr("I can't hold a button");
                     quiet: true;
                     font-size: 16px;
-                    clicked => { root.two-step = !root.two-step; }
+                    clicked => { root.settled = false; root.two-step = !root.two-step; }
                 }
             }
         }
         Back { clicked => { Store.back-to-software(); } }
     }
+    property <string> open-sheet: Store.sheet;
+    changed open-sheet => { if (self.open-sheet == "") { keys.focus(); } }
     init => { keys.focus(); }
 }

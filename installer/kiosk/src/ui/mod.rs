@@ -97,6 +97,13 @@ pub struct App {
     /// static message so unchanged cards keep comparing equal.
     icons: HashMap<String, Image>,
     tiles: HashMap<String, ModelRc<AppTile>>,
+    /// Times the red button while it is held.
+    hold: Timer,
+    /// When this screen left Review: a snapshot from just before still says
+    /// "review" and must not bring it back.
+    leaving_review: Option<Instant>,
+    /// A failed installation is being checked again.
+    retrying: bool,
     /// The pictures behind the screens; none in tests and previews.
     art: Option<Director>,
     art_shown: Option<(String, bool, bool, u8)>,
@@ -105,6 +112,11 @@ pub struct App {
 }
 
 pub type Shared = Rc<RefCell<App>>;
+
+/// How long the red button is held, and the moment after it in which a release
+/// that is still waiting to be read counts.
+const HOLD: Duration = Duration::from_millis(1100);
+const HOLD_SETTLE: Duration = Duration::from_millis(60);
 
 impl App {
     pub fn new(window: &InstallerWindow, client: Client) -> Shared {
@@ -132,6 +144,9 @@ impl App {
             preview_now: None,
             icons: HashMap::new(),
             tiles: HashMap::new(),
+            hold: Timer::default(),
+            leaving_review: None,
+            retrying: false,
             art: None,
             art_shown: None,
             motion_file: None,
@@ -216,6 +231,54 @@ impl App {
         self.send(json!({"action": "draft", "values": values}));
     }
 
+    // ── the red button ───────────────────────────────────────────────────────
+
+    /// Whether erasing may start now: the reviewed plan is on screen, nothing
+    /// covers it and the service can install it.
+    fn may_erase(&self, store: &Store) -> bool {
+        self.state.as_ref().is_some_and(|state| state.phase == "review" && !state.review_pending && !state.power.busy)
+            && store.get_connected()
+            && store.get_screen() == "review"
+            && store.get_sheet().is_empty()
+            && !store.get_review_busy()
+            && !store.get_offline()
+    }
+
+    /// The button went down. It erases after a full second, by the clock and
+    /// not by the fill's animation, and only if it is still down once input
+    /// that waited behind a slow frame has been read (`HOLD_SETTLE`).
+    pub(crate) fn press_erase(app: &Shared) {
+        let this = app.borrow();
+        let Some(window) = this.window() else { return };
+        let store = window.global::<Store>();
+        if !this.may_erase(&store) {
+            return;
+        }
+        store.set_erase_held(true);
+        let weak = Rc::downgrade(app);
+        this.hold.start(TimerMode::SingleShot, HOLD, move || {
+            let Some(app) = weak.upgrade() else { return };
+            let again = Rc::downgrade(&app);
+            app.borrow().hold.start(TimerMode::SingleShot, HOLD_SETTLE, move || {
+                let Some(app) = again.upgrade() else { return };
+                let this = app.borrow();
+                let Some(window) = this.window() else { return };
+                let store = window.global::<Store>();
+                let held = store.get_erase_held();
+                this.release_erase(&store);
+                if held && this.may_erase(&store) {
+                    this.send(json!({"action": "install"}));
+                }
+            });
+        });
+    }
+
+    /// Let go, covered, disabled or used: the next hold starts from nothing.
+    pub(crate) fn release_erase(&self, store: &Store) {
+        self.hold.stop();
+        store.set_erase_held(false);
+    }
+
     pub fn handle(app: &Shared, event: Event) {
         match event {
             Event::Connected => {
@@ -225,8 +288,10 @@ impl App {
                 this.send(json!({"action": "hello", "client": "screen"}));
             }
             Event::Disconnected => {
-                if let Some(window) = app.borrow().window() {
+                let this = app.borrow();
+                if let Some(window) = this.window() {
                     window.global::<Store>().set_connected(false);
+                    this.release_erase(&window.global::<Store>());
                 }
             }
             Event::Message(message) => App::message(app, message),
@@ -277,6 +342,13 @@ impl App {
         let Some(window) = self.window() else { return };
         let store = window.global::<Store>();
         store.set_connected(true);
+        if state.phase != "review" {
+            self.leaving_review = None;
+        } else if self.leaving_review.is_some_and(|since| since.elapsed() < Duration::from_secs(2)) {
+            return;
+        }
+        // A refusal that repeats itself is the same snapshot, but an answer.
+        store.set_review_busy(state.review_pending);
         if self.state.as_ref() == Some(&state) {
             return;
         }
@@ -307,8 +379,13 @@ impl App {
             "complete" => "done".into(),
             "error" if state.disk_touched => "failed".into(),
             "error" | "cancelled" => "stopped".into(),
+            // A second try checks everything first: the failure stays until
+            // Review is back.
+            "loading" if self.retrying => "failed".into(),
             _ => "welcome".into(),
         };
+        self.retrying &= state.phase == "loading";
+        store.set_retrying(self.retrying);
         if store.get_screen() != screen.as_str() {
             store.set_screen(s(&screen));
         }
@@ -365,6 +442,9 @@ impl App {
         self.apply_review(&store, &state);
         self.apply_progress(&store, &state);
         self.apply_network(&store, &state);
+        if store.get_erase_held() && !self.may_erase(&store) {
+            self.release_erase(&store);
+        }
         self.sync_art(&store);
         if screen == "account" {
             self.apply_zone_line(&store, &state);
