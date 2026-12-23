@@ -167,8 +167,8 @@ PanelWindow {
                 text: root.ready
                     ? I18n.tr("Your next dictation uses it.")
                     : Dictation.recommendedModel === "parakeet"
-                        ? I18n.tr("Dictation uses the small speech model built into Cybex OS. A larger one recognises names, technical words and your languages much better, and is fast even without a graphics card. It runs on this computer: nothing you say leaves it.")
-                        : I18n.tr("Dictation uses the small speech model built into Cybex OS. A larger one recognises names, technical words and other languages much better. It runs on this computer: nothing you say leaves it.")
+                        ? I18n.tr("Dictation uses the small speech model built into Cybex OS. A larger one recognises names, technical words and your languages much better, and is fast even without a graphics card. It runs on this computer: no recording leaves it.")
+                        : I18n.tr("Dictation uses the small speech model built into Cybex OS. A larger one recognises names, technical words and other languages much better. It runs on this computer: no recording leaves it.")
                 font.family: Theme.fontMenu
                 font.pixelSize: Theme.typography.secondary
                 color: Theme.textMid

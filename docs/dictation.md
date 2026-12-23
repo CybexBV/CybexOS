@@ -13,7 +13,9 @@ installation, Settings → Dictation says how to add it: an administrator change
 `features.developer = false;` to `true;` in `/etc/nixos/machine.nix`, runs
 `cybex update stage local` and installs the change from Software Update. Speech is recognised on this
 computer by [Voxtype](https://github.com/peteonrails/voxtype) with OpenAI's
-Whisper models or NVIDIA's Parakeet; no audio leaves it. The assistant's
+Whisper models or NVIDIA's Parakeet; no audio leaves it. The finished text
+goes to your own Claude Code or Codex account to be [polished](#tidy-up),
+unless you choose Basic or Off. The assistant's
 push-to-talk (Super+I) uses the same daemon and settings
 ([assistant.md](assistant.md)).
 
@@ -77,8 +79,8 @@ indicator's module options (`modOpts.indicators.dictation*` in `shell.json`).
     "Voxtype" 2 times. Always write it that way?* **Add** makes it a
     correction; **No** stops suggesting it. Only edits made in the history
     count; other apps' text is never read.
-- **Tidy up**: **Off** (the words as heard), **Basic** (default) or
-  **Polish**; see [Tidy-up](#tidy-up). **Polish with** chooses Claude Code
+- **Tidy up**: **Off** (the words as heard), **Basic** or **Polish**
+  (default); see [Tidy-up](#tidy-up). **Polish with** chooses Claude Code
   or Codex. **Leave terminals and code editors alone** (on) types exactly
   what you said where text is taken literally.
 - **History**: **Keep dictations** for 30 days (default), Forever or Don't
@@ -108,8 +110,12 @@ tidied before they are typed:
   refused, and the reply is typed as one line (a line break would be typed
   as Enter). It takes two or three seconds with Claude and up to ten with
   Codex. The pill says *Polishing with Claude…*; a click on it types the
-  words as said instead. If the agent is missing, not signed in, slower
-  than 30 seconds or refuses, the basic text is typed and the pill says so.
+  words as said instead. Without the agent installed and signed in, the
+  basic text is typed and only Settings says why. If the agent is slower
+  than 30 seconds (5 without a network) or refuses, the basic text is typed
+  and the pill says so.
+  Polish is the default since 2026-12-23 (owner's decision). Settings saved
+  before that keep the level they hold.
 - In a terminal or code editor (Ghostty, kitty, Alacritty, foot, WezTerm,
   Konsole, GNOME Terminal, VS Code, VSCodium, Cursor, Zed, JetBrains IDEs,
   Neovide, Emacs, Kate, Sublime Text…, by the focused window's class), the
@@ -302,7 +308,7 @@ played into a null sink as the microphone: live words in the pill, typing
 into a focused terminal that keeps its focus, the history entry it leaves,
 the first-use offer (recommending Parakeet for English), the history panel
 from its shortcut, a correction, Polish falling back to basic tidy-up
-without an agent, a kept recording, live text off, a second language written
+without a signed-in agent, a kept recording, live text off, a second language written
 to `config.toml`, the enhanced model and Parakeet (installed as a finished
 download leaves them; there is no network) chosen, loaded, and recognising
 an English and a Dutch sentence with one key, Parakeet with live words.
