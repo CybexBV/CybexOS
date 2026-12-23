@@ -333,6 +333,38 @@ class DaemonTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ProcessLookupError):
             os.kill(int(pidfile.read_text()), 0)
 
+    async def test_a_missing_network_is_told_from_a_medium_problem_and_only_it_retries_by_itself(self):
+        state = await self.setup_phase()
+        self.assertIsNone(state['preflight'])
+        service, connected = self.service, {'success': True, 'devices': [
+            {'type': 'ethernet', 'interface': 'enp1', 'connected': True, 'stateCode': 100}]}
+        helper = self.root / 'network.py'
+        helper.write_text(f'print({json.dumps(json.dumps(connected))})\n')
+        if service.network_task:
+            await service.network_task
+        service.network_helper = str(helper)
+        for kind, given, phase, requests in (('medium', None, 'preflight', []), ('medium', 'medium', 'preflight', []),
+                                             ('network', 'network', 'loading', [{'action': 'retry'}])):
+            with self.subTest(kind=kind, given=given), patch.object(service, 'worker_send') as sent:
+                service.handle_event({'event': 'preflight-error', 'message': 'Stopped.', **({'kind': given} if given else {})})
+                self.assertEqual(service.snapshot()['preflight'], {'kind': kind})
+                await service.run_network('snapshot', None)
+                self.assertEqual(service.state['phase'], phase)
+                self.assertEqual([call.args[0] for call in sent.call_args_list], requests)
+        self.assertIsNone(service.snapshot()['preflight'])
+
+    async def test_disk_parts_and_the_kept_network_reach_the_screen(self):
+        state = await self.setup_phase()
+        self.assertEqual([disk['parts'] for disk in state['disks']], [[], []], 'a worker without parts lists none')
+        self.assertIs(state['draft']['keepNetwork'], True)
+        part = {'label': 'Windows', 'kind': 'ntfs', 'size': 5}
+        view = self.service.disk_view({'path': '/dev/vda', 'parts': [part, 'odd', *[{'size': 1}] * 20]})
+        self.assertEqual(view['parts'][:2], [part, {'label': '', 'kind': '', 'size': 1}])
+        self.assertEqual(len(view['parts']), 12)
+        await self.send(action='draft', values={'keepNetwork': False})
+        await self.until(lambda m: m['type'] == 'state' and m['draft']['keepNetwork'] is False)
+        self.assertIs(daemon.Daemon([], network_helper='').draft['keepNetwork'], False)
+
     async def test_started_event_does_not_claim_erasure_before_disk_writing(self):
         await self.setup_phase()
         self.service.handle_event({'event': 'started'})

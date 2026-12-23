@@ -61,7 +61,7 @@ def installation_details():
         return {'text': 'No installation log exists yet. The worker may have stopped before installation began.', 'truncated': False}
 
 
-def event(kind, **values):
+def event(kind, /, **values):
     global JSON_UI
     if JSON_UI:
         try:
@@ -388,7 +388,44 @@ def check_platform():
 def disks():
     # PATH alone does not enable lsblk's JSON children. The safety checks must
     # see mounted partitions and open mappings beneath each whole disk.
-    return parse(subprocess.check_output(['lsblk', '--json', '--tree', '--bytes', '--output', 'PATH,TYPE,SIZE,MODEL,SERIAL,WWN,FSTYPE,MOUNTPOINTS,RO']))['blockdevices']
+    return parse(subprocess.check_output(['lsblk', '--json', '--tree', '--bytes', '--output',
+                                          'PATH,TYPE,SIZE,MODEL,SERIAL,WWN,FSTYPE,LABEL,PARTTYPE,START,MOUNTPOINTS,RO']))['blockdevices']
+
+
+# Partition types as lsblk's PARTTYPE names them: a GUID, or an MBR type.
+WINDOWS_COMPANIONS = frozenset({'c12a7328-f81f-11d2-ba4b-00a0c93ec93b', '0xef',  # EFI system
+                                'e3c9e316-0b5c-4db8-817d-f92df00215ae'})         # Microsoft reserved
+WINDOWS_RECOVERY = 'de94bba4-06d1-4d40-a16a-bfd50179d6ac'
+EXTENDED_PARTITIONS = frozenset({'0x5', '0xf', '0x85'})
+MAX_PARTS = 12
+
+
+def disk_parts(disk):
+    """What is on a disk, for the screen: its partitions in disk order, each with a label, filesystem and size.
+
+    The largest NTFS or BitLocker partition is called Windows when an EFI or
+    Microsoft reserved partition goes with it. Of more than twelve partitions,
+    the twelve largest are listed.
+    """
+    def number(value):
+        return int(value) if str(value or '').isdigit() else 0
+
+    def text(value, limit):
+        return ''.join(c for c in str(value or '') if c.isprintable()).strip()[:limit]
+
+    nodes = [node for node in disk.get('children') or []
+             if node.get('type') == 'part' and node.get('parttype') not in EXTENDED_PARTITIONS]
+    if not nodes and disk.get('fstype'):
+        nodes = [disk]  # A filesystem on the whole disk, without partitions.
+    windows = None
+    if any(node.get('parttype') in WINDOWS_COMPANIONS for node in nodes):
+        windows = max((node for node in nodes if node.get('fstype') in ('ntfs', 'BitLocker')
+                       and node.get('parttype') != WINDOWS_RECOVERY),
+                      key=lambda node: number(node.get('size')), default=None)
+    nodes = sorted(nodes, key=lambda node: number(node.get('size')), reverse=True)[:MAX_PARTS]
+    nodes.sort(key=lambda node: number(node.get('start')))
+    return [{'label': 'Windows' if node is windows else text(node.get('label'), 64),
+             'kind': text(node.get('fstype'), 32), 'size': number(node.get('size'))} for node in nodes]
 
 
 def disk_identity(disk):
@@ -2131,12 +2168,14 @@ def graphical_session(args, runner):
     """
     check_platform()
     while True:
+        problem = 'medium'
         try:
             source, revision, nar_hash, channel, label = resolve_source(args, runner)
+            problem = 'network'  # The medium is verified; only the connection can be missing now.
             ensure_network(runner)
             break
         except Failure as error:
-            event('preflight-error', message=str(error))
+            event('preflight-error', kind=problem, message=str(error))
             if ui_request().get('action') != 'retry':
                 raise Cancelled() from error
     defaults = read(ETC / 'installer-defaults.json')
@@ -2156,7 +2195,7 @@ def graphical_session(args, runner):
             except Failure as error:
                 reason = str(error)
             choices.append({key: disk.get(key) for key in ('path', 'serial', 'model', 'size')} | {'identity': disk_identity(disk),
-                'available': not reason, 'reason': reason,
+                'available': not reason, 'reason': reason, 'parts': disk_parts(disk),
                 'filesystems': sorted({node.get('fstype') for node in disk.get('children', []) if node.get('fstype')})})
         event('ready', disks=choices, defaults=defaults, region=regions, layout=layout(),
               release=label, unreleased=not getattr(args, 'bundled_source', False), hardware=detect())

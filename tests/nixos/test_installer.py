@@ -332,6 +332,17 @@ class GraphicalProtocolTests(unittest.TestCase):
         self.assertNotIn('development', ready())
         self.assertIs(ready(bundled_source=True)['unreleased'], False)
 
+    def test_preflight_tells_a_missing_network_from_a_medium_problem(self):
+        for target, kind in (('ensure_network', 'network'), ('resolve_source', 'medium')):
+            output = io.StringIO()
+            with (self.subTest(kind=kind), patch.object(installer, 'JSON_UI', True), patch.object(installer, 'check_platform'),
+                  patch.object(installer, 'resolve_source', return_value=('path:/source', 'revision', 'nar', 'beta', 'TEST')),
+                  patch.object(installer, 'ensure_network'), patch.object(installer.sys, 'stdin', io.StringIO('{"action": "cancel"}\n')),
+                  patch.object(installer, target, side_effect=installer.Failure('stopped')),
+                  contextlib.redirect_stdout(output), self.assertRaises(installer.Cancelled)):
+                installer.graphical_session(installer.argparse.Namespace(), Mock())
+            self.assertEqual(json.loads(output.getvalue()), {'event': 'preflight-error', 'kind': kind, 'message': 'stopped'})
+
     def test_final_confirmation_binds_review_and_never_echoes_password(self):
         # An encrypted plan signs in automatically after disk unlock.
         candidate = plan(); candidate['software'] = {'packages': ['gimp', 'zed-editor']}
@@ -357,6 +368,40 @@ class GraphicalProtocolTests(unittest.TestCase):
                 self.run_protocol([{'action': 'review', 'plan': candidate}, {'action': 'cancel'}])
             self.assertIn('validation-error', self.output.getvalue())
             self.assertEqual(self.installs, [])
+
+
+class DiskPartsTests(unittest.TestCase):
+    EFI, RESERVED = 'c12a7328-f81f-11d2-ba4b-00a0c93ec93b', 'e3c9e316-0b5c-4db8-817d-f92df00215ae'
+    DATA, RECOVERY = 'ebd0a0a2-b9e5-4433-87c0-68b6b72699c7', 'de94bba4-06d1-4d40-a16a-bfd50179d6ac'
+
+    @staticmethod
+    def part(start, size, fstype=None, label=None, parttype=None, **values):
+        return {'type': 'part', 'start': start, 'size': size, 'fstype': fstype, 'label': label, 'parttype': parttype, **values}
+
+    def test_windows_is_the_main_ntfs_or_bitlocker_partition_beside_its_own_boot_partitions(self):
+        for fstype in ('ntfs', 'BitLocker'):
+            disk = {'type': 'disk', 'children': [
+                self.part(900, 700, 'ntfs', 'Recovery', self.RECOVERY), self.part(1, 100, 'vfat', 'SYSTEM', self.EFI),
+                self.part(2, 16, None, None, self.RESERVED), self.part(3, 600, fstype, 'OS', self.DATA),
+                self.part(700, 200, 'ntfs', 'Games', self.DATA)]}
+            self.assertEqual(installer.disk_parts(disk), [
+                {'label': 'SYSTEM', 'kind': 'vfat', 'size': 100}, {'label': '', 'kind': '', 'size': 16},
+                {'label': 'Windows', 'kind': fstype, 'size': 600}, {'label': 'Games', 'kind': 'ntfs', 'size': 200},
+                {'label': 'Recovery', 'kind': 'ntfs', 'size': 700}])
+
+    def test_a_data_disk_keeps_its_own_labels(self):
+        disk = {'type': 'disk', 'children': [
+            self.part(1, 500, 'ntfs', 'Photos\x07', '0x7'), self.part(600, 1, None, None, '0x5'),
+            self.part(601, 90, 'crypto_LUKS', None, '0x83', children=[{'type': 'crypt', 'fstype': 'ext4', 'size': 89}])]}
+        self.assertEqual(installer.disk_parts(disk), [{'label': 'Photos', 'kind': 'ntfs', 'size': 500},
+                                                      {'label': '', 'kind': 'crypto_LUKS', 'size': 90}])
+        self.assertEqual(installer.disk_parts({'type': 'disk', 'fstype': 'ext4', 'label': 'backup', 'size': 9}),
+                         [{'label': 'backup', 'kind': 'ext4', 'size': 9}])
+        self.assertEqual(installer.disk_parts({'type': 'disk', 'size': 9}), [])
+
+    def test_at_most_twelve_parts_the_largest_in_disk_order(self):
+        disk = {'type': 'disk', 'children': [self.part(n, 1 if n < 5 else n, 'ext4', str(n)) for n in range(1, 17)]}
+        self.assertEqual([part['label'] for part in installer.disk_parts(disk)], [str(n) for n in range(5, 17)])
 
 
 class PrebuiltStoreTests(unittest.TestCase):

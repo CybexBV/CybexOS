@@ -62,7 +62,7 @@ SOFTWARE = Path(os.environ.get('CYBEXOS_INSTALLER_SOFTWARE') or Path(__file__).r
 SCREENS = ('welcome', 'system', 'disk', 'account', 'software')
 DRAFT_STRINGS = {'screen': 64, 'disk': 64, 'fullName': 64, 'username': 31, 'hostname': 31,
                  'timezone': 64, 'tzSource': 16, 'locale': 32, 'layout': 16, 'base': 16}
-DRAFT_BOOLS = ('encrypted', 'userEdited', 'hostEdited', 'nvidiaOpen')
+DRAFT_BOOLS = ('encrypted', 'userEdited', 'hostEdited', 'nvidiaOpen', 'keepNetwork')
 
 
 def read_json(path, default=None):
@@ -309,10 +309,15 @@ class Daemon:
                       'profiles': chosen, 'appsOff': [],
                       'features': {key: defaults[key] and (key in self.provided(chosen) or key not in self.provided())
                                    for key, _, _ in SYSTEM_FEATURES},
-                      'nvidiaOpen': True}
+                      'nvidiaOpen': True,
+                      # The installed system gets the Wi-Fi network joined here.
+                      'keepNetwork': True}
         # A daemon restart keeps the non-secret draft from this boot only.
         for key, value in (saved.get('draft') or {}).items():
             self.apply_draft_value(key, value)
+        # What stopped the check before setup: 'network' (only the connection
+        # is missing) or 'medium'. Shown in phase preflight only.
+        self.preflight_kind = 'medium'
         self.state = {'phase': 'loading', 'message': 'Checking this installation medium…', 'error': '',
                       'stage': 0, 'stages': STAGES, 'elapsed': 0, 'release': '', 'unreleased': False,
                       'disks': [], 'hardware': detect(), 'network': {'busy': False, 'error': '', 'message': ''},
@@ -355,6 +360,7 @@ class Daemon:
         state = dict(self.state)
         if self.started_at is not None and state['phase'] == 'installing':
             state['elapsed'] = int(time.monotonic() - self.started_at)
+        state['preflight'] = {'kind': self.preflight_kind} if state['phase'] == 'preflight' else None
         return {'type': 'state', 'schema': SCHEMA, **state, 'draft': self.draft, 'software': self.software()['summary'],
                 'reviewPending': self.review_pending, 'screens': len(self.screens)}
 
@@ -454,6 +460,7 @@ class Daemon:
         elif kind == 'development-required':
             self.update(phase='development', message=str(value.get('message', '')), error='')
         elif kind == 'preflight-error':
+            self.preflight_kind = 'network' if value.get('kind') == 'network' else 'medium'
             self.update(phase='preflight', error=str(value.get('message', ''))[:600])
         elif kind == 'ready':
             self.other_installer = False  # This worker acquired the exclusive lock.
@@ -536,7 +543,11 @@ class Daemon:
                 'identity': str(disk.get('identity') or disk.get('serial') or '')[:256],
                 'model': str(disk.get('model') or '').strip()[:80], 'size': int(disk.get('size') or 0),
                 'available': bool(disk.get('available')), 'reason': str(disk.get('reason') or '')[:200],
-                'filesystems': [str(f) for f in disk.get('filesystems') or []][:8], 'bus': bus}
+                'filesystems': [str(f) for f in disk.get('filesystems') or []][:8],
+                # What is on it, in disk order (cybexos-install's disk_parts).
+                'parts': [{'label': str(part.get('label') or '')[:64], 'kind': str(part.get('kind') or '')[:32],
+                           'size': int(part.get('size') or 0)}
+                          for part in disk.get('parts') or [] if isinstance(part, dict)][:12], 'bus': bus}
 
     @staticmethod
     def public_plan(plan):
@@ -907,7 +918,9 @@ class Daemon:
             if self.state['network'].get('connected'):
                 if not self.region_attempted:
                     self.start_region()
-                if self.state['phase'] == 'preflight':
+                # A returned connection cures only a missing network; a problem
+                # with the medium waits for its own Retry.
+                if self.state['phase'] == 'preflight' and self.preflight_kind == 'network':
                     with contextlib.suppress(Failure):
                         self.update(phase='loading', message='Checking this installation medium…', error='')
                         self.worker_send({'action': 'retry'})
