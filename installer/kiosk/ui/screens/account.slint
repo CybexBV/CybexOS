@@ -17,6 +17,8 @@ component Label inherits Text {
 export component AccountScreen inherits Rectangle {
     width: 1280px;
     height: 800px;
+    // The fields stand beside the longer of the two labels.
+    property <length> column: max(182px, 78px + max(user-label.preferred-width, password-label.preferred-width));
     Subject {
         x: 56px;
         y: 172px;
@@ -44,12 +46,12 @@ export component AccountScreen inherits Rectangle {
         edited(text) => { Store.full-name-edited(text); }
         accepted => { user-field.focus-input(); }
     }
-    Label {
+    user-label := Label {
         y: 430px;
         text: @tr("Username");
     }
     user-field := Field {
-        x: 182px;
+        x: root.column;
         y: 430px;
         width: 420px;
         height: 56px;
@@ -72,19 +74,19 @@ export component AccountScreen inherits Rectangle {
         accepted => { password-field.focus-input(); }
     }
     Note {
-        x: 622px;
+        x: root.column + 440px;
         y: 430px;
         height: 56px;
         visible: Store.username-tone >= 2;
         text: Store.username-help;
         tone: 3;
     }
-    Label {
+    password-label := Label {
         y: 504px;
         text: @tr("Password");
     }
     password-field := Field {
-        x: 182px;
+        x: root.column;
         y: 504px;
         width: 200px;
         height: 56px;
@@ -104,7 +106,7 @@ export component AccountScreen inherits Rectangle {
         }
     }
     confirm-field := Field {
-        x: 402px;
+        x: root.column + 220px;
         y: 504px;
         width: 200px;
         height: 56px;
@@ -123,7 +125,7 @@ export component AccountScreen inherits Rectangle {
         }
     }
     LinkButton {
-        x: 622px;
+        x: root.column + 440px;
         y: 504px;
         height: 56px;
         quiet: true;
@@ -134,7 +136,7 @@ export component AccountScreen inherits Rectangle {
         clicked => { Store.show-password = !Store.show-password; }
     }
     Note {
-        x: 182px;
+        x: root.column;
         y: 574px;
         height: 30px;
         text: Store.account-error != "" ? Store.account-error : Store.caps-lock ? @tr("Caps Lock is on.")

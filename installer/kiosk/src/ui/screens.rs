@@ -15,31 +15,31 @@ use crate::{AppTile, Check, CustomRow, DiskPart, DiskRow, ProfileCard, Store, Su
 use super::{filesystem_label, format_elapsed, model, s, App};
 
 const STAGES: [&str; 6] = [
-    "Preparing the disk",
-    "Creating filesystems and encryption",
-    "Recording hardware and your configuration",
-    "Building and installing your desktop",
-    "Setting up your account and keyboard",
-    "Keeping the tested sources and finishing",
+    text!("Preparing the disk"),
+    text!("Creating filesystems and encryption"),
+    text!("Recording hardware and your configuration"),
+    text!("Building and installing your desktop"),
+    text!("Setting up your account and keyboard"),
+    text!("Keeping the tested sources and finishing"),
 ];
 
 // The worker's Arch Linux stages (installer/cybexos-install, install_arch).
 const ARCH_STAGES: [&str; 6] = [
-    "Preparing the disk",
-    "Creating snapshots and encryption",
-    "Downloading and installing Arch Linux",
-    "Recording hardware and your configuration",
-    "Setting up your account and keyboard",
-    "Installing the boot loader and first snapshot",
+    text!("Preparing the disk"),
+    text!("Creating snapshots and encryption"),
+    text!("Downloading and installing Arch Linux"),
+    text!("Recording hardware and your configuration"),
+    text!("Setting up your account and keyboard"),
+    text!("Installing the boot loader and first snapshot"),
 ];
 
 const TIPS: [(&[&str], &str); 6] = [
-    (&["Super", "Space"], "opens the launcher: apps, files, calculator and web apps in one place."),
-    (&["Super", "Return"], "opens a terminal. Fish is already set up."),
-    (&["Super", "K"], "shows every keyboard shortcut the desktop actually has."),
-    (&["Super", "Tab"], "opens the window overview with live thumbnails."),
-    (&["Super", "I"], "opens Ask Cybex, the assistant. Hold it to dictate."),
-    (&["Super", "Ctrl", "V"], "opens clipboard history. Ctrl+P pins an entry."),
+    (&["Super", "Space"], text!("opens the launcher: apps, files, calculator and web apps in one place.")),
+    (&["Super", "Return"], text!("opens a terminal. Fish is already set up.")),
+    (&["Super", "K"], text!("shows every keyboard shortcut the desktop actually has.")),
+    (&["Super", "Tab"], text!("opens the window overview with live thumbnails.")),
+    (&["Super", "I"], text!("opens Ask Cybex, the assistant. Hold it to dictate.")),
+    (&["Super", "Ctrl", "V"], text!("opens clipboard history. Ctrl+P pins an entry.")),
 ];
 
 impl App {
@@ -67,7 +67,7 @@ impl App {
         } else {
             Check {
                 label: s(t("Network")),
-                value: s(t(if net.ethernet_cable { "Cable connected, no address yet" } else { "Not connected" })),
+                value: s(t(if net.ethernet_cable { text!("Cable connected, no address yet") } else { text!("Not connected") })),
                 detail: s(if network_issue.is_empty() { t("Needed to download parts of your desktop") } else { network_issue.to_string() }),
                 state: 3,
             }
@@ -78,7 +78,7 @@ impl App {
             "preflight" if state.preflight.as_ref().is_some_and(|p| p.kind == "network") => {
                 Check { label: s(t("Release")), value: s(format!("Cybex OS {}", self.statics.version)), detail: s(t("Bundled installation source, verified")), state: 0 }
             }
-            "preflight" => Check { label: s(t("Release")), value: s(t("Could not be verified")), detail: s(t("See the message on the left")), state: 4 },
+            "preflight" => Check { label: s(t("Release")), value: s(t("Could not be verified")), detail: s(t("The first screen says why")), state: 4 },
             // An accepted test build stays a warning; it never reads as a release.
             _ if state.unreleased => Check { label: s(t("Release")), value: s(tf("Test build {}", &[&self.statics.version])), detail: s(t("Unreleased, for a disposable or backed-up disk")), state: 3 },
             _ => Check { label: s(t("Release")), value: s(format!("Cybex OS {}", self.statics.version)), detail: s(t("Bundled installation source, verified")), state: 0 },
@@ -91,15 +91,15 @@ impl App {
         } else {
             Check { label: s(t("Disks")), value: s(tf("{} found · {} can be used", &[&state.disks.len().to_string(), &available.to_string()])), detail: s(""), state: 0 }
         });
-        let graphics = if state.graphics.is_empty() { "Firmware framebuffer".to_string() } else { state.graphics.join(" + ") };
+        let graphics = if state.graphics.is_empty() { t("Basic display") } else { state.graphics.join(" + ") };
         let graphics_blocker = state.hardware.get("blockers").and_then(Value::as_array)
             .and_then(|items| items.first()).and_then(Value::as_str).unwrap_or("");
         let graphics_detail = state.hardware.get("graphicsDetail").and_then(Value::as_str)
-            .unwrap_or("Desktop compatibility has not been verified on this computer");
+            .map_or_else(|| t("Not tested on this computer"), str::to_string);
         checks.push(Check {
             label: s(t("Graphics")),
             value: s(graphics),
-            detail: s(if graphics_blocker.is_empty() { graphics_detail } else { graphics_blocker }),
+            detail: s(if graphics_blocker.is_empty() { graphics_detail } else { graphics_blocker.to_string() }),
             state: if graphics_blocker.is_empty() { 2 } else { 4 },
         });
         let (support_identity, support_detail) = state.hardware_support();
@@ -134,7 +134,7 @@ impl App {
         store.set_offline(!net.connected);
         store.set_development(phase == "development");
         store.set_development_message(s(t(if state.message.is_empty() { "This is an unreleased development build." } else { state.message.as_str() })));
-        store.set_preflight_error(s(if phase == "preflight" && !needs_network { state.error.as_str() } else { "" }));
+        store.set_preflight_error(s(if phase == "preflight" && !needs_network { t(&state.error) } else { String::new() }));
     }
 
     pub(super) fn apply_disks(&self, store: &Store, state: &State) {
@@ -147,13 +147,13 @@ impl App {
                 let contents = if labels.is_empty() { t("empty or unrecognised") } else { tf("has {}", &[&labels.join(", ")]) };
                 DiskRow {
                     path: s(&d.path),
-                    model: s(if d.model.is_empty() { "Disk" } else { d.model.as_str() }),
+                    model: s(if d.model.is_empty() { t("Disk") } else { d.model.clone() }),
                     size: s(human_size(d.size)),
                     bus: s(&d.bus),
                     contents: s(contents),
-                    serial: s(format!("{} · {} GiB", if d.serial.is_empty() { "unavailable" } else { d.serial.as_str() }, d.size / 1_073_741_824)),
+                    serial: s(format!("{} · {} GiB", if d.serial.is_empty() { t("no serial number") } else { d.serial.clone() }, d.size / 1_073_741_824)),
                     available: d.available,
-                    reason: s(&d.reason),
+                    reason: s(t(&d.reason)),
                     selected: d.path == state.draft.disk,
                     removable: d.bus == "USB",
                 }
@@ -164,9 +164,9 @@ impl App {
         store.set_encrypted(state.draft.encrypted);
         store.set_disk_chosen(state.disks.iter().any(|d| d.available && d.path == state.draft.disk));
         if let Some(disk) = state.disks.iter().find(|d| d.available && d.path == state.draft.disk) {
-            store.set_disk_size(s(human_size(disk.size).replace(".0 ", " ")));
+            store.set_disk_size(s(human_size(disk.size)));
             store.set_disk_name(s(disk_name(disk)));
-            store.set_disk_bus(s(t(if disk.bus == "USB" || disk.bus == "SD card" { "removable" } else { "built in" })));
+            store.set_disk_bus(s(t(if disk.bus == "USB" || disk.bus == "SD card" { text!("removable") } else { text!("built in") })));
             store.set_disk_goes(s(goes(disk)));
             store.set_disk_parts(model(store.get_disk_parts(), parts(disk)));
         }
@@ -176,7 +176,7 @@ impl App {
             store.set_other_disk(s(format!("{} {}", human_size(other.size), disk_name(other))));
             store.set_other_disk_path(s(&other.path));
         }
-        store.set_disk_error(s(if state.phase == "setup" && state.draft.screen == "disk" { state.error.as_str() } else { "" }));
+        store.set_disk_error(s(if state.phase == "setup" && state.draft.screen == "disk" { t(&state.error) } else { String::new() }));
     }
 
     pub(super) fn apply_account(&mut self, store: &Store, state: &State) {
@@ -201,7 +201,7 @@ impl App {
         } else {
             t("At least 8 characters.")
         }));
-        let error = if state.phase == "setup" && state.draft.screen == "account" { state.error.clone() } else { String::new() };
+        let error = if state.phase == "setup" && state.draft.screen == "account" { t(&state.error) } else { String::new() };
         store.set_account_error(s(&error));
         // The daemon marks a review in flight until the worker answers.
         store.set_review_busy(state.review_pending);
@@ -230,7 +230,7 @@ impl App {
         store.set_username_tone(tone);
         let host_valid = names::is_valid(&hostname) && hostname != "root" && hostname != "nixos";
         let (host_help, host_tone) = if !host_note.is_empty() {
-            (host_note.replace("names are lowercase", "computer names are lowercase"), 3)
+            (host_note.to_string(), 3)
         } else if !host_valid {
             (t("Lowercase letters, digits and hyphens. Starts with a letter."), if hostname.is_empty() { 0 } else { 2 })
         } else if self.state.as_ref().is_none_or(|st| st.draft.feature("localNetworkServices")) {
@@ -244,11 +244,11 @@ impl App {
         let confirm = store.get_confirm();
         let length = password.chars().count();
         let (confirm_help, confirm_tone) = if confirm.is_empty() {
-            (if length > 0 && length < 8 { "At least 8 characters." } else { "" }, 0)
+            (if length > 0 && length < 8 { text!("At least 8 characters.") } else { "" }, 0)
         } else if confirm == password {
             ("", 1)
         } else if confirm.chars().count() >= length {
-            ("The two passwords differ.", 2)
+            (text!("The two passwords differ."), 2)
         } else {
             ("", 0)
         };
@@ -332,27 +332,22 @@ impl App {
             .iter()
             .map(|profile| {
                 let available = (profile.on_medium && !arch) || online;
-                let (size, tone) = software::size_tag_for(profile, online, arch);
+                let (size, tone) = software::size_tag(profile, online, arch);
                 ProfileCard {
                     id: s(&profile.id),
                     name: s(t(software::beam(profile))),
-                    summary: s(&profile.summary),
-                    icon: s(&profile.icon),
+                    summary: s(t(&profile.summary)),
                     selected: draft.profiles.contains(&profile.id),
                     available,
-                    recommended: profile.default,
-                    size: s(t(&size)),
+                    size: s(size),
                     size_tone: s(tone),
-                    vendor: s(software::vendor_tag_for(profile, online, proprietary, arch)),
                     apps: self.tiles.get(&profile.id).cloned().unwrap_or_default(),
                 }
             })
             .collect();
         store.set_profiles(model(store.get_profiles(), cards));
-        let (strong, note, icon) = software::footer_for(software, &state.software, arch);
-        let _ = (strong, note, icon);
         store.set_software_note(s(software::note(software, &state.software, arch)));
-        store.set_software_error(s(if state.phase == "setup" && draft.screen == "software" { state.error.as_str() } else { "" }));
+        store.set_software_error(s(if state.phase == "setup" && draft.screen == "software" { t(&state.error) } else { String::new() }));
 
         // The Customize sheet: each chosen profile's apps, then the switches.
         let row = |kind: i32, id: &str, title: String, detail: String| CustomRow {
@@ -366,20 +361,18 @@ impl App {
         let mut rows = Vec::new();
         let chosen = software::customized(software, draft);
         if chosen.is_empty() {
-            rows.push(row(3, "", "No profile is chosen: only the essentials are installed. Choose one on the Software step.".into(), String::new()));
+            rows.push(row(3, "", t("Nothing is chosen yet: only the basics are installed. Turn on a beam first."), String::new()));
         }
         for profile in chosen {
-            let mut heading = row(0, &profile.id, profile.name.to_uppercase(), String::new());
-            heading.aux = s(format!("{} app{}", profile.apps.len(), if profile.apps.len() == 1 { "" } else { "s" }));
-            rows.push(heading);
+            rows.push(row(0, &profile.id, t(&profile.name), String::new()));
             for id in &profile.apps {
                 let Some(app) = software.apps.get(id) else { continue };
                 let allowed = app.free || proprietary;
                 let detail = match (app.free, proprietary) {
-                    (true, _) if arch => "Downloaded while installing",
-                    (true, _) => "Prebuilt by NixOS",
-                    (false, true) => "Downloaded from the vendor · proprietary license",
-                    (false, false) => "Proprietary license · needs proprietary applications",
+                    (true, _) if arch => text!("Downloads while it installs"),
+                    (true, _) => text!("From NixOS"),
+                    (false, true) => text!("Straight from the maker · proprietary"),
+                    (false, false) => text!("Proprietary · turned off below"),
                 };
                 let icon = self.icons.get(&app.icon).cloned();
                 rows.push(CustomRow {
@@ -387,23 +380,23 @@ impl App {
                     icon: icon.unwrap_or_default(),
                     on: allowed && !draft.apps_off.contains(id),
                     enabled: allowed,
-                    ..row(1, id, app.name.clone(), detail.into())
+                    ..row(1, id, app.name.clone(), t(detail))
                 });
             }
             if !profile.includes.is_empty() {
                 let names: Vec<&str> = profile.includes.iter().map(|item| item.name.as_str()).collect();
-                rows.push(row(3, "", format!("Also includes {}.", names.join(" · ")), String::new()));
+                rows.push(row(3, "", tf("Also includes {}.", &[&names.join(" · ")]), String::new()));
             }
         }
-        rows.push(row(0, "", "SYSTEM FEATURES".into(), String::new()));
+        rows.push(row(0, "", t("System features"), String::new()));
         for (key, name, detail) in &self.statics.features {
             rows.push(CustomRow {
                 symbol: s(software::feature_icon(key)),
                 on: draft.feature(key),
-                ..row(2, key, name.clone(), detail.clone())
+                ..row(2, key, t(name), t(detail))
             });
             if key == "proprietary" && !proprietary {
-                let mut note = row(3, "", "Off: unfree apps and Steam are left out, and Claude Code, Chrome and 1Password aren't installed. Codex still is.".into(), String::new());
+                let mut note = row(3, "", t("Off: Steam, Chrome, 1Password, Claude Code and other proprietary apps are left out. Codex still comes along."), String::new());
                 note.warn = true;
                 rows.push(note);
             }
@@ -421,9 +414,9 @@ impl App {
         let selection = state.hardware.get("nvidiaSelection");
         store.set_nvidia_open_available(selection.and_then(|s| s.get("open")).and_then(Value::as_bool).unwrap_or(true));
         store.set_nvidia_closed_available(selection.and_then(|s| s.get("closed")).and_then(Value::as_bool).unwrap_or(true));
-        store.set_gpu_names(s(if state.graphics.is_empty() { "NVIDIA graphics".into() } else { state.graphics.join(" + ") }));
+        store.set_gpu_names(s(if state.graphics.is_empty() { t("NVIDIA graphics") } else { state.graphics.join(" + ") }));
         let Some(disk) = state.disks.iter().find(|d| d.path == draft.disk) else { return };
-        let model_name = if disk.model.is_empty() { format!("The disk {}", disk.path) } else { disk.model.clone() };
+        let model_name = if disk.model.is_empty() { tf("Disk {}", &[&disk.path]) } else { disk.model.clone() };
         let lost = goes(disk);
         let lost = if lost.is_empty() || lost == t("Everything on it") { t("the disk.") } else { format!("{lost}.") };
         store.set_erase_heading(model(store.get_erase_heading(), vec![s(t("This erases")), s(lost)]));
@@ -456,32 +449,32 @@ impl App {
         let account = if draft.full_name.trim().is_empty() { draft.username.clone() } else { format!("{} · {}", draft.full_name.trim(), draft.username) };
         let mut left = vec![
             row(
-                "Account",
+                text!("Account"),
                 account,
-                format!("{} · home /home/{}", if draft.encrypted { "signs in after disk unlock" } else { "password login" }, draft.username),
+                format!("{} · /home/{}", if draft.encrypted { t("signed in once the disk opens") } else { t("signs in with the password") }, draft.username),
                 "account",
-                "Change",
+                text!("Change"),
                 false,
                 false,
             ),
-            row("Time zone", format!("{zone_title} · {clock} now"), format!("{} · {offset}", draft.timezone), "timezone", "Change", false, false),
+            row(text!("Time zone"), format!("{clock} · {zone_title}"), format!("{} · {offset}", draft.timezone), "timezone", text!("Change"), false, false),
             row(
-                "Encryption",
+                text!("Encryption"),
                 if draft.encrypted { t("On · LUKS2") } else { t("Off · readable by anyone with the disk") },
-                if draft.encrypted { "unlocked with your password at startup".into() } else { String::new() },
+                if draft.encrypted { text!("your password opens it at startup").into() } else { String::new() },
                 "disk",
-                "Change",
+                text!("Change"),
                 !draft.encrypted,
                 false,
             ),
         ];
         if state.nvidia() {
             left.push(row(
-                "Graphics",
-                format!("NVIDIA · {}", if draft.nvidia_open { "open kernel driver" } else { "proprietary legacy driver" }),
-                "Selected for the detected GPU device IDs".into(),
+                text!("Graphics"),
+                format!("NVIDIA · {}", if draft.nvidia_open { t("open driver") } else { t("proprietary driver") }),
+                text!("Chosen for this computer's graphics").into(),
                 "gpu",
-                "Customize",
+                text!("Change"),
                 false,
                 false,
             ));
@@ -489,24 +482,24 @@ impl App {
         // The base system and where it comes from share one row, so the
         // review keeps four rows a side and needs no scrolling.
         let system = if draft.arch() {
-            row("System", "Arch Linux · rolling".into(), "Btrfs snapshots · verified while installing".into(), "system", "Change", false, false)
+            row(text!("System"), text!("Arch Linux").into(), text!("new versions every week, checked while it installs").into(), "system", text!("Change"), false, false)
         } else if state.unreleased {
-            row("System", format!("NixOS · Test build {}", self.statics.version), "unreleased, not a published release".into(), "system", "Change", true, false)
+            row(text!("System"), format!("NixOS · {}", tf("Test build {}", &[&self.statics.version])), text!("not a published release").into(), "system", text!("Change"), true, false)
         } else {
-            row("System", format!("NixOS · Cybex OS {}", self.statics.version), "bundled installation source, verified".into(), "system", "Change", false, false)
+            row(text!("System"), format!("NixOS · Cybex OS {}", self.statics.version), text!("on this stick, checked").into(), "system", text!("Change"), false, false)
         };
         let right = vec![
             system,
-            row("Computer", hostname, String::new(), "hostname", "Change", false, true),
-            row("Language", format!("{language} · keyboard {}", layout.map_or(draft.layout.as_str(), |l| l.1.as_str())), format!("locale {} · disk unlock keymap {console}", draft.locale), "language", "Change", false, false),
+            row(text!("Computer"), hostname, String::new(), "hostname", text!("Change"), false, true),
+            row(text!("Language"), format!("{language} · {}", tf("{} keyboard", &[layout.map_or(draft.layout.as_str(), |l| l.1.as_str())])), format!("{} · {console}", draft.locale), "language", text!("Change"), false, false),
             {
-                let (value, detail) = software::review_for(&self.statics.software, &state.software, draft.feature("proprietary"), draft.arch());
-                row("Software", value, detail, "software", "Change", false, false)
+                let (value, detail) = software::review(&self.statics.software, &state.software, draft.feature("proprietary"), draft.arch());
+                row(text!("Software"), value, detail, "software", text!("Change"), false, false)
             },
         ];
         store.set_summary_left(model(store.get_summary_left(), left));
         store.set_summary_right(model(store.get_summary_right(), right));
-        store.set_review_error(s(if state.phase == "review" { state.error.as_str() } else { "" }));
+        store.set_review_error(s(if state.phase == "review" { t(&state.error) } else { String::new() }));
     }
 
     pub(super) fn apply_progress(&mut self, store: &Store, state: &State) {
@@ -552,24 +545,24 @@ impl App {
         // Stopped before any disk change, or failed after it.
         let error = state.error.clone();
         let (title, body, steps, action): (&str, String, Vec<&str>, &str) = if state.phase == "cancelled" {
-            ("Cancelled.", t("Nothing was written to any disk. Start again whenever you are ready."), vec![], "retry")
+            (text!("Cancelled."), t("Nothing was written to any disk. Start again whenever you are ready."), vec![], "retry")
         } else if !state.firmware.uefi {
             (
-                "Started the old way.",
+                text!("Started the old way."),
                 t("This computer started in legacy BIOS mode. Cybex OS installs only in UEFI mode."),
-                vec!["Restart and open the boot menu (often F12, F11 or Esc).", "Choose the UEFI entry for this USB stick or network.", "If there is none, turn UEFI boot on in the firmware settings."],
+                vec![text!("Restart and open the boot menu (often F12, F11 or Esc)."), text!("Choose the UEFI entry for this USB stick or network."), text!("If there is none, turn UEFI boot on in the firmware settings.")],
                 // A BIOS boot cannot request the firmware settings screen.
                 "restart",
             )
         } else if state.firmware.secure_boot || error.contains("Secure Boot") {
             (
-                "Secure Boot is on.",
+                text!("Secure Boot is on."),
                 t("Cybex OS isn't signed for Secure Boot yet, so it installs only with Secure Boot off. The installer never turns it off for you."),
-                vec!["Restart into the firmware settings.", "Turn Secure Boot off, often under Security or Boot.", "Save, then start this installer again."],
+                vec![text!("Restart into the firmware settings."), text!("Turn Secure Boot off, often under Security or Boot."), text!("Save, then start this installer again.")],
                 "firmware",
             )
         } else {
-            ("Can't go on.", tf("{}.", &[error.trim_end_matches('.')]), vec!["Fix the cause, for example the network connection.", "Choose Try again."], "retry")
+            (text!("Can't go on."), tf("{}.", &[t(&error).trim_end_matches('.')]), vec![text!("Fix the cause, for example the network connection."), text!("Choose Try again.")], "retry")
         };
         store.set_stop_title(s(t(title)));
         store.set_stop_body(s(body));
@@ -577,26 +570,26 @@ impl App {
         store.set_stop_action(s(action));
         let failure = state.failure.clone().unwrap_or_default();
         store.set_fail_reason(s(t(match failure.code.as_str() {
-            "network" => "The internet stayed away too long.",
-            "download" => "One download kept failing.",
-            "build" => "One part of the system couldn't be built.",
-            "disk" => "The disk stopped answering.",
-            "space" => "The disk is too small for these choices.",
-            "account" => "Your account couldn't be set up.",
-            "arch-hold" => "Arch Linux is on hold today.",
-            "interrupted" => "The installation was interrupted.",
-            _ => "Something went wrong during the installation.",
+            "network" => text!("The internet stayed away too long."),
+            "download" => text!("One download kept failing."),
+            "build" => text!("One part of the system couldn't be built."),
+            "disk" => text!("The disk stopped answering."),
+            "space" => text!("The disk is too small for these choices."),
+            "account" => text!("Your account couldn't be set up."),
+            "arch-hold" => text!("Arch Linux is on hold today."),
+            "interrupted" => text!("The installation was interrupted."),
+            _ => text!("Something went wrong during the installation."),
         })));
         store.set_fail_next(s(t(if failure.retry {
-            "The disk was already erased, so trying again is safe."
+            text!("The disk was already erased, so trying again is safe.")
         } else {
-            "The disk was already erased. Save the log to another USB stick before you start over: it is gone after a restart."
+            text!("The disk was already erased. Save the log to another USB stick before you start over: it is gone after a restart.")
         })));
         store.set_fail_retry(failure.retry);
         let after = if failure.elapsed > 0 { failure.elapsed } else { state.elapsed };
         let stopped = tf("Stopped after {}", &[&format_elapsed(after)]);
         store.set_fail_where(s(if count.is_empty() { stopped } else { format!("{} · {stopped}", tf("{} of {} packages", &[&count, &of])) }));
-        store.set_fail_message(s(if error.is_empty() { "The installation worker stopped." } else { error.as_str() }));
+        store.set_fail_message(s(if error.is_empty() { t("The installation worker stopped.") } else { error.clone() }));
     }
 
     pub(super) fn apply_network(&self, store: &Store, state: &State) {
@@ -606,8 +599,8 @@ impl App {
         store.set_net_name(s(&net.name));
         store.set_net_address(s(&net.address));
         store.set_net_busy(net.busy);
-        store.set_net_error(s(&net.error));
-        store.set_net_message(s(&net.message));
+        store.set_net_error(s(t(&net.error)));
+        store.set_net_message(s(t(&net.message)));
         store.set_wifi_device(!net.wifi.interface.is_empty());
         let rows: Vec<WifiRow> = net
             .wifi

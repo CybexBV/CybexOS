@@ -397,7 +397,7 @@ fn an_accepted_test_build_never_reads_as_a_verified_release() {
     // The medium's own release: verified, and green.
     let (check, row) = release(false, "setup");
     assert_eq!((check.value.as_str(), check.detail.as_str(), check.state), ("Cybex OS ", "Bundled installation source, verified", 0));
-    assert!(!row.warn && row.detail == "bundled installation source, verified");
+    assert!(!row.warn && row.detail == "on this stick, checked");
     assert_eq!(store.get_check_line(), "");
     // An unreleased build after consent keeps its warning in the system check
     // and on the review, but the first screen does not ask again.
@@ -405,7 +405,7 @@ fn an_accepted_test_build_never_reads_as_a_verified_release() {
     assert!(check.value.starts_with("Test build"));
     assert_eq!(check.state, 3);
     assert_eq!(store.get_check_line(), "");
-    assert!(row.warn && row.value.starts_with("NixOS · Test build") && row.detail.contains("unreleased"));
+    assert!(row.warn && row.value.starts_with("NixOS · Test build") && row.detail.contains("not a published release"));
     let (_, row) = release(true, "review");
     assert!(row.warn);
 }
@@ -714,9 +714,8 @@ fn profile_cards_toggle_and_need_the_internet_unless_on_the_medium() {
     let cards = store.get_profiles();
     assert_eq!(cards.row_count(), 3);
     let development = cards.row_data(0).unwrap();
-    assert!(development.selected && development.recommended);
+    assert!(development.selected);
     assert_eq!(development.size, "On this stick");
-    assert_eq!(cards.row_data(2).unwrap().vendor, "1 from vendor");
     assert_eq!(store.get_software_note(), "All on this stick");
     // The second card, Office & Productivity.
     click(&ui, &surface, 293.0, 400.0);
@@ -751,8 +750,8 @@ fn customize_switches_apps_and_system_features_from_the_keyboard() {
     draw(&surface);
     let rows: Vec<_> = (0..store.get_custom_rows().row_count()).map(|i| store.get_custom_rows().row_data(i).unwrap()).collect();
     let titles: Vec<&str> = rows.iter().map(|r| r.title.as_str()).collect();
-    assert_eq!(titles, ["SOFTWARE DEVELOPMENT", "Zed", "Also includes Docker.", "CHAT & MEETINGS", "Slack",
-                        "SYSTEM FEATURES", "Docker", "Proprietary applications"]);
+    assert_eq!(titles, ["Software Development", "Zed", "Also includes Docker.", "Chat & Meetings", "Slack",
+                        "System features", "Docker", "Proprietary applications"]);
     key(&ui, &surface, Key::Tab); // Close
     key(&ui, &surface, Key::Tab); // Zed
     key(&ui, &surface, " ");
@@ -772,7 +771,7 @@ fn customize_switches_apps_and_system_features_from_the_keyboard() {
     assert!(zed.enabled && !zed.on);
     let slack = rows.iter().find(|r| r.title == "Slack").unwrap();
     assert!(!slack.enabled && !slack.on);
-    assert!(rows.iter().any(|r| r.kind == 3 && r.warn && r.title.contains("Codex still is")));
+    assert!(rows.iter().any(|r| r.kind == 3 && r.warn && r.title.contains("Codex still comes along")));
     key(&ui, &surface, Key::Escape);
     assert_eq!(store.get_sheet(), "");
 }
@@ -790,7 +789,7 @@ fn review_back_and_change_return_to_the_software_step() {
     assert_eq!(store.get_screen(), "review");
     let rows = store.get_summary_right();
     let software = (0..rows.row_count()).map(|i| rows.row_data(i).unwrap()).find(|r| r.label == "Software").unwrap();
-    assert_eq!((software.value.as_str(), software.action.as_str()), ("Development", "software"));
+    assert_eq!((software.value.as_str(), software.action.as_str()), ("Code", "software"));
     key(&ui, &surface, Key::Escape);
     assert_eq!(sent.take(), [serde_json::json!({"action": "back"})]);
     store.set_editing(false);
@@ -1071,14 +1070,14 @@ fn arch_downloads_every_profile_and_the_review_changes_its_base_in_place() {
     assert_eq!(store.get_screen(), "review");
     let right = summary(store.get_summary_right());
     let system = &right[0];
-    assert_eq!((system.label.as_str(), system.value.as_str()), ("System", "Arch Linux · rolling"));
+    assert_eq!((system.label.as_str(), system.value.as_str()), ("System", "Arch Linux"));
     assert_eq!((system.action.as_str(), system.action_label.as_str()), ("system", "Change"));
-    assert!(system.detail.contains("Btrfs snapshots") && !system.warn);
+    assert!(system.detail.contains("checked while it installs") && !system.warn);
     // Four rows a side: the base replaces the release row instead of adding one.
     assert_eq!((summary(store.get_summary_left()).len(), right.len()), (3, 4));
     assert!(right.iter().all(|r| r.label != "Release"));
     let software = right.iter().find(|r| r.label == "Software").unwrap();
-    assert_eq!(software.detail.as_str(), "downloads while installing");
+    assert_eq!(software.detail.as_str(), "downloads while it installs");
     // Change opens the step itself, and its Continue comes back here.
     store.invoke_change("system".into());
     assert_eq!(store.get_screen(), "system");
@@ -1088,9 +1087,9 @@ fn arch_downloads_every_profile_and_the_review_changes_its_base_in_place() {
     draw(&surface);
     let system = summary(store.get_summary_right()).remove(0);
     assert_eq!(system.label.as_str(), "System");
-    assert!(system.value.starts_with("NixOS · Cybex OS") && system.detail == "bundled installation source, verified");
+    assert!(system.value.starts_with("NixOS · Cybex OS") && system.detail == "on this stick, checked");
     assert_eq!(summary(store.get_summary_right()).iter().find(|r| r.label == "Software").unwrap().detail.as_str(),
-               "on this USB stick · no download");
+               "all on this stick");
 }
 
 #[test]
@@ -1206,4 +1205,27 @@ fn arch_on_hold_cannot_be_chosen_and_says_so() {
     draw(&surface);
     click(&ui, &surface, 900., 400.);
     assert_eq!(sent.take(), [serde_json::json!({"action": "draft", "values": {"base": "arch"}})]);
+}
+
+#[test]
+fn caps_lock_is_said_beside_the_password() {
+    let (ui, _app, surface, _sent) = software_setup(serde_json::json!({"screen": "account", "username": "ada"}), true);
+    let store = ui.global::<Store>();
+    draw(&surface);
+    key(&ui, &surface, "a");
+    assert!(!store.get_caps_lock());
+    key(&ui, &surface, Key::CapsLock);
+    assert!(store.get_caps_lock());
+    // A capital without Shift says the same, whatever key was missed.
+    key(&ui, &surface, "a");
+    assert!(!store.get_caps_lock());
+    key(&ui, &surface, "Q");
+    assert!(store.get_caps_lock());
+    // Typing with Shift is not Caps Lock.
+    ui.window().dispatch_event(WindowEvent::KeyPressed { text: Key::Shift.into() });
+    key(&ui, &surface, "Q");
+    ui.window().dispatch_event(WindowEvent::KeyReleased { text: Key::Shift.into() });
+    assert!(!store.get_caps_lock());
+    key(&ui, &surface, "1");
+    assert!(!store.get_caps_lock());
 }

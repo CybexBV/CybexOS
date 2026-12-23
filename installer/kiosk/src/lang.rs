@@ -7,6 +7,14 @@ use std::cell::Cell;
 
 include!(concat!(env!("OUT_DIR"), "/dutch.rs"));
 
+/// Marks a text for the catalogue where it is written, when `t` meets it later.
+#[macro_export]
+macro_rules! text {
+    ($text:literal) => {
+        $text
+    };
+}
+
 thread_local! {
     static CURRENT: Cell<&'static str> = const { Cell::new("en") };
 }

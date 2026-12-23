@@ -3,7 +3,7 @@
 use serde_json::json;
 use slint::{Image, Model};
 
-use crate::lang::tf;
+use crate::lang::{t, tf};
 use crate::map::Marker;
 use crate::protocol::State;
 use crate::zones::{Hit, ZoneDb};
@@ -47,14 +47,14 @@ impl App {
     pub(super) fn zone_row(&self, zones: &ZoneDb, hit: &Hit, now: i64) -> ZoneRow {
         let zone = &zones.zones[hit.index];
         let note = match &hit.alias {
-            Some(alias) => format!("formerly {} · {}", alias.rsplit('/').next().unwrap_or(alias).replace('_', " "), zone.id),
+            Some(alias) => format!("{} · {}", tf("formerly {}", &[&alias.rsplit('/').next().unwrap_or(alias).replace('_', " ")]), zone.id),
             None if !zone.comment.is_empty() && !zone.fixed => format!("{} · {}", zone.comment, zone.id),
             None => zone.id.clone(),
         };
         ZoneRow {
             id: s(&zone.id),
             title: s(&zone.city),
-            sub: s(if zone.fixed { if zone.id == "UTC" { "Coordinated Universal Time" } else { "fixed offset" } } else { zone.country.as_str() }),
+            sub: s(if zone.fixed { if zone.id == "UTC" { t("Coordinated Universal Time") } else { t("fixed offset") } } else { zone.country.clone() }),
             note: s(note),
             time: s(zones.clock(&zone.id, now, false)),
             offset: s(zones.short_offset(&zone.id, now)),
@@ -76,13 +76,13 @@ impl App {
         store.set_tz_pick_id(s(format!("{id} · {}", zones.long_offset(&id, now))));
         let change = zones.next_change(&id, now);
         store.set_tz_pick_changes(change.is_some());
-        store.set_tz_pick_change(s(change.unwrap_or_else(|| "No clock changes in the next year".into())));
+        store.set_tz_pick_change(s(change.unwrap_or_else(|| t("No clock changes in the next year"))));
         let source = match self.state.as_ref() {
-            Some(st) if st.draft.timezone == id && st.draft.tz_source == "detected" => "Detected from your internet connection",
-            Some(st) if st.draft.timezone == id => "Your current choice",
-            _ => "Not applied yet",
+            Some(st) if st.draft.timezone == id && st.draft.tz_source == "detected" => text!("Detected from your internet connection"),
+            Some(st) if st.draft.timezone == id => text!("Your current choice"),
+            _ => text!("Not applied yet"),
         };
-        store.set_tz_pick_source(s(source));
+        store.set_tz_pick_source(s(t(source)));
         let query = store.get_tz_query().to_string();
         let pins: Vec<Marker> = if query.trim().is_empty() {
             Vec::new()

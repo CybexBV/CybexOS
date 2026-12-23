@@ -1,7 +1,7 @@
 #![recursion_limit = "256"]
 //! installer-preview: headless PNG renders of every screen for design review.
 //!
-//!   installer-preview <static.json> <out-dir> [WIDTHxHEIGHT] [scale] [scenario…]
+//!   installer-preview <static.json> <out-dir> [WIDTHxHEIGHT] [scale] [scenario…] [locale=nl_NL.UTF-8]
 //!
 //! `static.json` comes from `cybexos-installerd --dump-static`. The renders use
 //! the real controller, Slint UI and software renderer with fixture snapshots
@@ -256,7 +256,8 @@ fn main() {
         .map(|(w, h)| (w.parse().unwrap_or(1280u32), h.parse().unwrap_or(800u32)))
         .unwrap_or((1280, 800));
     let scale: f32 = args.get(3).and_then(|s| s.parse().ok()).unwrap_or(1.0);
-    let only: Vec<&String> = args.iter().skip(4).collect();
+    let (locale, only): (Vec<&String>, Vec<&String>) = args.iter().skip(4).partition(|arg| arg.starts_with("locale="));
+    let locale = locale.first().map(|arg| arg["locale=".len()..].to_string());
 
     let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
     slint::platform::set_platform(Box::new(Headless { window: window.clone() })).expect("headless platform");
@@ -279,13 +280,16 @@ fn main() {
     }
     App::message(&app, statics);
 
-    for (name, patch, setup) in scenarios() {
+    for (name, mut patch, setup) in scenarios() {
         if !selected(name) {
             continue;
         }
         let store = ui.global::<Store>();
         store.set_sheet(SharedString::from(""));
         store.set_reduced_motion(false);
+        if let Some(locale) = &locale {
+            merge(&mut patch, json!({"draft": {"locale": locale}}));
+        }
         App::message(&app, state(patch));
         store.set_connected(true);
         setup(&store);

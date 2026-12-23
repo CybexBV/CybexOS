@@ -1,7 +1,1619 @@
+# The installer in Dutch. Texts without a translation stay English.
+# lang/texts.py finds what is missing or no longer used.
 msgid ""
 msgstr ""
 "Language: nl\n"
 "Content-Type: text/plain; charset=UTF-8\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
+#: app.slint
+msgid "Base"
+msgstr "Basis"
+
+#: app.slint
+msgid "Disk"
+msgstr "Schijf"
+
+#: app.slint
+msgid "You"
+msgstr "Jij"
+
+#: app.slint
+msgid "Apps"
+msgstr "Apps"
+
+#: app.slint
+msgid "Review"
+msgstr "Controle"
+
+#: app.slint
+msgid "Done. Goes back to this step."
+msgstr "Klaar. Gaat terug naar deze stap."
+
+#: app.slint
+msgid "This step"
+msgstr "Deze stap"
+
+#: app.slint
+msgid "Still to come"
+msgstr "Komt nog"
+
+#: app.slint
+msgid "Ethernet"
+msgstr "Ethernet"
+
+#: app.slint
+msgid "Offline"
+msgstr "Offline"
+
+#: app.slint
+msgid "Network: {}"
+msgstr "Netwerk: {}"
+
+#: app.slint
+msgid "Keyboard layout: {}"
+msgstr "Toetsenbord: {}"
+
+#: app.slint
+msgid "Installer menu"
+msgstr "Menu van de installatie"
+
+#: app.slint
+msgid "Starting the installer…"
+msgstr "De installatie start…"
+
+#: details.slint
+msgid "System check"
+msgstr "Systeemcontrole"
+
+#: details.slint
+msgid "It runs again right before the disk is erased."
+msgstr "Vlak voor het wissen wordt alles opnieuw gecontroleerd."
+
+#: details.slint
+msgid "Disks"
+msgstr "Schijven"
+
+#: details.slint
+msgid "Cybex OS takes a whole disk. Nothing is erased until you say so on the last step."
+msgstr "Cybex OS neemt een hele schijf. Er wordt niets gewist tot jij dat in de laatste stap zegt."
+
+#: details.slint
+msgid "Search again"
+msgstr "Opnieuw zoeken"
+
+#: details.slint
+msgid "What Cybex OS makes of it"
+msgstr "Wat Cybex OS ervan maakt"
+
+#: details.slint
+msgid " inside LUKS2"
+msgstr " binnen LUKS2"
+
+#: details.slint
+msgid "Set by the release. A disk needs at least {} GiB."
+msgstr "Dit ligt vast. Een schijf moet minstens {} GiB zijn."
+
+#: details.slint
+msgid "Computer name"
+msgstr "Naam van de computer"
+
+#: details.slint
+msgid "What other devices on your network see."
+msgstr "Wat andere apparaten in je netwerk zien."
+
+#: details.slint
+msgid "Done"
+msgstr "Klaar"
+
+#: details.slint
+msgid "Change"
+msgstr "Wijzig"
+
+#: details.slint
+msgid "Change {}"
+msgstr "Wijzig {}"
+
+#: details.slint
+msgid "Every choice"
+msgstr "Al je keuzes"
+
+#: account.slint
+msgid "Who's this for?"
+msgstr "Voor wie is dit?"
+
+#: account.slint
+msgid "Your name"
+msgstr "Je naam"
+
+#: account.slint
+msgid "Username"
+msgstr "Gebruikersnaam"
+
+#: account.slint
+msgid "Password"
+msgstr "Wachtwoord"
+
+#: account.slint
+msgid "8 or more"
+msgstr "8 of meer"
+
+#: account.slint
+msgid "Password once more"
+msgstr "Nog een keer het wachtwoord"
+
+#: account.slint
+msgid "Once more"
+msgstr "Nog een keer"
+
+#: account.slint
+msgid "Hide"
+msgstr "Verberg"
+
+#: account.slint
+msgid "Show"
+msgstr "Toon"
+
+#: account.slint
+msgid "Hide password"
+msgstr "Verberg het wachtwoord"
+
+#: account.slint
+msgid "Show password"
+msgstr "Toon het wachtwoord"
+
+#: account.slint
+msgid "Caps Lock is on."
+msgstr "Caps Lock staat aan."
+
+#: account.slint
+msgid "Change the time zone"
+msgstr "Wijzig de tijdzone"
+
+#: account.slint
+msgid "No computer name yet"
+msgstr "Nog geen naam voor de computer"
+
+#: account.slint
+msgid "Change the computer name"
+msgstr "Wijzig de naam van de computer"
+
+#: disk.slint
+msgid "Cybex OS takes the whole disk."
+msgstr "Cybex OS neemt de hele schijf."
+
+#: disk.slint
+msgid "Cybex OS takes the whole disk. {} goes."
+msgstr "Cybex OS neemt de hele schijf. {} verdwijnt."
+
+#: disk.slint
+msgid "takes the whole disk."
+msgstr "neemt de hele schijf."
+
+#: disk.slint
+msgid "takes the whole disk. {} goes."
+msgstr "neemt de hele schijf. {} verdwijnt."
+
+#: disk.slint
+msgid "Where should Cybex OS live?"
+msgstr "Waar komt Cybex OS te staan?"
+
+#: disk.slint
+msgid "Lock it with my password"
+msgstr "Op slot met mijn wachtwoord"
+
+#: disk.slint
+msgid "If it's stolen, your files stay private"
+msgstr "Bij diefstal blijven je bestanden privé"
+
+#: disk.slint
+msgid "Anyone with this disk can read it"
+msgstr "Iedereen met deze schijf kan alles lezen"
+
+#: disk.slint
+msgid "Use the {} instead"
+msgstr "Neem de {}"
+
+#: disk.slint
+msgid "Choose another disk"
+msgstr "Kies een andere schijf"
+
+#: disk.slint
+msgid "Details"
+msgstr "Details"
+
+#: disk.slint
+msgid "No disk found."
+msgstr "Geen schijf."
+
+#: disk.slint
+msgid "Pick a disk."
+msgstr "Kies een schijf."
+
+#: disk.slint
+msgid "Connect a disk of at least {} GiB that can be erased, then search again."
+msgstr "Sluit een schijf van minstens {} GiB aan die gewist mag worden en zoek opnieuw."
+
+#: disk.slint
+msgid "All disks"
+msgstr "Alle schijven"
+
+#: installing.slint
+msgid "Installing"
+msgstr "Installeren"
+
+#: installing.slint
+msgid "{} of {} packages"
+msgstr "{} van {} pakketten"
+
+#: installing.slint
+msgid "of {} packages"
+msgstr "van {} pakketten"
+
+#: installing.slint
+msgid "Installing."
+msgstr "Installeren."
+
+#: installing.slint
+msgid "Paused."
+msgstr "Pauze."
+
+#: installing.slint
+msgid "The internet dropped. Nothing is lost, and it goes on by itself."
+msgstr "Het internet viel weg. Er is niets verloren en het gaat vanzelf verder."
+
+#: installing.slint
+msgid "Choose Wi-Fi"
+msgstr "Kies wifi"
+
+#: installing.slint
+msgid "Show details"
+msgstr "Toon details"
+
+#: outcomes.slint
+msgid "Hello,"
+msgstr "Hallo,"
+
+#: outcomes.slint
+msgid "{}."
+msgstr "{}."
+
+#: outcomes.slint
+msgid "Your password opens the disk and signs you in."
+msgstr "Je wachtwoord opent de schijf en logt je in."
+
+#: outcomes.slint
+msgid "Sign in as {} with your password."
+msgstr "Log in als {} met je wachtwoord."
+
+#: outcomes.slint
+msgid "Restart"
+msgstr "Herstart"
+
+#: outcomes.slint
+msgid "Power off"
+msgstr "Zet uit"
+
+#: outcomes.slint
+msgid "Take out the USB stick when the screen goes dark."
+msgstr "Haal de USB-stick eruit als het scherm zwart wordt."
+
+#: outcomes.slint
+msgid "{} · keyboard {}"
+msgstr "{} · toetsenbord {}"
+
+#: outcomes.slint
+msgid "Restart into firmware settings"
+msgstr "Naar de firmware-instellingen"
+
+#: outcomes.slint
+msgid "Try again"
+msgstr "Probeer opnieuw"
+
+#: outcomes.slint
+msgid "None of your disks have been touched."
+msgstr "Er is aan geen enkele schijf iets veranderd."
+
+#: outcomes.slint
+msgid "Stopped"
+msgstr "Halfweg"
+
+#: outcomes.slint
+msgid "halfway."
+msgstr "gestopt."
+
+#: outcomes.slint
+msgid "Start over"
+msgstr "Begin opnieuw"
+
+#: outcomes.slint
+msgid "Save the log"
+msgstr "Bewaar logboek"
+
+#: review.slint
+msgid "{}: {}. Change"
+msgstr "{}: {}. Wijzig"
+
+#: review.slint
+msgid "Hold to erase and install"
+msgstr "Houd vast: wissen en installeren"
+
+#: review.slint
+msgid "Hold the button, or the space bar, for a second."
+msgstr "Houd de knop of de spatiebalk een seconde vast."
+
+#: review.slint
+msgid "becomes Cybex OS on"
+msgstr "wordt Cybex OS op"
+
+#: review.slint
+msgid "Base system"
+msgstr "Basissysteem"
+
+#: review.slint
+msgid "for"
+msgstr "voor"
+
+#: review.slint
+msgid "Account"
+msgstr "Account"
+
+#: review.slint
+msgid "with"
+msgstr "met"
+
+#: review.slint
+msgid "and a disk that"
+msgstr "en een schijf die"
+
+#: review.slint
+msgid "Disk lock"
+msgstr "Schijfslot"
+
+#: review.slint
+msgid "only your password opens."
+msgstr "alleen jouw wachtwoord opent."
+
+#: review.slint
+msgid "anyone can read."
+msgstr "iedereen kan lezen."
+
+#: review.slint
+msgid "Everything"
+msgstr "Alles bekijken"
+
+#: review.slint
+msgid "Show every choice"
+msgstr "Toon al je keuzes"
+
+#: review.slint
+msgid "Yes, erase the disk and install"
+msgstr "Ja, wis de schijf en installeer"
+
+#: review.slint
+msgid "Connect to the internet to install. Your choices are kept."
+msgstr "Maak verbinding met internet om te installeren. Je keuzes blijven staan."
+
+#: review.slint
+msgid "Checking your choices…"
+msgstr "Je keuzes worden gecontroleerd…"
+
+#: review.slint
+msgid "This can't be undone."
+msgstr "Dit kun je niet terugdraaien."
+
+#: review.slint
+msgid "Hold the button instead"
+msgstr "Toch de knop vasthouden"
+
+#: review.slint
+msgid "I can't hold a button"
+msgstr "Ik kan geen knop vasthouden"
+
+#: shared.slint
+msgid "Checking…"
+msgstr "Controleren…"
+
+#: shared.slint
+msgid "Back to Review"
+msgstr "Terug naar controle"
+
+#: shared.slint
+msgid "Continue"
+msgstr "Verder"
+
+#: shared.slint
+msgid "Back"
+msgstr "Terug"
+
+#: software.slint
+msgid "What's it for?"
+msgstr "Waarvoor is hij?"
+
+#: software.slint
+msgid "Connect to the internet to continue. Your choices are kept."
+msgstr "Maak verbinding met internet om verder te gaan. Je keuzes blijven staan."
+
+#: software.slint
+msgid "This installer has no groups of apps. Cybex OS installs its essentials, and you can add apps later in Software."
+msgstr "Deze stick heeft geen groepen met apps. Cybex OS installeert de basis. Apps voeg je later toe in Software."
+
+#: software.slint
+msgid "Pick single apps"
+msgstr "Kies losse apps"
+
+#: system.slint
+msgid "Newest. Fresh versions every week."
+msgstr "Nieuwst. Elke week verse versies."
+
+#: system.slint
+msgid "Steady. Most apps change twice a year."
+msgstr "Rustig. Apps vernieuwen twee keer per jaar."
+
+#: system.slint
+msgid "Each batch first has to start in a test machine."
+msgstr "Elke lading moet eerst starten op een testmachine."
+
+#: system.slint
+msgid "Browser, kernel and security fixes keep coming."
+msgstr "Browser, kernel en beveiliging blijven bij."
+
+#: system.slint
+msgid "Downloads everything. Built on pacman."
+msgstr "Downloadt alles. Werkt met pacman."
+
+#: system.slint
+msgid "Mostly on this stick. Configured with Nix."
+msgstr "Grotendeels op deze stick. Ingesteld met Nix."
+
+#: system.slint
+msgid "On hold today. Its daily test hasn't passed."
+msgstr "Vandaag even niet. De dagelijkse test is niet geslaagd."
+
+#: system.slint
+msgid "On hold today."
+msgstr "Vandaag even niet."
+
+#: system.slint
+msgid "Its daily test hasn't passed. Try again tomorrow, or use NixOS."
+msgstr "De dagelijkse test is mislukt. Probeer het morgen, of neem NixOS."
+
+#: system.slint
+msgid "Choose your base system."
+msgstr "Kies je basissysteem."
+
+#: system.slint
+msgid "The desktop and apps are the same on both. This is the Linux underneath, and changing it later means installing again."
+msgstr "De desktop en apps zijn op allebei hetzelfde. Dit is de Linux eronder. Later wisselen betekent opnieuw installeren."
+
+#: system.slint
+msgid "On both, an update that won't start is undone."
+msgstr "Op allebei wordt een update die niet start teruggedraaid."
+
+#: welcome.slint
+msgid "Secured"
+msgstr "Beveiligd"
+
+#: welcome.slint
+msgid "Open"
+msgstr "Open"
+
+#: welcome.slint
+msgid "Username for {}"
+msgstr "Gebruikersnaam voor {}"
+
+#: welcome.slint
+msgid "Password for {}"
+msgstr "Wachtwoord voor {}"
+
+#: welcome.slint
+msgid "Joining…"
+msgstr "Verbinden…"
+
+#: welcome.slint
+msgid "Join"
+msgstr "Verbind"
+
+#: welcome.slint
+msgid "Keep this network after installing"
+msgstr "Bewaar dit netwerk na de installatie"
+
+#: welcome.slint
+msgid "Keep it after installing"
+msgstr "Bewaar het na de installatie"
+
+#: welcome.slint
+msgid "Make it"
+msgstr "Maak 'm"
+
+#: welcome.slint
+msgid "yours."
+msgstr "van jou."
+
+#: welcome.slint
+msgid "Use this test build"
+msgstr "Gebruik deze testversie"
+
+#: welcome.slint
 msgid "Start"
 msgstr "Start"
+
+#: welcome.slint
+msgid "Language: {}"
+msgstr "Taal: {}"
+
+#: welcome.slint
+msgid "{} keyboard"
+msgstr "Toetsenbord {}"
+
+#: welcome.slint
+msgid "Checking this computer…"
+msgstr "Deze computer wordt gecontroleerd…"
+
+#: welcome.slint
+msgid "This computer is ready"
+msgstr "Deze computer is klaar"
+
+#: welcome.slint
+msgid "Nothing is erased until you say so"
+msgstr "Er wordt niets gewist tot jij het zegt"
+
+#: welcome.slint
+msgid "Cybex OS {} · Nothing is erased until you say so"
+msgstr "Cybex OS {} · Er wordt niets gewist tot jij het zegt"
+
+#: welcome.slint
+msgid "Get online"
+msgstr "Eerst"
+
+#: welcome.slint
+msgid "first."
+msgstr "online."
+
+#: welcome.slint
+msgid "Looking for networks…"
+msgstr "Netwerken zoeken…"
+
+#: welcome.slint
+msgid "No Wi-Fi network in reach."
+msgstr "Geen wifi-netwerk in de buurt."
+
+#: welcome.slint
+msgid "This computer has no Wi-Fi the installer can use. Plug in a cable."
+msgstr "De installatie kan de wifi van deze computer niet gebruiken. Sluit een kabel aan."
+
+#: welcome.slint
+msgid "Or plug in a cable. It connects by itself."
+msgstr "Of sluit een kabel aan. Die verbindt vanzelf."
+
+#: welcome.slint
+msgid "Searching…"
+msgstr "Zoeken…"
+
+#: welcome.slint
+msgid "More networks"
+msgstr "Meer netwerken"
+
+#: sheets.slint
+msgid "Close"
+msgstr "Sluit"
+
+#: sheets.slint
+msgid "Network"
+msgstr "Netwerk"
+
+#: sheets.slint
+msgid "A cable connects by itself."
+msgstr "Een kabel verbindt vanzelf."
+
+#: sheets.slint
+msgid "Ethernet: connected"
+msgstr "Ethernet: verbonden"
+
+#: sheets.slint
+msgid "Ethernet: no cable connected"
+msgstr "Ethernet: geen kabel aangesloten"
+
+#: sheets.slint
+msgid "Connected · {}"
+msgstr "Verbonden · {}"
+
+#: sheets.slint
+msgid "No cable connected"
+msgstr "Geen kabel aangesloten"
+
+#: sheets.slint
+msgid "Wi-Fi networks"
+msgstr "Wifi-netwerken"
+
+#: sheets.slint
+msgid "Working…"
+msgstr "Bezig…"
+
+#: sheets.slint
+msgid "Refresh"
+msgstr "Ververs"
+
+#: sheets.slint
+msgid "This computer has no Wi-Fi adapter that NetworkManager can use."
+msgstr "Deze computer heeft geen wifi-adapter die NetworkManager kan gebruiken."
+
+#: sheets.slint
+msgid "Asks for a username and password"
+msgstr "Vraagt om een gebruikersnaam en wachtwoord"
+
+#: sheets.slint
+msgid "connected"
+msgstr "verbonden"
+
+#: sheets.slint
+msgid "Keep Wi-Fi after installing"
+msgstr "Bewaar de wifi na de installatie"
+
+#: sheets.slint
+msgid "Keyboard"
+msgstr "Toetsenbord"
+
+#: sheets.slint
+msgid "Used for typing here, unlocking the disk at startup and on your desktop."
+msgstr "Voor typen in deze installatie, het openen van de schijf bij het opstarten en op je desktop."
+
+#: sheets.slint
+msgid "Keyboard test"
+msgstr "Toetsenbord testen"
+
+#: sheets.slint
+msgid "Type to test: @ # € ß ø"
+msgstr "Typ om te testen: @ # € ß ø"
+
+#: sheets.slint
+msgid "Keyboard layouts"
+msgstr "Toetsenborden"
+
+#: sheets.slint
+msgid "Changing the layout redraws this screen and clears any password you typed, so you retype it with the new layout. The disk unlock keymap is shown on the right."
+msgstr "Als je een ander toetsenbord kiest, start dit scherm opnieuw en typ je je wachtwoord nog een keer. Rechts staat het toetsenbord waarmee je de schijf opent."
+
+#: sheets.slint
+msgid "Language"
+msgstr "Taal"
+
+#: sheets.slint
+msgid "Sets the system language and formats. The keyboard is chosen separately."
+msgstr "Voor de taal, datums en getallen van het systeem. Het toetsenbord kies je apart."
+
+#: sheets.slint
+msgid "Languages"
+msgstr "Talen"
+
+#: sheets.slint
+msgid "Installation log"
+msgstr "Logboek van de installatie"
+
+#: sheets.slint
+msgid "Recovery shell (Alt+F1 returns)"
+msgstr "Herstelconsole (terug met Alt+F1)"
+
+#: sheets.slint
+msgid "Use the text installer"
+msgstr "Installeer in tekstvorm"
+
+#: sheets.slint
+msgid "Reduce motion"
+msgstr "Minder beweging"
+
+#: sheets.slint
+msgid "Installation details"
+msgstr "Details van de installatie"
+
+#: sheets.slint
+msgid "Save to {} ({})"
+msgstr "Bewaar op {} ({})"
+
+#: sheets.slint
+msgid "Insert another USB stick to save this log. The installer stick itself can't be written to."
+msgstr "Steek een andere USB-stick in om dit logboek te bewaren. Op de installatiestick zelf kan dat niet."
+
+#: sheets.slint
+msgid "Customize apps"
+msgstr "Losse apps"
+
+#: sheets.slint
+msgid "Turn single apps on or off. Each one stays editable later in Software."
+msgstr "Zet losse apps aan of uit. Later kan dat ook nog in Software."
+
+#: sheets.slint
+msgid "NVIDIA driver"
+msgstr "NVIDIA-stuurprogramma"
+
+#: sheets.slint
+msgid "Found: {}. The driver that supports it is already chosen."
+msgstr "Gevonden: {}. Het passende stuurprogramma is al gekozen."
+
+#: sheets.slint
+msgid "Open kernel driver"
+msgstr "Open stuurprogramma"
+
+#: sheets.slint
+msgid "Supports this computer's graphics. Recommended."
+msgstr "Werkt met de grafische kaart van deze computer. Aanbevolen."
+
+#: sheets.slint
+msgid "Doesn't support all of this computer's graphics."
+msgstr "Werkt niet met alle grafische kaarten van deze computer."
+
+#: sheets.slint
+msgid "Proprietary legacy driver"
+msgstr "Gesloten stuurprogramma voor oudere kaarten"
+
+#: sheets.slint
+msgid "Supports this computer's graphics, older cards too (legacy_580)."
+msgstr "Werkt met de grafische kaart van deze computer, ook met oudere kaarten (legacy_580)."
+
+#: sheets.slint
+msgid "Time zone"
+msgstr "Tijdzone"
+
+#: sheets.slint
+msgid "Search for a city, a country or an offset, or click the map. Times are live."
+msgstr "Zoek een stad, land of tijdsverschil, of klik op de kaart. De tijden kloppen op dit moment."
+
+#: sheets.slint
+msgid "Search time zones"
+msgstr "Zoek tijdzones"
+
+#: sheets.slint
+msgid "City, country or UTC offset"
+msgstr "Stad, land of UTC-verschil"
+
+#: sheets.slint
+msgid "Include fixed UTC offsets (no daylight saving)"
+msgstr "Ook vaste UTC-tijden (zonder zomertijd)"
+
+#: sheets.slint
+msgid "Time zones"
+msgstr "Tijdzones"
+
+#: sheets.slint
+msgid "day"
+msgstr "dag"
+
+#: sheets.slint
+msgid "night"
+msgstr "nacht"
+
+#: sheets.slint
+msgid "chosen"
+msgstr "gekozen"
+
+#: sheets.slint
+msgid "Daylight saving"
+msgstr "Zomertijd"
+
+#: sheets.slint
+msgid "Source"
+msgstr "Bron"
+
+#: sheets.slint
+msgid "Detecting…"
+msgstr "Zoeken…"
+
+#: sheets.slint
+msgid "Detect again"
+msgstr "Zoek opnieuw"
+
+#: sheets.slint
+msgid "Detect (needs a network)"
+msgstr "Zoek (met internet)"
+
+#: sheets.slint
+msgid "Use this time zone"
+msgstr "Neem deze tijdzone"
+
+#: widgets.slint
+msgid "In progress"
+msgstr "Bezig"
+
+#: widgets.slint
+msgid "Not tested"
+msgstr "Niet getest"
+
+#: widgets.slint
+msgid "Warning"
+msgstr "Waarschuwing"
+
+#: widgets.slint
+msgid "Problem"
+msgstr "Probleem"
+
+#: names.rs
+msgid "“{}” became “{}”: use lowercase letters."
+msgstr "“{}” is “{}” geworden: gebruik kleine letters."
+
+#: names.rs
+msgid "“{}” became “{}”."
+msgstr "“{}” is “{}” geworden."
+
+#: names.rs
+msgid "Spaces aren't allowed. Use a hyphen."
+msgstr "Een spatie kan niet. Gebruik een streepje."
+
+#: names.rs
+msgid "“{}” isn't allowed. Use letters, digits and hyphens."
+msgstr "“{}” kan niet. Gebruik letters, cijfers en streepjes."
+
+#: names.rs
+msgid "Start with a letter."
+msgstr "Begin met een letter."
+
+#: names.rs
+msgid "{} characters at most."
+msgstr "Hoogstens {} tekens."
+
+#: names.rs
+msgid "Your name may not contain : , \\ \" $ ` or control characters."
+msgstr "Je naam mag geen : , \\ \" $ ` of onzichtbare tekens bevatten."
+
+#: protocol.rs
+msgid "Generic PC"
+msgstr "Gewone pc"
+
+#: protocol.rs
+msgid "not on the tested list"
+msgstr "niet op de geteste lijst"
+
+#: protocol.rs
+msgid "Nobody has tested this model yet."
+msgstr "Niemand heeft dit model nog getest."
+
+#: protocol.rs
+msgid "Finding a part doesn't mean every feature of it works."
+msgstr "Dat een onderdeel gevonden is, betekent niet dat alles ervan werkt."
+
+#: software.rs
+msgid "Code"
+msgstr "Code"
+
+#: software.rs
+msgid "Office"
+msgstr "Kantoor"
+
+#: software.rs
+msgid "Design"
+msgstr "Ontwerp"
+
+#: software.rs
+msgid "Video, audio"
+msgstr "Video, audio"
+
+#: software.rs
+msgid "Games"
+msgstr "Games"
+
+#: software.rs
+msgid "Chat"
+msgstr "Chat"
+
+#: software.rs
+msgid "Just the basics. Add apps any time."
+msgstr "Alleen de basis. Apps kunnen altijd nog."
+
+#: software.rs
+msgid "Downloads while it installs"
+msgstr "Downloadt tijdens het installeren"
+
+#: software.rs
+msgid "All on this stick"
+msgstr "Alles staat op deze stick"
+
+#: software.rs
+msgid "{} to download"
+msgstr "{} te downloaden"
+
+#: software.rs
+msgid "just the basic apps"
+msgstr "alleen de basisapps"
+
+#: software.rs
+msgid "{} apps"
+msgstr "apps voor {}"
+
+#: software.rs
+msgid "{} and {} more apps"
+msgstr "apps voor {} en nog {}"
+
+#: software.rs
+msgid "{} and {} apps"
+msgstr "apps voor {} en {}"
+
+#: software.rs
+msgid "no download"
+msgstr "geen download"
+
+#: software.rs
+msgid "Needs internet"
+msgstr "Vraagt internet"
+
+#: software.rs
+msgid "Downloads"
+msgstr "Downloadt"
+
+#: software.rs
+msgid "On this stick"
+msgstr "Op deze stick"
+
+#: software.rs
+msgid "Just the basics"
+msgstr "Alleen de basis"
+
+#: software.rs
+msgid "add apps any time in Software"
+msgstr "apps toevoegen kan altijd in Software"
+
+#: software.rs
+msgid "downloads while it installs"
+msgstr "downloadt tijdens het installeren"
+
+#: software.rs
+msgid "all on this stick"
+msgstr "alles op deze stick"
+
+#: software.rs
+msgid "1 app off"
+msgstr "1 app uit"
+
+#: software.rs
+msgid "{} apps off"
+msgstr "{} apps uit"
+
+#: software.rs
+msgid "{} straight from the maker"
+msgstr "{} rechtstreeks van de maker"
+
+#: software.rs
+msgid "no proprietary apps"
+msgstr "geen gesloten apps"
+
+#: handlers.rs
+msgid "Connecting to {}…"
+msgstr "Verbinden met {}…"
+
+#: handlers.rs
+msgid "Saving…"
+msgstr "Bewaren…"
+
+#: handlers.rs
+msgid "Installation is in progress. Keep the computer on until it finishes."
+msgstr "De installatie loopt. Laat de computer aan tot hij klaar is."
+
+#: mod.rs
+msgid "encrypted data (LUKS)"
+msgstr "versleutelde gegevens (LUKS)"
+
+#: mod.rs
+msgid "LVM volumes"
+msgstr "LVM-volumes"
+
+#: mod.rs
+msgid "RAID data"
+msgstr "RAID-gegevens"
+
+#: mod.rs
+msgid "an installer image"
+msgstr "een installatiestick"
+
+#: mod.rs
+msgid "Powering off…"
+msgstr "Uitzetten…"
+
+#: mod.rs
+msgid "Restarting into firmware settings…"
+msgstr "Herstarten naar de firmware-instellingen…"
+
+#: mod.rs
+msgid "Restarting…"
+msgstr "Herstarten…"
+
+#: mod.rs
+msgid "The latest part of /run/cybexos-installer.log. Passwords never appear in it."
+msgstr "Het laatste deel van /run/cybexos-installer.log. Er staan nooit wachtwoorden in."
+
+#: mod.rs
+msgid "From /run/cybexos-installer.log. Passwords never appear in it."
+msgstr "Uit /run/cybexos-installer.log. Er staan nooit wachtwoorden in."
+
+#: mod.rs
+msgid "Saved as {} on the USB stick. You can take it out now."
+msgstr "Bewaard als {} op de USB-stick. Je kunt hem eruit halen."
+
+#: screens.rs
+msgid "Preparing the disk"
+msgstr "De schijf voorbereiden"
+
+#: screens.rs
+msgid "Creating filesystems and encryption"
+msgstr "Bestandssystemen en versleuteling maken"
+
+#: screens.rs
+msgid "Recording hardware and your configuration"
+msgstr "De hardware en je keuzes vastleggen"
+
+#: screens.rs
+msgid "Building and installing your desktop"
+msgstr "Je desktop bouwen en installeren"
+
+#: screens.rs
+msgid "Setting up your account and keyboard"
+msgstr "Je account en toetsenbord instellen"
+
+#: screens.rs
+msgid "Keeping the tested sources and finishing"
+msgstr "De geteste bronnen bewaren en afronden"
+
+#: screens.rs
+msgid "Creating snapshots and encryption"
+msgstr "Momentopnames en versleuteling maken"
+
+#: screens.rs
+msgid "Downloading and installing Arch Linux"
+msgstr "Arch Linux downloaden en installeren"
+
+#: screens.rs
+msgid "Installing the boot loader and first snapshot"
+msgstr "Het opstartmenu en de eerste momentopname maken"
+
+#: screens.rs
+msgid "opens the launcher: apps, files, calculator and web apps in one place."
+msgstr "opent de starter: apps, bestanden, rekenmachine en webapps op één plek."
+
+#: screens.rs
+msgid "opens a terminal. Fish is already set up."
+msgstr "opent een terminal. Fish is al ingesteld."
+
+#: screens.rs
+msgid "shows every keyboard shortcut the desktop actually has."
+msgstr "toont alle sneltoetsen die de desktop echt heeft."
+
+#: screens.rs
+msgid "opens the window overview with live thumbnails."
+msgstr "opent het overzicht met al je vensters."
+
+#: screens.rs
+msgid "opens Ask Cybex, the assistant. Hold it to dictate."
+msgstr "opent Ask Cybex, de assistent. Houd vast om te dicteren."
+
+#: screens.rs
+msgid "opens clipboard history. Ctrl+P pins an entry."
+msgstr "opent wat je eerder kopieerde. Ctrl+P zet iets vast."
+
+#: screens.rs
+msgid "Firmware"
+msgstr "Firmware"
+
+#: screens.rs
+msgid "Legacy BIOS boot"
+msgstr "Opgestart in oude BIOS-modus"
+
+#: screens.rs
+msgid "Start the installer in UEFI mode"
+msgstr "Start de installatie in UEFI-modus"
+
+#: screens.rs
+msgid "UEFI · Secure Boot on"
+msgstr "UEFI · Secure Boot aan"
+
+#: screens.rs
+msgid "Turn it off in the firmware settings to install"
+msgstr "Zet het uit in de firmware-instellingen om te installeren"
+
+#: screens.rs
+msgid "UEFI · Secure Boot off"
+msgstr "UEFI · Secure Boot uit"
+
+#: screens.rs
+msgid "Looking for a connection…"
+msgstr "Verbinding zoeken…"
+
+#: screens.rs
+msgid "Cable connected, no address yet"
+msgstr "Kabel aangesloten, nog geen adres"
+
+#: screens.rs
+msgid "Not connected"
+msgstr "Niet verbonden"
+
+#: screens.rs
+msgid "Needed to download parts of your desktop"
+msgstr "Nodig om delen van je desktop te downloaden"
+
+#: screens.rs
+msgid "Release"
+msgstr "Versie"
+
+#: screens.rs
+msgid "Verifying this installation medium…"
+msgstr "Deze stick wordt gecontroleerd…"
+
+#: screens.rs
+msgid "Unreleased development build"
+msgstr "Niet-uitgebrachte ontwikkelversie"
+
+#: screens.rs
+msgid "Use only on a disposable or backed-up disk"
+msgstr "Alleen op een schijf die leeg mag of een back-up heeft"
+
+#: screens.rs
+msgid "Bundled installation source, verified"
+msgstr "De bron op deze stick is gecontroleerd"
+
+#: screens.rs
+msgid "Could not be verified"
+msgstr "Kon niet worden gecontroleerd"
+
+#: screens.rs
+msgid "The first screen says why"
+msgstr "Het eerste scherm zegt waarom"
+
+#: screens.rs
+msgid "Test build {}"
+msgstr "Testversie {}"
+
+#: screens.rs
+msgid "Unreleased, for a disposable or backed-up disk"
+msgstr "Niet uitgebracht, voor een schijf die leeg mag of een back-up heeft"
+
+#: screens.rs
+msgid "Checked after the release"
+msgstr "Volgt na de versie"
+
+#: screens.rs
+msgid "{} found · none can be used"
+msgstr "{} gevonden · geen enkele bruikbaar"
+
+#: screens.rs
+msgid "Needs a disk of at least {} GiB"
+msgstr "Vraagt een schijf van minstens {} GiB"
+
+#: screens.rs
+msgid "{} found · {} can be used"
+msgstr "{} gevonden · {} bruikbaar"
+
+#: screens.rs
+msgid "Basic display"
+msgstr "Eenvoudig beeld"
+
+#: screens.rs
+msgid "Not tested on this computer"
+msgstr "Niet getest op deze computer"
+
+#: screens.rs
+msgid "Graphics"
+msgstr "Grafisch"
+
+#: screens.rs
+msgid "Hardware"
+msgstr "Hardware"
+
+#: screens.rs
+msgid "Memory"
+msgstr "Geheugen"
+
+#: screens.rs
+msgid "Under 8 GB: the installation can be slow"
+msgstr "Minder dan 8 GB: de installatie kan traag zijn"
+
+#: screens.rs
+msgid "empty or unrecognised"
+msgstr "leeg of onbekend"
+
+#: screens.rs
+msgid "has {}"
+msgstr "met {}"
+
+#: screens.rs
+msgid "no serial number"
+msgstr "geen serienummer"
+
+#: screens.rs
+msgid "removable"
+msgstr "los"
+
+#: screens.rs
+msgid "built in"
+msgstr "ingebouwd"
+
+#: screens.rs
+msgid "Also opens your disk, so remember it."
+msgstr "Opent ook je schijf, dus onthoud het goed."
+
+#: screens.rs
+msgid "At least 8 characters."
+msgstr "Minstens 8 tekens."
+
+#: screens.rs
+msgid "Lowercase letters, digits and hyphens. Starts with a letter."
+msgstr "Kleine letters, cijfers en streepjes. Begint met een letter."
+
+#: screens.rs
+msgid "“{}” is reserved by the system."
+msgstr "“{}” is al van het systeem zelf."
+
+#: screens.rs
+msgid "Visible on your network as {}.local"
+msgstr "In je netwerk te zien als {}.local"
+
+#: screens.rs
+msgid "The two passwords differ."
+msgstr "De twee wachtwoorden verschillen."
+
+#: screens.rs
+msgid "Nothing is chosen yet: only the basics are installed. Turn on a beam first."
+msgstr "Er is nog niets gekozen: alleen de basis wordt geïnstalleerd. Zet eerst een lichtbundel aan."
+
+#: screens.rs
+msgid "From NixOS"
+msgstr "Van NixOS"
+
+#: screens.rs
+msgid "Straight from the maker · proprietary"
+msgstr "Rechtstreeks van de maker · gesloten"
+
+#: screens.rs
+msgid "Proprietary · turned off below"
+msgstr "Gesloten · hieronder uitgezet"
+
+#: screens.rs
+msgid "Also includes {}."
+msgstr "Met ook {}."
+
+#: screens.rs
+msgid "System features"
+msgstr "Systeemfuncties"
+
+#: screens.rs
+msgid "Off: Steam, Chrome, 1Password, Claude Code and other proprietary apps are left out. Codex still comes along."
+msgstr "Uit: Steam, Chrome, 1Password, Claude Code en andere gesloten apps blijven weg. Codex komt wel mee."
+
+#: screens.rs
+msgid "NVIDIA graphics"
+msgstr "NVIDIA-kaart"
+
+#: screens.rs
+msgid "Disk {}"
+msgstr "Schijf {}"
+
+#: screens.rs
+msgid "Everything on it"
+msgstr "Alles wat erop staat"
+
+#: screens.rs
+msgid "the disk."
+msgstr "de schijf."
+
+#: screens.rs
+msgid "This erases"
+msgstr "Dit wist"
+
+#: screens.rs
+msgid ", including {}"
+msgstr ", ook {}"
+
+#: screens.rs
+msgid "Every partition and file on {} ({}) will be deleted{}."
+msgstr "Elke partitie en elk bestand op {} ({}) wordt gewist{}."
+
+#: screens.rs
+msgid "signed in once the disk opens"
+msgstr "ingelogd zodra de schijf open is"
+
+#: screens.rs
+msgid "signs in with the password"
+msgstr "logt in met het wachtwoord"
+
+#: screens.rs
+msgid "Encryption"
+msgstr "Versleuteling"
+
+#: screens.rs
+msgid "On · LUKS2"
+msgstr "Aan · LUKS2"
+
+#: screens.rs
+msgid "Off · readable by anyone with the disk"
+msgstr "Uit · leesbaar voor iedereen met de schijf"
+
+#: screens.rs
+msgid "your password opens it at startup"
+msgstr "je wachtwoord opent hem bij het opstarten"
+
+#: screens.rs
+msgid "open driver"
+msgstr "open stuurprogramma"
+
+#: screens.rs
+msgid "proprietary driver"
+msgstr "gesloten stuurprogramma"
+
+#: screens.rs
+msgid "Chosen for this computer's graphics"
+msgstr "Gekozen voor de kaart in deze computer"
+
+#: screens.rs
+msgid "System"
+msgstr "Systeem"
+
+#: screens.rs
+msgid "Arch Linux"
+msgstr "Arch Linux"
+
+#: screens.rs
+msgid "new versions every week, checked while it installs"
+msgstr "elke week nieuwe versies, gecontroleerd tijdens het installeren"
+
+#: screens.rs
+msgid "not a published release"
+msgstr "geen uitgebrachte versie"
+
+#: screens.rs
+msgid "on this stick, checked"
+msgstr "op deze stick, gecontroleerd"
+
+#: screens.rs
+msgid "Computer"
+msgstr "Computer"
+
+#: screens.rs
+msgid "Software"
+msgstr "Software"
+
+#: screens.rs
+msgid "Cancelled."
+msgstr "Geannuleerd."
+
+#: screens.rs
+msgid "Nothing was written to any disk. Start again whenever you are ready."
+msgstr "Er is niets naar een schijf geschreven. Begin opnieuw wanneer je wilt."
+
+#: screens.rs
+msgid "Started the old way."
+msgstr "Oude opstart."
+
+#: screens.rs
+msgid "This computer started in legacy BIOS mode. Cybex OS installs only in UEFI mode."
+msgstr "Deze computer is opgestart in de oude BIOS-modus. Cybex OS installeert alleen in UEFI-modus."
+
+#: screens.rs
+msgid "Restart and open the boot menu (often F12, F11 or Esc)."
+msgstr "Herstart en open het opstartmenu (vaak F12, F11 of Esc)."
+
+#: screens.rs
+msgid "Choose the UEFI entry for this USB stick or network."
+msgstr "Kies de UEFI-regel voor deze USB-stick of het netwerk."
+
+#: screens.rs
+msgid "If there is none, turn UEFI boot on in the firmware settings."
+msgstr "Staat die er niet? Zet opstarten via UEFI aan in de firmware-instellingen."
+
+#: screens.rs
+msgid "Secure Boot is on."
+msgstr "Secure Boot is aan."
+
+#: screens.rs
+msgid "Cybex OS isn't signed for Secure Boot yet, so it installs only with Secure Boot off. The installer never turns it off for you."
+msgstr "Cybex OS is nog niet ondertekend voor Secure Boot en installeert dus alleen als het uit staat. De installatie zet het nooit zelf uit."
+
+#: screens.rs
+msgid "Restart into the firmware settings."
+msgstr "Herstart naar de firmware-instellingen."
+
+#: screens.rs
+msgid "Turn Secure Boot off, often under Security or Boot."
+msgstr "Zet Secure Boot uit, vaak onder Security of Boot."
+
+#: screens.rs
+msgid "Save, then start this installer again."
+msgstr "Bewaar dat en start deze installatie opnieuw."
+
+#: screens.rs
+msgid "Can't go on."
+msgstr "Het lukt niet."
+
+#: screens.rs
+msgid "Fix the cause, for example the network connection."
+msgstr "Los de oorzaak op, bijvoorbeeld de internetverbinding."
+
+#: screens.rs
+msgid "Choose Try again."
+msgstr "Kies Probeer opnieuw."
+
+#: screens.rs
+msgid "The internet stayed away too long."
+msgstr "Het internet bleef te lang weg."
+
+#: screens.rs
+msgid "One download kept failing."
+msgstr "Eén download bleef mislukken."
+
+#: screens.rs
+msgid "One part of the system couldn't be built."
+msgstr "Eén deel van het systeem kon niet worden gebouwd."
+
+#: screens.rs
+msgid "The disk stopped answering."
+msgstr "De schijf reageerde niet meer."
+
+#: screens.rs
+msgid "The disk is too small for these choices."
+msgstr "De schijf is te klein voor deze keuzes."
+
+#: screens.rs
+msgid "Your account couldn't be set up."
+msgstr "Je account kon niet worden ingesteld."
+
+#: screens.rs
+msgid "Arch Linux is on hold today."
+msgstr "Arch Linux kan vandaag even niet."
+
+#: screens.rs
+msgid "The installation was interrupted."
+msgstr "De installatie is onderbroken."
+
+#: screens.rs
+msgid "Something went wrong during the installation."
+msgstr "Er ging iets mis tijdens de installatie."
+
+#: screens.rs
+msgid "The disk was already erased, so trying again is safe."
+msgstr "De schijf was al gewist, dus opnieuw proberen kan geen kwaad."
+
+#: screens.rs
+msgid "The disk was already erased. Save the log to another USB stick before you start over: it is gone after a restart."
+msgstr "De schijf was al gewist. Bewaar het logboek op een andere USB-stick voordat je opnieuw begint: na een herstart is het weg."
+
+#: screens.rs
+msgid "Stopped after {}"
+msgstr "Gestopt na {}"
+
+#: screens.rs
+msgid "The installation worker stopped."
+msgstr "De installatie is gestopt."
+
+#: screens.rs
+msgid "Encrypted data"
+msgstr "Versleutelde gegevens"
+
+#: screens.rs
+msgid "Empty"
+msgstr "Leeg"
+
+#: screens.rs
+msgid "Free"
+msgstr "Vrij"
+
+#: timezone.rs
+msgid "{} in {}"
+msgstr "{} in {}"
+
+#: timezone.rs
+msgid "formerly {}"
+msgstr "vroeger {}"
+
+#: timezone.rs
+msgid "Coordinated Universal Time"
+msgstr "Wereldtijd (UTC)"
+
+#: timezone.rs
+msgid "fixed offset"
+msgstr "vaste tijd"
+
+#: timezone.rs
+msgid "No clock changes in the next year"
+msgstr "De klok verandert het komende jaar niet"
+
+#: timezone.rs
+msgid "Detected from your internet connection"
+msgstr "Gevonden via je internetverbinding"
+
+#: timezone.rs
+msgid "Your current choice"
+msgstr "Je huidige keuze"
+
+#: timezone.rs
+msgid "Not applied yet"
+msgstr "Nog niet gekozen"
+
+#: zones.rs
+msgid "1 hour"
+msgstr "1 uur"
+
+#: zones.rs
+msgid "{} hours"
+msgstr "{} uur"
+
+#: zones.rs
+msgid "{} minutes"
+msgstr "{} minuten"
+
+#: zones.rs
+msgid "Clocks go back {} on {} at {}"
+msgstr "De klok gaat {} terug op {} om {}"
+
+#: zones.rs
+msgid "Clocks go forward {} on {} at {}"
+msgstr "De klok gaat {} vooruit op {} om {}"
+
+#: zones.rs
+msgid "Sun"
+msgstr "zo"
+
+#: zones.rs
+msgid "Mon"
+msgstr "ma"
+
+#: zones.rs
+msgid "Tue"
+msgstr "di"
+
+#: zones.rs
+msgid "Wed"
+msgstr "wo"
+
+#: zones.rs
+msgid "Thu"
+msgstr "do"
+
+#: zones.rs
+msgid "Fri"
+msgstr "vr"
+
+#: zones.rs
+msgid "Sat"
+msgstr "za"
+
+#: zones.rs
+msgid "Jan"
+msgstr "jan"
+
+#: zones.rs
+msgid "Feb"
+msgstr "feb"
+
+#: zones.rs
+msgid "Mar"
+msgstr "mrt"
+
+#: zones.rs
+msgid "Apr"
+msgstr "apr"
+
+#: zones.rs
+msgid "May"
+msgstr "mei"
+
+#: zones.rs
+msgid "Jun"
+msgstr "jun"
+
+#: zones.rs
+msgid "Jul"
+msgstr "jul"
+
+#: zones.rs
+msgid "Aug"
+msgstr "aug"
+
+#: zones.rs
+msgid "Sep"
+msgstr "sep"
+
+#: zones.rs
+msgid "Oct"
+msgstr "okt"
+
+#: zones.rs
+msgid "Nov"
+msgstr "nov"
+
+#: zones.rs
+msgid "Dec"
+msgstr "dec"

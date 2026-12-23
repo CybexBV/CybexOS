@@ -220,6 +220,12 @@ export component InstallerWindow inherits Window {
             focus-on-tab-navigation: false;
             capture-key-pressed(event) => {
                 Store.keyboard-modality = true;
+                // The key says it, and every letter typed after it confirms it.
+                if (event.text == Key.CapsLock && !event.repeat) {
+                    Store.caps-lock = !Store.caps-lock;
+                } else if (event.text.to-lowercase() != event.text.to-uppercase()) {
+                    Store.caps-lock = (event.text == event.text.to-uppercase()) != event.modifiers.shift;
+                }
                 return reject;
             }
             page-focus := FocusScope {

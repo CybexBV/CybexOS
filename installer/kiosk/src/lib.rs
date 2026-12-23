@@ -6,9 +6,11 @@
 
 slint::include_modules!();
 
+// First: its `text!` marks the other modules' words for the catalogue.
+#[macro_use]
+pub mod lang;
 pub mod art;
 pub mod client;
-pub mod lang;
 pub mod map;
 pub mod motion;
 pub mod names;

@@ -26,7 +26,7 @@ use crate::{AppTile, Choice, InstallerWindow, Store, UsbRow};
 
 /// What a filesystem type means to someone about to erase it.
 pub fn filesystem_label(kind: &str) -> String {
-    match kind {
+    lang::t(match kind {
         "ntfs" => "Windows (NTFS)",
         "vfat" | "fat" | "fat16" | "fat32" => "FAT/EFI",
         "exfat" => "exFAT",
@@ -35,16 +35,15 @@ pub fn filesystem_label(kind: &str) -> String {
         "btrfs" => "Linux (Btrfs)",
         "xfs" => "Linux (XFS)",
         "swap" => "swap",
-        "crypto_LUKS" => "encrypted data (LUKS)",
-        "LVM2_member" => "LVM volumes",
+        "crypto_LUKS" => text!("encrypted data (LUKS)"),
+        "LVM2_member" => text!("LVM volumes"),
         "zfs_member" => "ZFS",
-        "linux_raid_member" => "RAID data",
+        "linux_raid_member" => text!("RAID data"),
         "apfs" => "macOS (APFS)",
         "hfsplus" => "macOS (HFS+)",
-        "iso9660" | "udf" => "an installer image",
+        "iso9660" | "udf" => text!("an installer image"),
         other => other,
-    }
-    .to_string()
+    })
 }
 
 pub fn now() -> i64 {
@@ -404,10 +403,11 @@ impl App {
         let start = lines.len().saturating_sub(400);
         store.set_details(s(lines[start..].join("\n")));
         store.set_details_error(s(&details.error));
-        store.set_details_note(s(format!(
-            "Private log /run/cybexos-installer.log{}. Passwords never appear here.",
-            if details.truncated || start > 0 { ", most recent part" } else { "" }
-        )));
+        store.set_details_note(s(lang::t(if details.truncated || start > 0 {
+            text!("The latest part of /run/cybexos-installer.log. Passwords never appear in it.")
+        } else {
+            text!("From /run/cybexos-installer.log. Passwords never appear in it.")
+        })));
     }
 
     fn apply_usb(&mut self, usb: Usb) {
@@ -420,7 +420,7 @@ impl App {
                 .collect(),
         ));
         if !usb.saved.is_empty() {
-            store.set_usb_message(s(format!("Saved as {} on the USB stick. You can remove it now.", usb.saved)));
+            store.set_usb_message(s(lang::tf("Saved as {} on the USB stick. You can take it out now.", &[&usb.saved])));
         } else if !usb.error.is_empty() {
             store.set_usb_message(s(&usb.error));
         }

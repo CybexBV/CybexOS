@@ -5,6 +5,7 @@
 //! fold to their base letter, and every other character is refused with a
 //! one-line reason. The worker validates again; both use the same rule.
 
+use crate::lang::{t, tf};
 use unicode_normalization::UnicodeNormalization;
 
 pub const MAX_LEN: usize = 31;
@@ -41,27 +42,27 @@ fn filter_text(raw: &str) -> (String, String) {
         let c = folded.unwrap_or(ch);
         if !hard && c.is_ascii_lowercase() && c != ch {
             note = if ch.is_uppercase() && ch.to_lowercase().eq(std::iter::once(c)) {
-                format!("“{ch}” became “{c}”: names are lowercase")
+                tf("“{}” became “{}”: use lowercase letters.", &[&ch.to_string(), &c.to_string()])
             } else {
-                format!("“{ch}” became “{c}”")
+                tf("“{}” became “{}”.", &[&ch.to_string(), &c.to_string()])
             };
         }
         if !(c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-') {
             note = if ch == ' ' {
-                "Spaces aren't allowed. Use a hyphen.".to_string()
+                t("Spaces aren't allowed. Use a hyphen.")
             } else {
-                format!("“{ch}” isn't allowed. Use letters, digits and hyphens.")
+                tf("“{}” isn't allowed. Use letters, digits and hyphens.", &[&ch.to_string()])
             };
             hard = true;
             continue;
         }
         if out.is_empty() && !c.is_ascii_lowercase() {
-            note = "Start with a letter.".to_string();
+            note = t("Start with a letter.");
             hard = true;
             continue;
         }
         if out.len() >= MAX_LEN {
-            note = format!("{MAX_LEN} characters at most.");
+            note = tf("{} characters at most.", &[&MAX_LEN.to_string()]);
             break;
         }
         out.push(c);
@@ -124,7 +125,7 @@ pub fn hostname_for(username: &str) -> String {
 /// The same restrictions the worker applies to a GECOS/Nix description.
 pub fn full_name_problem(name: &str) -> Option<&'static str> {
     if name.chars().count() > 64 || name.chars().any(|c| (c as u32) < 32 || c as u32 == 127 || ":,\\\"$`".contains(c)) {
-        Some("Your name may not contain : , \\ \" $ ` or control characters.")
+        Some(text!("Your name may not contain : , \\ \" $ ` or control characters."))
     } else {
         None
     }

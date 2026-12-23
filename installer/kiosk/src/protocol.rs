@@ -4,6 +4,7 @@
 //! keeps working against a newer daemon. A message with another schema is
 //! rejected; the screen then shows its reconnecting state.
 
+use crate::lang::t;
 use std::collections::HashMap;
 
 use serde::Deserialize;
@@ -350,17 +351,17 @@ impl State {
     pub fn hardware_support(&self) -> (String, String) {
         let support = self.hardware.get("support");
         let field = |key| support.and_then(|s| s.get(key)).and_then(Value::as_str).unwrap_or("");
-        let name = if field("profileName").is_empty() { "Generic PC" } else { field("profileName") };
-        let status = if field("status").is_empty() { "generic" } else { field("status") };
+        let name = if field("profileName").is_empty() { t("Generic PC") } else { field("profileName").to_string() };
+        let status = if field("status").is_empty() { t("not on the tested list") } else { field("status").to_string() };
         let id = field("profileId");
-        let identity = if id.is_empty() { name.to_string() } else { format!("{name} ({id})") };
+        let identity = if id.is_empty() { name } else { format!("{name} ({id})") };
         let mut detail = vec![if field("summary").is_empty() {
-            "Compatibility needs testing on this computer.".to_string()
+            t("Nobody has tested this model yet.")
         } else { field("summary").to_string() }];
         if let Some(limits) = support.and_then(|s| s.get("limitations")).and_then(Value::as_array) {
             detail.extend(limits.iter().filter_map(Value::as_str).map(str::to_string));
         }
-        detail.push("Detection does not verify that every feature works.".into());
+        detail.push(t("Finding a part doesn't mean every feature of it works."));
         (format!("{identity} · {status}"), detail.join("\n"))
     }
 
@@ -425,7 +426,7 @@ pub fn parse(line: &str) -> Option<Message> {
 
 pub fn human_size(bytes: u64) -> String {
     if bytes >= 1_000_000_000_000 {
-        format!("{:.1} TB", bytes as f64 / 1e12)
+        format!("{:.1} TB", bytes as f64 / 1e12).replace(".0 ", " ")
     } else {
         format!("{} GB", (bytes as f64 / 1e9).round() as u64)
     }
@@ -492,7 +493,7 @@ mod tests {
 
     #[test]
     fn sizes_read_like_the_drive_label() {
-        assert_eq!(human_size(1_000_204_886_016), "1.0 TB");
+        assert_eq!(human_size(1_000_204_886_016), "1 TB");
         assert_eq!(human_size(500_107_862_016), "500 GB");
     }
 }

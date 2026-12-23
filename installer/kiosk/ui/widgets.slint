@@ -469,8 +469,8 @@ export component Mark inherits Rectangle {
     in property <int> state;
     in property <int> tick;
     accessible-role: image;
-    accessible-label: root.state == 0 ? "Done" : root.state == 1 ? "In progress" : root.state == 2 ? "Waiting"
-        : root.state == 3 ? "Warning" : "Problem";
+    accessible-label: root.state == 0 ? @tr("Done") : root.state == 1 ? @tr("In progress") : root.state == 2 ? @tr("Not tested")
+        : root.state == 3 ? @tr("Warning") : @tr("Problem");
     width: 24px;
     height: 24px;
     border-radius: 12px;
