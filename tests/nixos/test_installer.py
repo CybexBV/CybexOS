@@ -6,6 +6,7 @@ import importlib.util
 import io
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import sys
@@ -39,6 +40,9 @@ def nix_lock(config, nixpkgs=None):
                                 'locked': {'type': 'path', 'path': str(ROOT), 'narHash': 'sha256-' + 'C' * 43 + '='},
                                 'original': {'type': 'path', 'path': str(ROOT)}}
     (config / 'flake.lock').write_text(json.dumps(lock))
+
+
+WIFI_JOINED = installer.wifi_joined
 
 
 def plan():
@@ -185,6 +189,7 @@ class InteractiveTests(unittest.TestCase):
                         patch.object(installer, 'detect', return_value={'nvidia': False}),
                         patch.object(installer, 'disks', return_value=[{'path':'/dev/zram0', 'type':'disk'}, disk]), patch.object(installer, 'disk_guard'),
                         patch.object(installer, 'known_timezone', side_effect=lambda value: value == 'UTC'),
+                        patch.object(installer, 'wifi_joined', return_value=False), patch.object(installer, 'load_keymap'),
                         patch.dict(os.environ, {'CYBEXOS_UPDATER_SHARE': str(ROOT / 'assets'),
                                                 'CYBEXOS_INSTALLER_SOFTWARE': str(ROOT / 'desktop/software')})):
             fixture.start(); self.addCleanup(fixture.stop)
@@ -227,6 +232,34 @@ class InteractiveTests(unittest.TestCase):
         (choice, _), output = self.run_flow(answers, ['private-qualification-password'])
         self.assertEqual((choice['keyboard'], choice['desktopKeyboard']), ('sv-latin1', 'se'))
         self.assertIn('Keyboard: console sv-latin1 · desktop se', output)
+
+    def test_a_listed_keyboard_brings_its_keymap_and_variant(self):
+        for keyboard, desktop, expected, shown in (
+                ('us:intl', '', ('us-acentos', 'us', 'intl'), 'console us-acentos · desktop us:intl'),
+                # A name in the list means that keyboard, not kbd's old map of the same name.
+                ('de', '', ('de-latin1', 'de', None), 'console de-latin1 · desktop de'),
+                ('gr', '', ('us', 'gr', None), 'console us · desktop gr'),
+                ('dvorak-uk', 'gb:dvorak', ('dvorak-uk', 'gb', 'dvorak'), 'console dvorak-uk · desktop gb:dvorak')):
+            answers = ['1', 'cybexqa', '', '', '', 'bad name!', keyboard, '', 'us:in tl', desktop, *[''] * 7, 'n', 'no', 'continue', 'yes']
+            with self.subTest(keyboard=keyboard):
+                (choice, _), output = self.run_flow(answers, ['private-qualification-password'])
+                self.assertEqual((choice['keyboard'], choice['desktopKeyboard'], choice.get('desktopKeyboardVariant')), expected)
+                self.assertIn('Keyboard: ' + shown, output)
+                installer.load_keymap.assert_called_with(expected[0])
+                self.assertNotIn('keepNetwork', choice, 'nothing is asked without a Wi-Fi network')
+        for key, name, _ in installer.install_features.LAYOUTS:
+            self.assertRegex(output, rf'(?m)(^|  ){re.escape(key)} +{re.escape(name)}( |$)')
+        self.assertLessEqual(max(map(len, installer.keyboard_list().splitlines())), 79)
+
+    def test_the_wifi_network_is_kept_unless_turned_off(self):
+        with patch.object(installer, 'wifi_joined', return_value=True):
+            for answer, kept in (('', True), ('n', False)):
+                answers = ['1', 'cybexqa', '', '', '', '', '', '', answer, *[''] * 7, 'n', 'no', 'continue', 'yes']
+                (choice, _), output = self.run_flow(answers, ['private-qualification-password'])
+                self.assertIs(choice['keepNetwork'], kept)
+                self.assertIn('Wi-Fi network: ' + ('kept' if kept else 'not kept'), output)
+        with patch.object(installer.installer_wifi, 'joined', side_effect=FileNotFoundError('nmcli')):
+            self.assertIs(WIFI_JOINED(), False)
 
     def test_review_changes_preserve_choices_and_encryption_gate(self):
         answers = ['1', 'cybexqa', '', '', '', '', 'Ada Lovelace', '', *[''] * 7, 'n', 'n', 'change',
