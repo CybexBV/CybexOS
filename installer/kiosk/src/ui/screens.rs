@@ -520,10 +520,22 @@ impl App {
             _ => 0.0,
         });
         let counting = stage == copying && counted.is_some_and(|p| p.done < p.total) || state.phase == "error" && counted.is_some();
-        let (count, of, name) = match counted {
-            Some(p) if counting => (number(p.done), number(p.total), p.name.clone()),
+        // On Arch Linux every package is two steps, downloaded and then
+        // installed: the screen counts the packages of one of them.
+        let (count, of, name, what) = match counted {
+            Some(p) if counting && state.draft.arch() => {
+                let packages = p.total / 2;
+                let (done, what) = if p.done < packages {
+                    (p.done, tf("of {} packages downloaded", &[&number(packages)]))
+                } else {
+                    (p.done - packages, tf("of {} packages installed", &[&number(packages)]))
+                };
+                (number(done), number(packages), p.name.clone(), what)
+            }
+            Some(p) if counting => (number(p.done), number(p.total), p.name.clone(), tf("of {} packages", &[&number(p.total)])),
             _ => Default::default(),
         };
+        store.set_count_what(s(what));
         store.set_count(s(&count));
         store.set_count_of(s(&of));
         store.set_count_name(s(name));

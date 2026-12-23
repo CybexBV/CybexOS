@@ -13,6 +13,7 @@ CATALOGUE = KIOSK / 'lang/nl/LC_MESSAGES/cybexos-installer.po'
 STRING = r'"((?:[^"\\]|\\.)*)"'
 # What the service and the worker say, which the screen looks up as it is.
 SERVICE_FILES = ('installer/cybexos-installerd', 'installer/cybexos-install', 'desktop/quickshell/scripts/network-tool.py',
+                 'lifecycle/cybexos/installer_network.py', 'lifecycle/cybexos/install_features.py',
                  'desktop/software/catalogue.json')
 
 
@@ -30,6 +31,12 @@ def texts():
         for match in re.finditer(r'(?:\bt|\btf|\btext!|\blang_t)\(\s*' + STRING, source):
             found.setdefault(unquote(match[1]), path.name)
     return found
+
+
+def service():
+    """Their source, with the parts of a text over several lines joined."""
+    source = '\n'.join((KIOSK.parents[1] / path).read_text() for path in SERVICE_FILES)
+    return re.sub(r"""(['"])\s*\n\s*(?:f|r)?\1""", '', source)
 
 
 def catalogue():
@@ -50,8 +57,8 @@ def quote(text):
 def main():
     used, known = texts(), catalogue()
     missing = [text for text in used if not known.get(text)]
-    service = ''.join((KIOSK.parents[1] / path).read_text() for path in SERVICE_FILES)
-    stale = [text for text in known if text not in used and text not in service]
+    said = service()
+    stale = [text for text in known if text not in used and text not in said]
     for text in missing:
         print(f'missing ({used[text]}): {text!r}')
     for text in stale:

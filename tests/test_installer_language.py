@@ -15,8 +15,7 @@ class InstallerLanguageTests(unittest.TestCase):
         self.assertEqual([text for text in dutch if text.count('{}') != dutch[text].count('{}')], [])
 
     def test_the_catalogue_has_nothing_the_installer_no_longer_says(self):
-        used, dutch = TEXTS['texts'](), TEXTS['catalogue']()
-        service = ''.join((ROOT / path).read_text() for path in TEXTS['SERVICE_FILES'])
+        used, dutch, service = TEXTS['texts'](), TEXTS['catalogue'](), TEXTS['service']()
         self.assertEqual([text for text in dutch if text not in used and text not in service], [])
 
 

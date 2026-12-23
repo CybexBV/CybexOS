@@ -473,7 +473,15 @@ impl App {
 /// The keyboard in the top bar: "US", or "US intl" for a variant.
 fn layout_code(key: &str) -> String {
     let (layout, variant) = key.split_once(':').unwrap_or((key, ""));
-    if variant.is_empty() { layout.to_uppercase() } else { format!("{} {variant}", layout.to_uppercase()) }
+    match variant {
+        "intl" => format!("{} Intl", layout.to_uppercase()),
+        "altgr-intl" => format!("{} AltGr", layout.to_uppercase()),
+        "dvorak" => "Dvorak".into(),
+        "colemak" => "Colemak".into(),
+        // Lithuanian with digits, Swiss French: the country says enough.
+        _ if layout == "lt" || variant.is_empty() => layout.to_uppercase(),
+        other => format!("{} {}", layout.to_uppercase(), other.to_uppercase()),
+    }
 }
 
 pub fn format_elapsed(seconds: i64) -> String {

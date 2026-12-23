@@ -247,10 +247,6 @@ msgid "{} of {} packages"
 msgstr "{} van {} pakketten"
 
 #: installing.slint
-msgid "of {} packages"
-msgstr "van {} pakketten"
-
-#: installing.slint
 msgid "Installing."
 msgstr "Installeren."
 
@@ -1367,6 +1363,18 @@ msgid "Software"
 msgstr "Software"
 
 #: screens.rs
+msgid "of {} packages downloaded"
+msgstr "van {} pakketten gedownload"
+
+#: screens.rs
+msgid "of {} packages installed"
+msgstr "van {} pakketten geïnstalleerd"
+
+#: screens.rs
+msgid "of {} packages"
+msgstr "van {} pakketten"
+
+#: screens.rs
 msgid "Cancelled."
 msgstr "Geannuleerd."
 
@@ -1617,3 +1625,225 @@ msgstr "nov"
 #: zones.rs
 msgid "Dec"
 msgstr "dec"
+
+# What the installer service and worker say, as they say it.
+
+#: service
+msgid "Connect to the internet to continue: Cybex OS downloads its packages while it installs. Your choices are kept."
+msgstr "Maak verbinding met internet om verder te gaan: Cybex OS downloadt pakketten tijdens het installeren. Je keuzes blijven staan."
+
+#: service
+msgid "Choose a username: lowercase letters, digits and hyphens, starting with a letter."
+msgstr "Kies een gebruikersnaam: kleine letters, cijfers en streepjes, te beginnen met een letter."
+
+#: service
+msgid "Use a computer name of lowercase letters, digits and hyphens, starting with a letter."
+msgstr "Kies een computernaam van kleine letters, cijfers en streepjes, te beginnen met een letter."
+
+#: service
+msgid "Choose a computer name other than root or nixos."
+msgstr "Kies een andere computernaam dan root of nixos."
+
+#: service
+msgid "The installation worker is not running. Start over to try again."
+msgstr "De installatie draait niet. Begin opnieuw om het nog eens te proberen."
+
+#: service
+msgid "The installation worker stopped. Your disk may have been changed. See the installation details."
+msgstr "De installatie is gestopt. Je schijf kan al veranderd zijn. Bekijk de details."
+
+#: service
+msgid "The installation worker stopped before changing any disk."
+msgstr "De installatie stopte voordat er iets aan een schijf veranderde."
+
+#: service
+msgid "The disk you chose is no longer available. Choose the installation disk again."
+msgstr "De gekozen schijf is er niet meer. Kies opnieuw een schijf."
+
+#: service
+msgid "The disk you chose cannot be used now."
+msgstr "De gekozen schijf is nu niet te gebruiken."
+
+#: service
+msgid "Type your password again to continue."
+msgstr "Typ je wachtwoord opnieuw om verder te gaan."
+
+#: service
+msgid "Choose an available installation disk."
+msgstr "Kies een schijf die te gebruiken is."
+
+#: service
+msgid "Choose a time zone from the list."
+msgstr "Kies een tijdzone uit de lijst."
+
+#: service
+msgid "Enter your password twice."
+msgstr "Typ je wachtwoord twee keer."
+
+#: service
+msgid "The two passwords do not match."
+msgstr "De twee wachtwoorden verschillen."
+
+#: service
+msgid "The failed installation is still stopping. Try again in a moment."
+msgstr "De mislukte installatie is nog aan het stoppen. Probeer het zo nog eens."
+
+#: service
+msgid "Network setup is unavailable on this medium."
+msgstr "Op deze stick is het netwerk niet in te stellen."
+
+#: service
+msgid "Network setup could not run. Retry, or use nmtui on the recovery shell."
+msgstr "Het netwerk kon niet worden ingesteld. Probeer opnieuw, of gebruik nmtui in de herstelconsole."
+
+#: service
+msgid "Connection failed. Check the password and retry."
+msgstr "Verbinden is mislukt. Controleer het wachtwoord en probeer opnieuw."
+
+#: service
+msgid "Installation details could not be read. On the recovery shell, run: less /run/cybexos-installer.log"
+msgstr "De details zijn niet te lezen. Typ in de herstelconsole: less /run/cybexos-installer.log"
+
+#: service
+msgid "The power request timed out. Open the recovery shell to check the system journal, then retry."
+msgstr "Uitzetten of herstarten duurde te lang. Bekijk het systeemlogboek in de herstelconsole en probeer opnieuw."
+
+#: service
+msgid "The power request could not start. Open the recovery shell to check the system journal, then retry."
+msgstr "Uitzetten of herstarten lukte niet. Bekijk het systeemlogboek in de herstelconsole en probeer opnieuw."
+
+#: service
+msgid "That USB stick is no longer available."
+msgstr "Die USB-stick is er niet meer."
+
+#: service
+msgid "The log could not be written to that USB stick."
+msgstr "Het logboek kon niet op die USB-stick worden bewaard."
+
+#: service
+msgid "DNS could not resolve cache.nixos.org. Open the network menu and check the DNS provider and any VPN DNS settings, then retry. No disk has been erased."
+msgstr "DNS kon cache.nixos.org niet vinden. Controleer de DNS-instellingen, ook die van een VPN, en probeer opnieuw. Er is niets gewist."
+
+#: service
+msgid "The internet check did not complete. Check the network connection and retry."
+msgstr "De internetcontrole kwam niet af. Controleer de verbinding en probeer opnieuw."
+
+#: service
+msgid "Internet connection ready."
+msgstr "Het internet werkt."
+
+#: service
+msgid "Checking the internet connection…"
+msgstr "De internetverbinding wordt gecontroleerd…"
+
+#: service
+msgid "The installation download service could not be reached. Check the internet connection, proxy and system clock, then retry."
+msgstr "De downloadserver is niet te bereiken. Controleer de internetverbinding, een eventuele proxy en de klok, en probeer opnieuw."
+
+#: service
+msgid "The network did not return within 15 minutes. Installation stopped; the selected disk has already been changed. See the installation details."
+msgstr "Het netwerk kwam niet binnen 15 minuten terug. De installatie is gestopt en de schijf is al veranderd. Bekijk de details."
+
+#: service
+msgid "Disk identity changed or is unavailable. Nothing has been erased."
+msgstr "De schijf is veranderd of niet meer te vinden. Er is niets gewist."
+
+#: service
+msgid "Selected disk has active device mappings. Close its encryption, LVM or RAID mappings first. Nothing has been erased."
+msgstr "De schijf is nog in gebruik door versleuteling, LVM of RAID. Sluit die eerst. Er is niets gewist."
+
+#: service
+msgid "Selected disk contains active swap. Nothing has been erased."
+msgstr "De schijf wordt nog als wisselgeheugen gebruikt. Er is niets gewist."
+
+#: service
+msgid "This is an unreleased development build. Use it only for testing on a backed-up or disposable disk."
+msgstr "Dit is een ontwikkelversie die niet is uitgebracht. Gebruik hem alleen om te testen, op een schijf die leeg mag of een back-up heeft."
+
+#: service
+msgid "Installation was interrupted. Review the private installation log before retrying."
+msgstr "De installatie is onderbroken. Bekijk het logboek voordat je het opnieuw probeert."
+
+#: service
+msgid "Software Development"
+msgstr "Software ontwikkelen"
+
+#: service
+msgid "Office & Productivity"
+msgstr "Kantoor en productiviteit"
+
+#: service
+msgid "Graphics & Design"
+msgstr "Beeld en ontwerp"
+
+#: service
+msgid "Audio & Video"
+msgstr "Audio en video"
+
+#: service
+msgid "Gaming"
+msgstr "Gamen"
+
+#: service
+msgid "Chat & Meetings"
+msgstr "Chatten en vergaderen"
+
+#: service
+msgid "Container engine · its socket stays root-owned"
+msgstr "Containers · alleen root mag erbij"
+
+#: service
+msgid "Rootless containers and Distrobox"
+msgstr "Containers zonder root, en Distrobox"
+
+#: service
+msgid "Mesh VPN"
+msgstr "VPN tussen je apparaten"
+
+#: service
+msgid "Local network discovery"
+msgstr "Zichtbaar in je netwerk"
+
+#: service
+msgid "Avahi, .local names and LAN ports"
+msgstr "Avahi, .local-namen en netwerkpoorten"
+
+#: service
+msgid "Calendar and online accounts"
+msgstr "Agenda en online accounts"
+
+#: service
+msgid "GNOME Calendar, online accounts and events in the clock"
+msgstr "GNOME Agenda, online accounts en afspraken bij de klok"
+
+#: service
+msgid "Proprietary applications"
+msgstr "Gesloten apps"
+
+#: service
+msgid "Chrome, 1Password, Claude Code, Steam and vendor apps"
+msgstr "Chrome, 1Password, Claude Code, Steam en apps van de maker"
+
+#: service
+msgid "Code editors, AI coding agents and containers"
+msgstr "Code-editors, AI-programmeurs en containers"
+
+#: service
+msgid "Documents, mail, notes and ebooks"
+msgstr "Documenten, mail, notities en e-books"
+
+#: service
+msgid "Photos, drawing, vector art, layout and 3D"
+msgstr "Foto's, tekenen, vectoren, opmaak en 3D"
+
+#: service
+msgid "Recording, streaming and editing"
+msgstr "Opnemen, streamen en monteren"
+
+#: service
+msgid "Steam, Proton and game launchers"
+msgstr "Steam, Proton en spelstarters"
+
+#: service
+msgid "Messaging and video calls"
+msgstr "Berichten en videogesprekken"

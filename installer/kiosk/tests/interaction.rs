@@ -1101,6 +1101,13 @@ fn arch_installations_show_their_own_stages() {
     app.borrow_mut().apply_state(state_from(installing("arch")));
     draw(&surface);
     assert_eq!(store.get_stage_title(), "Downloading and installing Arch Linux");
+    // pacman's two steps per package: first the downloads, then the installs.
+    for (done, count, what) in [(300, "300", "of 671 packages downloaded"), (671, "0", "of 671 packages installed"), (1000, "329", "of 671 packages installed")] {
+        let mut state = installing("arch");
+        state["progress"] = serde_json::json!({"done": done, "total": 1342, "name": "hyprland-0.57.1"});
+        app.borrow_mut().apply_state(state_from(state));
+        assert_eq!((store.get_count().as_str(), store.get_count_what().as_str()), (count, what));
+    }
     app.borrow_mut().apply_state(state_from(installing("nixos")));
     draw(&surface);
     assert_eq!(store.get_stage_title(), "Recording hardware and your configuration");
