@@ -243,7 +243,7 @@
           CYBEXOS_DBUS_SESSION_CONFIG = "${pkgs.dbus}/share/dbus-1/session.conf";
           CYBEXOS_SWAY_BINARY = "${pkgs.sway-unwrapped}/bin/sway";
           CYBEXOS_QML_IMPORT_PATH = "${pkgs.qt6.qtdeclarative}/lib/qt-6/qml:${pkgs.qt6.qtmultimedia}/lib/qt-6/qml:${pkgs.qt6.qtwebsockets}/lib/qt-6/qml:${pkgs.qt6.qt5compat}/lib/qt-6/qml:${pkgs.quickshell}/lib/qt-6/qml";
-          CYBEXOS_QT_PLUGIN_PATH = "${pkgs.qt6.qtsvg}/lib/qt-6/plugins";
+          CYBEXOS_QT_PLUGIN_PATH = "${pkgs.qt6.qtsvg}/lib/qt-6/plugins:${pkgs.qt6.qtimageformats}/lib/qt-6/plugins";
           # GNOME Online Accounts' provider marks for tests/settings-pages.py,
           # in the hicolor theme as an installed system has it (its index too).
           CYBEXOS_GOA_ICONS = "${pkgs.symlinkJoin { name = "cybexos-goa-icons";
