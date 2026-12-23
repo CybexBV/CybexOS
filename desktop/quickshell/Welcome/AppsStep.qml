@@ -41,9 +41,16 @@ Item {
         id: group
         required property string job
         property string draft: ""
+        // Stable or Nightly, for a browser that has both; "" as it is.
+        property string channel: ""
         readonly property var rows: root.ready ? Software.roleChoices(job) : []
         readonly property var roleState: DefaultApplications.roles[job] || ({})
-        readonly property var download: rows.find(row => row.option.id === draft && !row.ready) || null
+        readonly property var chosenRow: {
+            const row = draft !== "" ? rows.find(entry => entry.option.id === draft)
+                : rows.find(entry => Helpers.roleDesktops(entry.option).includes(roleState.pending || roleState.effective));
+            return row ? Helpers.channelRow(row, channel, Software.channelOf(row.option)) : null;
+        }
+        readonly property var download: chosenRow && !chosenRow.ready && (draft !== "" || chosenRow.replaces) ? chosenRow : null
         readonly property string selected: download ? download.desktop : roleState.pending || roleState.effective || ""
         x: Kiosk.px(56)
         width: Kiosk.px(1168)
@@ -56,6 +63,33 @@ Item {
             tone: "fog"
             text: Software.roleWord(group.job, "label")
             Accessible.role: Accessible.Heading
+        }
+        // Ardia's two channels, beside the row's name while it is the choice.
+        Row {
+            anchors.right: parent.right
+            y: -Kiosk.px(14)
+            spacing: Kiosk.px(26)
+            visible: !!group.chosenRow && !!group.chosenRow.channel
+            KioskText {
+                anchors.verticalCenter: parent.verticalCenter
+                text: group.chosenRow && group.chosenRow.channel === "nightly"
+                    ? I18n.tr("Newest fixes first, less tested. Going back waits until Stable has caught up.")
+                    : I18n.tr("Tested releases, for most people.")
+                size: 15
+                tone: "fog"
+            }
+            KioskSegmented {
+                objectName: "browserChannel"
+                label: I18n.tr("Release channel")
+                enabled: !Software.queueFrozen
+                opacity: enabled ? 1 : 0.45
+                current: group.chosenRow ? group.chosenRow.channel || "" : ""
+                model: [{ value: "stable", label: I18n.tr("Stable") }, { value: "nightly", label: I18n.tr("Nightly") }]
+                onPicked: value => {
+                    group.channel = value;
+                    if (group.download) Software.requestCheck(group.download.option.attribute);
+                }
+            }
         }
         Rectangle {
             anchors.bottom: parent.bottom
@@ -95,6 +129,7 @@ Item {
                     onClicked: {
                         if (chosen) return;
                         group.draft = modelData.ready ? "" : option.id;
+                        group.channel = "";
                         if (modelData.ready)
                             Software.useDefault(group.job, option.id);
                         else if (option.attribute && modelData.source !== "flathub")
@@ -189,7 +224,9 @@ Item {
         KioskLink {
             visible: root.blocked || Welcome.appsPending || Software.flowError !== "" || Software.flathubStartError !== ""
             anchors.verticalCenter: parent.verticalCenter
-            text: I18n.tr("Review installation in Software…")
+            text: Welcome.appsPending && Software.setupWait === "confirm" ? I18n.tr("Confirm the installation in Software…")
+                : I18n.tr("Review installation in Software…")
+            tone: Welcome.appsPending && Software.setupWait === "confirm" ? "amber" : "ink"
             onClicked: Welcome.showSoftware()
         }
         KioskText {

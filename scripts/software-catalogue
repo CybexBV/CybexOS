@@ -103,7 +103,8 @@ def roles(data):
     handler), or installed: from a Nixpkgs `attribute`, or from `flathub`
     when NixOS has not prebuilt it (or has no package). One that is not a
     catalogue app needs an icon source: `appstream`, `flathub` or a package
-    `icon` path.
+    `icon` path. `nightly` names the package of the app's Nightly channel,
+    Cybex OS's own as the option's is, with the same desktop entry.
     """
     apps = {app[0]: app for app in data['apps']}
     includes = set(extras(data))
@@ -121,6 +122,7 @@ def roles(data):
                     or (kinds and ('attribute' in option or 'flathub' in option))
                     or (not kinds and 'attribute' not in option and 'flathub' not in option)
                     or ('attribute' in option and not ATTRIBUTE.fullmatch(option['attribute']))
+                    or ('nightly' in option and ('attribute' not in option or not ATTRIBUTE.fullmatch(option['nightly'])))
                     or any(key in option and not APPSTREAM.fullmatch(option[key]) for key in ('flathub', 'appstream'))
                     or ('icon' in option and not PACKAGE_ICON.fullmatch(option['icon']))
                     or ('web' in option and not isinstance(option.get('glyph'), str))
@@ -472,6 +474,11 @@ def role_options(data, kept, nix, prebuilt, base):
                 if option['desktop'] not in found:
                     raise SystemExit(f'{option_id}: {option["attribute"]} installs no {option["desktop"]} ({", ".join(found)})')
                 source = {'attribute': option['attribute'], 'free': not meta['unfree'], 'downloadBytes': None, 'out': out}
+                if 'nightly' in option:
+                    found = local_desktop_ids(build_own(option['nightly'])) if nix[option['nightly']].get('own') else []
+                    if option['desktop'] not in found:
+                        raise SystemExit(f'{option_id}: {option["nightly"]} is not our own package with {option["desktop"]}')
+                    source['nightly'] = option['nightly']
                 if not meta['unfree']:
                     source['vendor'] = True
         elif 'attribute' in option:
@@ -520,8 +527,8 @@ def role_options(data, kept, nix, prebuilt, base):
 def generate():
     data = sources()
     ICONS.mkdir(parents=True, exist_ok=True)
-    attributes = sorted({app[1] for app in data['apps']} | {option['attribute'] for option in roles(data).values()
-                                                             if 'attribute' in option})
+    attributes = sorted({app[1] for app in data['apps']} | {option[key] for option in roles(data).values()
+                                                             for key in ('attribute', 'nightly') if key in option})
     print(f'Evaluating {len(attributes)} attributes…', file=sys.stderr)
     nix = evaluate(attributes)
     revision = json.loads((ROOT / 'flake.lock').read_text())['nodes']['nixpkgs']['locked']['rev']
@@ -693,6 +700,10 @@ def arch_problems(data):
                 if expected.get(option['attribute'], package) != package:
                     problems.append(f'arch-packages.json: {name} resolves {option["attribute"]} differently from its app')
                 expected[option['attribute']] = package
+            if 'nightly' in option:
+                if option['nightly'] not in vendors:
+                    problems.append(f'arch-packages.json: {name} has no vendor recipe for {option["nightly"]}')
+                expected[option['nightly']] = None
 
     # The flat map lifecycle/cybexos/backends/arch/software.py reads.
     flat = {key: value for key, value in arch.items() if key not in ('schema', 'apps', 'profiles', 'roles')}
@@ -729,7 +740,8 @@ def check():
             problems.append(f'role {role["id"]}: options differ from sources.json')
     for option_id, option in shipped.items():
         source = options.get(option_id)
-        if not source or option['desktop'] != source['desktop'] or option.get('attribute') not in (None, source.get('attribute')):
+        if not source or option['desktop'] != source['desktop'] or option.get('attribute') not in (None, source.get('attribute')) \
+                or option.get('nightly') != (source.get('nightly') if option.get('attribute') else None):
             problems.append(f'{option_id}: role option differs from sources.json')
         if option.get('icon') and not (ICONS / f'{option_id}.png').is_file():
             problems.append(f'{option_id}: role option icon missing')

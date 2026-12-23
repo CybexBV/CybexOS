@@ -375,6 +375,18 @@ function blocked(m) {
     return "";
 }
 
+// What an app chosen for a job still waits for: "restart" (Arch Linux),
+// "confirm" (the person, in Software: the password, or a change that was
+// cancelled, failed or never started) or "installing".
+function setupWait(m) {
+    const value = m || {};
+    if (value.blockReason === "restart" || (value.owned && ["awaiting-boot", "awaiting-login"].includes(value.state)))
+        return "restart";
+    if (value.flathubBusy || value.blockReason === "busy")
+        return "installing";
+    return value.blockReason === "pending" || ["ready", "idle", "blocked", "failed"].includes(value.phase) ? "confirm" : "installing";
+}
+
 // Installs and removals a staged software change makes, by catalogue
 // attribute, as views and the queue bar name apps. A staged change on Arch
 // Linux holds pacman packages: one a catalogue app maps to reads as that
@@ -607,6 +619,43 @@ function roleOptionFor(role, desktop) {
     return desktop ? list((role || {}).options).find(option => roleDesktops(option).includes(desktop)) || null : null;
 }
 
+// ---- release channels ------------------------------------------------------
+// An option with a `nightly` package beside its own `attribute` (Ardia) comes
+// in two channels. Both install the same desktop entry, so which one is here
+// comes from the machine's choices, and changing it is an install and a
+// removal in one change.
+
+// Every package that would bring an option.
+function roleAttributes(option) {
+    const value = option || {};
+    return [value.attribute, value.nightly].filter(name => typeof name === "string" && name !== "");
+}
+// "stable", "nightly", or "" when neither is among `packages`.
+function channelOf(option, packages) {
+    if (!option || !option.nightly)
+        return "";
+    const names = list(packages);
+    return names.includes(option.nightly) ? "nightly" : names.includes(option.attribute) ? "stable" : "";
+}
+// The option as one channel installs it.
+function channelOption(option, channel) {
+    return channel === "nightly" && option && option.nightly
+        ? Object.assign({}, option, { attribute: option.nightly, name: option.name + " Nightly" }) : option;
+}
+// A roleOption row for the channel asked for (else the installed one, else
+// Stable). An installed app whose other channel is asked for is an install
+// again, and `replaces` names the package it takes the place of. One that is
+// here without being this machine's choice (a personal module's) stays as it is.
+function channelRow(row, wanted, installed) {
+    if (!row || !row.option || !row.option.nightly || (row.ready && !installed))
+        return row;
+    const channel = wanted || installed || "stable";
+    const result = Object.assign({}, row, { option: channelOption(row.option, channel), channel: channel });
+    if (row.ready && installed && installed !== channel)
+        Object.assign(result, { source: "vendor", ready: false, replaces: channelOption(row.option, installed).attribute });
+    return result;
+}
+
 // Installed apps that can do the job but are not among the role's options.
 function otherApps(role, state) {
     const known = {};
@@ -759,5 +808,5 @@ if (typeof module !== "undefined") module.exports = {
     size, parseHex, luminance, darkInk, mix, brand, paragraphs, license, host, screenshots, GLYPH_FALLBACKS, glyph,
     columns, entryIds, FLATHUB_ID, flathubId, flathubMedia, flathubHits, flatpak, flathubTask, flathubRunning,
     flathubMode, flathubInstalledRows, PERMISSIONS, permissions, ROLE_GLYPHS, roleDesktops, roleOption, roleChoices,
-    roleOptionFor, otherApps, roleCard, roleChanged, perks
+    roleOptionFor, setupWait, roleAttributes, channelOf, channelOption, channelRow, otherApps, roleCard, roleChanged, perks
 };

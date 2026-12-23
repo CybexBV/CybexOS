@@ -14,7 +14,7 @@ Rectangle {
     readonly property var card: Software.roleCard(role.id || "")
     readonly property var pending: card.pending
     readonly property bool inFlight: pending !== null && !!pending.attribute && Software.flowActive
-        && Helpers.list(Software.flowChange.installs).includes(pending.attribute)
+        && Helpers.roleAttributes(pending).some(name => Helpers.list(Software.flowChange.installs).includes(name))
     readonly property bool fromFlathub: pending !== null && !!pending.flathub
         && Helpers.flathubRunning(Helpers.flathubTask(Software.flathubTask, pending.flathub))
     readonly property real fraction: inFlight && Software.phase === "preparing" ? Software.preparation.fraction : -1
@@ -44,7 +44,7 @@ Rectangle {
                 return I18n.tr("Installing…");
             }
         }
-        if (pending && pending.attribute && Software.queued(pending.attribute) === "install")
+        if (pending && Helpers.roleAttributes(pending).some(name => Software.queued(name) === "install"))
             return I18n.tr("In the install queue");
         return I18n.tr("Waiting to install");
     }

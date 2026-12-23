@@ -98,6 +98,42 @@ test('Welcome batches both choices by source without submitting unrelated instal
     assert.deepEqual(pending, [['browser', 'ardia.desktop'], ['password', 'me.proton.Pass.desktop']]);
 });
 
+test('changing the channel is one install and one removal in the same change', () => {
+    const {roles} = JSON.parse(read('../software/catalogue.json'));
+    const option = roles.find(r => r.id === 'browser').options.find(o => o.id === 'ardia');
+    const pending = [];
+    const software = softwareQueue({apps: [], desired: ['ardia', 'gimp']}, {
+        loaded: true, flowActive: false, blockReason: '', flathubBusy: false, roleStates: {}, switchedFrom: {},
+        DefaultApplications: {selectWhenInstalled: (role, desktop) => pending.push([role, desktop])}, install: () => {}
+    });
+    const row = software.Helpers.channelRow(software.Helpers.roleOption(option, () => true, {}), 'nightly', 'stable');
+    assert.equal(software.installDefaults([{role: 'browser', row}]), true);
+    assert.deepEqual(JSON.parse(JSON.stringify(software.Helpers.change(software.catalogue.desired, software.queue))),
+        {packages: ['ardia-nightly', 'gimp'], previous: ['ardia', 'gimp']});
+    assert.deepEqual(pending, [['browser', 'ardia.desktop']], 'both channels share the desktop entry');
+});
+
+test('a choice whose app waits for a restart is not dropped as abandoned', () => {
+    const {roles} = JSON.parse(read('../software/catalogue.json'));
+    const source = read('Common/Software.qml');
+    const cancelled = [];
+    const context = softwareQueue({apps: [], desired: []}, {
+        roles, flowActive: false, blockReason: 'restart', roleEntryPresent: () => false,
+        roleStates: {browser: {pending: 'ardia.desktop', effective: 'google-chrome.desktop', choices: []}},
+        DefaultApplications: {cancel: role => cancelled.push(role)}
+    });
+    vm.runInContext(source.match(/^    function dropAbandoned\([^]*?^    }/m)[0], context);
+    context.dropAbandoned();
+    assert.deepEqual(cancelled, [], 'Arch Linux: the app is there after the restart');
+    context.blockReason = '';
+    context.queue = [{attribute: 'ardia-nightly', action: 'install'}];
+    context.dropAbandoned();
+    assert.deepEqual(cancelled, [], 'either channel on the list keeps the choice');
+    context.queue = [];
+    context.dropAbandoned();
+    assert.deepEqual(cancelled, ['browser']);
+});
+
 test('on Arch Linux Software removes and installs mapped apps by their pacman package', () => {
     const zed = {id: 'zed', attribute: 'zed-editor', archPackage: 'zed', delivery: 'native', name: 'Zed',
         installed: true, owner: 'software', unavailable: ''};

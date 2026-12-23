@@ -79,9 +79,9 @@ no compatibility overlay. They advance with the release's Nixpkgs.
 
 ## Machine-managed app updates
 
-Six bundled applications come from upstream releases outside Nixpkgs: **Files**
-(Folio), **Omasnap**, **Omawrite**, **Codex**, **Claude Code** and **Brave
-Origin**. Each installed computer can check those upstream releases itself
+Some applications come from upstream releases outside Nixpkgs: **Files**
+(Folio), **Omasnap**, **Omawrite**, **Codex**, **Claude Code**, **Brave
+Origin** and **Ardia** (Stable or Nightly). Each installed computer can check those upstream releases itself
 (`lifecycle/cybexos/app_pins.py`) and record newer verified versions in
 `/etc/nixos/app-pins.json` (`cybexos.apps.pins`) without waiting for a Cybex OS
 release:
@@ -91,8 +91,10 @@ release:
 - GitHub-hosted apps use `github.com`'s `/releases/latest` redirect, `git
   ls-remote` and direct release checksum files rather than `api.github.com`,
   so they never consume the shared anonymous GitHub API rate limit.
-- Codex and Brave Origin verify their release archive against the vendor's
-  published SHA-256 checksum file over HTTPS; Claude Code requires valid
+- Codex, Brave Origin and Ardia verify their release archive against the
+  vendor's published SHA-256 checksum file over HTTPS. Ardia Nightly finds its
+  versions in the feed Ardia's own updater reads, and takes a stable release
+  when that is newer than the last nightly. Claude Code requires valid
   OpenPGP signatures from Anthropic's pinned release key on both manifests;
   Folio, Omasnap and Omawrite resolve their release tag to an immutable commit
   tarball prefetched into the Nix store.

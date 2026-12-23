@@ -896,7 +896,7 @@ class GeneratedFileTests(unittest.TestCase):
         shutil.copytree(ROOT / 'arch/vendor', target / 'usr/share/cybexos/vendor')
         found = installer.arch_vendor_recipes(target)
         self.assertEqual(found['google-chrome'], 'chrome')
-        self.assertEqual(set(found.values()), {'chrome', '1password', 'claude-code', 'chatgpt', 'brave-origin', 'ardia'})
+        self.assertEqual(set(found.values()), {'chrome', '1password', 'claude-code', 'chatgpt', 'brave-origin', 'ardia', 'ardia-nightly'})
         self.assertNotIn('spotify', found, 'Spotify has no pinned download')
 
     def test_apps_map_to_pacman_packages_or_come_later(self):

@@ -189,7 +189,7 @@ downloads Cybex OS pins itself only move when this repository does, so
 The **vendor-updates** workflow (`.github/workflows/vendor-updates.yml`) runs it
 daily on a GitHub-hosted runner:
 
-- **Brave Origin, Ardia, Codex and Claude Code** are updated automatically, each
+- **Brave Origin, Ardia (both channels), Codex and Claude Code** are updated automatically, each
   only once its download checks out against the vendor's own checksums:
   - Brave Origin follows Brave's stable releases
     (`nix/packages/brave/release.json`), accepted when GitHub's digest and
@@ -197,7 +197,12 @@ daily on a GitHub-hosted runner:
     `checks.x86_64-linux.browser-1password`.
   - Ardia uses one stable Linux download on NixOS and Arch
     (`arch/vendor/ardia.json`). GitHub’s digest must match Ardia’s published
-    SHA-256. The Nix build tests the browser, CLI and desktop entries.
+    SHA-256. The Nix build tests the browser, CLI and desktop entries, and
+    `checks.x86_64-linux.browser-ardia` its link with 1Password.
+  - Ardia Nightly has a recipe of its own (`arch/vendor/ardia-nightly.json`,
+    with the same install rules) and takes the newest version, nightly or
+    stable, that has a Linux download in the feed of Ardia's own updater
+    (`appcast.xml` on its latest stable release).
   - Codex follows OpenAI's stable releases (`rust-vX.Y.Z`, never the alphas
     in between; `nix/packages/codex/release.json`). The pin is the
     `codex-package` archive OpenAI's installer uses, accepted when GitHub's

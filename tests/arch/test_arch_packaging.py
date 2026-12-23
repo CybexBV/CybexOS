@@ -28,6 +28,7 @@ ALLOWLIST = json.loads((ARCH / 'repo/allowlist.json').read_text())
 VENDOR_ONLY = {
     'google-chrome', 'google-chrome-stable', '1password', 'spotify', 'chatgpt', 'chatgpt-desktop',
     'claude-code', 'claude-code-bin', 'ipu75xa-camera-bins', 'brave-origin', 'ardia',
+    'ardia-nightly',
 }
 VENDOR_HOSTS = ('dl.google.com', 'downloads.1password.com', 'downloads.claude.ai',
                      'oaistatic.com', 'spotify.com', 'brave-browser/releases', 'ardia-browser/ardia/releases')
@@ -783,8 +784,15 @@ post_upgrade
         self.assertNotIn('groupmod', self.tool['install_script'](recipe))
 
     def test_ardia_keeps_the_browser_and_private_action_under_pacman(self):
-        recipe = self.tool['load_recipes']((VENDOR,))['ardia']
+        recipes = self.tool['load_recipes']((VENDOR,))
+        recipe, nightly = recipes['ardia'], recipes['ardia-nightly']
         self.assertFalse(recipe['proprietary'])
+        # Two channels, one set of install rules, and never both at once.
+        self.assertEqual(nightly['install'], recipe['install'])
+        self.assertEqual(nightly['package']['depends'], recipe['package']['depends'])
+        for one, other in ((recipe, nightly), (nightly, recipe)):
+            self.assertIn(f"conflict = {other['package']['name']}\n", self.tool['pkginfo'](one, ROOT / 'arch/vendor'))
+        self.assertEqual(self.tool['package_version'](nightly | {'version': '0.2.53-nightly.9'}), '0.2.53nightly.9-1')
         work = Path(self.enterContext(tempfile.TemporaryDirectory()))
 
         def extract(*args):
@@ -793,10 +801,14 @@ post_upgrade
                                         '--exclude=ardia/lib/ardia/chrome-sandbox',
                                         '--exclude=ardia/lib/ardia/libqt5_shim.so',
                                         '--exclude=ardia/lib/ardia/ardia-update-verify', '--',
-                                        'ardia/lib', 'ardia/share/applications', 'ardia/share/icons'))
+                                        'ardia/lib', 'ardia/share/applications', 'ardia/share/icons',
+                                        'ardia/share/polkit-1'))
                 tree = work / 'pkg/ardia'
-                for binary in ('ardia', 'ardia-launch'):
-                    write(tree / 'lib/ardia' / binary, 'binary')
+                write(tree / 'lib/ardia/ardia', 'binary')
+                write(tree / 'lib/ardia/ardia-launch', 'if userns_ready || setuid_ready; then\n  exec "$browser" "$@"\nfi\n')
+                removed = next(rule['from'] for rule in recipe['install']['substitute'] if 'polkit-1' in rule['files'][0])
+                write(tree / 'share/polkit-1/actions/dev.ardia.linux.policy',
+                      '<policyconfig>\n  <action id="dev.ardia.linux.reauthenticate">\n  </action>\n' + removed + '</policyconfig>\n')
                 write(tree / f'lib/ardia/cli/ardia-cli-{recipe["version"]}-linux-x64.tar.gz', 'cli-tar')
                 write(tree / 'share/icons/hicolor/256x256/apps/ardia.png', 'icon')
                 write(tree / 'share/applications/ardia.desktop',
@@ -817,7 +829,11 @@ post_upgrade
         self.assertEqual(os.readlink(pkg / 'usr/bin/ardia-cli'), '/usr/lib/ardia-cli/current/bin/ardia')
         self.assertFalse((pkg / 'usr/lib/ardia/cli').exists())
         self.assertIn('echo managed', (pkg / 'usr/lib/ardia/ardia-update').read_text())
-        self.assertEqual((pkg / 'usr/lib/ardia/package-manager').read_text(), 'pacman\n')
+        # Neither pacman's nor Nix's own steps: updates come through Cybex OS.
+        self.assertEqual((pkg / 'usr/lib/ardia/package-manager').read_text(), 'cybexos\n')
+        self.assertIn('exec "$browser" --password-store=gnome-libsecret "$@"', (pkg / 'usr/lib/ardia/ardia-launch').read_text())
+        policy = (pkg / 'usr/share/polkit-1/actions/dev.ardia.linux.policy').read_text()
+        self.assertEqual(re.findall(r'action id="([^"]+)"', policy), ['dev.ardia.linux.reauthenticate'])
         self.assertNotIn('setuid', recipe['install'])
         profile = (pkg / 'etc/apparmor.d/cybexos.ardia').read_text()
         self.assertIn('profile ardia /usr/lib/ardia/ardia ', profile)
@@ -846,7 +862,7 @@ post_upgrade
         forbidden = set(ALLOWLIST['forbiddenPackages'])
         recipes = self.tool['load_recipes']((VENDOR,))
         ids = {r['id'] for r in recipes.values()}
-        self.assertEqual(ids, {'chrome', '1password', 'claude-code', 'brave-origin', 'chatgpt', 'ardia'})
+        self.assertEqual(ids, {'chrome', '1password', 'claude-code', 'brave-origin', 'chatgpt', 'ardia', 'ardia-nightly'})
         for recipe in {id(r): r for r in recipes.values()}.values():
             with self.subTest(recipe['id']):
                 self.assertTrue(recipe['url'].startswith('https://'))
