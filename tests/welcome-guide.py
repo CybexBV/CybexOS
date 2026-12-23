@@ -228,6 +228,14 @@ TEST_IPC = '''
             item.clicked();
             return "true";
         }
+        // Picks Stable or Nightly for the chosen browser, when it has both.
+        function channel(value: string): string {
+            const item = shell.testFind(welcomeWindow.contentItem,
+                found => found.objectName === "browserChannel" && found.visible && found.enabled);
+            if (!item) return "false";
+            item.picked(value);
+            return "true";
+        }
         // The resume pill's Resume, which is in a window of its own.
         function resume(): void { Welcome.resume(); }
         // Hyprland's window events, which this compositor does not send.
@@ -682,15 +690,33 @@ def main():
             session.ipc('open', 'hello')
             session.call('welcome-test', 'next')
             session.wait(lambda: session.state().get('step') == 'apps', 'Hello continues to Apps')
+            assert session.call('welcome-test', 'channel', 'nightly') == 'false', 'Chrome has no channels to choose'
             for option in ('ardia', 'bitwarden'):
                 assert session.call('welcome-test', 'press', 'choose-' + option) == 'true'
+            session.capture(shots, 'welcome-apps-ardia-en.png')
+            assert session.call('welcome-test', 'channel', 'nightly') == 'true'
+            session.capture(shots, 'welcome-apps-ardia-nightly-en.png')
             session.wait(lambda: session.call('welcome-test', 'installApps') == 'true', 'Install and use enabled')
             stage = session.home / 'stage.json'
             session.wait(lambda: stage.exists() and stage.stat().st_size, 'a single staged install')
-            assert json.loads(stage.read_text()) == {'packages': ['ardia', 'bitwarden-desktop'], 'previous': []}
+            assert json.loads(stage.read_text()) == {'packages': ['ardia-nightly', 'bitwarden-desktop'], 'previous': []}
             session.wait(lambda: all(session.state()['connect'][key] == 'unavailable' for key in ('google', 'password')),
                          'both sign-ins wait for the requested apps')
             session.capture(shots, 'welcome-apps-pending-en.png')
+            # The browser is on its way, so a sign-in would open in Chrome,
+            # which it replaces: it waits, unless the person asks for Chrome.
+            session.ipc('open', 'connect')
+            session.wait(lambda: session.state().get('step') == 'connect' and session.state()['signInWaits'], 'the sign-in waits for Ardia')
+            # The authorization was cancelled, so the install needs the person.
+            session.wait(lambda: session.state()['browserWait'] == 'confirm', 'the card asks to confirm')
+            assert session.ipc('connect', 'claude') == 'waiting'
+            assert session.call('welcome-test', 'press', 'connectAgent-claude') == 'false', 'no sign-in in the old browser'
+            session.capture(shots, 'welcome-connect-browser-waits-en.png')
+            assert not (session.home / 'login-run.json').exists() and not session.state()['aside']
+            assert session.call('welcome-test', 'press', 'connectSignInAnyway') == 'true'
+            session.wait(lambda: not session.state()['signInWaits'], 'signing in with Chrome instead')
+            session.ipc('open', 'apps')
+            session.wait(lambda: session.state().get('step') == 'apps', 'back to Apps')
             for option in ('firefox', 'none'):
                 assert session.call('welcome-test', 'press', 'choose-' + option) == 'true'
             session.wait(lambda: all(session.state()['connect'][key] == 'unavailable' for key in ('google', 'password')),

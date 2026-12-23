@@ -238,7 +238,7 @@ will do before you press anything.
 
 A choice that waits for its app is kept by `cybexos-apps`, so closing Software
 or restarting the shell loses nothing. It applies the next time the app is
-there, within a day. Software drops it when the install fails or the app is
+there, within a week (on Arch Linux, after a restart). Software drops it when the install fails or the app is
 taken out of the install queue. Each switch shows a note with **Undo**, which
 puts back what was there before. **Reset to Cybex picks** appears once any
 job differs from Cybex OS's pick: it forgets this account's choices and
@@ -259,10 +259,42 @@ you start with Firefox and no password manager. Choose **None** to keep the
 password manager shortcut from opening an app. This leaves your vaults and
 other applications alone.
 
-**Ardia** comes from [its official Linux release](https://ardia.dev/downloads/).
-Cybex OS checks the download against the same pinned checksum on both bases.
-Ardia gets updates through Cybex OS. Super+Shift+B opens a private window.
+### Ardia
+
+**Ardia** comes from [its official Linux release](https://ardia.dev/downloads/),
+the same checked download on both bases. Super+Shift+B opens a private window.
 Web apps open as ordinary pages in Ardia.
+
+Choose **Stable** or **Nightly** in Welcome or in Software's browser picker.
+Nightly brings new features and fixes first, with less testing, and takes the
+stable releases in between too. A computer has one of them, and both use the
+same profile. You can go from Stable to Nightly at any time. Going back works
+once Stable is as new as your Nightly: an older browser
+[can't open a profile a newer one has used](https://ardia.dev/docs/install).
+The packages are `ardia` and `ardia-nightly`.
+
+Updates come through Cybex OS, not Ardia's own updater. On NixOS, the computer
+finds new versions on your channel itself, as it does for Brave Origin
+([app updates](updates.md)). On Arch Linux, both channels move with Cybex OS's
+own packages, so a Nightly there can be some days old. Ardia may announce a
+version before it reaches you, and then says to update it where it was
+installed: that is Cybex OS's Software Update. Don't add Ardia's own pacman
+repository or flake beside it.
+
+What Cybex OS sets up for Ardia, following
+[Ardia's Linux guide](https://ardia.dev/docs/linux):
+
+- **1Password.** 1Password links only to browsers it knows, and Ardia is not
+  one of them. Its name is in `/etc/1password/custom_allowed_browsers`, so the
+  extension unlocks with the 1Password app. On NixOS, a personal module can add
+  lines to that file; on Arch Linux, lines you add yourself stay.
+- **Saved passwords** are kept in the GNOME keyring
+  (`--password-store=gnome-libsecret`), as in Chrome. Before Ardia shows one,
+  Polkit asks for your password or fingerprint.
+- **The sandbox** gets its AppArmor profile.
+- **Policies and extension hosts** are read from `/etc/chromium`, and hosts
+  also from Chrome's folders, so Claude in Chrome and ChatGPT arrive as in
+  the other Chromium browsers.
 
 ### Browser integration
 
@@ -305,8 +337,8 @@ starts or offers to. Administrators change it with
 `cybexos.browser.policies`; Cybex OS's values are defaults, so a personal
 module's own value wins. 1Password's native messaging host is declared in
 `/etc/opt/chrome/native-messaging-hosts` and
-`/etc/chromium/native-messaging-hosts` (which Brave Origin reads), pointing at
-the NixOS setgid helper.
+`/etc/chromium/native-messaging-hosts` (which Brave Origin and Ardia read),
+pointing at the NixOS setgid helper.
 
 **Brave Origin** is offered in the browser picker as an install, downloaded
 from Brave like a vendor app and kept current by Cybex OS. Installing it

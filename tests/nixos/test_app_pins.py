@@ -102,6 +102,38 @@ class AppPinVerificationTests(unittest.TestCase):
         self.assertEqual(result['available'], 'claude-code=2.1.340,omasnap=1.27.0')
         self.assertIn('folio', result['errors'])
 
+    def test_ardia_nightly_follows_its_feed_and_the_stable_releases_in_between(self):
+        newer = app_pins.newer
+        self.assertTrue(newer('0.2.53', '0.2.53-nightly.9'))
+        self.assertFalse(newer('0.2.53-nightly.9', '0.2.53'))
+        self.assertTrue(newer('0.2.53-nightly.10', '0.2.53-nightly.9'))
+        self.assertTrue(newer('0.2.54-nightly.1', '0.2.53'))
+        base = 'https://github.com/ardia-browser/ardia/releases/download'
+        def sums(ver):
+            return f'{base}/v{ver}/Ardia-{ver}-linux-x64.tar.xz.sha256'
+        item = '<sparkle:shortVersionString>{}</sparkle:shortVersionString>'
+        self.fetcher.urls[app_pins.Ardia.feed] = ''.join(map(item.format, (
+            '0.2.52', '0.2.53-nightly.9', '0.2.53-nightly.10', '0.2.53-nightly.11', '9.9.9-rc.1'))).encode()
+        # nightly.11 is listed, but its Linux download is not there yet.
+        self.fetcher.urls[sums('0.2.53-nightly.10')] = f'{BRAVE_DIGEST}  Ardia-0.2.53-nightly.10-linux-x64.tar.xz\n'.encode()
+        self.fetcher.tags['ardia-browser/ardia'] = 'v0.2.52'
+        atomic(self.software, software_manifest({'ardia-nightly': '0.2.53-nightly.9'}))
+        found = app_pins.discover(self.root / 'cache', self.software, state=self.state, fetcher=self.fetcher)
+        self.assertEqual(found['available'], 'ardia-nightly=0.2.53-nightly.10')
+        pins, failed = app_pins.resolve_updates(self.root / 'cache', self.software, None, state=self.state, fetcher=self.fetcher)
+        self.assertEqual((pins, failed), ({'ardia-nightly': {
+            'version': '0.2.53-nightly.10', 'hash': sri(BRAVE_DIGEST),
+            'url': f'{base}/v0.2.53-nightly.10/Ardia-0.2.53-nightly.10-linux-x64.tar.xz'}}, {}))
+        self.assertEqual(app_pins.prune_pins(pins, {'ardia-nightly': '0.2.53'}), {}, 'the release it led to is newer')
+        with self.assertRaisesRegex(Failure, 'Invalid version'):
+            app_pins.validate_pin('ardia', pins['ardia-nightly'])
+        # Stable never sees the nightlies.
+        atomic(self.software, software_manifest({'ardia': '0.2.52'}))
+        self.assertEqual(app_pins.discover(self.root / 'cache', self.software, state=self.state, fetcher=self.fetcher)['state'], 'current')
+        self.fetcher.urls[sums('0.2.53-nightly.10')] = b'<html>'
+        with self.assertRaisesRegex(Failure, 'checksum file is invalid'):
+            app_pins.APPS['ardia-nightly'].resolve({'version': '0.2.53-nightly.10'}, self.fetcher, None)
+
     def test_codex_and_brave_verify_vendor_checksum_files(self):
         codex = app_pins.APPS['codex']
         sums_url = 'https://github.com/openai/codex/releases/download/rust-v0.175.0/codex-package_SHA256SUMS'

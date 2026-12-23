@@ -4167,9 +4167,11 @@
      "name": "Ardia",
      "desktop": "ardia.desktop",
      "perks": [
+      "1password",
       "-webapps"
      ],
      "attribute": "ardia",
+     "nightly": "ardia-nightly",
      "free": true,
      "downloadBytes": null,
      "vendor": true,

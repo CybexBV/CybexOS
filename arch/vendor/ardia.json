@@ -14,6 +14,7 @@
   },
   "package": {
     "name": "ardia",
+    "pkgrel": 2,
     "description": "Ardia web browser",
     "license": "GPL-3.0-only",
     "depends": [
@@ -54,6 +55,10 @@
       "vulkan-icd-loader",
       "wayland",
       "xdg-utils"
+    ],
+    "conflicts": [
+      "ardia-bin",
+      "ardia-nightly"
     ]
   },
   "install": {
@@ -61,7 +66,8 @@
     "keep": [
       "ardia/lib",
       "ardia/share/applications",
-      "ardia/share/icons"
+      "ardia/share/icons",
+      "ardia/share/polkit-1"
     ],
     "renames": [
       [
@@ -81,7 +87,8 @@
       "usr/lib/ardia/ardia",
       "usr/lib/ardia/ardia-launch",
       "usr/lib/ardia-cli/current/bin/ardia",
-      "usr/share/icons/hicolor/256x256/apps/ardia.png"
+      "usr/share/icons/hicolor/256x256/apps/ardia.png",
+      "usr/share/polkit-1/actions/dev.ardia.linux.policy"
     ],
     "wrappers": [
       {
@@ -95,7 +102,7 @@
     "files": [
       {
         "path": "usr/lib/ardia/package-manager",
-        "text": "pacman\n"
+        "text": "cybexos\n"
       },
       {
         "path": "usr/lib/ardia/ardia-update",
@@ -121,6 +128,20 @@
         ],
         "from": "StartupWMClass=ardia",
         "to": "StartupWMClass=ardia\n\n[Desktop Action new-private-window]\nName=New Private Window\nExec=/usr/bin/ardia --incognito"
+      },
+      {
+        "files": [
+          "usr/lib/ardia/ardia-launch"
+        ],
+        "from": "if userns_ready || setuid_ready; then\n  exec \"$browser\" \"$@\"\n",
+        "to": "if userns_ready || setuid_ready; then\n  exec \"$browser\" --password-store=gnome-libsecret \"$@\"\n"
+      },
+      {
+        "files": [
+          "usr/share/polkit-1/actions/dev.ardia.linux.policy"
+        ],
+        "from": "  <action id=\"dev.ardia.linux.update\">\n    <description>Install a signed update of Ardia</description>\n    <message>Authentication is needed to install Ardia's update.</message>\n    <defaults>\n      <allow_any>auth_self</allow_any>\n      <allow_inactive>auth_self</allow_inactive>\n      <allow_active>yes</allow_active>\n    </defaults>\n    <annotate key=\"org.freedesktop.policykit.exec.path\">/usr/lib/ardia/ardia-update</annotate>\n  </action>\n",
+        "to": ""
       }
     ],
     "exclude": [

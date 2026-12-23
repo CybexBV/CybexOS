@@ -16,6 +16,9 @@ Singleton {
     readonly property string manager: Extensions.managerId(password.effective)
     readonly property string extensionUrl: browser.pending || password.pending ? ""
         : Extensions.extensionUrl(browser.effective, manager)
+    // The listing for the browser and manager still being installed.
+    readonly property string pendingExtensionUrl: !browser.pending && !password.pending ? ""
+        : Extensions.extensionUrl(browser.pending || browser.effective, Extensions.managerId(password.pending || password.effective))
     function openExtension() {
         if (extensionUrl) AppEnvironment.run(["cybexos-apps", "browser", extensionUrl]);
     }

@@ -20,11 +20,16 @@ Rectangle {
     // An option ID, or "other:" and an installed app's desktop entry ID.
     property string selected: ""
     property bool picked: false
-    readonly property var chosenRow: rows.find(row => row.option.id === selected) || null
+    // Stable or Nightly, for an app that has both; "" as it is.
+    property string channel: ""
+    readonly property var chosenRow: {
+        const row = rows.find(entry => entry.option.id === selected);
+        return row ? Helpers.channelRow(row, channel, Software.channelOf(row.option)) : null;
+    }
     readonly property var chosenOther: selected.indexOf("other:") === 0
         ? others.find(row => "other:" + row.value === selected) || null : null
     readonly property string chosenName: chosenRow ? chosenRow.option.name : chosenOther ? chosenOther.label : ""
-    readonly property bool chosenCurrent: chosenRow ? Helpers.roleDesktops(chosenRow.option).includes(effective)
+    readonly property bool chosenCurrent: chosenRow ? !chosenRow.replaces && Helpers.roleDesktops(chosenRow.option).includes(effective)
         : chosenOther !== null && chosenOther.value === effective
     readonly property bool chosenReady: chosenOther !== null || (chosenRow !== null && chosenRow.ready)
 
@@ -51,6 +56,10 @@ Rectangle {
             : roleId === "terminal" ? I18n.tr("Your shell and its settings come along unchanged.") : "";
         const keep = effective !== "none.desktop" && card.name !== "" && card.who !== "none" && card.who !== "switching"
             ? I18n.format("%1 stays installed, so you can switch back any time.", [card.name]) : "";
+        if (chosenRow && chosenRow.replaces)
+            return I18n.format(chosenRow.channel === "nightly"
+                ? I18n.tr("Replaces Stable with %1: newest fixes first, less tested. It keeps your profile. Going back waits until Stable has caught up.")
+                : I18n.tr("Replaces Nightly with %1. It keeps your profile, which opens only once Stable is as new as your Nightly."), [chosenName]);
         if (chosenCurrent)
             return joined([I18n.format("%1 is your %2.", [chosenName, noun]), carry]);
         if (chosenOther || (chosenRow && chosenRow.source === "installed"))
@@ -79,11 +88,13 @@ Rectangle {
         if (chosenOther)
             Software.useOther(roleId, chosenOther.value);
         else if (chosenRow)
-            Software.useDefault(roleId, chosenRow.option.id);
+            Software.useDefault(roleId, chosenRow.option.id, channel);
     }
 
+    onSelectedChanged: channel = ""
     onRoleIdChanged: {
         picked = false;
+        channel = "";
         selected = role ? initial() : "";
         if (visible)
             list.contentY = 0;
@@ -225,8 +236,13 @@ Rectangle {
                         selected: root.selected === modelData.option.id
                         current: Helpers.roleDesktops(modelData.option).includes(root.effective)
                         pick: !!root.roleState.system && Helpers.roleDesktops(modelData.option).includes(root.roleState.system)
+                        channel: selected && root.chosenRow ? root.chosenRow.channel || "" : ""
                         onChosen: root.pick(modelData.option.id)
                         onConfirmed: root.confirm()
+                        onChannelPicked: value => {
+                            root.picked = true;
+                            root.channel = value;
+                        }
                     }
                 }
                 Item {

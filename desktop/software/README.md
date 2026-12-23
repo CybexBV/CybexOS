@@ -55,6 +55,8 @@ order the picker shows them. Every option names its exact desktop entry
   checks that the package really installs `desktop`. It can also name one of
   Cybex OS's own optional packages. Both Brave Origin and Ardia come from
   their makers. Ardia is free software and carries the `vendor` flag.
+  `nightly` names the package of its Nightly channel, which installs the same
+  desktop entry; the pickers then offer Stable and Nightly.
 - `flathub`: the Flathub app installed for the account when NixOS has no
   prebuilt package (or none at all). Its desktop entry is the Flathub ID plus
   `.desktop`.
