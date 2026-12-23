@@ -112,6 +112,15 @@ component Steps inherits Rectangle {
     }
 }
 
+// A screen's words come in while the camera is still on its way.
+component Entrance inherits Rectangle {
+    property <float> shown: Store.reduced-motion ? 1 : 0;
+    opacity: root.shown;
+    animate shown { duration: 420ms; delay: 160ms; easing: ease-out; }
+    init => { if (!Store.reduced-motion) { self.shown = 1; } }
+    @children
+}
+
 component TopBar inherits Rectangle {
     property <bool> locked: Store.screen == "installing";
     width: 1280px;
@@ -232,16 +241,16 @@ export component InstallerWindow inherits Window {
             page-focus := FocusScope {
                 enabled: Store.sheet == "" && Store.connected && !Store.power-busy;
                 focus-on-tab-navigation: false;
-                if Store.screen == "welcome": WelcomeScreen { }
-                if Store.screen == "system": SystemScreen { }
-                if Store.screen == "disk": DiskScreen { }
-                if Store.screen == "account": AccountScreen { }
-                if Store.screen == "software": SoftwareScreen { }
-                if Store.screen == "review": ReviewScreen { }
-                if Store.screen == "installing": InstallingScreen { }
-                if Store.screen == "done": DoneScreen { }
-                if Store.screen == "stopped": StoppedScreen { }
-                if Store.screen == "failed": FailedScreen { }
+                if Store.screen == "welcome": Entrance { WelcomeScreen { } }
+                if Store.screen == "system": Entrance { SystemScreen { } }
+                if Store.screen == "disk": Entrance { DiskScreen { } }
+                if Store.screen == "account": Entrance { AccountScreen { } }
+                if Store.screen == "software": Entrance { SoftwareScreen { } }
+                if Store.screen == "review": Entrance { ReviewScreen { } }
+                if Store.screen == "installing": Entrance { InstallingScreen { } }
+                if Store.screen == "done": Entrance { DoneScreen { } }
+                if Store.screen == "stopped": Entrance { StoppedScreen { } }
+                if Store.screen == "failed": Entrance { FailedScreen { } }
                 steps := Steps {
                     visible: root.step > 0;
                     current: max(1, root.step);

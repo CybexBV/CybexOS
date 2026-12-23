@@ -420,7 +420,7 @@ fn the_first_screen_says_where_it_stands_in_one_line_and_holds_still() {
     assert!(store.get_busy() && !store.get_can_start());
     // The checks themselves are a sheet, with a 1 Hz tick while they run.
     store.invoke_open_sheet("checks".into());
-    draw(&surface);
+    frames_over(&surface, 1000); // the words have come in
     let checking = frames_over(&surface, 3000);
     assert!((1..=4).contains(&checking), "checking drew {checking} frames in 3 s");
     store.invoke_close_sheet();
@@ -927,6 +927,7 @@ fn screen_readers_hear_every_control_and_its_state() {
 fn focus_rings_show_after_keys_and_hide_after_clicks() {
     let (ui, _app, surface, sent) = disk_setup();
     let store = ui.global::<Store>();
+    frames_over(&surface, 3000); // the words have come in and the disk is taken over
     let frame = || {
         surface.request_redraw();
         let mut pixels = vec![slint::Rgb8Pixel::default(); 1280 * 800];
