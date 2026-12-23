@@ -8,9 +8,12 @@ never `/run/user/<uid>`. Cleanup is guaranteed through context managers and
 from __future__ import annotations
 
 import base64
+from concurrent.futures import ThreadPoolExecutor
+import contextlib
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+import functools
 import hashlib
 import http.client
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -24,6 +27,7 @@ import shutil
 import socket
 import ssl
 import subprocess
+import tarfile
 import tempfile
 import threading
 import time
@@ -42,10 +46,15 @@ DEFAULT_PASSWORD = 'Cybexos8!'
 DEFAULT_USERNAME = 'cybexqa'
 ARCHIVE = 'https://archive.archlinux.org/repos/'
 FAST_MIRROR = 'https://geo.mirror.pkgbuild.com'
-# pacman gives a download up after ten silent seconds, which the archive
-# sometimes is for several files at once. The relay reconnects well before.
+# pacman gives a download up after ten silent seconds. Arch's archive can be
+# silent for longer, even before its first byte: the relay asks again after
+# three seconds, then waits longer each round, and never gives up with pacman.
 STALL_SECONDS = 3
-RELAY_ATTEMPTS = 40
+PATIENCE_SECONDS = 60
+RELAY_ATTEMPTS = 16
+# A guest that hangs up after this much silence was let down by the network.
+SILENT_SECONDS = 8
+PACKAGE = re.compile(r'\.pkg\.tar\.[a-z0-9]+(?:\.sig)?$')
 CANARY_USER_AGENT = 'CybexOS-Updater/1'
 MIRROR_SUFFIX = '/$repo/os/$arch'
 UNIX_PATH_SAFE_LIMIT = 100
@@ -59,11 +68,6 @@ OVMF_SEARCH_DIRS = (
 
 OVMF_CODE_NAMES = ('OVMF_CODE.4m.fd', 'OVMF_CODE.fd', 'OVMF_CODE.secboot.fd')
 OVMF_VARS_NAMES = ('OVMF_VARS.4m.fd', 'OVMF_VARS.fd')
-
-HOP_BY_HOP_HEADERS = frozenset({
-    'connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization',
-    'te', 'trailer', 'transfer-encoding', 'upgrade', 'host', 'content-length',
-})
 
 KEY_MAP = {
     '-': 'minus',
@@ -488,6 +492,95 @@ def _safe_relative_subpath(root: Path, url_path: str) -> Path | None:
     return candidate
 
 
+def database_packages(path: Path):
+    """(name, version, file name) of every package in a pacman database."""
+    with tarfile.open(path) as archive:
+        for member in archive:
+            if member.name.endswith('/desc'):
+                fields = archive.extractfile(member).read().decode().split('\n\n')
+                values = dict(field.strip().split('\n', 1) for field in fields if '\n' in field.strip())
+                yield values['%NAME%'], values['%VERSION%'], values['%FILENAME%']
+
+
+class _Fetch:
+    """One file on its way from Arch into the relay's cache.
+
+    It is downloaded once, whoever asks for it, and goes on when a guest gives
+    up waiting: the next try finds what has arrived, or all of it.
+    """
+
+    def __init__(self, sources: list[str], rel_path: str, file: Path) -> None:
+        self.sources, self.rel_path, self.file = list(sources), rel_path, file
+        self.partial = file.with_name(file.name + '.part')
+        self.status: int | None = None
+        self.length: int | None = None
+        self.total, self.over = 0, False
+        self.heard = time.monotonic()
+        self.changed = threading.Condition()
+        self.thread = threading.Thread(target=self._run, daemon=True)
+        self.partial.touch()
+        self.thread.start()
+
+    def _run(self) -> None:
+        try:
+            with self.partial.open('wb') as out:
+                for attempt in range(RELAY_ATTEMPTS):
+                    if attempt >= len(self.sources):
+                        time.sleep(min(attempt, 10) * STALL_SECONDS / 15)
+                    patience = min(STALL_SECONDS * 2 ** (attempt // len(self.sources)), PATIENCE_SECONDS)
+                    source = self.sources[attempt % len(self.sources)]
+                    try:
+                        if self._attempt(source, patience, out):
+                            return
+                    except (OSError, http.client.HTTPException):
+                        continue
+        finally:
+            with self.changed:
+                self.over = True
+                self.changed.notify_all()
+            self.partial.unlink(missing_ok=True)
+
+    def _attempt(self, source: str, patience: float, out: Any) -> bool:
+        """One request, from where the last one stopped. True when there is no more to ask."""
+        parsed = urllib.parse.urlsplit(source.rstrip('/') + '/' + self.rel_path.lstrip('/'))
+        connect = (functools.partial(http.client.HTTPSConnection, context=ssl.create_default_context())
+                   if parsed.scheme == 'https' else http.client.HTTPConnection)
+        conn = connect(parsed.hostname, parsed.port, timeout=patience)
+        try:
+            conn.request('GET', parsed.path, headers={'Range': f'bytes={self.total}-'} if self.total else {})
+            resp = conn.getresponse()
+            if resp.status not in (200, 206):
+                if len(self.sources) > 1:
+                    self.sources.remove(source)
+                    return False
+                if resp.status >= 500 or resp.status == 429:
+                    return False
+                with self.changed:
+                    self.status = resp.status
+                return True
+            if self.total and resp.status != 206:
+                return False  # it would start over
+            length = resp.getheader('Content-Length')
+            with self.changed:
+                self.status, self.heard = 200, time.monotonic()
+                if self.length is None and length is not None:
+                    self.length = self.total + int(length)
+                self.changed.notify_all()
+            while chunk := resp.read1(65536):
+                out.write(chunk)
+                out.flush()
+                with self.changed:
+                    self.total += len(chunk)
+                    self.heard = time.monotonic()
+                    self.changed.notify_all()
+        finally:
+            conn.close()
+        if self.length is not None and self.total < self.length:
+            return False
+        os.replace(self.partial, self.file)
+        return True
+
+
 class _RepoProxyHandler(BaseHTTPRequestHandler):
     protocol_version = 'HTTP/1.1'
     timeout = 120
@@ -529,20 +622,6 @@ class _RepoProxyHandler(BaseHTTPRequestHandler):
         self._send(200, data, [('Content-Type', content_type)])
         self.server.record(self.command, self.path, route_name, 200)
 
-    def _serve_cached(self, path: Path, route_name: str) -> None:
-        size = path.stat().st_size
-        self.send_response(200)
-        self.send_header('Content-Type', 'application/octet-stream')
-        self.send_header('Content-Length', str(size))
-        self.send_header('Connection', 'close')
-        self.end_headers()
-        self.close_connection = True
-        if self.command != 'HEAD':
-            with path.open('rb') as stream:
-                while chunk := stream.read(65536):
-                    self.wfile.write(chunk)
-        self.server.record(self.command, self.path, route_name, 200)
-
     def _proxy_mirror(self, rel_path: str, mirror: str | None = None) -> None:
         mirror = mirror or self.server.mirror_url
         if not mirror:
@@ -557,96 +636,87 @@ class _RepoProxyHandler(BaseHTTPRequestHandler):
             self._send(502, b'Invalid upstream mirror URL\n', [('Content-Type', 'text/plain')])
             self.server.record(self.command, self.path, 'mirror', 502)
             return
-        cache_file = None
-        if (self.server.cache_dir is not None and self.command == 'GET'
-                and 'range' not in {k.lower() for k in self.headers}):
-            key = hashlib.sha256(f'{mirror}|{rel_path}'.encode()).hexdigest()
-            cache_file = self.server.cache_dir / key
-            if cache_file.is_file():
-                self._serve_cached(cache_file, 'mirror')
+        found = self.server.fetch(mirror, rel_path)
+        if isinstance(found, _Fetch):
+            with found.changed:
+                while found.status is None and not found.over:
+                    found.changed.wait(1)
+                    if found.status is None and self._hung_up():
+                        self._let_down(found)
+                        return
+            if found.status != 200:
+                status = found.status or 502
+                self._send(status, b'' if found.status else b'Upstream mirror error\n')
+                self.server.record(self.command, self.path, 'mirror', status)
                 return
-        # A package is the same file on every mirror, and pacman checks its
-        # signature and the archive's checksum: the fast mirror goes first.
-        sources = [mirror]
-        if mirror.startswith(ARCHIVE) and re.search(r'\.pkg\.tar\.[a-z0-9]+(?:\.sig)?$', rel_path):
-            sources.insert(0, FAST_MIRROR)
-        headers = {
-            k: v for k, v in self.headers.items() if k.lower() not in HOP_BY_HOP_HEADERS
-        }
-        resumable = self.command == 'GET' and 'range' not in {k.lower() for k in headers}
-        partial = cache_file.with_name(
-            f'{cache_file.name}.{os.getpid()}.{threading.get_ident()}.tmp') if cache_file else None
-        status = length = None
-        total = 0
-        error = 'Upstream mirror error'
-        out = partial.open('wb') if partial else None
+        self._stream(found)
+
+    def _stream(self, found: _Fetch | Path) -> None:
+        """A cached file, or one that is still arriving, from the byte the guest asks for."""
+        fetch = found if isinstance(found, _Fetch) else None
         try:
-            for attempt in range(RELAY_ATTEMPTS):
-                source = sources[attempt % len(sources)]
-                try:
-                    with self._upstream(source, rel_path, headers, total) as resp:
-                        if status is None:
-                            if resp.status >= 400 and len(sources) > 1:
-                                sources.remove(source)
-                                continue
-                            status, length = resp.status, resp.getheader('Content-Length')
-                            self._relay_head(resp, length)
-                            if self.command == 'HEAD':
-                                break
-                        elif resp.status != 206:
-                            continue
-                        while chunk := resp.read1(65536):
-                            total += len(chunk)
-                            if out is not None:
-                                out.write(chunk)
-                            try:
-                                self.wfile.write(chunk)
-                            except OSError:
-                                return  # the guest hung up
-                except (OSError, http.client.HTTPException) as failure:
-                    error = f'Upstream mirror error: {type(failure).__name__}'
-                if status is not None and (length is None or total >= int(length) or not resumable):
+            stream = (fetch.partial if fetch else found).open('rb')
+        except FileNotFoundError:  # it has just arrived, or never will
+            if not fetch.file.is_file():
+                self._send(502, b'Upstream mirror error\n')
+                return
+            stream, fetch = fetch.file.open('rb'), None
+        with stream:
+            length = fetch.length if fetch else os.fstat(stream.fileno()).st_size
+            asked = re.fullmatch(r'bytes=(\d+)-', self.headers.get('Range') or '')
+            start = int(asked[1]) if asked and length is not None and int(asked[1]) < length else 0
+            self.send_response(206 if start else 200)
+            self.send_header('Content-Type', 'application/octet-stream')
+            if length is not None:
+                self.send_header('Content-Length', str(length - start))
+            if start:
+                self.send_header('Content-Range', f'bytes {start}-{length - 1}/{length}')
+            self.send_header('Connection', 'close')
+            self.end_headers()
+            self.close_connection = True
+            if self.command == 'HEAD':
+                self.server.record(self.command, self.path, 'mirror', 200)
+                return
+            sent = start
+            stream.seek(start)
+            while length is None or sent < length:
+                if fetch:
+                    with fetch.changed:
+                        while fetch.total <= sent and not fetch.over:
+                            fetch.changed.wait(1)
+                            if fetch.total <= sent and self._hung_up():
+                                self._let_down(fetch)
+                                return
+                chunk = stream.read(65536)
+                if not chunk:
                     break
-            if status is None:
-                self._send(502, f'{error}\n'.encode())
-            complete = length is None or total == int(length)
-            if out is not None:
-                out.close()
-                if status == 200 and complete:
-                    os.replace(partial, cache_file)
-            ended = status is not None and (complete or self.command == 'HEAD')
-            self.server.record(self.command, self.path, 'mirror', status if ended else 502)
-        finally:
-            if out is not None:
-                out.close()
-                partial.unlink(missing_ok=True)
+                try:
+                    self.wfile.write(chunk)
+                except OSError:
+                    if fetch:
+                        self._let_down(fetch)
+                    return
+                sent += len(chunk)
+            self.server.record(self.command, self.path, 'mirror', 200 if length is None or sent == length else 502)
 
-    @contextmanager
-    def _upstream(self, source: str, rel_path: str, headers: dict[str, str], start: int):
-        """One request to `source`, from byte `start`. A silent source raises TimeoutError."""
-        parsed = urllib.parse.urlsplit(source.rstrip('/') + '/' + rel_path.lstrip('/'))
-        if parsed.scheme == 'https':
-            conn = http.client.HTTPSConnection(
-                parsed.hostname, parsed.port, timeout=STALL_SECONDS, context=ssl.create_default_context())
-        else:
-            conn = http.client.HTTPConnection(parsed.hostname, parsed.port, timeout=STALL_SECONDS)
+    def _hung_up(self) -> bool:
+        """The guest closed its side: a silent download would otherwise wait for nobody."""
         try:
-            conn.request(self.command, parsed.path + (f'?{parsed.query}' if parsed.query else ''),
-                         headers=headers | ({'Range': f'bytes={start}-'} if start else {}))
-            yield conn.getresponse()
+            self.connection.settimeout(0.01)
+            return self.connection.recv(1) == b''
+        except (TimeoutError, ssl.SSLWantReadError):
+            return False
+        except OSError:
+            return True
         finally:
-            conn.close()
+            with contextlib.suppress(OSError):
+                self.connection.settimeout(self.timeout)
 
-    def _relay_head(self, resp: http.client.HTTPResponse, length: str | None) -> None:
-        self.send_response(resp.status)
-        for name, value in resp.getheaders():
-            if name.lower() not in HOP_BY_HOP_HEADERS:
-                self.send_header(name, value)
-        if length is not None:
-            self.send_header('Content-Length', length)
-        self.send_header('Connection', 'close')
-        self.end_headers()
-        self.close_connection = True
+    def _let_down(self, fetch: _Fetch) -> None:
+        silence = time.monotonic() - fetch.heard
+        if silence >= SILENT_SECONDS:
+            self.server.silences.append(f'{fetch.rel_path} ({silence:.0f} s)')
+        self.server.record(self.command, self.path, 'mirror', 499)
 
     def _serve(self) -> None:
         parsed = urllib.parse.urlsplit(self.path)
@@ -950,10 +1020,12 @@ class LocalArchRepoServer(ThreadingHTTPServer):
         else:
             self.baseline_url = self.mirror_url or archive_snapshot()
         self.canary_channel = canary_channel
-        self.cache_dir: Path | None = None
-        if work_dir is not None:
-            self.cache_dir = Path(work_dir) / 'mirror-cache'
-            self.cache_dir.mkdir(parents=True, exist_ok=True)
+        self._own_cache = None if work_dir is not None else tempfile.TemporaryDirectory(prefix='arch-relay-')
+        self.cache_dir = Path(work_dir or self._own_cache.name) / 'mirror-cache'
+        self.cache_dir.mkdir(parents=True, exist_ok=True)
+        self._fetches: dict[str, _Fetch] = {}
+        # Files that kept a guest waiting in silence until it hung up.
+        self.silences: list[str] = []
         self.ca_path = None
         self._cert_dir = None
         self.requests: list[dict[str, Any]] = []
@@ -985,6 +1057,57 @@ class LocalArchRepoServer(ThreadingHTTPServer):
         super().server_close()
         if self._cert_dir is not None:
             self._cert_dir.cleanup()
+        if self._own_cache is not None:
+            self._own_cache.cleanup()
+
+    def fetch(self, mirror: str, rel_path: str) -> _Fetch | Path:
+        """A mirror's file from the cache, or the download that brings it there."""
+        sources, key = [mirror], f'{mirror}|{rel_path}'
+        if mirror.startswith(ARCHIVE) and PACKAGE.search(rel_path):
+            # A package is the same file on every mirror and every day, and
+            # pacman checks its signature and the archive's checksum: the fast
+            # mirror goes first.
+            sources, key = [FAST_MIRROR, mirror], f'package|{rel_path}'
+        name = hashlib.sha256(key.encode()).hexdigest()
+        with self._lock:
+            if (file := self.cache_dir / name).is_file():
+                return file
+            if name not in self._fetches or self._fetches[name].over:
+                self._fetches[name] = _Fetch(sources, rel_path, file)
+            return self._fetches[name]
+
+    def prepare(self, wanted: list[tuple[str, str]], *, timeout: float = 1800) -> None:
+        """Have these (mirror, path) files here before a guest asks for them."""
+        deadline = time.monotonic() + timeout
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            def bring(item: tuple[str, str]) -> str:
+                found = self.fetch(*item)
+                if isinstance(found, _Fetch):
+                    found.thread.join(max(0, deadline - time.monotonic()))
+                    found = found.file
+                return '' if found.is_file() else item[1]
+            missing = [path for path in pool.map(bring, wanted) if path]
+        if missing:
+            raise InfraError(f'Arch did not deliver {len(missing)} files in time, such as {missing[0]}')
+
+    def prepare_databases(self) -> None:
+        self.prepare([(mirror, f'{repo}/os/x86_64/{repo}.db')
+                      for mirror in dict.fromkeys(filter(None, (self.baseline_url, self.mirror_url)))
+                      for repo in ('core', 'extra')])
+
+    def prepare_update(self, installed: dict[str, str]) -> int:
+        """Fetch the packages the target day has newer than `installed` (name: version)."""
+        wanted = []
+        for repo in ('core', 'extra'):
+            database = self.fetch(self.mirror_url, f'{repo}/os/x86_64/{repo}.db')
+            if isinstance(database, _Fetch):
+                database.thread.join(600)
+                database = database.file
+            for name, version, filename in database_packages(database):
+                if installed.get(name) not in (None, version):
+                    wanted += [(self.mirror_url, f'{repo}/os/x86_64/{filename}{suffix}') for suffix in ('', '.sig')]
+        self.prepare(wanted)
+        return len(wanted) // 2
 
     @property
     def scheme(self) -> str:

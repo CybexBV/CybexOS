@@ -14,6 +14,7 @@ import ssl
 import stat
 import subprocess
 import sys
+import tarfile
 import tempfile
 import threading
 from types import SimpleNamespace
@@ -434,6 +435,97 @@ class LocalRepoServerTests(unittest.TestCase):
             self.assertEqual(len(seen), 3)
             self.assertEqual(fetch('core.db'), package)
             self.assertTrue(all(path.startswith('/slow/2026/01/03/') for path, _range in seen[3:]))
+            # The next day's snapshot has the same package: it is here already.
+            seen.clear()
+            with urllib.request.urlopen(f'{srv.host_url}/baseline/core/os/x86_64/new-1-1-x86_64.pkg.tar.zst', timeout=15) as response:
+                self.assertEqual(response.read(), package)
+            self.assertEqual(seen, [])
+            # pacman resumes a part it has.
+            resumed = urllib.request.Request(f'{srv.host_url}/mirror/core/os/x86_64/core.db', headers={'Range': 'bytes=1000-'})
+            with urllib.request.urlopen(resumed, timeout=15) as response:
+                self.assertEqual((response.status, response.read()), (206, package[1000:]))
+        self.assertEqual({entry['status'] for entry in srv.requests}, {200}, 'a guest with the whole file did not give up')
+        self.assertEqual(srv.silences, [])
+
+    def test_a_download_goes_on_when_the_guest_gives_up(self):
+        """pacman hangs up after ten silent seconds; its next try must find the file."""
+        answer, asked = threading.Event(), []
+
+        class Upstream(BaseHTTPRequestHandler):
+            def log_message(self, *_args):
+                pass
+
+            def do_GET(self):
+                asked.append(self.path)
+                answer.wait(20)
+                self.send_response(200)
+                self.send_header('Content-Length', '8')
+                self.end_headers()
+                self.wfile.write(b'database')
+
+        upstream = ThreadingHTTPServer(('127.0.0.1', 0), Upstream)
+        upstream.daemon_threads = True
+        threading.Thread(target=upstream.serve_forever, daemon=True).start()
+        self.addCleanup(upstream.server_close)
+        self.addCleanup(upstream.shutdown)
+        self.addCleanup(answer.set)
+        with (patch.object(vm_harness, 'STALL_SECONDS', 30), patch.object(vm_harness, 'SILENT_SECONDS', 1),
+              vm_harness.LocalArchRepoServer(mirror_url=f'http://127.0.0.1:{upstream.server_address[1]}', tls=False) as srv):
+            url = f'{srv.host_url}/mirror/extra/os/x86_64/extra.db'
+            with self.assertRaises(TimeoutError):
+                urllib.request.urlopen(url, timeout=1.5)
+            for _ in range(60):
+                if srv.silences:
+                    break
+                threading.Event().wait(0.1)
+            self.assertRegex(srv.silences[0], r'^extra/os/x86_64/extra\.db \(\d+ s\)$')
+            answer.set()
+            with urllib.request.urlopen(url, timeout=10) as response:
+                self.assertEqual(response.read(), b'database')
+        self.assertEqual(len(asked), 1, 'the file was asked for again')
+
+    def test_the_update_s_packages_are_here_before_the_guest_asks(self):
+        def database(packages):
+            data = io.BytesIO()
+            with tarfile.open(fileobj=data, mode='w:gz') as archive:
+                for name, version in packages.items():
+                    text = f'%FILENAME%\n{name}-{version}-x86_64.pkg.tar.zst\n\n%NAME%\n{name}\n\n%VERSION%\n{version}\n\n'.encode()
+                    entry = tarfile.TarInfo(f'{name}-{version}/desc')
+                    entry.size = len(text)
+                    archive.addfile(entry, io.BytesIO(text))
+            return data.getvalue()
+
+        files = {'/core/os/x86_64/core.db': database({'linux': '7.4-1', 'bash': '5.3-1', 'other': '1-1'}),
+                 '/extra/os/x86_64/extra.db': database({'firefox': '162-1'})}
+        for name in ('core/os/x86_64/linux-7.4-1', 'extra/os/x86_64/firefox-162-1'):
+            files |= {f'/{name}-x86_64.pkg.tar.zst': b'package', f'/{name}-x86_64.pkg.tar.zst.sig': b'signature'}
+
+        class Upstream(BaseHTTPRequestHandler):
+            def log_message(self, *_args):
+                pass
+
+            def do_GET(self):
+                body = files.get(self.path)
+                self.send_response(404 if body is None else 200)
+                self.send_header('Content-Length', str(len(body or b'')))
+                self.end_headers()
+                self.wfile.write(body or b'')
+
+        upstream = ThreadingHTTPServer(('127.0.0.1', 0), Upstream)
+        upstream.daemon_threads = True
+        threading.Thread(target=upstream.serve_forever, daemon=True).start()
+        self.addCleanup(upstream.server_close)
+        self.addCleanup(upstream.shutdown)
+        with vm_harness.LocalArchRepoServer(mirror_url=f'http://127.0.0.1:{upstream.server_address[1]}', tls=False) as srv:
+            srv.prepare_databases()
+            self.assertEqual(srv.prepare_update({'linux': '7.3-1', 'bash': '5.3-1', 'firefox': '161-1'}), 2)
+            self.assertEqual(len(list(srv.cache_dir.iterdir())), 6)
+            # A package that can't be had is the runner's trouble, not the candidate's.
+            del files['/extra/os/x86_64/firefox-162-1-x86_64.pkg.tar.zst.sig']
+            for cached in srv.cache_dir.iterdir():
+                cached.unlink()
+            with self.assertRaises(vm_harness.InfraError):
+                srv.prepare_update({'firefox': '161-1'})
 
     def test_explicit_pair_serves_baseline_channels_only_during_installation(self):
         baseline = vm_harness.ARCHIVE + '2026/01/01'
@@ -648,6 +740,8 @@ class TransactionalCLIAndGatesTests(unittest.TestCase):
                         rolling.side_effect = OSError(phase)
                     elif phase == 'rolling-upgrade-confirm':
                         rolling.side_effect = error
+                    relay = server.return_value.__enter__.return_value
+                    relay.silences, relay.mirror_url = [], None
                     result = tvm.main(argv + extra)
                     self.assertEqual(server.call_args.kwargs['canary_channel'], 'stable')
                     self.assertEqual(server.call_args.kwargs['baseline_snapshot_url'], baseline if paired else None)
@@ -662,6 +756,10 @@ class TransactionalCLIAndGatesTests(unittest.TestCase):
                         self.assertEqual(result, 1)
                         case = json.loads(output.call_args.args[0])['cases']['encrypted']
                         self.assertEqual(case['failedGate'], phase)
+                        # The same failure while Arch's archive was silent says nothing
+                        # about its packages: no hold, exit 2.
+                        relay.silences = ['extra/os/x86_64/extra.db (11 s)']
+                        self.assertEqual(tvm.main(argv + extra), 2)
 
     def test_pre_stage_failures_are_distinct_from_a_rejected_stage_command(self):
         target = vm_harness.ARCHIVE + '2026/12/19'
