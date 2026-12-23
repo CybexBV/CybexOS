@@ -617,6 +617,22 @@ SettingsPage {
 
             SelectRow {
                 width: parent.width
+                label: I18n.tr("Stop when you stop speaking")
+                model: [
+                    {value: 0, label: I18n.tr("Off")},
+                    {value: 2, label: I18n.format("After %1 seconds", [2])},
+                    {value: 3, label: I18n.format("After %1 seconds", [3])},
+                    {value: 5, label: I18n.format("After %1 seconds", [5])}
+                ]
+                current: page.opts.dictationAutoStop
+                dirty: page.dirty("dictationAutoStop")
+                hint: I18n.tr("Silence ends the dictation and types your words. The shortcut and a click on the orb always do.")
+                onPicked: value => page.setOpt("dictationAutoStop", value)
+                onResetRequested: page.resetOpt("dictationAutoStop")
+            }
+
+            SelectRow {
+                width: parent.width
                 label: I18n.tr("Orb position")
                 model: [
                     {value: "top", label: I18n.tr("Top")},

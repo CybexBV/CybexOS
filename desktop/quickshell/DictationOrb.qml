@@ -279,6 +279,7 @@ PanelWindow {
         property real level: 0
         property real swell: 0
         property var hearing: VoiceLevel.QUIET
+        property var turn: VoiceLevel.UNSPOKEN
 
         property real appear: root.orbShown ? 1 : 0
         property real think: root.working ? 1 : 0
@@ -296,6 +297,7 @@ PanelWindow {
             level = 0;
             swell = 0;
             hearing = VoiceLevel.QUIET;
+            turn = VoiceLevel.UNSPOKEN;
         }
 
         function advance(seconds) {
@@ -304,6 +306,13 @@ PanelWindow {
             // Quick to rise, slower to fall: speech reads as movement, not flicker.
             level += (voice - level) * (1 - Math.exp(-seconds * (voice > level ? 28 : 9)));
             swell += (level - swell) * (1 - Math.exp(-seconds * 4));
+            // Done speaking: stop, as the shortcut would. Before the first
+            // words it waits as long as it takes.
+            if (root.phase === "listening") {
+                turn = VoiceLevel.listen(turn, voice, seconds);
+                if (root.options.dictationAutoStop > 0 && turn.spoke && turn.silent >= root.options.dictationAutoStop)
+                    Dictation.stop();
+            }
             if (!animate)
                 return;
             time += seconds;

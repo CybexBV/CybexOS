@@ -236,3 +236,28 @@ test("the orb's window goes away with it", () => {
     // the clock that draws it, going.
     assert.match(orb, /visible: phase !== "" \|\| dragging \|\| orb\.appear > 0\.004 \|\| caption\.opacity > 0\.001\n/);
 });
+
+test("a dictation stops by itself after a silence, but only once something was said", () => {
+    const voiceLevel = load("VoiceLevel.js");
+    const helpers = load("SettingsHelpers.js");
+    const run = (turn, seconds, voice) => {
+        for (let i = 0; i < seconds * 60; ++i)
+            turn = voiceLevel.listen(turn, voice(i / 60), 1 / 60);
+        return turn;
+    };
+    assert.equal(run(voiceLevel.UNSPOKEN, 30, () => 0).spoke, false, "thinking first is fine");
+    // Key presses are heard for a few hundredths of a second.
+    assert.equal(run(voiceLevel.UNSPOKEN, 10, t => t % 0.25 < 0.05 ? 0.9 : 0).spoke, false, "typing is not speech");
+    const talk = run(voiceLevel.UNSPOKEN, 5, t => t % 0.4 < 0.2 ? 0.8 : 0);
+    assert.ok(talk.spoke && talk.silent < 0.5, "syllables are not pauses");
+    const paused = run(talk, 1.5, () => 0);
+    assert.ok(paused.silent > 1.4 && paused.silent < 2, "a short pause goes on");
+    assert.ok(run(paused, 0.3, () => 0.6).silent === 0, "speaking again starts over");
+    assert.ok(run(paused, 0.6, () => 0).silent >= 2, "a silence ends it");
+
+    assert.match(orb, /if \(root\.phase === "listening"\) \{\s*turn = VoiceLevel\.listen\(turn, voice, seconds\);\s*if \(root\.options\.dictationAutoStop > 0 && turn\.spoke && turn\.silent >= root\.options\.dictationAutoStop\)\s*Dictation\.stop\(\);/);
+    const kept = value => helpers.normalizeModOpts({ indicators: { dictationAutoStop: value } }).indicators.dictationAutoStop;
+    assert.deepEqual([undefined, 0, 3, 5, 1, "3"].map(kept), [2, 0, 3, 5, 2, 2]);
+    // The clock hears it with reduced motion too, and without a GPU.
+    assert.match(orb, /running: root\.visible && \(orb\.animate \|\| root\.listening\)/);
+});

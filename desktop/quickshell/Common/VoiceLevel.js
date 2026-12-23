@@ -34,5 +34,16 @@ function step(state, peak, seconds) {
     return { floor: floor, loudest: loudest, voice: voice };
 }
 
+// Whether someone has spoken, and how long it has been quiet since. A sound
+// must last a moment to count as speech: a key press does not.
+var UNSPOKEN = { sounding: 0, spoke: false, silent: 0 };
+var SPOKEN = 0.1;
+
+function listen(turn, voice, seconds) {
+    const sounding = voice > 0.15 ? turn.sounding + seconds : 0;
+    const speaking = sounding >= SPOKEN;
+    return { sounding: sounding, spoke: turn.spoke || speaking, silent: speaking ? 0 : turn.silent + seconds };
+}
+
 if (typeof module !== "undefined" && module.exports)
-    module.exports = { QUIET: QUIET, step: step };
+    module.exports = { QUIET: QUIET, step: step, UNSPOKEN: UNSPOKEN, listen: listen };
