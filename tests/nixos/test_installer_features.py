@@ -41,7 +41,7 @@ class FeatureListTests(unittest.TestCase):
         self.assertIs(daemon.LAYOUTS, install_features.LAYOUTS)
         # Each listed console keymap suggests a desktop layout that uses it, whose
         # name differs for most of them (sv-latin1 is XKB's se).
-        for layout, _, console in install_features.LAYOUTS:
+        for _, _, console in install_features.LAYOUTS:
             suggested = install_features.desktop_layout(console)
             self.assertIn((suggested, console), [(key, keymap) for key, _, keymap in install_features.LAYOUTS])
         self.assertEqual(install_features.desktop_layout('sv-latin1'), 'se')

@@ -681,6 +681,7 @@ def interactive(release, base='nixos'):
     keyboard = plan['keyboard']
     chosen_keyboard = desktop = None
     wifi = wifi_joined()
+    consoles = {key: console for key, _, console in install_features.LAYOUTS}
     while True:
         print('\n1 of 5 · Choose a disk\n')
         available = [disk for disk in disks() if disk['type'] == 'disk' and re.fullmatch(DISK_PATTERN, disk['path'])]
@@ -706,9 +707,8 @@ def interactive(release, base='nixos'):
         print(keyboard_list())
         # A listed keyboard brings its console keymap; any other keymap of the
         # console is accepted by its own name.
-        consoles = {key: console for key, _, console in install_features.LAYOUTS}
         keyboard = ask('Your keyboard from this list, or a console keymap (it also unlocks the disk)', keyboard,
-                       lambda value: value in consoles or validate_field('keyboard', value))
+                       lambda value: validate_field('keyboard', consoles.get(value, value)))
         plan['keyboard'] = consoles.get(keyboard, keyboard)
         load_keymap(plan['keyboard'])
         full_name = ask('Your full name (optional)', plan.get('fullName'),
