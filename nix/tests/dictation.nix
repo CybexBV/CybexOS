@@ -199,7 +199,8 @@ in pkgs.testers.runNixOSTest {
     wait(lambda: dictation()["offerShown"], 15, "the offer")
     assert dictation()["recommendedModel"] == "parakeet", dictation()
     machine.screenshot("offer")
-    machine.succeed("grep -q '\"dictationPrompted\": *true' /home/tester/.config/cybexos/shell.json")
+    # The shell saves its settings a moment after a change.
+    machine.wait_until_succeeds("grep -q '\"dictationPrompted\": *true' /home/tester/.config/cybexos/shell.json", timeout=15)
     layers = json.loads(user("hyprctl -i 0 -j layers"))
     names = {layer.get("namespace") for monitor in layers.values()
              for level in monitor.get("levels", {}).values() for layer in level}
