@@ -45,6 +45,7 @@ INSTALLER_LOCK = Path('/run/cybexos-installer.lock')
 MAX_LINE = 1024 * 1024
 NAME = re.compile(r'[a-z][a-z0-9-]{0,30}')
 STAGES = 6
+PROGRESS_INTERVAL = 0.25
 # Installing downloads packages, so review and install wait for a connection.
 OFFLINE = 'Connect to the internet to continue: Cybex OS downloads its packages while it installs. Your choices are kept.'
 GEO_URL = 'https://ipapi.co/json/'
@@ -319,7 +320,7 @@ class Daemon:
         # is missing) or 'medium'. Shown in phase preflight only.
         self.preflight_kind = 'medium'
         self.state = {'phase': 'loading', 'message': 'Checking this installation medium…', 'error': '',
-                      'stage': 0, 'stages': STAGES, 'elapsed': 0, 'release': '', 'unreleased': False,
+                      'stage': 0, 'stages': STAGES, 'elapsed': 0, 'progress': None, 'release': '', 'unreleased': False,
                       'disks': [], 'hardware': detect(), 'network': {'busy': False, 'error': '', 'message': ''},
                       'region': {'busy': False, 'message': '', 'detected': ''},
                       'firmware': firmware_facts(), 'memory': memory_bytes(), 'graphics': graphics_names(),
@@ -330,6 +331,7 @@ class Daemon:
         self.network_task = None
         self.pending_network = None
         self.pending_push = None
+        self.progress_push = None
         self.persisted_draft = None
         self.queries = {}
 
@@ -415,7 +417,7 @@ class Daemon:
         self.reviews_in_flight = 0
         self.started_at = None
         self.update(phase='loading', message='Checking this installation medium…', error='', stage=0,
-                    review=None, result=None, diskTouched=False)
+                    progress=None, review=None, result=None, diskTouched=False)
         self.worker = await asyncio.create_subprocess_exec(
             'cybexos-install', '--json-ui', *self.worker_args,
             stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
@@ -494,6 +496,8 @@ class Daemon:
             self.update(phase='installing', message='Preparing installation…', error='', stage=0)
         elif kind == 'disk-writing':
             self.update(diskTouched=True)
+        elif kind == 'progress':
+            self.progress(value)
         elif kind in ('stage', 'activity'):
             stage = value.get('stage', self.state['stage'])
             self.update(message=str(value.get('message', ''))[:200], stage=stage if isinstance(stage, int) else self.state['stage'])
@@ -515,6 +519,24 @@ class Daemon:
         elif kind == 'cancelled':
             self.password = ''
             self.update(phase='cancelled', error='')
+
+    def progress(self, value):
+        """The worker's real count of packages: it never goes down or past its total.
+
+        The last value stays until the next installation. At most four
+        snapshots a second come from it; other changes carry it along.
+        """
+        done, total = value.get('done'), value.get('total')
+        if type(done) is not int or type(total) is not int or not 0 <= done <= total or not total:
+            return
+        last = self.state['progress'] or {'done': 0, 'total': 0}
+        total = max(total, last['total'])
+        self.state['progress'] = {'done': max(done, last['done']), 'total': total, 'name': str(value.get('name') or '')[:64]}
+        if self.progress_push is None:
+            def push():
+                self.progress_push = None
+                self.push()
+            self.progress_push = asyncio.get_running_loop().call_later(PROGRESS_INTERVAL, push)
 
     def latest_review(self):
         """Count one answer, and say whether it answers the last request still wanted.

@@ -24,10 +24,12 @@ from cybexos.common import CommandFailure, Failure, Runner, atomic, parse, read
 from cybexos.engine import Engine, copy_config
 from cybexos import install_features
 from cybexos.install_features import BASE_KEYS, FEATURES, UNFREE_FEATURES
+from cybexos.install_progress import PacmanCount, StoreCount, Watch
 from cybexos.inputs import supported_branch
 from cybexos.credentials import validate_password
 from cybexos.hardware import detect, support_lines, validate_hardware
 from cybexos.installer_network import ARCH_MIRROR, ensure_internet, retry_download
+from cybexos.prebuilt import dry_run
 from cybexos.software import packages as software_packages
 from cybexos.trust import ARCH_BASE, REPO, version
 
@@ -39,6 +41,8 @@ JSON_UI = False
 INSTALL_LOG = Path('/run/cybexos-installer.log')
 MAX_DETAILS = 256 * 1024
 NETWORK_WAITING = threading.Event()
+# The progress count and the activity message come from threads of their own.
+EVENTS = threading.Lock()
 
 
 def installation_details():
@@ -63,15 +67,16 @@ def installation_details():
 
 def event(kind, /, **values):
     global JSON_UI
-    if JSON_UI:
-        try:
-            print(json.dumps({'event': kind, **values}), flush=True)
-        except (BrokenPipeError, OSError):
-            # The screen's service went away. A running installation keeps
-            # going and keeps its private log; it never stops for lost output.
-            JSON_UI = False
-            with contextlib.suppress(OSError):
-                sys.stdout = open(os.devnull, 'w')
+    with EVENTS:
+        if JSON_UI:
+            try:
+                print(json.dumps({'event': kind, **values}), flush=True)
+            except (BrokenPipeError, OSError):
+                # The screen's service went away. A running installation keeps
+                # going and keeps its private log; it never stops for lost output.
+                JSON_UI = False
+                with contextlib.suppress(OSError):
+                    sys.stdout = open(os.devnull, 'w')
 
 
 def ensure_network(run, *, disk_touched=False, base='nixos', mirror=ARCH_MIRROR, channel='stable'):
@@ -175,10 +180,20 @@ def password(label):
 
 
 @contextmanager
-def build_progress():
-    """Show activity without exposing private command output or inventing a percentage."""
+def build_progress(count):
+    """Show activity and a real count of packages, without private command output or an invented percentage.
+
+    `count` (install_progress) counts what has arrived in the new system. Its
+    last value also goes to the private log.
+    """
     finished = threading.Event()
     started = time.monotonic()
+    counted = [0, 0]
+
+    def progress(done, total, name):
+        counted[:] = done, total
+        event('progress', done=done, total=total, name=name)
+
     def report():
         while not finished.wait(20):
             if NETWORK_WAITING.is_set():
@@ -186,14 +201,20 @@ def build_progress():
             elapsed = int(time.monotonic() - started)
             event('activity', elapsed=elapsed, message='Building and downloading packages')
             if not JSON_UI:
-                print(f'  Building and downloading packages — {elapsed // 60}m {elapsed % 60:02d}s elapsed.', flush=True)
+                done, total = counted
+                print(f'  Building and downloading packages — {elapsed // 60}m {elapsed % 60:02d}s elapsed'
+                      + (f', {done} of {total}.' if total else '.'), flush=True)
     reporter = threading.Thread(target=report, daemon=True)
     reporter.start()
     try:
-        yield
+        with Watch(count, progress):
+            yield
     finally:
         finished.set()
         reporter.join()
+        if JSON_UI or os.geteuid() == 0:
+            with contextlib.suppress(OSError), INSTALL_LOG.open('a') as log:
+                log.write('Counted {} of {} package steps.\n'.format(*counted))
 
 
 def vendor_nixpkgs(source):
@@ -249,7 +270,18 @@ def copy_initial_inputs(archived, target, run):
     atomic(target / 'var/lib/cybexos/initial-inputs.json', archived)
 
 
-def seed_prebuilt(config, target, run):
+def missing_store_paths(derivation, run):
+    """What nixos-install will download or build besides the seeded paths: exact store paths.
+
+    A dry run against the live store, whose valid paths are the seeded ones. A
+    derivation counts by its outputs, which appear when its build is done.
+    """
+    missing = dry_run(run, derivation + '^*')
+    outputs = run('nix-store', '--query', '--outputs', *missing['build']).split() if missing['build'] else []
+    return [*outputs, *missing['fetch']]
+
+
+def seed_prebuilt(config, target, run, count=None):
     """Reuse the medium's already-built outputs, including runCommandLocal.
 
     nixos-install builds in the target store. Its live-store substituter cannot
@@ -271,6 +303,15 @@ def seed_prebuilt(config, target, run):
     if not paths or any(not re.fullmatch(store_path, path) for path in paths):
         raise Failure('The prebuilt machine dependency list contains an invalid store path')
     paths = sorted(path for path in paths if not path.endswith('.drv'))
+    if count is not None:
+        count.expect(paths)
+
+        def plan():
+            # Asks the network caches, so it runs beside the copy. Without
+            # an answer the count covers the seeded paths alone.
+            with contextlib.suppress(Exception):
+                count.expect(missing_store_paths(derivation, run))
+        threading.Thread(target=plan, daemon=True).start()
     if paths:
         # The only signature exemption is this verified Nix transfer from the
         # trusted live store to our freshly formatted local target. Remote
@@ -824,9 +865,10 @@ def install(plan, secrets, source, revision, nar_hash, run=None, *, channel):
             stage(4, 'Building and installing your complete desktop…')
             print('  Keep power and internet connected. Downloads and builds may take a while.\n'
                   '  Private build log: tail -f /run/cybexos-installer.log on the recovery shell (Alt+F2).', flush=True)
-            with build_progress():
+            count = StoreCount(target)
+            with build_progress(count):
                 event('activity', message='Copying prebuilt packages from the installation medium…')
-                prebuilt = seed_prebuilt(config, target, run)
+                prebuilt = seed_prebuilt(config, target, run, count)
                 download(run, 'nixos-install', '--root', target, '--flake', f'path:{config}#cybexos', '--no-root-passwd', '--no-channel-copy', timeout=10800)
             stage(5, 'Setting up your account and keyboard preferences…')
             # Set the initial mutable account credential once. A declarative
@@ -1923,9 +1965,11 @@ def install_arch(plan, secrets, run=None, *, channel, workspace=ARCH_WORKSPACE):
                 # Checked again just before any package installs or any hook runs:
                 # pacstrap reads [cybexos]'s database from this copy only.
                 arch_verified_repo(bootstrap, manifest, outcome='Installation stopped before any package was installed.')
-                with build_progress():
+                count = PacmanCount(target, ARCH_DBPATH)
+                with build_progress(count):
                     download(run, *arch_isolate_args(bootstrap, target), 'pacstrap', '-K', '-M', '-C', ARCH_TARGET_CONF,
-                             '/mnt', *packages, '--dbpath', '/mnt' + ARCH_DBPATH, timeout=10800, network=network)
+                             '/mnt', *packages, '--dbpath', '/mnt' + ARCH_DBPATH, timeout=10800, network=network,
+                             watch=count.feed)
                 # The database the new root records is that verified copy.
                 from cybexos.backends.arch.machine import _ensure_pacman_db_symlink, ensure_dkms_symlink
                 from cybexos.backends.arch.staging import verify_cybexos_repo_db

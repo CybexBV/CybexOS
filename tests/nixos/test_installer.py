@@ -10,6 +10,7 @@ from pathlib import Path
 import shutil
 import sys
 import tempfile
+import threading
 import unittest
 from unittest.mock import Mock, patch
 
@@ -424,6 +425,40 @@ class PrebuiltStoreTests(unittest.TestCase):
         copied = run.call_args_list[2]
         self.assertEqual(copied.args, ('nix', 'copy', '--no-check-sigs', '--to', 'local?root=/run/fresh-target', '--stdin'))
         self.assertEqual(copied.kwargs['input'], (self.package + '\n' + self.source + '\n').encode())
+
+    def test_the_package_count_covers_the_copy_and_what_is_still_missing(self):
+        built, fetched = '/nix/store/' + 'd' * 32 + '-initrd.drv', '/nix/store/' + 'e' * 32 + '-firefox-161.0'
+        output = '/nix/store/' + 'f' * 32 + '-initrd'
+        plan = (f'this derivation will be built:\n  {built}\n'
+                f'this path will be fetched (1.0 MiB download, 2.0 MiB unpacked):\n  {fetched}\n')
+        for failure in (None, installer.CommandFailure('nix', 1, 'offline')):
+            planned = threading.Event()
+
+            def run(*args, planned=planned, failure=failure, **options):
+                if args[:3] == ('nix', 'build', '--dry-run'):
+                    self.assertEqual(args[-1], self.derivation + '^*')
+                    if failure:
+                        planned.set()
+                        raise failure
+                    return plan
+                if args[:3] == ('nix-store', '--query', '--outputs'):
+                    self.assertEqual(args[3:], (built,))
+                    return output + '\n'
+                return {'eval': self.derivation, '--query': '\n'.join((self.derivation, self.package, self.source))}.get(args[1], '')
+
+            count = installer.StoreCount('/run/fresh-target')
+            expect = count.expect
+
+            def record(paths, expect=expect, planned=planned):
+                paths = list(paths)
+                expect(paths)
+                if fetched in paths:
+                    planned.set()
+            count.expect = record
+            installer.seed_prebuilt(Path('/run/new-machine'), Path('/run/fresh-target'), run, count)
+            self.assertTrue(planned.wait(5))
+            expected = {self.package, self.source} | (set() if failure else {output, fetched})
+            self.assertEqual(count.expected, {Path(path).name for path in expected})
 
     def test_rejects_invalid_dependency_metadata_before_copying(self):
         for derivation, closure in (('/tmp/unsafe.drv', self.package),

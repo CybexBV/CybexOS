@@ -365,6 +365,28 @@ class DaemonTests(unittest.IsolatedAsyncioTestCase):
         await self.until(lambda m: m['type'] == 'state' and m['draft']['keepNetwork'] is False)
         self.assertIs(daemon.Daemon([], network_helper='').draft['keepNetwork'], False)
 
+    async def test_package_progress_is_real_monotonic_and_calm(self):
+        state = await self.setup_phase()
+        self.assertIsNone(state['progress'])
+        service = self.service
+        service.handle_event({'event': 'started'})
+        for value in ({'done': 3, 'total': 2}, {'done': -1, 'total': 2}, {'done': 0, 'total': 0}, {'done': True, 'total': 2}, {}):
+            service.handle_event({'event': 'progress', **value})
+            self.assertIsNone(service.state['progress'])
+        await asyncio.sleep(0)
+        with patch.object(service, 'flush', wraps=service.flush) as flush:
+            for done in range(100):
+                service.handle_event({'event': 'progress', 'done': done, 'total': 200, 'name': f'package-{done}'})
+            state = await self.until(lambda m: m['type'] == 'state' and m['progress'])
+            self.assertEqual(state['progress'], {'done': 99, 'total': 200, 'name': 'package-99'})
+            self.assertEqual(flush.call_count, 1, 'a burst becomes one snapshot')
+        service.handle_event({'event': 'progress', 'done': 5, 'total': 90, 'name': 'x' * 99})
+        self.assertEqual(service.state['progress'], {'done': 99, 'total': 200, 'name': 'x' * 64})
+        service.handle_event({'event': 'error', 'message': 'Stopped.'})
+        self.assertEqual(service.state['progress']['done'], 99, 'a failure keeps the last count')
+        await self.send(action='start-over')
+        await self.until(lambda m: m['type'] == 'state' and m['phase'] == 'setup' and m['progress'] is None)
+
     async def test_started_event_does_not_claim_erasure_before_disk_writing(self):
         await self.setup_phase()
         self.service.handle_event({'event': 'started'})
