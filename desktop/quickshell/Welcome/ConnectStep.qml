@@ -30,6 +30,9 @@ Item {
     readonly property string agentPhrase: root.agentNames.length > 1
         ? I18n.format("%1 or %2", [root.agentNames[0], root.agentNames[1]]) : root.agentNames[0] || ""
     readonly property bool signingIn: Assistant.signingIn !== ""
+    // The sign-in would open in the browser the chosen one replaces.
+    readonly property bool browserWaits: Assistant.connected && root.installed.length > 0 && Welcome.signInWaits
+        && !Assistant.agentReady && !root.signingIn
     readonly property bool authUnknown: Assistant.agentInstalled && (Assistant.agents[Assistant.agent] || {}).auth === "unknown"
     Claim { active: root.visible; onClaimed: EthernetState.acquire(); onReleased: EthernetState.release() }
     Component.onCompleted: { Assistant.refreshAuth(); Welcome.refreshPassword(); Welcome.refreshGoogle(); }
@@ -211,8 +214,9 @@ Item {
                 verticalAlignment: Text.AlignVCenter
                 text: I18n.tr("Add to browser…")
                 size: 16
-                visible: DefaultApplications.extensionUrl !== ""
-                enabled: !root.offline && !DefaultApplications.busy
+                // Still to come with a browser on its way, so it shows, off.
+                visible: DefaultApplications.extensionUrl !== "" || DefaultApplications.pendingExtensionUrl !== ""
+                enabled: DefaultApplications.extensionUrl !== "" && !root.offline && !DefaultApplications.busy
                 onClicked: {
                     Welcome.stepAside(false);
                     DefaultApplications.openExtension();
@@ -262,11 +266,16 @@ Item {
                 : Assistant.agentReady ? I18n.format("Connected with %1.", [Assistant.agentLabel])
                 : root.signingIn ? I18n.tr("Finish signing in in your browser. The guide comes back by itself.")
                 : assistantCard.waitsForNetwork ? I18n.tr("Signing in needs the internet.")
+                : root.browserWaits ? I18n.format(Welcome.browserWait === "restart" ? I18n.tr("%1 is ready after a restart. The guide then goes on here, and you sign in with it.")
+                        : Welcome.browserWait === "confirm" ? I18n.tr("%1 is ready to install. Confirm it first, so you sign in with it.")
+                        : I18n.tr("%1 is still being installed. You can sign in with it in a moment."), [Welcome.pendingBrowser])
                 : root.authUnknown ? I18n.tr("Sign-in status could not be checked.")
                 : ""
-            statusTone: Assistant.connected && Assistant.agentReady ? "done" : root.signingIn || assistantCard.waitsForNetwork ? "fog" : "amber"
+            statusTone: Assistant.connected && Assistant.agentReady ? "done"
+                : root.signingIn || assistantCard.waitsForNetwork || (root.browserWaits && Welcome.browserWait === "installing") ? "fog" : "amber"
             statusGlyph: Assistant.connected && Assistant.agentReady ? "check" : root.signingIn ? "progress_activity"
-                : assistantCard.waitsForNetwork ? "wifi_off" : "warning"
+                : assistantCard.waitsForNetwork ? "wifi_off"
+                : root.browserWaits && Welcome.browserWait === "installing" ? "progress_activity" : "warning"
 
             KioskButton {
                 small: true
@@ -283,6 +292,29 @@ Item {
                     Software.show();
                 }
             }
+            // The browser chosen on Apps comes first; whoever is in a hurry
+            // can sign in with the one that is here.
+            KioskButton {
+                small: true
+                objectName: "connectBrowserSetup"
+                visible: root.browserWaits
+                text: Welcome.browserWait === "restart" ? I18n.tr("Restart now")
+                    : Welcome.browserWait === "confirm" ? I18n.tr("Confirm installation…") : I18n.tr("Show installation…")
+                onClicked: {
+                    if (Welcome.browserWait === "restart") Session.reboot();
+                    else Welcome.showSoftware();
+                }
+            }
+            KioskLink {
+                objectName: "connectSignInAnyway"
+                height: Kiosk.px(40)
+                verticalAlignment: Text.AlignVCenter
+                size: 16
+                visible: root.browserWaits && Welcome.currentBrowser !== ""
+                enabled: !root.offline
+                text: I18n.format("Sign in with %1 instead", [Welcome.currentBrowser])
+                onClicked: Welcome.signInAnyway = true
+            }
             // One button per installed agent. The one in use when signed in
             // is not repeated; another signed-in agent can be chosen instead.
             Repeater {
@@ -295,7 +327,7 @@ Item {
                     readonly property bool ready: (Assistant.agents[modelData] || {}).auth === "ready"
                     readonly property string label: AssistantHelpers.AGENT_LABELS[modelData] || modelData
                     objectName: "connectAgent-" + modelData
-                    visible: !(Assistant.agentReady && Assistant.agent === modelData)
+                    visible: !(Assistant.agentReady && Assistant.agent === modelData) && (ready || !root.browserWaits)
                     // Choosing an agent already signed in needs no network.
                     enabled: !Assistant.authChecking && !root.signingIn && !Assistant.busy && (ready || !root.offline)
                     text: ready ? I18n.format("Use %1", [label]) : I18n.format("Sign in to %1", [label])
@@ -352,7 +384,7 @@ Item {
                 elide: Text.ElideRight
             }
             KioskLink {
-                visible: Welcome.appsPending && Welcome.error === ""
+                visible: Welcome.appsPending && Welcome.error === "" && !root.browserWaits
                 text: I18n.tr("Review installation in Software…")
                 size: 16
                 onClicked: Welcome.showSoftware()

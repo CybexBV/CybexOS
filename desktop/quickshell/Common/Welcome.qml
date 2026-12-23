@@ -96,15 +96,43 @@ Singleton {
     readonly property bool googleSignedIn: googleAccount !== null
     // A sign-in started here: the guide comes back once the agent is ready.
     property bool signInPending: false
-    // What the guide stands aside for, "password", "google" or "sign-in",
+    // What the guide stands aside for, "password", "google", "sign-in" or
+    // "setup" (Software, for a browser on its way),
     // and the windows that opened for it (WelcomeHelpers.connectWindow).
     // Leaving for the desktop closes them, so the person does not find them there.
     property string connectAside: ""
     property var connectWindows: []
     readonly property bool connectAvailable: passwordAvailable || googleAvailable || Assistant.available
     readonly property bool appsPending: !!(DefaultApplications.password.pending || DefaultApplications.browser.pending)
+    // Sign-ins open in the default browser, so while the browser chosen here
+    // is still on its way they wait for it, instead of opening in the one it
+    // replaces: "" when nothing waits, else what for (Software.setupWait).
+    readonly property string browserWait: DefaultApplications.browser.pending ? Software.setupWait : ""
+    readonly property string pendingBrowser: (Software.roleCard("browser").pending || {}).name || I18n.tr("Your browser")
+    readonly property string currentBrowser: ((DefaultApplications.browser.choices || [])
+        .find(row => row.value === DefaultApplications.browser.effective) || {}).label || ""
+    // The person would rather sign in with the browser that is here now.
+    property bool signInAnyway: false
+    readonly property bool signInWaits: browserWait !== "" && !signInAnyway
+    // The browser Software was opened for: the guide comes back once it is
+    // the default one, and not when its install failed or was cancelled.
+    property string setupBrowser: ""
+    onBrowserWaitChanged: {
+        if (browserWait !== "") return;
+        signInAnyway = false;
+        if (setupBrowser !== "" && aside && connectAside === "setup"
+                && DefaultApplications.browser.effective === setupBrowser) {
+            Software.close();
+            resume();
+        }
+        setupBrowser = "";
+    }
     function showSoftware() {
         stepAside(false);
+        if (aside && browserWait !== "") {
+            connectAside = "setup";
+            setupBrowser = DefaultApplications.browser.pending;
+        }
         Software.show();
     }
     readonly property var steps: Helpers.steps(connectAvailable)
@@ -240,9 +268,10 @@ Singleton {
         appWindow = "";
         Pointer.launch(googleEntry, ["--new-window", googleSignInPage]);
     }
-    // The sign-in opens a terminal and a browser, so the guide steps aside.
+    // The sign-in opens the browser, so the guide steps aside, and it waits
+    // for the browser chosen in the guide.
     function signIn(agentId) {
-        if (!Assistant.signIn(agentId)) return;
+        if (signInWaits || !Assistant.signIn(agentId)) return;
         signInPending = true;
         stepAside(false);
         if (aside) connectAside = "sign-in";
@@ -262,6 +291,7 @@ Singleton {
         }
         if (item !== "claude" && item !== "codex") return "unknown";
         if (!Assistant.available) return "unavailable";
+        if (signInWaits) return "waiting";
         signIn(item);
         return signInPending ? "ok" : "unavailable";
     }
@@ -314,7 +344,7 @@ Singleton {
     }
     function status() {
         return JSON.stringify({open: open, aside: aside, sheet: sheet, leaving: leaving, status: document.status, step: step,
-            coversAssistant: coversAssistant,
+            coversAssistant: coversAssistant, browserWait: browserWait, signInWaits: signInWaits,
             steps: steps, checklist: checklist, connectWindows: connectWindows.map(window => window.address), connect: {
                 password: !passwordAvailable ? "unavailable" : passwordSignedIn ? "ready" : passwordOpened ? "opened" : "available",
                 google: !googleAvailable ? "unavailable" : googleSignedIn ? "ready" : googleOpened ? "opened" : "available",

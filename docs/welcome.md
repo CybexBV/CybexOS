@@ -33,7 +33,11 @@ continue while they download. **Review installation in Software…** opens the
 progress and any request to confirm a system change. Arch system apps take
 over after a restart. Your old apps stay installed.
 
-Super+B and Super+Shift+B follow your browser, including [Ardia](https://ardia.dev/).
+[Ardia](https://ardia.dev/) comes in two channels, **Stable** and **Nightly**.
+While it is your choice, both stand beside the row's name; see
+[Ardia](software-and-defaults.md#ardia).
+
+Super+B and Super+Shift+B follow your browser.
 Super+Shift+/ opens your password manager. Choose 1Password, Bitwarden,
 KeePassXC, Proton Pass or **None**. The shortcuts keep any keys you assigned
 to them. See [Default apps](software-and-defaults.md#default-apps) to change
@@ -46,7 +50,8 @@ assistant. Each opens windows, so the guide steps aside while you use them:
 
 - **Your password manager** comes first once it is installed. Open it to
   sign in or unlock your database. For supported browsers, **Add to browser…**
-  opens the official extension listing for you to approve. The guide comes
+  opens the official extension listing for you to approve; it is off until
+  the browser you chose is installed. The guide comes
   back when you close the manager window it opened. **Resume** closes that
   window. Only 1Password shows a signed-in tick. The guide counts accounts
   in its database without reading their contents.
@@ -68,7 +73,13 @@ assistant. Each opens windows, so the guide steps aside while you use them:
   **Cancel sign-in** stops a sign-in you abandoned. Your sign-in stays with
   the agent; Cybex OS never stores it. Its status line says where
   it stands: not signed in, signing in, signed in, or that the sign-in could
-  not be checked, with **Try again**.
+  not be checked, with **Try again**. The sign-in opens in your default
+  browser. While the browser you chose on Apps is still on its way, the
+  sign-in waits for it: the card says whether it is being installed, needs
+  your confirmation (**Confirm installation…** opens Software, and the guide
+  comes back once the browser is in use) or needs a restart (**Restart now**,
+  on Arch Linux; the guide goes on here afterwards). **Sign in with Google
+  Chrome instead**, or whichever browser you have now, does not wait.
 
 When you leave the guide, it closes the windows these sign-ins opened, as
 their close buttons would: a 1Password or Chrome window still open, and the
@@ -168,10 +179,10 @@ The shell exposes:
 ```sh
 cybexos-runtime ipc welcome open ''         # resume, or Hello after completion
 cybexos-runtime ipc welcome open wallpaper # open a particular step
-cybexos-runtime ipc welcome status          # JSON: open/status/step/steps/checklist/connect (password/google/assistant)/doctor, coversAssistant/handOff
+cybexos-runtime ipc welcome status          # JSON: open/status/step/steps/checklist/connect (password/google/assistant)/doctor, coversAssistant/browserWait/signInWaits
 cybexos-runtime ipc welcome close           # dismiss, preserving progress
 cybexos-runtime ipc welcome reset           # delete only welcome.json
-cybexos-runtime ipc welcome connect password # Connect's buttons: password, google, claude or codex
+cybexos-runtime ipc welcome connect password # Connect's buttons: password, google, claude or codex ("waiting" while the browser is on its way)
 ```
 
 For implementation and integration interfaces, see the
@@ -217,7 +228,7 @@ with a test-only IPC target. Shortcut state is served by a fake `hyprctl`
 - a sheet over the guide, which Escape closes without dismissing the guide;
 - Ctrl+PageUp / Ctrl+PageDown, Escape from the wallpaper grid, and the claim
   release;
-- Apps and Connect: Hello continues to Apps, where selecting Firefox and None hides both sign-ins, then restoring Chrome and 1Password brings them back. On Connect, 1Password opens from its desktop entry, the
+- Apps and Connect: Hello continues to Apps, where Ardia Nightly and Bitwarden go into one change and the Claude sign-in waits for Ardia until Chrome is asked for instead, then selecting Firefox and None hides both sign-ins, then restoring Chrome and 1Password brings them back. On Connect, 1Password opens from its desktop entry, the
   guide steps aside and returns only when that window closes, and Resume
   closes 1Password's windows but not one the person opened; it gets
   its tick once an account appears in a database shaped like 1Password's,

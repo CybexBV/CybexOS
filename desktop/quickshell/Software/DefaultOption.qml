@@ -14,8 +14,11 @@ Rectangle {
     property bool selected: false
     property bool current: false
     property bool pick: false
+    // "stable" or "nightly" for the selected app when it has both, else "".
+    property string channel: ""
     signal chosen()
     signal confirmed()
+    signal channelPicked(string value)
 
     readonly property var option: row.option || null
     readonly property string name: option ? option.name : row.other ? row.other.label : ""
@@ -205,6 +208,28 @@ Rectangle {
                         font.pixelSize: Theme.typography.metadata
                         textFormat: Text.PlainText
                     }
+                }
+            }
+        }
+        Row {
+            objectName: "softwareDefaultChannels"
+            visible: root.channel !== ""
+            topPadding: Theme.scaled(5)
+            spacing: Theme.scaled(6)
+            Accessible.role: Accessible.Grouping
+            Accessible.name: I18n.tr("Release channel")
+            Repeater {
+                model: [{ value: "stable", label: I18n.tr("Stable") }, { value: "nightly", label: I18n.tr("Nightly") }]
+                delegate: SoftwareButton {
+                    required property var modelData
+                    readonly property bool on: root.channel === modelData.value
+                    objectName: "softwareDefaultChannel-" + modelData.value
+                    text: modelData.label
+                    glyph: on ? "check" : ""
+                    quiet: !on
+                    enabled: !Software.queueFrozen
+                    accessibleName: on ? I18n.format("%1, selected", [modelData.label]) : modelData.label
+                    onTriggered: root.channelPicked(modelData.value)
                 }
             }
         }

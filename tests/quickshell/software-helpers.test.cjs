@@ -431,6 +431,39 @@ test("a job's card names the app doing it, who chose it, and one on its way", ()
         unknown: { personal: true, effective: "x", system: "y" } }), ["browser"]);
 });
 
+test("an app on its way says whether it needs the person, a restart or only time", () => {
+    const wait = (phase, blockReason = "", extra = {}) => H.setupWait(Object.assign({ phase, blockReason, state: "", owned: false }, extra));
+    for (const phase of ["checking", "authorizing", "preparing", "installing", "done"])
+        assert.equal(wait(phase), "installing", phase);
+    assert.deepEqual(["ready", "idle", "blocked", "failed"].map(phase => wait(phase)), Array(4).fill("confirm"),
+        "a cancelled or failed change waits for the person too");
+    assert.equal(wait("idle", "pending"), "confirm", "another change to confirm first");
+    assert.equal(wait("idle", "busy"), "installing");
+    assert.equal(wait("idle", "", { flathubBusy: true }), "installing");
+    assert.equal(wait("idle", "restart"), "restart");
+    assert.equal(wait("done", "", { owned: true, state: "awaiting-boot" }), "restart", "Arch Linux, before Software is dismissed");
+});
+
+test("an app with two channels installs one, and changing it replaces the other", () => {
+    const ardia = { id: "ardia", name: "Ardia", desktop: "ardia.desktop", attribute: "ardia", nightly: "ardia-nightly",
+        vendor: true, unavailable: "" };
+    assert.deepEqual([[], ["ardia"], ["gimp", "ardia-nightly"]].map(names => H.channelOf(ardia, names)), ["", "stable", "nightly"]);
+    assert.equal(H.channelOf(browserRole.options[3], ["brave-origin"]), "", "Brave has no channels here");
+    assert.deepEqual(H.roleAttributes(ardia), ["ardia", "ardia-nightly"]);
+    const row = present => H.roleOption(ardia, () => present, {});
+    const brief = value => [value.option.attribute, value.option.name, value.channel, value.source, value.ready, value.replaces];
+    assert.deepEqual(brief(H.channelRow(row(false), "", "")), ["ardia", "Ardia", "stable", "vendor", false, undefined], "Stable unless asked");
+    assert.deepEqual(brief(H.channelRow(row(false), "nightly", "")),
+        ["ardia-nightly", "Ardia Nightly", "nightly", "vendor", false, undefined]);
+    assert.deepEqual(brief(H.channelRow(row(true), "", "nightly")),
+        ["ardia-nightly", "Ardia Nightly", "nightly", "installed", true, undefined], "as it is");
+    assert.deepEqual(brief(H.channelRow(row(true), "nightly", "stable")),
+        ["ardia-nightly", "Ardia Nightly", "nightly", "vendor", false, "ardia"]);
+    assert.deepEqual(brief(H.channelRow(row(true), "stable", "nightly")), ["ardia", "Ardia", "stable", "vendor", false, "ardia-nightly"]);
+    const brave = H.roleOption(browserRole.options[3], () => false, {});
+    assert.equal(H.channelRow(brave, "nightly", ""), brave, "an app without channels stays as it is");
+});
+
 test("a worker failure is classed for plain words; anything unknown stays unknown", () => {
     assert.equal(H.failureKind("Nix could not download krita. Check your connection."), "download");
     assert.equal(H.failureKind("error: unable to download 'https://cache.nixos.org/x.narinfo': Couldn't resolve host name"), "download");

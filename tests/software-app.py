@@ -878,6 +878,11 @@ def main():
             wait(lambda: (state().get('pickerNote') or '').startswith('Installs LibreWolf (≈ 129 MB, open source, ready to use)'), 'what installing does')
             session.call('software-test', 'choose', 'brave')
             wait(lambda: (state().get('pickerNote') or '').startswith('Downloads Brave from its maker'), 'Brave Origin from its maker')
+            session.call('software-test', 'choose', 'ardia')
+            wait(lambda: (state().get('pickerNote') or '').startswith('Downloads Ardia from its maker'), 'Ardia, Stable')
+            session.shot(shots, 'software-defaults-ardia-dark.png')
+            assert session.press('softwareDefaultChannel-nightly')
+            wait(lambda: (state().get('pickerNote') or '').startswith('Downloads Ardia Nightly from its maker'), 'Ardia Nightly')
             session.call('software-test', 'choose', 'firefox')
             wait(lambda: state().get('use') == {'text': 'Use Firefox', 'enabled': True}, 'Use Firefox')
             assert state()['pickerNote'].startswith('Switches to Firefox right away. Google Chrome stays installed'), state()['pickerNote']

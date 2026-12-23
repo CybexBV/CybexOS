@@ -156,8 +156,9 @@ ONEPASSWORD = ('com.onepassword.OnePassword.desktop', '1password.desktop')
 PASSWORD_MANAGERS = {*ONEPASSWORD, 'bitwarden.desktop', 'com.bitwarden.desktop.desktop',
                      'org.keepassxc.KeePassXC.desktop', 'proton-pass.desktop', 'me.proton.Pass.desktop'}
 # A choice made before its app is installed (Software's "Install and use")
-# takes effect once the app is there, if that happens within a day.
-PENDING_SECONDS = 86400
+# takes effect once the app is there, if that happens within a week: on Arch
+# Linux it is there only after a restart, which can take days.
+PENDING_SECONDS = 7 * 86400
 # Cybex OS's hidden mail handlers that write a message in a web mail service,
 # in the selected browser. They are offered for email links only, and declare
 # no MIME type, so they never become the default before someone chooses one.

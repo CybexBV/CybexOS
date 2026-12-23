@@ -960,8 +960,11 @@ Singleton {
         const result = {};
         for (const role of roles)
             for (const option of Helpers.list(role.options))
-                if (option.attribute && !(option.attribute in result))
-                    result[option.attribute] = option;
+                for (const channel of ["stable", "nightly"]) {
+                    const offered = Helpers.channelOption(option, channel);
+                    if (offered.attribute && !(offered.attribute in result))
+                        result[offered.attribute] = offered;
+                }
         return result;
     }
     readonly property var changedRoles: Helpers.roleChanged(roleStates)
@@ -1070,6 +1073,14 @@ Singleton {
         }
         return result;
     }
+    // The channel of an app that has two: the one on its way, else the one
+    // this machine chose.
+    function channelOf(option) {
+        return (flowActive ? Helpers.channelOf(option, flowChange.installs) : "")
+            || Helpers.channelOf(option, catalogue.desired);
+    }
+    readonly property string setupWait: Helpers.setupWait({ phase: phase, blockReason: blockReason, owned: owned,
+        state: deployment.state || "", flathubBusy: flathubBusy })
     // Welcome can choose two downloads at once. Submit one checked system
     // change and one user task at most, without accepting unrelated edits.
     function installDefaults(choices) {
@@ -1088,25 +1099,33 @@ Singleton {
         for (const choice of choices)
             DefaultApplications.selectWhenInstalled(choice.role, choice.row.desktop);
         if (system.length) {
-            queue = system.map(choice => item(choice.row.option.attribute, "install"));
+            queue = system.map(choice => item(choice.row.option.attribute, "install"))
+                .concat(system.filter(choice => choice.row.replaces).map(choice => item(choice.row.replaces, "remove")));
             install();
         }
         return true;
     }
     // Use an option for a job: now when it is here, else once it is installed.
-    function useDefault(roleId, optionId) {
+    function useDefault(roleId, optionId, channel) {
         const option = Helpers.list((rolesById[roleId] || {}).options).find(entry => entry.id === optionId);
         if (!option)
             return;
-        const row = Helpers.roleOption(option, id => root.roleEntryPresent(roleId, id), roleContext());
+        const row = Helpers.channelRow(Helpers.roleOption(option, id => root.roleEntryPresent(roleId, id), roleContext()),
+            channel || "", channelOf(option));
         const previous = before([roleId]);
         if (row.ready) {
             DefaultApplications.select(roleId, row.desktop);
             defaultsNotice = { name: option.name, roles: [roleId], previous: previous };
         } else if (row.source === "nixos" || row.source === "vendor") {
             DefaultApplications.selectWhenInstalled(roleId, option.desktop);
-            if (queued(option.attribute) !== "install")
-                toggleInstall(option.attribute);
+            // One channel at a time: the other one leaves the list, or the computer.
+            if (!queueFrozen)
+                queue = queue.filter(entry => entry.attribute === row.option.attribute
+                    || !Helpers.roleAttributes(option).includes(entry.attribute));
+            if (queued(row.option.attribute) !== "install")
+                toggleInstall(row.option.attribute);
+            if (row.replaces && !queueFrozen)
+                toggleRemove(row.replaces);
             defaultsNotice = null;
             // Start the change now when nothing is in the way; otherwise the
             // install list says why, and the choice waits.
@@ -1165,16 +1184,18 @@ Singleton {
         }
     }
     // A NixOS app taken off the install list, outside a change, is no longer
-    // on its way: its job stays as it was.
+    // on its way: its job stays as it was. One that waits for a restart (Arch
+    // Linux) has left the list too, but is on its way.
     onQueueChanged: Qt.callLater(root.dropAbandoned)
     function dropAbandoned() {
-        if (flowActive)
+        if (flowActive || blockReason === "restart")
             return;
         for (const role of roles) {
             const card = Helpers.roleCard(role, roleStates[role.id]);
             const option = card.pending;
             if (option && card.desktop === option.desktop && option.attribute && card.desktop !== option.flathubDesktop
-                    && queued(option.attribute) !== "install" && !roleEntryPresent(role.id, card.desktop))
+                    && Helpers.roleAttributes(option).every(name => queued(name) !== "install")
+                    && !roleEntryPresent(role.id, card.desktop))
                 DefaultApplications.cancel(role.id);
         }
     }

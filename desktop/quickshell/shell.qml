@@ -827,6 +827,9 @@ ShellRoot {
     function runPrewarm() {
         if (prewarmed) return;
         prewarmed = true;
+        // An app chosen before a restart (Arch Linux) takes over now, not when
+        // Software or the launcher first asks: links would open in the old one.
+        DefaultApplications.refresh();
         osdLoader.ensure();
         shortcutsOverlayLoader.ensure();
         // Pre-compile component prototypes only (zero instances, zero idle cost).
