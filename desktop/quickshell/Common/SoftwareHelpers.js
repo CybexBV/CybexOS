@@ -644,9 +644,10 @@ function channelOption(option, channel) {
 }
 // A roleOption row for the channel asked for (else the installed one, else
 // Stable). An installed app whose other channel is asked for is an install
-// again, and `replaces` names the package it takes the place of.
+// again, and `replaces` names the package it takes the place of. One that is
+// here without being this machine's choice (a personal module's) stays as it is.
 function channelRow(row, wanted, installed) {
-    if (!row || !row.option || !row.option.nightly)
+    if (!row || !row.option || !row.option.nightly || (row.ready && !installed))
         return row;
     const channel = wanted || installed || "stable";
     const result = Object.assign({}, row, { option: channelOption(row.option, channel), channel: channel });

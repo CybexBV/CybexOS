@@ -68,14 +68,11 @@ stdenvNoCC.mkDerivation (finalAttrs: {
   inherit pname;
   inherit (release) version;
 
-  src = fetchurl {
-    inherit (release) url;
-    hash = release.hash or (builtins.convertHash {
-      hash = release.sha256;
-      hashAlgo = "sha256";
-      toHashFormat = "sri";
-    });
-  };
+  # A machine's own pin has an SRI hash, the shared recipe pacman's hex one.
+  src = fetchurl (
+    { inherit (release) url; }
+    // (if release ? hash then { inherit (release) hash; } else { inherit (release) sha256; })
+  );
 
   nativeBuildInputs = [
     autoPatchelfHook

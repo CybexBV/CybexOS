@@ -460,6 +460,8 @@ test("an app with two channels installs one, and changing it replaces the other"
     assert.deepEqual(brief(H.channelRow(row(true), "nightly", "stable")),
         ["ardia-nightly", "Ardia Nightly", "nightly", "vendor", false, "ardia"]);
     assert.deepEqual(brief(H.channelRow(row(true), "stable", "nightly")), ["ardia", "Ardia", "stable", "vendor", false, "ardia-nightly"]);
+    const personal = row(true);
+    assert.equal(H.channelRow(personal, "nightly", ""), personal, "installed by a personal module: not Software's to change");
     const brave = H.roleOption(browserRole.options[3], () => false, {});
     assert.equal(H.channelRow(brave, "nightly", ""), brave, "an app without channels stays as it is");
 });
