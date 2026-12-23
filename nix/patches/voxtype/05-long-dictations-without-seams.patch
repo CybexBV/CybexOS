@@ -1,0 +1,371 @@
+Read a long recording once more as a whole and stop repeating words.
+
+Past the window (29 seconds) the final text was stitched together from
+overlapping passes, and the place where the committed words end in the next
+pass was found by one common word or by scattered ones: whole phrases were
+written twice. The final pass now covers the whole recording, up to five
+minutes, and is sent as StreamingEvent::Whole; the live words find their
+place by the longest run of matching words.
+
+diff --git a/src/transcribe/sliding_window.rs b/src/transcribe/sliding_window.rs
+index e599c6d..f2c76ea 100644
+--- a/src/transcribe/sliding_window.rs
++++ b/src/transcribe/sliding_window.rs
+@@ -132,6 +132,12 @@ const MIN_SPEECH_RMS: f32 = 0.005;
+ /// correction can ever reach.
+ const REVISION_LAG_WORDS: usize = 4;
+ 
++/// The longest recording `final_flush` reads once more as a whole after the
++/// window slid. A longer one keeps its streamed text: the audio that slid out
++/// is no longer held, and one pass over it would take too long and too much
++/// memory.
++const WHOLE_MAX_S: f32 = 300.0;
++
+ /// One committed change to the streamed output, produced by a tick or by
+ /// `final_flush`.
+ #[derive(Debug, Clone, PartialEq, Eq)]
+@@ -311,7 +317,8 @@ impl StreamingTranscriber for SlidingWindowStreamingTranscriber {
+                             let _ = runtime.block_on(events_tx.send(event));
+                         }
+                         if let Some(text) = session.whole_transcript.take() {
+-                            let _ = runtime.block_on(events_tx.send(StreamingEvent::Whole { text }));
++                            let _ =
++                                runtime.block_on(events_tx.send(StreamingEvent::Whole { text }));
+                         }
+                         let _ = runtime.block_on(events_tx.send(StreamingEvent::Ended));
+                         return Ok(());
+@@ -382,8 +389,12 @@ struct Session {
+     /// false. See the module doc's "Revision mode" section.
+     provisional_words: Vec<String>,
+     /// The final pass over the whole recording, kept by `final_flush` while
+-    /// the buffer never slid (it still holds every sample).
++    /// every sample is still held (see `WHOLE_MAX_S`).
+     whole_transcript: Option<String>,
++    /// The audio that slid out of `buffer`, oldest first, for the final pass
++    /// over the whole recording. `None` once the recording outgrew
++    /// `WHOLE_MAX_S`.
++    slid_out: Option<Vec<f32>>,
+ }
+ 
+ impl Session {
+@@ -394,6 +405,7 @@ impl Session {
+             buffer: Vec::new(),
+             sliding: false,
+             whole_transcript: None,
++            slid_out: Some(Vec::new()),
+             full_text_parts: Vec::new(),
+             prev_whisper: String::new(),
+             last_words: Vec::new(),
+@@ -411,7 +423,15 @@ impl Session {
+         let mut dropped = 0usize;
+         if self.buffer.len() > max_samples {
+             dropped = self.buffer.len() - max_samples;
+-            self.buffer.drain(..dropped);
++            let whole_max = (WHOLE_MAX_S * self.config.sample_rate as f32) as usize;
++            let slid = self.buffer.drain(..dropped);
++            match self.slid_out.as_mut() {
++                Some(kept) if kept.len() + dropped + max_samples <= whole_max => kept.extend(slid),
++                _ => {
++                    drop(slid);
++                    self.slid_out = None;
++                }
++            }
+         }
+         if dropped > 0 && !self.sliding {
+             tracing::debug!("[sliding] Buffer full — entering sliding mode");
+@@ -505,7 +525,7 @@ impl Session {
+             // length-based fallback) risks re-emitting already-committed
+             // text as a literal duplicate instead of just being briefly
+             // unresponsive.
+-            let mut delta = extract_new_text_confident(&already_emitted, curr).unwrap_or_default();
++            let mut delta = extract_window_text(&already_emitted, curr).unwrap_or_default();
+             let mut delta_words: Vec<String> =
+                 delta.split_whitespace().map(str::to_owned).collect();
+             tracing::trace!(
+@@ -537,8 +557,7 @@ impl Session {
+                         let full_emitted = self.full_text_parts.join(" ");
+                         let already_emitted =
+                             last_n_words(&full_emitted, SLIDING_DIFF_LOOKBACK_WORDS);
+-                        delta =
+-                            extract_new_text_confident(&already_emitted, curr).unwrap_or_default();
++                        delta = extract_window_text(&already_emitted, curr).unwrap_or_default();
+                         delta_words = delta.split_whitespace().map(str::to_owned).collect();
+                     } else if !new.is_empty() {
+                         tracing::debug!(
+@@ -620,7 +639,7 @@ impl Session {
+         // (same confident-anchor-only strategy sliding mode already
+         // uses) is immune to this: it verifies the confirmed tail is
+         // still actually present before treating anything past it as new.
+-        extract_new_text_confident(&self.revision_confirmed_text(), curr)
++        extract_window_text(&self.revision_confirmed_text(), curr)
+             .map(|s| s.split_whitespace().map(str::to_owned).collect())
+     }
+ 
+@@ -690,14 +709,36 @@ impl Session {
+     /// One last transcription at end-of-recording. Returns the remaining tail
+     /// delta (never cumulative text — the daemon already typed the partials).
+     fn final_flush(&mut self) -> Option<Delta> {
++        // The words were stitched together from overlapping windows; one pass
++        // over everything has no seams. No tick follows, so the buffer may
++        // outgrow its window here.
++        let whole = self.slid_out.take();
++        let complete = whole.is_some();
++        let window_start = whole.as_ref().map_or(0, Vec::len);
++        if let Some(mut samples) = whole.filter(|slid| !slid.is_empty()) {
++            samples.append(&mut self.buffer);
++            self.buffer = samples;
++        }
+         let final_text = match self.transcribe_buffer() {
+             Ok(Some(t)) => t,
++            Err(e) if window_start > 0 => {
++                tracing::warn!("[sliding] pass over the whole recording failed: {e}");
++                self.buffer.drain(..window_start);
++                match self.transcribe_buffer() {
++                    Ok(Some(t)) => return self.flush_tail(&t),
++                    _ => return None,
++                }
++            }
+             _ => return None,
+         };
+-        if !self.sliding {
++        if complete {
+             self.whole_transcript = Some(final_text.trim().to_string());
+         }
++        self.flush_tail(&final_text)
++    }
+ 
++    /// The delta that brings what was emitted in line with the final pass.
++    fn flush_tail(&mut self, final_text: &str) -> Option<Delta> {
+         if self.config.revision_mode {
+             // Unlike `on_tick`, there is no next tick to wait for: this is
+             // the true end of the session. Found live on a 60s recording
+@@ -712,8 +753,8 @@ impl Session {
+             // occasionally garble the last few words beats leaving
+             // whatever the last confident pass happened to type,
+             // uncorrected, forever.
+-            let tail = self.revision_new_tail(&final_text).or_else(|| {
+-                let guess = extract_new_text(&self.revision_confirmed_text(), &final_text);
++            let tail = self.revision_new_tail(final_text).or_else(|| {
++                let guess = extract_new_text(&self.revision_confirmed_text(), final_text);
+                 if guess.is_empty() {
+                     None
+                 } else {
+@@ -725,7 +766,8 @@ impl Session {
+ 
+         let full_emitted = self.full_text_parts.join(" ");
+         let already_emitted = last_n_words(&full_emitted, SLIDING_DIFF_LOOKBACK_WORDS);
+-        let delta = extract_new_text(&already_emitted, &final_text);
++        let delta = extract_window_text(&already_emitted, final_text)
++            .unwrap_or_else(|| extract_new_text(&already_emitted, final_text));
+         let delta = delta.trim().to_string();
+         let delta = dedupe_against_emitted(&full_emitted, &delta);
+         if delta.is_empty() {
+@@ -859,6 +901,74 @@ fn dedupe_against_emitted(already_emitted_full: &str, candidate: &str) -> String
+     extract_new_text_confident(&tail, candidate).unwrap_or_else(|| candidate.to_string())
+ }
+ 
++/// How many words in a row must match before `find_committed_end` trusts the
++/// place. One or two occur by chance ("is a", "that we").
++const ANCHOR_MIN_WORDS: usize = 3;
++
++/// How many of the last committed words a later pass may have heard
++/// differently before the place is lost.
++const ANCHOR_MAX_REWORDED: usize = 3;
++
++/// Where the committed text `prev` ends inside `curr`, a fresh transcript of
++/// a window that began well before that point: the index of the first word
++/// after it.
++///
++/// It looks for the longest run of words leading up to the end of `prev`,
++/// anywhere in `curr`. The last few words may have changed since they were
++/// committed ("handed" → "hand it over"). A phrase the speaker repeated
++/// matches in more than one place; the run that reaches furthest back is the
++/// right one, and of equals the later, so no words are written twice.
++fn find_committed_end(prev: &[&str], curr: &[&str]) -> Option<usize> {
++    let mut best: Option<(usize, usize)> = None; // (run length, end in curr)
++    for reworded in 0..=ANCHOR_MAX_REWORDED.min(prev.len()) {
++        let kept = &prev[..prev.len() - reworded];
++        for end in ANCHOR_MIN_WORDS..=curr.len() {
++            let run = kept
++                .iter()
++                .rev()
++                .zip(curr[..end].iter().rev())
++                .take_while(|(a, b)| word_eq(a, b))
++                .count();
++            // Only a longer run beats one that needs fewer reworded words.
++            let better = match best {
++                None => true,
++                Some((length, _)) if reworded == 0 => run >= length,
++                Some((length, _)) => run > length,
++            };
++            if run < ANCHOR_MIN_WORDS || !better {
++                continue;
++            }
++            // The reworded words themselves: up to the last committed word
++            // if it is still near, otherwise as many as there were.
++            let last = prev[prev.len() - 1];
++            let near = &curr[end..curr.len().min(end + reworded + 2)];
++            let skipped = match reworded {
++                0 => 0,
++                _ => near
++                    .iter()
++                    .position(|w| word_eq(w, last))
++                    .map_or(reworded, |i| i + 1),
++            };
++            best = Some((run, (end + skipped).min(curr.len())));
++        }
++    }
++    best.map(|(_, end)| end)
++}
++
++/// The words of `curr`, a fresh transcript of the window, beyond the
++/// committed text `prev`. `extract_new_text_confident` alone compares the end
++/// of `prev` with the start of `curr`, or scans for scattered words; with a
++/// window that reaches back further than `prev`, one common word in the right
++/// place made it take most of the window for new and write it again.
++fn extract_window_text(prev: &str, curr: &str) -> Option<String> {
++    let prev_words: Vec<&str> = prev.split_whitespace().collect();
++    let curr_words: Vec<&str> = curr.split_whitespace().collect();
++    match find_committed_end(&prev_words, &curr_words) {
++        Some(end) => Some(curr_words[end..].join(" ")),
++        None => extract_new_text_confident(prev, curr),
++    }
++}
++
+ /// Return the portion of `curr` that is new compared to `prev`, using only
+ /// strategies that anchor on a real, verified match — never a guess.
+ ///
+@@ -1441,18 +1551,115 @@ mod tests {
+             .collect();
+         assert_eq!(whole, vec!["alpha beta gamma delta"]);
+         assert!(matches!(events.last(), Some(StreamingEvent::Ended)));
+-        assert!(matches!(events[events.len() - 2], StreamingEvent::Whole { .. }));
++        assert!(matches!(
++            events[events.len() - 2],
++            StreamingEvent::Whole { .. }
++        ));
++    }
++
++    #[test]
++    fn a_slid_recording_is_read_once_more_as_a_whole() {
++        let slow = Arc::new(SlowTranscriber {
++            calls: Default::default(),
++        });
++        let mut cfg = streaming_config();
++        cfg.max_buffer_s = 2.0;
++        let mut session = Session::new(slow.clone(), cfg);
++        for _ in 0..5 {
++            session.feed(&loud_samples(1.0));
++        }
++        assert!(session.sliding);
++        assert_eq!(
++            session.buffer.len(),
++            32_000,
++            "a tick still hears one window"
++        );
++        session.final_flush();
++        assert_eq!(slow.calls.lock().unwrap().as_slice(), &[80_000]);
++        assert_eq!(
++            session.whole_transcript.as_deref(),
++            Some("alpha beta gamma delta")
++        );
+     }
+ 
+     #[test]
+-    fn a_slid_buffer_has_no_whole_transcript() {
+-        let mut session = Session::new(Arc::new(FakeTranscriber), streaming_config());
+-        session.feed(&loud_samples(3.0));
+-        session.sliding = true;
++    fn a_recording_past_the_limit_keeps_its_streamed_text() {
++        let slow = Arc::new(SlowTranscriber {
++            calls: Default::default(),
++        });
++        let mut session = Session::new(slow.clone(), streaming_config());
++        session.feed(&loud_samples(WHOLE_MAX_S - 1.0));
++        assert!(session.slid_out.is_some());
++        session.feed(&loud_samples(2.0));
++        assert!(session.slid_out.is_none(), "the old audio is let go");
+         session.final_flush();
++        assert_eq!(slow.calls.lock().unwrap().as_slice(), &[29 * 16_000]);
++        assert_eq!(session.whole_transcript, None);
++    }
++
++    /// Fails on more audio than a window holds, as a model out of memory would.
++    struct WindowOnlyTranscriber;
++
++    impl Transcriber for WindowOnlyTranscriber {
++        fn transcribe(&self, samples: &[f32]) -> Result<String, TranscribeError> {
++            if samples.len() > 32_000 {
++                return Err(TranscribeError::InferenceFailed("too long".to_string()));
++            }
++            Ok("alpha beta gamma delta".to_string())
++        }
++    }
++
++    #[test]
++    fn a_failed_whole_pass_still_flushes_the_last_window() {
++        let mut cfg = streaming_config();
++        cfg.max_buffer_s = 2.0;
++        let mut session = Session::new(Arc::new(WindowOnlyTranscriber), cfg);
++        session.feed(&loud_samples(5.0));
++        session.full_text_parts.push("alpha beta gamma".to_string());
++        assert_eq!(
++            session.final_flush(),
++            Some(Delta::Append(" delta".to_string()))
++        );
+         assert_eq!(session.whole_transcript, None);
+     }
+ 
++    #[test]
++    fn a_window_is_not_written_again_over_one_common_word() {
++        // The window begins with "A" and the committed text ends in "a", so
++        // everything after that first word passed for new.
++        let committed = "What we see here is a job that was given to Dusty and handed over to a";
++        let window = "A job it was given to Dusty and handed over to a new team";
++        assert_eq!(
++            extract_new_text_confident(committed, window).unwrap(),
++            "job it was given to Dusty and handed over to a new team",
++            "the start of the window alone misleads"
++        );
++        assert_eq!(extract_window_text(committed, window).unwrap(), "new team");
++    }
++
++    #[test]
++    fn reworded_last_words_keep_the_place() {
++        let committed = "a job that was given to Dusty and handed";
++        let window = "job that was given to Dusty and hand it over to T3 Code.";
++        assert_eq!(
++            extract_window_text(committed, window).unwrap(),
++            "it over to T3 Code."
++        );
++    }
++
++    #[test]
++    fn a_repeated_phrase_is_told_apart_by_the_words_before_it() {
++        let window = "First we load the list, then we load the list when it starts";
++        assert_eq!(
++            extract_window_text("First we load the list", window).unwrap(),
++            "then we load the list when it starts"
++        );
++        assert_eq!(
++            extract_window_text("First we load the list, then we load the list", window).unwrap(),
++            "when it starts"
++        );
++    }
++
+     #[tokio::test]
+     async fn queued_audio_is_taken_in_before_a_tick_and_flushed_whole() {
+         let slow = Arc::new(SlowTranscriber {
+@@ -1475,7 +1682,11 @@ mod tests {
+         }
+         handle.task.await.unwrap().expect("task ok");
+         let calls = slow.calls.lock().unwrap().clone();
+-        assert_eq!(calls.last().copied(), Some(48_000), "the flush hears everything: {calls:?}");
++        assert_eq!(
++            calls.last().copied(),
++            Some(48_000),
++            "the flush hears everything: {calls:?}"
++        );
+         assert!(calls.len() <= 2, "no tick per queued chunk: {calls:?}");
+     }
+ 

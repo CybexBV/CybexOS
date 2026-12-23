@@ -93,6 +93,8 @@ tidied before they are typed:
 - **Basic** runs in the helper, instantly: hesitations (um, uh, erm, hmm;
   eh and ehm in Dutch; äh in German; euh in French) go, with the comma
   around them, a sentence that began with one begins with the next word,
+  a word or phrase said twice in a row is written once ("I want to, I want
+  to go"; doubled on purpose, such as "very very", numbers and names, stays),
   English "i" becomes "I", spaces before punctuation go, and a phrase of
   three or more words ends with a full stop. Models already write capitals
   and punctuation, so most dictations come out as said.
@@ -167,7 +169,14 @@ typed while you speak. Cybex OS patches Voxtype
   recording fits the 29-second window. Streamed words are committed once
   and cannot be taken back, so a live guess ("Iceland?") could otherwise
   survive into the typed text; with it, the typed words are the same as a
-  transcription after recording. Longer dictations keep the streamed text;
+  transcription after recording;
+- do the same for a longer dictation, up to five minutes: the final pass
+  covers the whole recording, not only its last window. Its streamed text is
+  stitched together from overlapping windows, and upstream found the place by
+  as little as one common word, so phrases came out twice. The live words now
+  find it by the longest run of matching words. Whisper reads 30 seconds at
+  a time, so without a GPU a minute of speech takes two or three passes after
+  stop instead of one;
 - stream a batch Parakeet model (the multilingual TDT v3 family, which has
   no cache-aware streaming graph) through the same sliding window as
   Whisper when `parakeet.streaming` is on. Upstream streams only its

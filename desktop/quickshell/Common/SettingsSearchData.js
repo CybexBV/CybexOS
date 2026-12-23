@@ -51,7 +51,7 @@ var ROWS = [
     { page: "assistant", tab: "dictation", pageLabel: "Assistant", group: "Speech", label: "Speech model", key: "", terms: "dictate dictation model whisper parakeet accurate fast download offline local" },
     { page: "assistant", tab: "dictation", pageLabel: "Assistant", group: "Speech", label: "Live text", key: "", terms: "dictate dictation live words streaming pill" },
     { page: "assistant", tab: "dictation", pageLabel: "Assistant", group: "Words", label: "Names and corrections", key: "", terms: "dictate dictation vocabulary names terms corrections replace misheard words spelling" },
-    { page: "assistant", tab: "dictation", pageLabel: "Assistant", group: "Tidy up", label: "Tidy up dictation", key: "", terms: "dictate dictation filler um uh punctuation capitals polish rewrite clean claude codex ai" },
+    { page: "assistant", tab: "dictation", pageLabel: "Assistant", group: "Tidy up", label: "Tidy up dictation", key: "", terms: "dictate dictation filler um uh repeat stutter punctuation capitals polish rewrite clean claude codex ai" },
     { page: "assistant", tab: "dictation", pageLabel: "Assistant", group: "History", label: "Dictation history", key: "", terms: "dictate dictation history past saved recordings audio retention clear" },
     { page: "notifications", pageLabel: "Notifications", group: "Notification history", label: "Remember notification history", key: "notifHistoryPersist", terms: "persist private retention restart" },
     { page: "notifications", pageLabel: "Notifications", group: "Source snoozes", label: "Source snoozes", key: "", terms: "snooze mute application website unsnooze" },

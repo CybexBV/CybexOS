@@ -316,7 +316,7 @@ class PackageRecipes(unittest.TestCase):
                  (PACKAGES / 'mdview/Cargo.lock.expected', ROOT / 'nix/packages/mdview-Cargo.lock')]
         for patch in sorted((ROOT / 'nix/patches/voxtype').glob('*.patch')):
             pairs.append((PACKAGES / 'voxtype-cybexos' / patch.name, patch))
-        self.assertEqual(len(pairs), 6)
+        self.assertEqual(len(pairs), 7)
         for copy, original in pairs:
             with self.subTest(copy.name):
                 self.assertEqual(copy.read_bytes(), original.read_bytes())

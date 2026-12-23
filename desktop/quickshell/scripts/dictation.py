@@ -471,8 +471,101 @@ FILLERS = {
 COMMON_FILLERS = ["u+m+", "u+h+m*", "h+m+"]
 
 
+# Words said twice on purpose, or twice by grammar: "very very", "the day that
+# that happened", Dutch "of je je jas hebt". A language without a list here
+# only loses repeated phrases; in some, doubling a word is how it is spelled.
+DOUBLED = {
+    "en": "that had is in on up out her do you it no yes yeah so very really much many more far long big way well "
+          "bye ha knock now there hey ok okay please never",
+    "nl": "dat die is het er ze je u haar zij in op aan uit af nee ja zo heel hele zeer erg echt veel dag doei wel nou "
+          "toch lang ver nooit",
+    "de": "das die der den dem sie ihr ist in an auf aus ab nein ja so sehr ganz viel lange weit nie doch",
+    "fr": "nous vous est en non oui si très trop bien loin jamais",
+    "es": "no sí es en muy mucho bien ya lejos nunca",
+}
+# Words no clause ends with, so a comma between two of them is a stumble
+# ("the, the menu"), not a boundary ("if you do it, it works").
+OPENERS = {
+    "en": "a an the and but or because if my your our their",
+    "nl": "een de en maar of omdat want mijn jouw onze hun",
+    "de": "ein eine und aber oder weil wenn mein dein unser",
+    "fr": "un une le les et mais ou parce mon ton notre votre",
+    "es": "un una el los las y pero o porque mi tu nuestro",
+}
+NUMBERS = frozenset((
+    "zero one two three four five six seven eight nine ten hundred thousand "
+    "nul een één twee drie vier vijf zes zeven acht negen tien honderd duizend "
+    "null eins zwei drei fünf sechs sieben neun zehn hundert tausend "
+    "un deux trois quatre cinq sept huit neuf dix cent mille "
+    "uno dos tres cuatro cinco seis siete ocho nueve diez cien mil").split())
+# "step by step by step", "on and on and on", "stap voor stap"
+LINKS = frozenset("by and after to for en voor na op om und für um nach et par à y a por".split())
+REPEAT_MAX = 8  # words in a repeated phrase
+
+
+def drop_repeats(text: str, languages: list[str]) -> str:
+    """Words and phrases said twice in a row, once: "we we", "I want to, I want to go".
+
+    The second one stays, with the first one's capital. What people double on
+    purpose stays doubled: emphasis, numbers, names, and anything across the
+    end of a sentence.
+    """
+    known = all(language in DOUBLED for language in languages)
+    doubled = {word for language in languages for word in DOUBLED.get(language, "").split()}
+    openers = {word for language in languages for word in OPENERS.get(language, "").split()}
+    tokens = text.split()
+    cores = [token.strip(".,;:!?…\"“”()").replace("’", "'").lower() for token in tokens]
+
+    def literal(index: int) -> bool:
+        # Read out (digits, letters being spelled), so a repeat is content.
+        core = cores[index]
+        return not core or core in NUMBERS or any(char.isdigit() for char in core) \
+            or (len(core) == 1 and core not in "aiouy")
+
+    def starts(index: int) -> bool:
+        return index == 0 or tokens[index - 1][-1:] in ".!?…"
+
+    def repeated(at: int, size: int) -> bool:
+        first, second = range(at, at + size), range(at + size, at + 2 * size)
+        if [cores[i] for i in first] != [cores[i] for i in second] or all(literal(i) for i in first):
+            return False
+        # Inside the first one nothing may end a sentence; after it, at most a comma.
+        if any(tokens[i][-1:] in ".!?;:" for i in first):
+            return False
+        comma = tokens[at + size - 1][-1:] in ",…"
+        if size == 1:
+            word = cores[at]
+            if comma:
+                return word in openers
+            name = tokens[at][:1].isupper() and tokens[at + 1][:1].isupper() and word != "i"
+            return known and word not in doubled and not name
+        if all(cores[i] in doubled for i in first):
+            return False
+        if size == 2 and not LINKS.isdisjoint(cores[at:at + 2]):
+            after = cores[at + 4] if at + 4 < len(cores) else ""
+            if after == cores[at] or (at and cores[at - 1] == cores[at + 1]):
+                return False
+        if comma and size == 2:
+            # "I think, I think we" but not "if you can, you can" or "I know, I know."
+            return starts(at) and tokens[at + 3][-1:].isalnum() and at + 4 < len(tokens)
+        return True
+
+    at = 0
+    while at < len(tokens):
+        # The longest repeat first, so "the menu bar the menu bar" goes at once.
+        for size in range(min(REPEAT_MAX, (len(tokens) - at) // 2), 0, -1):
+            if repeated(at, size):
+                if tokens[at][:1].isupper():
+                    tokens[at + size] = tokens[at + size][:1].upper() + tokens[at + size][1:]
+                del tokens[at:at + size], cores[at:at + size]
+                break
+        else:
+            at += 1
+    return " ".join(tokens)
+
+
 def basic_tidy(text: str, languages: list[str] | None = None) -> str:
-    """Hesitations out, then spaces, capitals and a closing full stop."""
+    """Hesitations and repeats out, then spaces, capitals and a closing full stop."""
     languages = languages or ["en"]
     fillers = list(COMMON_FILLERS)
     for language in languages:
@@ -493,6 +586,7 @@ def basic_tidy(text: str, languages: list[str] | None = None) -> str:
     tidied = re.sub(r"^[,;:.!?…\s]+", "", tidied)
     if not tidied:
         return ""
+    tidied = drop_repeats(tidied, languages)
     if "en" in languages:
         tidied = re.sub(r"(?<![\w'’-])i(?=(?:['’](?:m|ve|d|ll))?(?![\w'’-]))", "I", tidied)
     tidied = tidied[0].upper() + tidied[1:]

@@ -432,6 +432,44 @@ class TidyTests(unittest.TestCase):
         self.assertEqual(MODULE.basic_tidy("ja ik ben er", ["nl"]), "Ja ik ben er.")
         self.assertEqual(MODULE.basic_tidy("ok then"), "Ok then", "two words are not a sentence")
 
+    def test_words_and_phrases_said_twice_are_written_once(self) -> None:
+        for said, typed in (
+            ("I think we we should look at it.", "I think we should look at it."),
+            ("The menu bar the menu bar is too tall.", "The menu bar is too tall."),
+            ("I want to, I want to go home.", "I want to go home."),
+            ("When I open the settings, when I open the settings page, it waits.",
+             "When I open the settings page, it waits."),
+            ("I think, I think we can.", "I think we can."),
+            ("It takes a second before before the, the list appears.",
+             "It takes a second before the list appears."),
+            ("The the the end is near.", "The end is near."),
+            ("Open the menu the menu the menu bar.", "Open the menu bar."),
+            ("I um I need the uh the file.", "I need the file."),
+        ):
+            with self.subTest(said):
+                self.assertEqual(MODULE.basic_tidy(said, ["en", "nl"]), typed)
+        self.assertEqual(MODULE.basic_tidy("Ik wil wil dat we de lijst, dat we de lijst laden.", ["nl"]),
+                         "Ik wil dat we de lijst laden.")
+
+    def test_words_doubled_on_purpose_stay(self) -> None:
+        for said in (
+            "It is very very good.", "No no no, not that one.", "I know that that is true.", "She had had enough.",
+            "If you do it, it works.", "If you can, you can call me.", "I know, I know.", "It works. It works.",
+            "Go step by step by step.", "It went on and on and on.", "Call 5 5 5 1 2 1 2 now.",
+            "The code is one two one two.", "They love Duran Duran a lot.", "Log in in the morning.",
+            "Is it done? Is it done?", "I like you, you know.", "What it is is a list.",
+        ):
+            with self.subTest(said):
+                self.assertEqual(MODULE.basic_tidy(said, ["en", "nl"]), said)
+        for said in ("Ik weet dat dat zo is.", "Als je je jas pakt, gaan we.", "Dat is heel heel mooi."):
+            with self.subTest(said):
+                self.assertEqual(MODULE.basic_tidy(said, ["nl", "en"]), said)
+
+    def test_a_language_without_a_list_only_loses_repeated_phrases(self) -> None:
+        self.assertEqual(MODULE.basic_tidy("Yavaş yavaş gel buraya.", ["tr"]), "Yavaş yavaş gel buraya.")
+        self.assertEqual(MODULE.basic_tidy("Ben eve gitmek ben eve gitmek istiyorum.", ["tr"]),
+                         "Ben eve gitmek istiyorum.")
+
     def test_only_hesitation_leaves_nothing(self) -> None:
         self.assertEqual(MODULE.basic_tidy("Um."), "")
 
