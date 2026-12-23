@@ -1,304 +1,232 @@
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
 import { Store } from "../store.slint";
-import { Kicker, Heading, Lead, Btn, Card, Mark } from "../widgets.slint";
-import { Badge } from "shared.slint";
+import { Heading, Btn, LinkButton } from "../widgets.slint";
+import { Strip } from "shared.slint";
 
 // ── done ─────────────────────────────────────────────────────────────────────
-
-component NextCard inherits Card {
-    in property <string> number;
-    in property <string> title;
-    in property <string> body;
-    height: 150px;
-    VerticalLayout {
-        padding: 20px;
-        spacing: 6px;
-        alignment: start;
-        Text {
-            text: root.number;
-            font-family: Theme.mono;
-            font-weight: 700;
-            font-size: 13px;
-            color: Theme.accent;
-        }
-        Text {
-            text: root.title;
-            font-size: 18px;
-            font-weight: 700;
-            color: Theme.ink;
-            wrap: word-wrap;
-        }
-        Text {
-            text: root.body;
-            font-size: 14.5px;
-            color: Theme.fog;
-            wrap: word-wrap;
-        }
-    }
-}
 
 export component DoneScreen inherits Rectangle {
     width: 1280px;
     height: 800px;
-    Badge {
-        x: (parent.width - self.width) / 2;
-        y: 120px;
-        size: 96px;
-        icon: Icons.check;
-    }
     Heading {
-        x: 0;
-        y: 246px;
-        width: parent.width;
-        horizontal-alignment: center;
-        text: "Welcome home, " + Store.done-name + ".";
+        x: 48px;
+        y: 182px;
+        width: 780px;
+        lines: [@tr("Hello,"), @tr("{}.", Store.done-name)];
     }
-    Lead {
-        x: 0;
-        y: 316px;
-        width: parent.width;
-        horizontal-alignment: center;
-        text: (Store.version == "" ? "Cybex OS" : "Cybex OS " + Store.version) + " is installed on " + Store.done-host + ".";
-    }
-    // Three equal cards, whatever their text.
-    HorizontalLayout {
-        x: 188px;
-        y: 380px;
-        width: 904px;
-        spacing: 14px;
-        NextCard {
-            width: 292px;
-            number: "01";
-            title: "Remove the USB drive";
-            body: "Or choose the internal disk if this computer booted over the network.";
-        }
-        NextCard {
-            width: 292px;
-            number: "02";
-            title: Store.done-encrypted ? "Unlock the disk" : "Wait for the login screen";
-            body: Store.done-encrypted ? "Type your password at startup, using the " + Store.layout-name + " layout." : "This disk is not encrypted.";
-        }
-        NextCard {
-            width: 292px;
-            number: "03";
-            title: Store.done-encrypted ? "Your desktop opens" : "Sign in as " + Store.done-user;
-            body: Store.done-encrypted ? "Unlocking the disk signs you in as " + Store.done-user + "." : "Use the password you just chose.";
-        }
+    Text {
+        x: 56px;
+        y: 484px;
+        width: 500px;
+        text: Store.done-encrypted ? @tr("Your password opens the disk and signs you in.") : @tr("Sign in as {} with your password.", Store.done-user);
+        font-size: 26px;
+        color: Theme.ink;
+        wrap: word-wrap;
     }
     HorizontalLayout {
-        x: (parent.width - self.preferred-width) / 2;
-        y: 566px;
-        width: self.preferred-width;
-        spacing: 14px;
-        restart := Btn {
+        x: 56px;
+        y: 606px;
+        height: 68px;
+        spacing: 32px;
+        alignment: start;
+        Btn {
             kind: "primary";
             icon: Icons.restart;
-            text: "Restart now";
+            text: @tr("Restart");
             clicked => { Store.power("reboot"); }
         }
-        Btn {
-            icon: Icons.power;
-            text: "Power off";
+        LinkButton {
+            text: @tr("Power off");
+            vertical-alignment: center;
             clicked => { Store.power("poweroff"); }
+        }
+    }
+    Strip {
+        Text {
+            text: @tr("Take out the USB stick when the screen goes dark.");
+            font-size: 17px;
+            color: Theme.fog;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+        Text {
+            text: @tr("{} · keyboard {}", Store.done-host, Store.layout-name);
+            font-size: 17px;
+            color: Theme.faint;
+            vertical-alignment: center;
         }
     }
 }
 
-// ── stopped before any disk change, and failures after it ────────────────────
+// ── stopped before any disk change ───────────────────────────────────────────
 
 export component StoppedScreen inherits Rectangle {
     width: 1280px;
     height: 800px;
     VerticalLayout {
-        x: 64px;
-        y: 136px;
-        width: 760px;
+        x: 56px;
+        y: 128px;
+        width: 580px;
         alignment: start;
-        Kicker {
-            text: Store.stop-kicker;
-            color: Theme.amber;
+        Heading {
+            size: 66px;
+            lines: [Store.stop-title];
         }
-        Rectangle { height: 14px; }
-        Heading { text: Store.stop-title; }
-        Rectangle { height: 14px; }
-        Lead { text: Store.stop-body; }
-        if Store.stop-check-label != "": Rectangle { height: 26px; }
-        if Store.stop-check-label != "": Rectangle {
-            height: 58px;
-            border-radius: 14px;
-            background: Theme.red-tint;
-            border-width: 1px;
-            border-color: #ff6b574d;
-            Mark {
-                x: 20px;
-                state: 4;
-            }
-            Text {
-                x: 58px;
-                text: Store.stop-check-label;
-                color: Theme.fog;
-                font-size: 16px;
-                vertical-alignment: center;
-                height: parent.height;
-            }
-            Text {
-                x: 200px;
-                width: parent.width - 220px;
-                text: Store.stop-check-value;
-                font-family: Theme.mono;
-                font-size: 15px;
-                color: Theme.ink;
-                vertical-alignment: center;
-                height: parent.height;
-                overflow: elide;
-            }
+        Rectangle { height: 20px; }
+        Text {
+            text: Store.stop-body;
+            font-size: 21px;
+            color: Theme.fog;
+            wrap: word-wrap;
         }
-        Rectangle { height: 22px; }
+        Rectangle { height: 26px; }
         for step[i] in Store.stop-steps: HorizontalLayout {
-            spacing: 14px;
-            height: 44px;
-            Rectangle {
-                width: 26px;
-                Rectangle {
-                    width: 26px;
-                    height: 26px;
-                    border-radius: 13px;
-                    background: Theme.accent-soft;
-                    Text {
-                        text: i + 1;
-                        font-family: Theme.mono;
-                        font-weight: 700;
-                        font-size: 13px;
-                        color: Theme.accent;
-                    }
-                }
+            spacing: 18px;
+            padding-bottom: 14px;
+            Text {
+                width: 20px;
+                text: i + 1;
+                font-size: 22px;
+                font-weight: 700;
+                color: Theme.amber;
             }
             Text {
                 text: step;
-                font-size: 17px;
+                font-size: 20px;
                 color: Theme.ink;
-                vertical-alignment: center;
+                horizontal-stretch: 1;
                 wrap: word-wrap;
             }
         }
-        Rectangle { height: 24px; }
-        HorizontalLayout {
-            spacing: 14px;
-            alignment: start;
-            if Store.stop-action == "firmware": Btn {
-                kind: "primary";
-                icon: Icons.firmware;
-                text: "Restart into firmware settings";
-                clicked => { Store.power("firmware"); }
-            }
-            if Store.stop-action == "restart": Btn {
-                kind: "primary";
-                icon: Icons.restart;
-                text: "Restart";
-                clicked => { Store.power("reboot"); }
-            }
-            if Store.stop-action == "retry": Btn {
-                kind: "primary";
-                icon: Icons.refresh;
-                text: "Try again";
-                clicked => { Store.start-over(); }
-            }
-            Btn {
-                icon: Icons.log;
-                text: "Details";
-                clicked => { Store.open-sheet("log"); }
-            }
-            Btn {
-                icon: Icons.power;
-                text: "Power off";
-                clicked => { Store.power("poweroff"); }
-            }
+    }
+    HorizontalLayout {
+        x: 56px;
+        y: 606px;
+        height: 68px;
+        spacing: 32px;
+        alignment: start;
+        if Store.stop-action == "firmware": Btn {
+            kind: "primary";
+            icon: Icons.firmware;
+            text: @tr("Restart into firmware settings");
+            clicked => { Store.power("firmware"); }
+        }
+        if Store.stop-action == "restart": Btn {
+            kind: "primary";
+            icon: Icons.restart;
+            text: @tr("Restart");
+            clicked => { Store.power("reboot"); }
+        }
+        if Store.stop-action == "retry": Btn {
+            kind: "primary";
+            icon: Icons.refresh;
+            text: @tr("Try again");
+            clicked => { Store.start-over(); }
+        }
+        LinkButton {
+            text: @tr("Power off");
+            vertical-alignment: center;
+            clicked => { Store.power("poweroff"); }
         }
     }
-    // Beside the text, centred in the space to its right: what stopped it.
-    Badge {
-        x: 1040px - self.width / 2;
-        y: 150px;
-        icon: Icons.tabler(Store.stop-icon);
-        tone: "amber";
+    Strip {
+        Text {
+            text: @tr("None of your disks have been touched.");
+            font-size: 17px;
+            color: Theme.fog;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+        LinkButton {
+            text: @tr("Show details");
+            font-size: 17px;
+            vertical-alignment: center;
+            clicked => { Store.open-sheet("log"); }
+        }
     }
 }
+
+// ── failed after the disk was touched ────────────────────────────────────────
 
 export component FailedScreen inherits Rectangle {
     width: 1280px;
     height: 800px;
+    Heading {
+        x: 48px;
+        y: 160px;
+        width: 900px;
+        size: 136px;
+        lines: [@tr("Stopped"), @tr("halfway.")];
+    }
     VerticalLayout {
-        x: 64px;
-        y: 136px;
-        width: 800px;
+        x: 56px;
+        y: 420px;
+        width: 580px;
         alignment: start;
-        Kicker {
-            text: "INSTALLATION FAILED";
-            color: Theme.red;
-        }
-        Rectangle { height: 14px; }
-        Heading { text: Store.fail-title; }
-        Rectangle { height: 16px; }
-        // What it means for the disk first, then what to do; the worker's
-        // own message is the detail under them.
-        Lead {
-            text: Store.fail-touched
-                ? "The disk may have changed. The installer had already started writing to it, so files that were on it may be gone, and Cybex OS did not finish installing."
-                : "No disk was changed. The installer stopped before writing to any disk.";
+        spacing: 8px;
+        Text {
+            text: Store.fail-reason;
+            font-size: 26px;
             color: Theme.ink;
+            wrap: word-wrap;
         }
-        Rectangle { height: 12px; }
-        Lead { text: "Save the installation log to another USB stick before you restart or power off: it lives only in this session. Start over goes back to the first step and keeps your choices; you type your password again."; }
-        Rectangle { height: 22px; }
-        Rectangle {
-            height: detail.preferred-height + 28px;
-            border-radius: 14px;
-            background: Theme.card;
-            border-width: 1px;
-            border-color: Theme.line;
-            detail := VerticalLayout {
-                x: 18px;
-                y: 14px;
-                width: parent.width - 36px;
-                height: self.preferred-height;
-                spacing: 6px;
-                Kicker { text: "WHAT FAILED"; }
-                Text {
-                    text: Store.fail-message;
-                    color: Theme.fog;
-                    font-size: 15px;
-                    wrap: word-wrap;
-                }
-            }
-        }
-        Rectangle { height: 26px; }
-        HorizontalLayout {
-            spacing: 14px;
-            alignment: start;
-            Btn {
-                kind: "primary";
-                icon: Icons.log;
-                text: "Show installation details";
-                clicked => { Store.open-sheet("log"); }
-            }
-            Btn {
-                icon: Icons.refresh;
-                text: "Start over";
-                clicked => { Store.start-over(); }
-            }
-            Btn {
-                icon: Icons.power;
-                text: "Power off";
-                clicked => { Store.power("poweroff"); }
-            }
+        Text {
+            text: Store.fail-next;
+            font-size: 22px;
+            color: Theme.fog;
+            wrap: word-wrap;
         }
     }
-    // Beside the text, centred in the space to its right.
-    Badge {
-        x: 1040px - self.width / 2;
-        y: 150px;
-        icon: Icons.alert;
-        tone: "red";
+    HorizontalLayout {
+        x: 56px;
+        y: 576px;
+        height: 68px;
+        spacing: 32px;
+        alignment: start;
+        Btn {
+            kind: "primary";
+            icon: Icons.refresh;
+            text: Store.fail-retry ? @tr("Try again") : @tr("Start over");
+            clicked => {
+                if (Store.fail-retry) { Store.try-again(); } else { Store.start-over(); }
+            }
+        }
+        LinkButton {
+            text: @tr("Save the log");
+            vertical-alignment: center;
+            clicked => { Store.open-sheet("log"); }
+        }
+        if Store.fail-retry: LinkButton {
+            text: @tr("Start over");
+            vertical-alignment: center;
+            clicked => { Store.start-over(); }
+        }
+    }
+    // What a helper asks for; the reason above is the plain version.
+    Text {
+        x: 56px;
+        y: 674px;
+        width: 580px;
+        text: Store.fail-message;
+        font-family: Theme.mono;
+        font-size: 13px;
+        color: Theme.faint;
+        overflow: elide;
+    }
+    Strip {
+        Text {
+            text: Store.fail-where;
+            font-size: 17px;
+            color: Theme.fog;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+        LinkButton {
+            text: @tr("Show details");
+            font-size: 17px;
+            vertical-alignment: center;
+            clicked => { Store.open-sheet("log"); }
+        }
     }
 }

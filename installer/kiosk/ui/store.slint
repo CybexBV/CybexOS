@@ -7,10 +7,9 @@ export struct Choice { key: string, label: string, detail: string, selected: boo
 export struct DiskRow { path: string, model: string, size: string, bus: string, contents: string, serial: string, available: bool, reason: string, selected: bool, removable: bool }
 export struct ZoneRow { id: string, title: string, sub: string, note: string, time: string, offset: string, selected: bool }
 export struct SummaryRow { label: string, value: string, detail: string, action: string, action-label: string, warn: bool, mono: bool }
-export struct StageRow { title: string, detail: string, state: int }               // 0 done, 1 current, 2 queued
 export struct WifiRow { ssid: string, bars: int, secure: bool, enterprise: bool, connected: bool }
 // An app in a software profile: its icon, or a monogram for software without one.
-export struct AppTile { name: string, icon: image, mono: string }
+export struct AppTile { name: string, icon: image, dim: image, mono: string }   // dim: the icon in grey
 export struct ProfileCard {
     id: string, name: string, summary: string, icon: string,   // icon: a Tabler name
     selected: bool, available: bool, recommended: bool,
@@ -18,6 +17,8 @@ export struct ProfileCard {
 }
 // A Customize sheet row. kind: 0 group heading, 1 app, 2 system feature, 3 note.
 export struct CustomRow { kind: int, id: string, title: string, detail: string, aux: string, icon: image, symbol: string, mono: string, on: bool, enabled: bool, warn: bool }
+// One thing on a disk, with its share of the disk's width.
+export struct DiskPart { label: string, size: string, share: float, system: bool }
 export struct UsbRow { device: string, label: string, size: string }
 export struct Filtered { text: string, caret: int, note: string }
 
@@ -25,7 +26,11 @@ export global Store {
     // Connection and routing.
     in-out property <bool> connected;
     in-out property <string> screen: "welcome";   // welcome system disk account software review installing done stopped failed
-    in-out property <string> sheet;              // "", wifi, keyboard, language, base, tools, log, apps, gpu, timezone
+    in-out property <string> sheet;              // "", wifi, keyboard, language, tools, log, apps, gpu, timezone, checks, disks, hostname, summary
+    // The picture behind the screen (src/art.rs).
+    in-out property <image> art;
+    // Review opened a step to change one thing: Continue goes straight back.
+    in-out property <bool> editing;
     in-out property <string> toast;
     in-out property <bool> power-busy;
     in-out property <string> power-message;
@@ -45,16 +50,18 @@ export global Store {
     in-out property <string> hardware-detail;
     // The system check at a glance, in its card's header: a few words and a
     // state on Mark's scale (1 checking, 0 ready, 3 your move, 4 a problem).
-    in-out property <string> check-summary;
-    in-out property <int> check-state: 1;
     in-out property <bool> can-start;
     in-out property <bool> busy;
     in-out property <bool> offline;
+    // The medium is fine and only the connection is missing.
+    in-out property <bool> needs-network;
+    in-out property <bool> keep-network: true;
+    // What asks for attention, in one line; empty when nothing does.
+    in-out property <string> check-line;
     in-out property <bool> development;
     in-out property <string> development-message;
     in-out property <string> preflight-error;
     in-out property <string> language-name;
-    in-out property <string> language-code;
     in-out property <string> layout-name;
     in-out property <string> layout-code;
     in-out property <[Choice]> languages;
@@ -62,56 +69,56 @@ export global Store {
     // The base system: NixOS (the default) or Arch Linux.
     in-out property <[Choice]> bases;
     in-out property <bool> arch;
+    // Whether Arch Linux can be installed today: "", hold or unreachable.
+    in-out property <string> arch-state;
 
     // Disk.
     in-out property <[DiskRow]> disks;
     in-out property <int> hidden-disks;
-    in-out property <bool> show-all-disks;
     in-out property <bool> encrypted: true;
     in-out property <bool> disk-chosen;
     in-out property <string> esp-gib: "16";
     in-out property <string> minimum-gib: "64";
     in-out property <string> disk-error;
+    // The chosen disk, large, and the one other disk that could be used.
+    in-out property <string> disk-size;
+    in-out property <string> disk-name;
+    in-out property <string> disk-bus;
+    in-out property <[DiskPart]> disk-parts;
+    in-out property <string> disk-goes;
+    in-out property <int> other-disks;
+    in-out property <string> other-disk;
+    in-out property <string> other-disk-path;
 
     // Account. Passwords stay in these two properties until Continue.
     in-out property <string> full-name;
     in-out property <string> username;
     in-out property <string> hostname;
-    in-out property <bool> host-edited;
     in-out property <string> password;
     in-out property <string> confirm;
     in-out property <bool> show-password;
     in-out property <string> name-help;
     in-out property <string> username-help;
     in-out property <int> username-tone;          // 0 neutral, 1 ok, 2 problem, 3 note
-    in-out property <string> username-count;
     in-out property <string> hostname-help;
     in-out property <int> hostname-tone;
-    in-out property <int> strength;               // 0..4
     in-out property <string> confirm-help;
     in-out property <int> confirm-tone;
     in-out property <bool> can-review;
     in-out property <string> account-error;
-    in-out property <string> home-note;
     in-out property <string> unlock-note;
+    in-out property <bool> caps-lock;
+    in-out property <string> zone-line;
 
     // Software. Profiles are cards; the Customize sheet lists their apps and
     // the system features. The note sits in the footer, its first part bold.
     in-out property <[ProfileCard]> profiles;
-    in-out property <string> always-included;
-    in-out property <string> software-note-strong;
     in-out property <string> software-note;
-    in-out property <string> software-note-icon;
     in-out property <string> software-error;
     in-out property <[CustomRow]> custom-rows;
     in-out property <length> custom-height;
 
     // Time zone card and picker.
-    in-out property <string> tz-clock;
-    in-out property <string> tz-city;
-    in-out property <string> tz-sub;
-    in-out property <string> tz-source;
-    in-out property <image> mini-map;
     in-out property <string> tz-query;
     in-out property <bool> tz-fixed;
     in-out property <[ZoneRow]> tz-results;
@@ -130,18 +137,25 @@ export global Store {
     in-out property <string> tz-data;
 
     // Review.
-    in-out property <string> erase-title;
+    in-out property <[string]> erase-heading;
+    in-out property <string> plan-disk;
+    in-out property <string> plan-base;
+    in-out property <string> plan-name;
+    in-out property <string> plan-apps;
+    in-out property <string> plan-facts;
     in-out property <string> erase-detail;
-    in-out property <string> erase-button;
     in-out property <[SummaryRow]> summary-left;
     in-out property <[SummaryRow]> summary-right;
     in-out property <bool> review-busy;
     in-out property <string> review-error;
 
     // Installing.
-    in-out property <[StageRow]> stages;
-    in-out property <int> stage;
-    in-out property <int> stage-count: 6;
+    // Packages copied, built and downloaded: a real count, or empty.
+    in-out property <string> count;
+    in-out property <string> count-of;
+    in-out property <string> count-name;
+    in-out property <string> stage-title;
+    in-out property <float> share;
     in-out property <string> elapsed;
     in-out property <[string]> tip-keys;
     in-out property <string> tip-text;
@@ -153,17 +167,15 @@ export global Store {
     in-out property <string> done-user;
     in-out property <string> done-host;
     in-out property <bool> done-encrypted;
-    in-out property <string> stop-kicker;
     in-out property <string> stop-title;
     in-out property <string> stop-body;
-    in-out property <string> stop-check-label;
-    in-out property <string> stop-check-value;
     in-out property <[string]> stop-steps;
     in-out property <string> stop-action;           // firmware, restart or retry
-    in-out property <string> stop-icon: "alert-triangle";   // a Tabler name: what stopped it
-    in-out property <string> fail-title;
+    in-out property <string> fail-reason;
+    in-out property <string> fail-next;
+    in-out property <bool> fail-retry;
+    in-out property <string> fail-where;
     in-out property <string> fail-message;
-    in-out property <bool> fail-touched;
 
     // Network sheet.
     in-out property <bool> net-connected;
@@ -176,6 +188,8 @@ export global Store {
     in-out property <bool> wifi-device;
     in-out property <[WifiRow]> wifi;
     in-out property <int> wifi-selected: -1;
+    in-out property <string> wifi-secret;
+    in-out property <string> wifi-identity;
 
     // Details, USB and graphics.
     in-out property <string> details;
@@ -190,7 +204,10 @@ export global Store {
     in-out property <string> gpu-names;
 
     // Requests.
-    callback navigate(string);
+    callback go-back(string);
+    callback finish-step(string);
+    callback toggle-keep-network();
+    callback try-again();
     callback open-sheet(string);
     callback close-sheet();
     callback start();
@@ -201,14 +218,12 @@ export global Store {
     callback choose-base(string);
     callback choose-disk(string);
     callback toggle-encrypted();
-    callback toggle-all-disks();
     callback rescan();
     callback full-name-edited(string);
     pure callback filter-name(string, int) -> Filtered;
     callback username-edited(string, string);
     callback hostname-edited(string, string);
     callback passwords-edited();
-    callback continue-account();
     callback tz-query-edited(string);
     callback tz-pick(string);
     callback tz-use();

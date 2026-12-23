@@ -688,6 +688,20 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f27ae1dd37df86211c42e150270f82743308803d90a6f6e6651cd730d5e1732f"
 
 [[package]]
+name = "cybexos-installer"
+version = "0.1.0"
+dependencies = [
+ "i-slint-core",
+ "image",
+ "serde",
+ "serde_json",
+ "slint",
+ "slint-build",
+ "tz-rs",
+ "unicode-normalization",
+]
+
+[[package]]
 name = "data-url"
 version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1832,6 +1846,7 @@ checksum = "85ab80394333c02fe689eaf900ab500fbd0c2213da414687ebf995a65d5a6104"
 dependencies = [
  "bytemuck",
  "byteorder-lite",
+ "image-webp",
  "moxcms",
  "num-traits",
  "png",
@@ -2346,20 +2361,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ee6cda3051665f1fb8d9e08fc35c96d5a244fb1be711a03b71118828afc9a873"
 dependencies = [
  "jni-sys 0.3.1",
-]
-
-[[package]]
-name = "cybexos-installer"
-version = "0.1.0"
-dependencies = [
- "i-slint-core",
- "image",
- "serde",
- "serde_json",
- "slint",
- "slint-build",
- "tz-rs",
- "unicode-normalization",
 ]
 
 [[package]]

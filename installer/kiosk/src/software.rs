@@ -2,6 +2,7 @@
 //! Customize rows and the review summary. The daemon decides what installs
 //! (`State::software`); this only describes it.
 
+use crate::lang::{t, tf};
 use crate::protocol::{Draft, Profile, Software, SoftwareSummary};
 
 /// Software that is always installed. Proprietary ones need that switch.
@@ -89,13 +90,50 @@ pub struct Tile<'a> {
     pub mono: bool,
 }
 
+/// The one word under a group's beam.
+pub fn beam(profile: &Profile) -> &str {
+    match profile.id.as_str() {
+        "development" => "Code",
+        "office" => "Office",
+        "graphics" => "Design",
+        "media" => "Video, audio",
+        "gaming" => "Games",
+        "chat" => "Chat",
+        _ => &profile.short,
+    }
+}
+
+/// What the chosen groups cost, beside the question.
+pub fn note(software: &Software, summary: &SoftwareSummary, arch: bool) -> String {
+    let chosen: Vec<&Profile> = software.profiles.iter().filter(|p| summary.profiles.contains(&p.id)).collect();
+    if chosen.is_empty() {
+        t("Just the basics. Add apps any time.")
+    } else if arch {
+        t("Downloads while it installs")
+    } else if summary.download_bytes == 0 || chosen.iter().all(|p| p.on_medium) {
+        t("All on this stick")
+    } else {
+        tf("{} to download", &[&gigabytes(summary.download_bytes)])
+    }
+}
+
+/// The chosen groups inside the review's sentence: "code and games apps".
+pub fn plan(software: &Software, summary: &SoftwareSummary) -> String {
+    let names: Vec<String> = software.profiles.iter().filter(|p| summary.profiles.contains(&p.id)).map(|p| t(beam(p)).to_lowercase()).collect();
+    match names.split_last() {
+        None => t("just the basic apps"),
+        Some((only, [])) => tf("{} apps", &[only]),
+        Some((last, rest)) => tf("{} and {} apps", &[&rest.join(", "), last]),
+    }
+}
+
 pub fn gigabytes(bytes: u64) -> String {
     if bytes == 0 {
         "no download".into()
     } else if bytes < 50_000_000 {
         "< 0.1 GB".into()
     } else {
-        format!("≈ {:.1} GB", bytes as f64 / 1e9)
+        format!("{:.1} GB", bytes as f64 / 1e9)
     }
 }
 
@@ -110,7 +148,7 @@ pub fn size_tag_for(profile: &Profile, online: bool, arch: bool) -> (String, &'s
     if arch {
         if online { ("Downloads".into(), "") } else { ("Needs internet".into(), "amber") }
     } else if profile.on_medium {
-        ("On this USB stick".into(), "")
+        ("On this stick".into(), "")
     } else if !online {
         ("Needs internet".into(), "amber")
     } else {
@@ -256,8 +294,8 @@ mod tests {
     fn tags_and_notes_follow_the_medium_and_the_network() {
         let software = catalogue();
         let (development, graphics) = (&software.profiles[0], &software.profiles[1]);
-        assert_eq!(size_tag(development, false), ("On this USB stick".into(), ""));
-        assert_eq!(size_tag(graphics, true), ("≈ 1.6 GB".into(), ""));
+        assert_eq!(size_tag(development, false), ("On this stick".into(), ""));
+        assert_eq!(size_tag(graphics, true), ("1.6 GB".into(), ""));
         assert_eq!(size_tag(graphics, false), ("Needs internet".into(), "amber"));
         assert_eq!(vendor_tag(graphics, true, true), "All open source");
         let summary = |profiles: &[&str], bytes, online| SoftwareSummary {
@@ -266,17 +304,17 @@ mod tests {
         assert_eq!(footer(&software, &summary(&["development"], 0, true)),
                    ("Development".into(), "is on this USB stick: no download needed".into(), "usb"));
         assert_eq!(footer(&software, &summary(&["development", "graphics"], 1_577_781_783, true)),
-                   ("Development, Graphics".into(), "· downloads ≈ 1.6 GB of prebuilt apps during installation".into(), "cloud-download"));
+                   ("Development, Graphics".into(), "· downloads 1.6 GB of prebuilt apps during installation".into(), "cloud-download"));
         assert_eq!(footer(&software, &summary(&[], 0, true)).0, "Essentials only.");
         assert_eq!(footer(&software, &summary(&["development"], 0, false)),
                    ("Offline:".into(), "Connect to the internet to continue. Your choices are kept.".into(), "wifi-off"));
         let mut two_off = summary(&["development", "graphics"], 1_577_781_783, true);
         two_off.apps_off = 2;
-        assert_eq!(review(&software, &two_off, true), ("Development, Graphics · 2 apps off".into(), "≈ 1.6 GB download".into()));
+        assert_eq!(review(&software, &two_off, true), ("Development, Graphics · 2 apps off".into(), "1.6 GB download".into()));
         let mut long = software.clone();
         long.profiles[1].short = "Graphics, Audio & Video".into();
         assert_eq!(review(&long, &two_off, false),
-                   ("Development, Graphics, Audio & Video".into(), "2 apps off · ≈ 1.6 GB download · no proprietary apps".into()));
+                   ("Development, Graphics, Audio & Video".into(), "2 apps off · 1.6 GB download · no proprietary apps".into()));
         assert_eq!(review(&software, &summary(&[], 0, true), false).0, "Essentials only");
         // Arch Linux takes nothing from the medium: every profile downloads.
         assert_eq!(size_tag_for(development, true, true), ("Downloads".into(), ""));

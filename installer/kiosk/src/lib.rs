@@ -6,7 +6,9 @@
 
 slint::include_modules!();
 
+pub mod art;
 pub mod client;
+pub mod lang;
 pub mod map;
 pub mod motion;
 pub mod names;

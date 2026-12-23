@@ -1,28 +1,35 @@
-// Cybex OS installer design tokens. The brand: charcoal, off-white, sky
-// blue for focus and primary actions, Space Grotesk for
-// UI text and JetBrains Mono for labels and technical values.
-// Design reference: installer/ui-reference/index.html.
+// Cybex OS installer design tokens: black, off-white and the brand's red.
+// The splash, the boot menu and the login screen are black too, so the
+// installer continues them. Red is the X, the tip of the line and the one
+// button that erases a disk; amber is anything that needs you. There is no
+// blue here (owner's decision, 2026-12-23, docs/branding.md).
 
 export global Theme {
-    out property <color> bg: #1a1b1e;
-    out property <color> bg-deep: #141517;
-    out property <color> card: #202125;
-    out property <color> card-2: #26272c;
-    out property <color> line: #2f3136;
-    out property <color> line-2: #3b3d43;
+    out property <color> bg: #000000;
+    out property <color> bg-deep: #0a0a0b;
+    out property <color> card: #0c0c0e;
+    out property <color> card-2: #1a1a1d;
+    out property <color> line: #2a2a2d;
+    out property <color> line-2: #55544f;
     out property <color> ink: #f3f2ec;
-    out property <color> fog: #a6a8a1;
-    out property <color> faint: #8f918a;
-    out property <color> accent: #60a5fa;
-    out property <color> accent-ink: #1a1b1e;
-    out property <color> accent-tint: #60a5fa20;
-    out property <color> accent-soft: #60a5fa14;
-    out property <color> red: #ff6b57;
-    out property <color> red-tint: #ff6b5714;
-    out property <color> red-line: #ff6b5759;
+    out property <color> fog: #aeada7;
+    out property <color> faint: #8f8e88;
+    out property <color> accent: #f3f2ec;
+    out property <color> accent-ink: #0a0a0b;
+    out property <color> accent-tint: #f3f2ec24;
+    out property <color> accent-soft: #f3f2ec14;
+    out property <color> red: #ff2740;
+    out property <color> red-tint: #ff274014;
+    out property <color> red-line: #ff274059;
     out property <color> amber: #f2c14e;
     out property <color> amber-tint: #f2c14e1f;
-    out property <color> scrim: #0a0a0b9e;
+    out property <color> scrim: #000000b8;
+
+    // A hairline that never falls between two pixels (at 1366×768 the canvas
+    // is a little smaller than drawn, and a plain 1px line vanished).
+    // The window sets both from its zoom.
+    in-out property <length> hair: 1px;
+    in-out property <length> rule: 3px;
 
     out property <string> sans: "Space Grotesk";
     out property <string> mono: "JetBrains Mono";

@@ -16,7 +16,9 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use serde_json::{json, Value};
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, Timer, TimerMode, VecModel};
 
+use crate::art::{self, Cue, Director};
 use crate::client::{Client, Event};
+use crate::lang;
 use crate::map::LandMask;
 use crate::protocol::{human_size, Details, Message, State, Static, Usb};
 use crate::zones::{Hit, ZoneDb};
@@ -84,7 +86,6 @@ pub struct App {
     tz_pick: String,
     tz_hits: Vec<Hit>,
     tz_minute: i64,
-    mini_key: String,
     big_key: String,
     region_seen: String,
     elapsed_base: (i64, Instant),
@@ -97,6 +98,9 @@ pub struct App {
     /// static message so unchanged cards keep comparing equal.
     icons: HashMap<String, Image>,
     tiles: HashMap<String, ModelRc<AppTile>>,
+    /// The pictures behind the screens; none in tests and previews.
+    art: Option<Director>,
+    art_shown: Option<(String, bool, bool, u8)>,
     /// Where the Reduce motion switch outlasts a restart (src/motion.rs).
     motion_file: Option<std::path::PathBuf>,
 }
@@ -119,7 +123,6 @@ impl App {
             tz_pick: String::new(),
             tz_hits: Vec::new(),
             tz_minute: -1,
-            mini_key: String::new(),
             big_key: String::new(),
             region_seen: String::new(),
             elapsed_base: (0, Instant::now()),
@@ -130,6 +133,8 @@ impl App {
             preview_now: None,
             icons: HashMap::new(),
             tiles: HashMap::new(),
+            art: None,
+            art_shown: None,
             motion_file: None,
         }));
         handlers::bind(&app, window);
@@ -151,6 +156,43 @@ impl App {
         self.motion_file = file;
         if let Some(window) = self.window() {
             window.global::<Store>().set_reduced_motion(on);
+        }
+    }
+
+    /// The background's player, once the window knows its size.
+    pub fn set_art(&mut self, director: Director) {
+        self.art = Some(director);
+        self.art_shown = None;
+        if let Some(window) = self.window() {
+            self.sync_art(&window.global::<Store>());
+        }
+    }
+
+    /// Show what belongs behind the current screen, moving from the last one.
+    pub(crate) fn sync_art(&mut self, store: &Store) {
+        let (screen, arch, online) = (store.get_screen().to_string(), store.get_arch(), !store.get_needs_network());
+        let rows = art::rows(store.get_share());
+        let next = (screen.clone(), arch, online, if matches!(screen.as_str(), "installing" | "failed") { rows } else { 0 });
+        if self.art_shown.as_ref() == Some(&next) {
+            return;
+        }
+        let last = self.art_shown.replace(next).map_or(String::new(), |shown| shown.0);
+        let cue = match screen.as_str() {
+            "installing" | "failed" if last == "review" => Cue::Fly { name: "review-install", reverse: false, then: "offline" },
+            "installing" | "failed" => Cue::Rows(rows),
+            same if same == last => Cue::Fade(art::still(&screen, arch, online)),
+            _ => art::cue(&last, &screen, arch, online),
+        };
+        if let Some(director) = &self.art {
+            director.play(if store.get_reduced_motion() { cue.still() } else { cue });
+        }
+    }
+
+    /// The picture the current screen rests on, for previews.
+    pub fn resting_art(store: &Store) -> Cue {
+        match store.get_screen().as_str() {
+            "installing" | "failed" => Cue::Rows(art::rows(store.get_share())),
+            screen => Cue::Cut(art::still(screen, store.get_arch(), !store.get_needs_network())),
         }
     }
 
@@ -213,7 +255,6 @@ impl App {
         self.zones = Some(ZoneDb::new(&statics.zones, &statics.countries, &statics.aliases, &statics.tzdata));
         self.reserved = statics.reserved.clone();
         self.statics = statics;
-        self.mini_key.clear();
         self.big_key.clear();
         self.load_software();
         let Some(window) = self.window() else { return };
@@ -243,13 +284,14 @@ impl App {
         self.state = Some(state.clone());
         let draft = &state.draft;
         store.set_power_busy(state.power.busy);
+        let power_text = [lang::t("Powering off…"), lang::t("Restarting into firmware settings…"), lang::t("Restarting…")];
         store.set_power_message(s(if !state.power.error.is_empty() {
             &state.power.error
         } else if state.power.busy {
             match state.power.kind.as_str() {
-                "poweroff" => "Powering off…",
-                "firmware" => "Restarting into firmware settings…",
-                _ => "Restarting…",
+                "poweroff" => &power_text[0],
+                "firmware" => &power_text[1],
+                _ => &power_text[2],
             }
         } else {
             ""
@@ -271,6 +313,10 @@ impl App {
         if store.get_screen() != screen.as_str() {
             store.set_screen(s(&screen));
         }
+        if !matches!(screen.as_str(), "system" | "disk" | "account" | "software") {
+            store.set_editing(false);
+        }
+        lang::choose(&draft.locale);
         if matches!(state.phase.as_str(), "installing" | "complete") && !store.get_sheet().is_empty()
             && store.get_sheet() != "log" && store.get_sheet() != "tools" && store.get_sheet() != "wifi"
         {
@@ -280,10 +326,11 @@ impl App {
         // Language and keyboard.
         let language = self.statics.languages.iter().find(|l| l.0 == draft.locale);
         store.set_language_name(s(language.map_or(draft.locale.as_str(), |l| l.1.as_str())));
-        store.set_language_code(s(draft.locale.get(..2).unwrap_or("").to_uppercase()));
         let layout = self.statics.layouts.iter().find(|l| l.0 == draft.layout);
         store.set_layout_name(s(layout.map_or(draft.layout.as_str(), |l| l.1.as_str())));
-        store.set_layout_code(s(draft.layout.to_uppercase()));
+        store.set_layout_code(s(layout_code(&draft.layout)));
+        store.set_keep_network(draft.keep_network);
+        store.set_arch_state(s(match state.arch.state.as_str() { "hold" => "hold", "unreachable" => "unreachable", _ => "" }));
         let bases = self.statics.base_choices();
         store.set_arch(draft.arch());
         store.set_bases(model(store.get_bases(),
@@ -319,8 +366,9 @@ impl App {
         self.apply_review(&store, &state);
         self.apply_progress(&store, &state);
         self.apply_network(&store, &state);
+        self.sync_art(&store);
         if screen == "account" {
-            self.apply_timezone_card(&store, &state);
+            self.apply_zone_line(&store, &state);
         }
 
         // A finished detection moves an open picker to the detected zone.
@@ -405,7 +453,7 @@ impl App {
         }
         // Clocks: the card changes once a minute, the picker's clock every second.
         if store.get_screen() == "account" {
-            this.apply_timezone_card(&store, &state);
+            this.apply_zone_line(&store, &state);
         }
         if store.get_sheet() == "timezone" {
             let now = this.now();
@@ -422,12 +470,18 @@ impl App {
     }
 }
 
+/// The keyboard in the top bar: "US", or "US intl" for a variant.
+fn layout_code(key: &str) -> String {
+    let (layout, variant) = key.split_once(':').unwrap_or((key, ""));
+    if variant.is_empty() { layout.to_uppercase() } else { format!("{} {variant}", layout.to_uppercase()) }
+}
+
 pub fn format_elapsed(seconds: i64) -> String {
     let seconds = seconds.max(0);
     if seconds >= 3600 {
         format!("{}:{:02}:{:02}", seconds / 3600, seconds % 3600 / 60, seconds % 60)
     } else {
-        format!("{:02}:{:02}", seconds / 60, seconds % 60)
+        format!("{}:{:02}", seconds / 60, seconds % 60)
     }
 }
 
@@ -437,7 +491,7 @@ mod tests {
 
     #[test]
     fn elapsed_time_reads_naturally() {
-        assert_eq!(format_elapsed(0), "00:00");
+        assert_eq!(format_elapsed(0), "0:00");
         assert_eq!(format_elapsed(754), "12:34");
         assert_eq!(format_elapsed(3661), "1:01:01");
     }

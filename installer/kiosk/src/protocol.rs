@@ -120,7 +120,51 @@ pub struct SoftwareSummary {
 
 #[derive(Debug, Clone, Default, Deserialize, PartialEq)]
 #[serde(default)]
+pub struct Part {
+    pub label: String,
+    pub kind: String,
+    pub size: u64,
+}
+
+/// Packages copied, built and downloaded so far: counted, never estimated.
+#[derive(Debug, Clone, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Progress {
+    pub done: u64,
+    pub total: u64,
+    pub name: String,
+}
+
+/// Why the start waits: `network` (the medium is fine) or `medium`.
+#[derive(Debug, Clone, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Preflight {
+    pub kind: String,
+}
+
+/// Whether Arch Linux can be installed today.
+#[derive(Debug, Clone, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Arch {
+    pub state: String,
+    pub reason: String,
+}
+
+/// What went wrong, in a form the screen can explain (`error` has the detail).
+#[derive(Debug, Clone, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Failed {
+    pub code: String,
+    pub retry: bool,
+    pub stage: i64,
+    pub elapsed: i64,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, PartialEq)]
+#[serde(default)]
 pub struct Disk {
+    /// What is on it, in disk order: a name people know, the filesystem, bytes.
+    pub parts: Vec<Part>,
     pub path: String,
     pub serial: String,
     pub model: String,
@@ -209,6 +253,9 @@ pub struct Draft {
     pub features: HashMap<String, bool>,
     #[serde(rename = "nvidiaOpen")]
     pub nvidia_open: bool,
+    /// Give the installed system the Wi-Fi network joined here.
+    #[serde(rename = "keepNetwork")]
+    pub keep_network: bool,
 }
 
 impl Draft {
@@ -243,6 +290,7 @@ impl Default for Draft {
             apps_off: Vec::new(),
             features: HashMap::new(),
             nvidia_open: true,
+            keep_network: true,
         }
     }
 }
@@ -292,6 +340,10 @@ pub struct State {
     pub software: SoftwareSummary,
     #[serde(rename = "reviewPending")]
     pub review_pending: bool,
+    pub preflight: Option<Preflight>,
+    pub progress: Option<Progress>,
+    pub arch: Arch,
+    pub failure: Option<Failed>,
 }
 
 impl State {

@@ -15,12 +15,13 @@ serde_json = "1"
 slint = { version = "=1.18.1", default-features = false, features = ["std", "compat-1-2", "renderer-software", "software-renderer-path", "backend-linuxkms"] }
 tz-rs = "0.7"
 unicode-normalization = "0.1"
-image = { version = "0.25", default-features = false, features = ["png"], optional = true }
+# The pictures behind the screens (src/art.rs), and the preview's PNGs.
+image = { version = "0.25", default-features = false, features = ["png", "webp"] }
 
 [features]
 default = []
 # Headless PNG renders of every screen for design review.
-preview = ["dep:image"]
+preview = []
 
 [[bin]]
 name = "cybexos-installer"

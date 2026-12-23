@@ -1,8 +1,9 @@
-//! Time zone card, search picker and live world map projections.
+//! The time zone line, the search picker and its live world map.
 
 use serde_json::json;
 use slint::{Image, Model};
 
+use crate::lang::tf;
 use crate::map::Marker;
 use crate::protocol::State;
 use crate::zones::{Hit, ZoneDb};
@@ -11,31 +12,12 @@ use crate::{Store, ZoneRow};
 use super::{model, s, App};
 
 impl App {
-    pub(super) fn apply_timezone_card(&mut self, store: &Store, state: &State) {
+    /// "21:00 in Amsterdam", on You.
+    pub(super) fn apply_zone_line(&self, store: &Store, state: &State) {
         let Some(zones) = self.zones.as_ref() else { return };
-        let id = state.draft.timezone.clone();
-        let now = self.now();
-        let zone = zones.get(&id);
-        store.set_tz_clock(s(zones.clock(&id, now, false)));
-        store.set_tz_city(s(zone.map_or(id.as_str(), |z| z.city.as_str())));
-        store.set_tz_sub(s(format!(
-            "{} · {}",
-            zone.map_or("", |z| if z.fixed { "fixed offset" } else { z.country.as_str() }),
-            zones.long_offset(&id, now)
-        )));
-        store.set_tz_source(s(match state.draft.tz_source.as_str() {
-            "detected" => "detected from your connection",
-            "manual" => "chosen by you",
-            _ => if state.region.busy { "detecting…" } else { "not detected yet" },
-        }));
-        let minute = now / 60;
-        let key = format!("{id}@{minute}");
-        if key != self.mini_key {
-            self.mini_key = key;
-            let marker = zone.and_then(|z| Some(Marker { lat: z.lat?, lon: z.lon? }));
-            let canvas = self.mask.render(1016, 340, now, &[], marker.as_ref());
-            store.set_mini_map(Image::from_rgba8_premultiplied(canvas.into_buffer()));
-        }
+        let id = &state.draft.timezone;
+        let city = zones.get(id).map_or(id.as_str(), |zone| zone.city.as_str());
+        store.set_zone_line(s(tf("{} in {}", &[&zones.clock(id, self.now(), false), city])));
     }
 
     // ── time zone picker ─────────────────────────────────────────────────────

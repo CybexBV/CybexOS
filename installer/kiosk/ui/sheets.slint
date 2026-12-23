@@ -1,9 +1,9 @@
 import { Theme } from "theme.slint";
 import { Icons } from "icons.slint";
 import { Store, Choice, ZoneRow, WifiRow, CustomRow, UsbRow } from "store.slint";
-import { SystemLogo, Icon, SlotIcon, Kicker, Btn, LinkButton, Card, Field, Toggle, Row, Help, ScrollHint, PressArea } from "widgets.slint";
+import { Icon, SlotIcon, Kicker, Btn, LinkButton, Card, Field, Toggle, Row, Help, ScrollHint, PressArea } from "widgets.slint";
 
-component SheetTitle inherits Rectangle {
+export component SheetTitle inherits Rectangle {
     in property <string> title;
     in property <string> subtitle;
     height: subtitle-text.preferred-height + 44px;
@@ -40,7 +40,7 @@ component SheetTitle inherits Rectangle {
 
 // A side panel over a dimmed screen. Escape or a click outside closes it.
 // `centered` shows a dialog of panel-width × panel-height in the middle.
-component Panel inherits Rectangle {
+export component Panel inherits Rectangle {
     callback key(KeyEvent) -> EventResult;
     in property <bool> wide;
     in property <bool> centered;
@@ -64,7 +64,7 @@ component Panel inherits Rectangle {
         width: root.wide ? 1232px : root.panel-width;
         height: root.wide ? 752px : root.panel-height;
         background: Theme.card;
-        border-width: 1px;
+        border-width: Theme.hair;
         border-color: Theme.line-2;
         border-radius: 22px;
         clip: true;
@@ -146,7 +146,7 @@ export component WifiSheet inherits Panel {
         spacing: 12px;
         SheetTitle {
             title: "Network";
-            subtitle: "Ethernet connects by itself. A Wi-Fi network you join here is used only for this installation.";
+            subtitle: @tr("A cable connects by itself.");
         }
         // Ethernet's state, not a control.
         Row {
@@ -195,7 +195,7 @@ export component WifiSheet inherits Panel {
             wrap: word-wrap;
         }
         ListArea {
-            height: 360px;
+            height: 330px;
             content-height: root.list-height;
             accessible-role: list;
             accessible-label: "Wi-Fi networks";
@@ -294,6 +294,26 @@ export component WifiSheet inherits Panel {
                 }
             }
         }
+        HorizontalLayout {
+            height: 32px;
+            spacing: 14px;
+            alignment: start;
+            VerticalLayout {
+                alignment: center;
+                Toggle {
+                    in-sheet: true;
+                    label: @tr("Keep this network after installing");
+                    on: Store.keep-network;
+                    toggled => { Store.toggle-keep-network(); }
+                }
+            }
+            Text {
+                text: @tr("Keep Wi-Fi after installing");
+                font-size: 15px;
+                color: Theme.ink;
+                vertical-alignment: center;
+            }
+        }
         if Store.net-error != "": Help {
             text: Store.net-error;
             tone: 2;
@@ -369,8 +389,8 @@ export component KeyboardSheet inherits Panel {
             placeholder: "Type to test: @ # € ß ø";
         }
         ChoiceList {
-            height: 470px;
-            name: "Keyboard layouts";
+            height: 412px;
+            name: @tr("Keyboard layouts");
             choices: Store.layouts;
             picked(key) => { Store.choose-layout(key); }
         }
@@ -456,7 +476,7 @@ component MenuSwitch inherits Row {
 component MenuDivider inherits Rectangle {
     height: 13px;
     Rectangle {
-        height: 1px;
+        height: Theme.hair;
         width: parent.width - 16px;
         background: Theme.line;
     }
@@ -474,7 +494,7 @@ export component ToolsMenu inherits Rectangle {
         width: 330px;
         height: menu.preferred-height;
         background: Theme.card;
-        border-width: 1px;
+        border-width: Theme.hair;
         border-color: Theme.line-2;
         border-radius: 16px;
         PressArea { }
@@ -574,7 +594,7 @@ export component LogSheet inherits Panel {
             height: 470px;
             background: Theme.bg-deep;
             border-radius: 14px;
-            border-width: 1px;
+            border-width: Theme.hair;
             border-color: Theme.line;
             log := ListArea {
                 x: 16px;
@@ -588,7 +608,7 @@ export component LogSheet inherits Panel {
                     text: Store.details-error != "" ? Store.details-error : Store.details;
                     font-family: Theme.mono;
                     font-size: 12.5px;
-                    color: Store.details-error != "" ? Theme.red : Theme.fog;
+                    color: Store.details-error != "" ? Theme.amber : Theme.fog;
                     wrap: char-wrap;
                 }
             }
@@ -693,7 +713,7 @@ component CustomLine inherits Rectangle {
                     height: 28px;
                     border-radius: 7px;
                     background: #2b2d33;
-                    border-width: 1px;
+                    border-width: Theme.hair;
                     border-color: Theme.line-2;
                     Text {
                         text: root.data.mono;
@@ -782,7 +802,7 @@ export component AppsSheet inherits Panel {
             height: 52px;
             Rectangle {
                 y: 0;
-                height: 1px;
+                height: Theme.hair;
                 background: Theme.line;
             }
             Btn {
@@ -799,12 +819,11 @@ export component AppsSheet inherits Panel {
 
 // One of a few exclusive choices, a radio button.
 component Option inherits Row {
-    in property <string> base-key;
     in-sheet: true;
     in property <string> title;
     in property <string> body;
     in property <bool> chosen;
-    row-height: root.base-key == "" ? 72px : 96px;
+    row-height: 72px;
     selected: root.chosen;
     accessible-role: radio-button;
     accessible-label: root.title;
@@ -815,13 +834,6 @@ component Option inherits Row {
         padding-left: 14px;
         padding-right: 14px;
         spacing: 12px;
-        if root.base-key != "": Rectangle {
-            width: 34px;
-            SystemLogo {
-                base: root.base-key;
-                size: 34px;
-            }
-        }
         VerticalLayout {
             alignment: center;
             Text {
@@ -867,28 +879,6 @@ export component GpuSheet inherits Panel {
         }
     }
 }
-
-// The base system under the same desktop. One choice per installation:
-// Cybex OS never moves an installed computer from one base to the other.
-export component BaseSheet inherits Panel {
-    VerticalLayout {
-        alignment: start;
-        spacing: 12px;
-        SheetTitle {
-            title: "Base system";
-            subtitle: "Switching systems later requires a fresh installation.";
-        }
-        for base in Store.bases: Option {
-            base-key: base.key;
-            title: base.label;
-            body: base.detail;
-            chosen: base.selected;
-            clicked => { Store.choose-base(base.key); }
-        }
-    }
-}
-
-// ── time zone ────────────────────────────────────────────────────────────────
 
 export component TimezoneSheet inherits Panel {
     wide: true;
@@ -1044,7 +1034,7 @@ export component TimezoneSheet inherits Panel {
         height: 322px;
         background: Theme.bg-deep;
         border-radius: 16px;
-        border-width: 1px;
+        border-width: Theme.hair;
         border-color: Theme.line;
         map := Image {
             x: 14px;
@@ -1077,7 +1067,7 @@ export component TimezoneSheet inherits Panel {
             height: 24px;
             border-radius: 6px;
             background: #141517eb;
-            border-width: 1px;
+            border-width: Theme.hair;
             border-color: Theme.line-2;
             hover-text := Text {
                 text: Store.tz-hover;
@@ -1092,7 +1082,7 @@ export component TimezoneSheet inherits Panel {
             height: 16px;
             spacing: 14px;
             alignment: start;
-            for legend in [{ c: #b4b7ac, t: "day" }, { c: #34363b, t: "night" }, { c: #60a5fa, t: "selected" }]: HorizontalLayout {
+            for legend in [{ c: #b4b7ac, t: "day" }, { c: #34363b, t: "night" }, { c: #f3f2ec, t: "selected" }]: HorizontalLayout {
                 spacing: 5px;
                 Rectangle {
                     width: 8px;
@@ -1101,7 +1091,7 @@ export component TimezoneSheet inherits Panel {
                         height: 8px;
                         border-radius: 4px;
                         background: legend.c;
-                        border-width: 1px;
+                        border-width: Theme.hair;
                         border-color: #4a4c52;
                     }
                 }
@@ -1161,7 +1151,7 @@ export component TimezoneSheet inherits Panel {
             x: 20px;
             y: 84px;
             width: parent.width - 40px;
-            height: 1px;
+            height: Theme.hair;
             background: Theme.line;
         }
         Text {
@@ -1184,7 +1174,7 @@ export component TimezoneSheet inherits Panel {
             x: 20px;
             y: 132px;
             width: parent.width - 40px;
-            height: 1px;
+            height: Theme.hair;
             background: Theme.line;
         }
         Text {

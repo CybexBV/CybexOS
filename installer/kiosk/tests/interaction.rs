@@ -82,9 +82,9 @@ fn close_is_reachable_and_tab_stays_in_every_sheet() {
     let store = ui.global::<Store>();
     let background = Rc::new(Cell::new(0));
     let count = background.clone();
-    store.on_navigate(move |_| count.set(count.get() + 1));
+    store.on_start(move || count.set(count.get() + 1));
     for sheet in [
-        "log", "wifi", "keyboard", "language", "base", "apps", "gpu", "timezone",
+        "log", "wifi", "keyboard", "language", "checks", "disks", "hostname", "summary", "apps", "gpu", "timezone",
     ] {
         store.invoke_open_sheet(sheet.into());
         draw(&surface);
@@ -292,27 +292,23 @@ fn network_panel_stays_available_while_installation_waits_for_reconnection() {
     };
     app.borrow_mut().apply_state(state.clone());
     draw(&surface);
-    let position = slint::LogicalPosition::new(990.0, 36.0);
-    ui.window().dispatch_event(WindowEvent::PointerPressed {
-        position,
-        button: slint::platform::PointerEventButton::Left,
-    });
-    ui.window().dispatch_event(WindowEvent::PointerReleased {
-        position,
-        button: slint::platform::PointerEventButton::Left,
-    });
-    draw(&surface);
+    press(&ui, &surface, "Network: Offline");
     assert_eq!(store.get_sheet(), "wifi", "the network chip was disabled during installation");
     state.elapsed = 30;
     state.network.busy = true;
     app.borrow_mut().apply_state(state.clone());
     draw(&surface);
     assert_eq!(store.get_sheet(), "wifi", "a background snapshot closed network recovery");
-    assert_eq!(store.get_stages().row_data(3).unwrap().detail, state.message);
-    assert!(store.get_install_waiting(), "the stage card should say it waits for the network");
+    assert!(store.get_install_waiting(), "the screen should say it waits for the network");
     state.message = "Connection restored. Resuming installation…".into();
     app.borrow_mut().apply_state(state);
     assert!(!store.get_install_waiting());
+}
+
+/// Click a button by its name.
+fn press(ui: &InstallerWindow, surface: &MinimalSoftwareWindow, label: &str) {
+    let (x, y) = node(ui, AccessibleRole::Button, label).origin();
+    click(ui, surface, x + 14.0, y + 14.0);
 }
 
 /// Frames drawn while Slint's clock runs `ms` milliseconds ahead.
@@ -402,101 +398,120 @@ fn an_accepted_test_build_never_reads_as_a_verified_release() {
     let (check, row) = release(false, "setup");
     assert_eq!((check.value.as_str(), check.detail.as_str(), check.state), ("Cybex OS ", "Bundled installation source, verified", 0));
     assert!(!row.warn && row.detail == "bundled installation source, verified");
-    assert_eq!((store.get_check_summary().as_str(), store.get_check_state()), ("ready to install", 0));
-    // An unreleased build after consent keeps its warning on the welcome
-    // check and on the review, but the check's header does not ask again.
+    assert_eq!(store.get_check_line(), "");
+    // An unreleased build after consent keeps its warning in the system check
+    // and on the review, but the first screen does not ask again.
     let (check, row) = release(true, "setup");
     assert!(check.value.starts_with("Test build"));
     assert_eq!(check.state, 3);
-    assert_eq!((store.get_check_summary().as_str(), store.get_check_state()), ("ready to install", 0));
+    assert_eq!(store.get_check_line(), "");
     assert!(row.warn && row.value.starts_with("NixOS · Test build") && row.detail.contains("unreleased"));
     let (_, row) = release(true, "review");
     assert!(row.warn);
 }
 
 #[test]
-fn the_screens_say_where_they_stand_and_only_the_activity_tick_moves() {
-    use cybexos_installer::protocol::Disk;
+fn the_first_screen_says_where_it_stands_in_one_line_and_holds_still() {
+    use cybexos_installer::protocol::{Disk, Preflight};
     let (ui, app, surface) = setup();
     let store = ui.global::<Store>();
-    let status = |store: &Store| (store.get_check_summary().to_string(), store.get_check_state());
-    // Verifying the medium: the check's header says so, and only the 1 Hz
-    // activity tick repaints, under a sheet too.
-    app.borrow_mut().apply_state(State {
-        phase: "loading".into(),
-        ..State::default()
-    });
+    app.borrow_mut().apply_state(State { phase: "loading".into(), ..State::default() });
     draw(&surface);
-    assert_eq!(status(&store), ("checking…".into(), 1));
+    assert!(store.get_busy() && !store.get_can_start());
+    // The checks themselves are a sheet, with a 1 Hz tick while they run.
+    store.invoke_open_sheet("checks".into());
+    draw(&surface);
     let checking = frames_over(&surface, 3000);
     assert!((1..=4).contains(&checking), "checking drew {checking} frames in 3 s");
-    store.invoke_open_sheet("keyboard".into());
-    draw(&surface);
-    assert!(frames_over(&surface, 2000) <= 3, "something moved under a sheet");
     store.invoke_close_sheet();
-    draw(&surface);
-    // Every check passed: ready, and nothing repaints.
     let mut ready = State {
         phase: "setup".into(),
         memory: 16 << 30,
-        disks: vec![Disk {
-            path: "/dev/vda".into(),
-            available: true,
-            ..Disk::default()
-        }],
+        disks: vec![Disk { path: "/dev/vda".into(), available: true, ..Disk::default() }],
         ..State::default()
     };
     ready.firmware.uefi = true;
     ready.network.connected = true;
     app.borrow_mut().apply_state(ready.clone());
     draw(&surface);
-    assert_eq!(status(&store), ("ready to install".into(), 0));
+    frames_over(&surface, 2000);
+    assert!(!store.get_busy() && store.get_can_start());
+    assert_eq!(store.get_check_line(), "");
     assert_eq!(frames_over(&surface, 10_000), 0, "a finished check should hold still");
-    // Offline is your move: said once, not animated.
-    ready.network.connected = false;
-    app.borrow_mut().apply_state(ready.clone());
-    draw(&surface);
-    assert_eq!(status(&store), ("needs a network".into(), 3));
-    assert_eq!(frames_over(&surface, 20_000), 0, "a waiting question should hold still");
-    // A warning and a problem are counted; the problem leads.
-    ready.network.connected = true;
+    // A warning is said in one line; a problem leads.
     ready.memory = 4 << 30;
     app.borrow_mut().apply_state(ready.clone());
-    assert_eq!(status(&store), ("1 warning".into(), 3));
+    assert!(store.get_check_line().contains("Under 8 GB"));
     ready.hardware.insert("blockers".into(), serde_json::json!(["No packaged NVIDIA driver supports all detected GPUs"]));
-    app.borrow_mut().apply_state(ready);
-    assert_eq!(status(&store), ("1 problem".into(), 4));
-    // Installing: the stage card says it runs; the elapsed time and the
-    // activity tick change once a second at most.
-    app.borrow_mut().apply_state(State {
-        phase: "installing".into(),
-        stage: 2,
+    app.borrow_mut().apply_state(ready.clone());
+    assert!(!store.get_can_start());
+    // Only the network is missing: that is the next step, not an error.
+    let offline = |kind: &str| State {
+        phase: "preflight".into(),
+        error: "DNS could not resolve cache.nixos.org.".into(),
+        preflight: Some(Preflight { kind: kind.into() }),
         ..State::default()
-    });
+    };
+    app.borrow_mut().apply_state(offline("network"));
     draw(&surface);
-    assert!(!store.get_install_waiting());
+    assert_eq!(store.get_screen(), "welcome");
+    assert!(store.get_needs_network());
+    assert_eq!(store.get_preflight_error(), "");
+    assert!(store.get_checks().iter().any(|c| c.label == "Release" && c.state == 0), "the stick itself is fine");
+    frames_over(&surface, 2000);
+    assert_eq!(frames_over(&surface, 10_000), 0, "a waiting question should hold still");
+    // Anything else about the medium is an error, with its own words.
+    app.borrow_mut().apply_state(offline("medium"));
+    assert!(!store.get_needs_network());
+    assert!(store.get_preflight_error().contains("DNS could not resolve"));
+}
+
+#[test]
+fn the_installation_counts_real_packages_and_a_failure_says_what_to_do() {
+    use cybexos_installer::protocol::{Failed, Progress};
+    let (ui, app, surface) = setup();
+    let store = ui.global::<Store>();
+    let mut state = State { phase: "installing".into(), stage: 2, disk_touched: true, ..State::default() };
+    state.network.connected = true;
+    app.borrow_mut().apply_state(state.clone());
+    draw(&surface);
+    assert_eq!((store.get_count().as_str(), store.get_share()), ("", 0.0));
+    assert_eq!(store.get_stage_title(), "Creating filesystems and encryption");
+    frames_over(&surface, 2000);
     let installing = frames_over(&surface, 3000);
     assert!(installing <= 4, "installing drew {installing} frames in 3 s");
-    // Stopped: the icon beside the text says what stopped it, a Tabler
-    // name the screen can draw (Icons.tabler draws nothing for others).
-    let icons = include_str!("../ui/icons.slint");
-    let stopped = |phase: &str, secure_boot: bool| {
-        let mut state = State {
-            phase: phase.into(),
-            error: "The installation download service could not be reached.".into(),
-            ..State::default()
-        };
-        state.firmware.uefi = true;
-        state.firmware.secure_boot = secure_boot;
-        app.borrow_mut().apply_state(state);
-        assert_eq!(store.get_screen(), "stopped");
-        let icon = store.get_stop_icon().to_string();
-        assert!(icons.contains(&format!("if (name == \"{icon}\")")), "{icon} is not in ui/icons.slint");
-        icon
-    };
-    assert_eq!(stopped("error", false), "alert-triangle");
-    assert_eq!(stopped("error", true), "device-desktop-cog");
-    assert_eq!(stopped("cancelled", false), "info-circle");
+    state.stage = 4;
+    state.progress = Some(Progress { done: 1250, total: 2500, name: "firefox-151.0".into() });
+    app.borrow_mut().apply_state(state.clone());
+    draw(&surface);
+    assert_eq!((store.get_count().as_str(), store.get_count_of().as_str(), store.get_count_name().as_str()), ("1,250", "2,500", "firefox-151.0"));
+    assert!((store.get_share() - 0.485).abs() < 0.001);
+    // Every package is there, but the account and the boot loader are not.
+    state.stage = 5;
+    state.progress = Some(Progress { done: 2500, total: 2500, name: String::new() });
+    app.borrow_mut().apply_state(state.clone());
+    assert_eq!(store.get_count(), "");
+    assert!(store.get_share() < 1.0);
+    assert_eq!(store.get_stage_title(), "Setting up your account and keyboard");
+
+    state.phase = "error".into();
+    state.error = "Command nixos-install failed (exit 1).".into();
+    state.progress = Some(Progress { done: 1250, total: 2500, name: "firefox-151.0".into() });
+    state.failure = Some(Failed { code: "download".into(), retry: true, stage: 4, elapsed: 372 });
+    app.borrow_mut().apply_state(state.clone());
+    draw(&surface);
+    assert_eq!(store.get_screen(), "failed");
+    assert_eq!(store.get_fail_reason(), "One download kept failing.");
+    assert_eq!(store.get_fail_where(), "1,250 of 2,500 packages · Stopped after 6:12");
+    assert_eq!(store.get_fail_message(), "Command nixos-install failed (exit 1).");
+    node(&ui, AccessibleRole::Button, "Try again");
+    node(&ui, AccessibleRole::Button, "Save the log");
+    // Without a way to try again, starting over is the first thing offered.
+    state.failure = None;
+    app.borrow_mut().apply_state(state);
+    draw(&surface);
+    assert!(nodes(&ui, AccessibleRole::Button).iter().all(|n| n.label() != "Try again"));
+    node(&ui, AccessibleRole::Button, "Start over");
 }
 
 #[test]
@@ -639,7 +654,7 @@ fn restart_click_reports_pending_and_failed_power_requests() {
         "result": {"username": "ada", "hostname": "ada-cybexos", "encrypted": true}});
     app.borrow_mut().apply_state(serde_json::from_value(state.clone()).unwrap());
     draw(&surface);
-    click(&ui, &surface, 550.0, 592.0);
+    press(&ui, &surface, "Restart");
     assert_eq!(sent.take(), vec![serde_json::json!({"action": "power", "kind": "reboot"})]);
 
     state["power"] = serde_json::json!({"busy": true, "kind": "reboot", "error": ""});
@@ -647,7 +662,7 @@ fn restart_click_reports_pending_and_failed_power_requests() {
     draw(&surface);
     assert!(store.get_power_busy());
     assert_eq!(store.get_power_message(), "Restarting…");
-    click(&ui, &surface, 550.0, 592.0);
+    press(&ui, &surface, "Restart");
     store.invoke_power("poweroff".into());
     assert!(sent.take().is_empty(), "shutdown pending must disable repeated power actions");
 
@@ -658,7 +673,7 @@ fn restart_click_reports_pending_and_failed_power_requests() {
     assert!(!store.get_power_busy());
     assert_eq!(store.get_power_message(), "The power request failed. Please retry.");
     assert_eq!(store.get_screen(), "done", "power errors must retain the successful installation");
-    click(&ui, &surface, 550.0, 592.0);
+    press(&ui, &surface, "Restart");
     assert_eq!(sent.take(), vec![serde_json::json!({"action": "power", "kind": "reboot"})]);
 }
 
@@ -671,7 +686,7 @@ fn the_software_step_holds_the_password_until_its_continue() {
     store.set_password("correct horse battery".into());
     store.set_confirm("correct horse battery".into());
     store.invoke_passwords_edited();
-    store.invoke_continue_account();
+    store.invoke_finish_step("software".into());
     assert_eq!(store.get_screen(), "software");
     let requests = sent.take();
     assert_eq!(requests, [serde_json::json!({"action": "draft", "values": {"screen": "software"}})],
@@ -700,13 +715,13 @@ fn profile_cards_toggle_and_need_the_internet_unless_on_the_medium() {
     assert_eq!(cards.row_count(), 3);
     let development = cards.row_data(0).unwrap();
     assert!(development.selected && development.recommended);
-    assert_eq!(development.size, "On this USB stick");
+    assert_eq!(development.size, "On this stick");
     assert_eq!(cards.row_data(2).unwrap().vendor, "1 from vendor");
-    assert_eq!(store.get_software_note_strong(), "Development");
+    assert_eq!(store.get_software_note(), "All on this stick");
     // The second card, Office & Productivity.
-    click(&ui, &surface, 640.0, 300.0);
+    click(&ui, &surface, 293.0, 400.0);
     assert_eq!(sent.take(), [serde_json::json!({"action": "draft", "values": {"profiles": ["development", "office"]}})]);
-    click(&ui, &surface, 250.0, 300.0);
+    click(&ui, &surface, 133.0, 400.0);
     assert_eq!(sent.take(), [serde_json::json!({"action": "draft", "values": {"profiles": []}})]);
 
     // Offline, a chosen download profile stays chosen and can be dropped;
@@ -719,7 +734,6 @@ fn profile_cards_toggle_and_need_the_internet_unless_on_the_medium() {
     let office = store.get_profiles().row_data(1).unwrap();
     assert!(!office.available && office.selected);
     assert_eq!(office.size, "Needs internet");
-    assert_eq!(store.get_software_note_strong(), "Offline:");
     assert!(store.get_offline());
     store.invoke_toggle_profile("chat".into());
     assert!(sent.take().is_empty(), "a download profile was added offline");
@@ -759,7 +773,6 @@ fn customize_switches_apps_and_system_features_from_the_keyboard() {
     let slack = rows.iter().find(|r| r.title == "Slack").unwrap();
     assert!(!slack.enabled && !slack.on);
     assert!(rows.iter().any(|r| r.kind == 3 && r.warn && r.title.contains("Codex still is")));
-    assert!(!store.get_always_included().contains("Claude Code"));
     key(&ui, &surface, Key::Escape);
     assert_eq!(store.get_sheet(), "");
 }
@@ -780,8 +793,11 @@ fn review_back_and_change_return_to_the_software_step() {
     assert_eq!((software.value.as_str(), software.action.as_str()), ("Development", "software"));
     key(&ui, &surface, Key::Escape);
     assert_eq!(sent.take(), [serde_json::json!({"action": "back"})]);
+    store.set_editing(false);
+    store.set_screen("review".into());
     store.invoke_change("software".into());
-    assert_eq!(sent.take(), [serde_json::json!({"action": "back"})]);
+    assert_eq!(sent.take(), [serde_json::json!({"action": "back"}), serde_json::json!({"action": "draft", "values": {"screen": "software"}})]);
+    store.set_screen("review".into());
     store.invoke_change("account".into());
     assert_eq!(sent.take(), [serde_json::json!({"action": "back"}), serde_json::json!({"action": "draft", "values": {"screen": "account"}})]);
 }
@@ -852,6 +868,9 @@ fn disk_setup() -> (InstallerWindow, cybexos_installer::ui::Shared, Rc<MinimalSo
 fn screen_readers_hear_every_control_and_its_state() {
     let (ui, app, surface, sent) = disk_setup();
     let store = ui.global::<Store>();
+    // What happens to the disk is said, not only drawn.
+    node(&ui, AccessibleRole::Text, "Cybex OS takes the whole disk. Windows goes.");
+    press(&ui, &surface, "Details");
     // Which disk is chosen: radio buttons named by model and size.
     let disks = nodes(&ui, AccessibleRole::RadioButton);
     assert_eq!(disks.iter().map(Node::label).collect::<Vec<_>>(), ["Alpha, 86 GB", "Beta, 500 GB"]);
@@ -859,25 +878,26 @@ fn screen_readers_hear_every_control_and_its_state() {
     assert_eq!(disks[0].said(Said::Description), "/dev/vda · NVMe · has Windows (NTFS)");
     disks[1].activate();
     assert_eq!(sent.take(), [serde_json::json!({"action": "draft", "values": {"disk": "/dev/vdb"}})]);
+    store.invoke_close_sheet();
+    draw(&surface);
     // Whether encryption is on: a named switch.
-    let encryption = node(&ui, AccessibleRole::Switch, "Encrypt the disk");
+    let encryption = node(&ui, AccessibleRole::Switch, "Lock it with my password");
     assert!(encryption.checked());
     encryption.activate();
     assert_eq!(sent.take(), [serde_json::json!({"action": "draft", "values": {"encrypted": false}})]);
-    let more = node(&ui, AccessibleRole::Button, "More options · serial numbers");
-    assert_eq!(more.said(Said::Expanded), "false");
+    press(&ui, &surface, "Use the 500 GB Beta instead");
+    assert_eq!(sent.take(), [serde_json::json!({"action": "draft", "values": {"disk": "/dev/vdb"}})]);
     // The top bar's chips say what they are, not just "US".
     node(&ui, AccessibleRole::Button, "Network: Ethernet");
     node(&ui, AccessibleRole::Button, "Keyboard layout: US");
-    node(&ui, AccessibleRole::Button, "Language: English");
 
     // Software profiles are checkboxes.
     store.set_screen("software".into());
     draw(&surface);
-    let development = node(&ui, AccessibleRole::Checkbox, "Software Development");
+    let development = node(&ui, AccessibleRole::Checkbox, "Code");
     assert!(development.checked());
-    assert!(development.said(Said::Description).contains("Recommended"));
-    let office = node(&ui, AccessibleRole::Checkbox, "Office & Productivity");
+    assert!(development.said(Said::Description).contains("On this stick"));
+    let office = node(&ui, AccessibleRole::Checkbox, "Office");
     assert!(!office.checked());
     office.activate();
     assert_eq!(sent.take(), [serde_json::json!({"action": "draft", "values": {"profiles": ["development", "office"]}})]);
@@ -919,35 +939,36 @@ fn focus_rings_show_after_keys_and_hide_after_clicks() {
     // The accent ring stands 2 to 4 px clear of a control's left edge.
     let ring = |pixels: &[slint::Rgb8Pixel], (x, y): (f32, f32), height: f32| {
         let p = pixels[(y + height / 2.0) as usize * 1280 + x as usize - 3];
-        p.b > 200 && p.r < 140
+        p.b > 200 && p.r > 200
     };
-    let switch = node(&ui, AccessibleRole::Switch, "Encrypt the disk").origin();
-    let second = node(&ui, AccessibleRole::RadioButton, "Beta, 500 GB").origin();
+    let switch = node(&ui, AccessibleRole::Switch, "Lock it with my password").origin();
+    let second = node(&ui, AccessibleRole::Button, "Use the 500 GB Beta instead").origin();
     // A click focuses and flips the switch without drawing a ring.
     click(&ui, &surface, switch.0 + 24.0, switch.1 + 14.0);
     assert_eq!(sent.take(), [serde_json::json!({"action": "draft", "values": {"encrypted": false}})]);
     assert!(!store.get_keyboard_modality());
-    assert!(!ring(&frame(), switch, 28.0), "a click drew a keyboard focus ring");
+    assert!(!ring(&frame(), switch, 36.0), "a click drew a keyboard focus ring");
     // Any key shows where focus is.
     key(&ui, &surface, Key::Shift);
     assert!(store.get_keyboard_modality());
-    assert!(ring(&frame(), switch, 28.0), "a key did not show the focused switch");
+    assert!(ring(&frame(), switch, 36.0), "a key did not show the focused switch");
     // A click on another control moves focus there, still without a ring.
-    click(&ui, &surface, second.0 + 300.0, second.1 + 48.0);
+    click(&ui, &surface, second.0 + 30.0, second.1 + 14.0);
     assert_eq!(sent.take(), [serde_json::json!({"action": "draft", "values": {"disk": "/dev/vdb"}})]);
     let pixels = frame();
     assert!(!store.get_keyboard_modality());
-    assert!(!ring(&pixels, switch, 28.0) && !ring(&pixels, second, 96.0));
+    assert!(!ring(&pixels, switch, 36.0) && !ring(&pixels, second, 34.0));
     // Tab always shows where it went.
     key(&ui, &surface, Key::Tab);
     assert!(store.get_keyboard_modality());
 }
 
 #[test]
-fn reduced_motion_stops_the_activity_tick_and_keeps_progress_readable() {
+fn reduced_motion_stops_the_activity_tick_and_every_movement() {
     let (ui, app, surface) = setup();
     let store = ui.global::<Store>();
     app.borrow_mut().apply_state(State { phase: "loading".into(), ..State::default() });
+    store.invoke_open_sheet("checks".into());
     draw(&surface);
     assert!(frames_over(&surface, 3000) >= 2, "the activity marks should blink while checking");
     store.invoke_toggle_reduced_motion();
@@ -955,14 +976,16 @@ fn reduced_motion_stops_the_activity_tick_and_keeps_progress_readable() {
     draw(&surface);
     let still = frames_over(&surface, 3000);
     assert!(still <= 1, "the activity marks blinked with reduced motion on ({still} frames)");
-    assert_eq!(store.get_check_summary(), "checking…", "the words still say what happens");
-    app.borrow_mut().apply_state(State { phase: "installing".into(), stage: 2, ..State::default() });
+    store.invoke_close_sheet();
+    // The line jumps to the next step and Cybex OS is on the disk at once.
+    let disk = serde_json::json!({"type": "state", "schema": "cybexos.installer-state.v1", "phase": "setup",
+        "network": {"connected": true}, "draft": {"screen": "disk", "disk": "/dev/vda"},
+        "disks": [{"path": "/dev/vda", "size": 85899345920u64, "available": true, "model": "QA", "filesystems": ["ntfs"]}]});
+    app.borrow_mut().apply_state(state_from(disk));
     draw(&surface);
-    assert!(frames_over(&surface, 3000) <= 4, "the installation blinked with reduced motion on");
-    assert_eq!(store.get_stages().row_data(1).unwrap().state, 1, "the current stage still shows");
-    store.invoke_toggle_reduced_motion();
     draw(&surface);
-    assert!(frames_over(&surface, 3000) >= 2, "the activity marks should blink again");
+    let moved = frames_over(&surface, 3000);
+    assert!(moved <= 1, "the disk step moved with reduced motion on ({moved} frames)");
 }
 
 // ── the base system: NixOS or Arch Linux (2026-12-19) ───────────────────────
@@ -994,9 +1017,9 @@ fn choose_the_system_between_welcome_and_disk() {
     let bases = nodes(&ui, AccessibleRole::RadioButton);
     assert_eq!(bases.iter().map(Node::label).collect::<Vec<_>>(), ["NixOS", "Arch Linux"]);
     assert_eq!(bases.iter().map(Node::checked).collect::<Vec<_>>(), [true, false]);
-    assert!(bases[0].said(Said::Description).contains("Stable releases"));
-    assert!(bases[1].said(Said::Description).contains("Rolling updates"));
-    assert!(bases[1].said(Said::Description).contains("Downloads the system"));
+    assert!(bases[0].said(Said::Description).contains("Most apps change twice a year"));
+    assert!(bases[1].said(Said::Description).contains("Fresh versions every week"));
+    assert!(bases[1].said(Said::Description).contains("Downloads everything"));
     bases[0].activate();
     assert!(sent.take().is_empty());
     key(&ui, &surface, Key::RightArrow);
@@ -1018,7 +1041,7 @@ fn choose_the_system_between_welcome_and_disk() {
     assert!(store.get_arch());
     key(&ui, &surface, Key::Escape);
     assert_eq!(sent.take(), [screen("welcome")]);
-    node(&ui, AccessibleRole::Button, "Get started").activate();
+    node(&ui, AccessibleRole::Button, "Start").activate();
     draw(&surface);
     assert_eq!(sent.take(), [screen("system")]);
     key(&ui, &surface, Key::Return);
@@ -1049,26 +1072,23 @@ fn arch_downloads_every_profile_and_the_review_changes_its_base_in_place() {
     let right = summary(store.get_summary_right());
     let system = &right[0];
     assert_eq!((system.label.as_str(), system.value.as_str()), ("System", "Arch Linux · rolling"));
-    assert_eq!((system.action.as_str(), system.action_label.as_str()), ("base", "Change"));
+    assert_eq!((system.action.as_str(), system.action_label.as_str()), ("system", "Change"));
     assert!(system.detail.contains("Btrfs snapshots") && !system.warn);
     // Four rows a side: the base replaces the release row instead of adding one.
     assert_eq!((summary(store.get_summary_left()).len(), right.len()), (3, 4));
     assert!(right.iter().all(|r| r.label != "Release"));
     let software = right.iter().find(|r| r.label == "Software").unwrap();
     assert_eq!(software.detail.as_str(), "downloads while installing");
-    // Change opens the base sheet over the review; the review stays.
-    store.invoke_change("base".into());
-    assert_eq!(store.get_sheet(), "base");
-    assert_eq!(sent.take(), Vec::<serde_json::Value>::new());
-    draw(&surface);
-    nodes(&ui, AccessibleRole::RadioButton)[0].activate();
-    assert_eq!(sent.take(), [serde_json::json!({"action": "draft", "values": {"base": "nixos"}})]);
+    // Change opens the step itself, and its Continue comes back here.
+    store.invoke_change("system".into());
+    assert_eq!(store.get_screen(), "system");
+    assert!(store.get_editing());
+    sent.take();
     app.borrow_mut().apply_state(state_from(review("nixos")));
     draw(&surface);
     let system = summary(store.get_summary_right()).remove(0);
     assert_eq!(system.label.as_str(), "System");
     assert!(system.value.starts_with("NixOS · Cybex OS") && system.detail == "bundled installation source, verified");
-    assert_eq!(system.action.as_str(), "base");
     assert_eq!(summary(store.get_summary_right()).iter().find(|r| r.label == "Software").unwrap().detail.as_str(),
                "on this USB stick · no download");
 }
@@ -1077,19 +1097,113 @@ fn arch_downloads_every_profile_and_the_review_changes_its_base_in_place() {
 fn arch_installations_show_their_own_stages() {
     let (ui, app, surface, _sent) = software_setup(serde_json::json!({}), true);
     let store = ui.global::<Store>();
-    let titles = |store: &Store| {
-        let rows = store.get_stages();
-        (0..rows.row_count()).map(|i| rows.row_data(i).unwrap().title.to_string()).collect::<Vec<_>>()
-    };
     let installing = |base: &str| serde_json::json!({"type": "state", "schema": "cybexos.installer-state.v1", "phase": "installing",
         "stage": 3, "network": {"connected": true}, "diskTouched": true, "draft": {"base": base}});
     app.borrow_mut().apply_state(state_from(installing("arch")));
     draw(&surface);
-    let arch = titles(&store);
-    assert_eq!(arch.len(), 6);
-    assert_eq!(arch[2], "Downloading and installing Arch Linux");
-    assert_eq!(arch[5], "Installing the boot loader and first snapshot");
+    assert_eq!(store.get_stage_title(), "Downloading and installing Arch Linux");
     app.borrow_mut().apply_state(state_from(installing("nixos")));
     draw(&surface);
-    assert_eq!(titles(&store)[3], "Building and installing your desktop");
+    assert_eq!(store.get_stage_title(), "Recording hardware and your configuration");
+}
+
+// ── the red button, changes from Review and an Arch hold (2026-12-23) ──────
+
+fn on_review() -> (InstallerWindow, cybexos_installer::ui::Shared, Rc<MinimalSoftwareWindow>, cybexos_installer::client::Recorder) {
+    let (ui, app, surface, sent) = software_setup(serde_json::json!({"username": "ada", "fullName": "Ada Lovelace"}), true);
+    let store = ui.global::<Store>();
+    store.set_password("correct horse battery".into());
+    store.set_confirm("correct horse battery".into());
+    app.borrow_mut().apply_state(state_from(serde_json::json!({"type": "state", "schema": "cybexos.installer-state.v1",
+        "phase": "review", "review": {"token": "t"}, "network": {"connected": true},
+        "draft": {"screen": "software", "profiles": ["development"], "disk": "/dev/vda", "username": "ada", "fullName": "Ada Lovelace"},
+        "disks": [{"path": "/dev/vda", "size": 85899345920u64, "available": true, "model": "QA", "filesystems": ["ntfs"]}],
+        "software": {"profiles": ["development"], "online": true}})));
+    draw(&surface);
+    frames_over(&surface, 1000);
+    sent.take();
+    (ui, app, surface, sent)
+}
+
+fn hold(ui: &InstallerWindow, surface: &MinimalSoftwareWindow, (x, y): (f32, f32), ms: u64) {
+    let position = slint::LogicalPosition::new(x + 60.0, y + 38.0);
+    let button = slint::platform::PointerEventButton::Left;
+    ui.window().dispatch_event(WindowEvent::PointerPressed { position, button });
+    frames_over(surface, ms);
+    ui.window().dispatch_event(WindowEvent::PointerReleased { position, button });
+    frames_over(surface, 400);
+}
+
+#[test]
+fn erasing_takes_a_full_second_of_holding() {
+    let (ui, _app, surface, sent) = on_review();
+    let red = node(&ui, AccessibleRole::Button, "Hold to erase and install").origin();
+    hold(&ui, &surface, red, 1400);
+    let requests = sent.take();
+    assert_eq!(requests.iter().filter(|r| r["action"] == "install").count(), 1, "{requests:?}");
+}
+
+#[test]
+fn short_presses_and_enter_erase_nothing() {
+    let (ui, _app, surface, sent) = on_review();
+    let store = ui.global::<Store>();
+    assert_eq!(store.get_erase_heading().iter().collect::<Vec<_>>(), ["This erases", "Windows."]);
+    let red = node(&ui, AccessibleRole::Button, "Hold to erase and install").origin();
+    // A click, or letting go halfway, erases nothing.
+    click(&ui, &surface, red.0 + 60.0, red.1 + 38.0);
+    hold(&ui, &surface, red, 600);
+    assert!(sent.take().is_empty(), "a short press started the installation");
+    // Nor does Enter, wherever the keyboard is.
+    for _ in 0..14 {
+        key(&ui, &surface, Key::Return);
+        key(&ui, &surface, Key::Tab);
+    }
+    assert!(sent.take().iter().all(|request| request["action"] != "install"));
+}
+
+#[test]
+fn whoever_cannot_hold_a_button_presses_twice() {
+    let (ui, _app, surface, sent) = on_review();
+    press(&ui, &surface, "I can't hold a button");
+    assert!(sent.take().is_empty());
+    press(&ui, &surface, "Yes, erase the disk and install");
+    assert_eq!(sent.take().iter().filter(|r| r["action"] == "install").count(), 1);
+}
+
+#[test]
+fn a_change_from_review_goes_straight_back_to_it() {
+    let (ui, app, surface, sent) = on_review();
+    let store = ui.global::<Store>();
+    press(&ui, &surface, "Disk: QA. Change");
+    assert_eq!(store.get_screen(), "disk");
+    assert_eq!(sent.take(), [serde_json::json!({"action": "back"}), serde_json::json!({"action": "draft", "values": {"screen": "disk"}})]);
+    app.borrow_mut().apply_state(state_from(serde_json::json!({"type": "state", "schema": "cybexos.installer-state.v1",
+        "phase": "setup", "network": {"connected": true},
+        "draft": {"screen": "disk", "profiles": ["development"], "disk": "/dev/vda", "username": "ada", "fullName": "Ada Lovelace"},
+        "disks": [{"path": "/dev/vda", "size": 85899345920u64, "available": true, "model": "QA", "filesystems": ["ntfs"]}],
+        "software": {"profiles": ["development"], "online": true}})));
+    draw(&surface);
+    press(&ui, &surface, "Back to Review");
+    let requests = sent.take();
+    assert_eq!((requests.len(), &requests[0]["action"]), (1, &serde_json::json!("review")), "{requests:?}");
+}
+
+#[test]
+fn arch_on_hold_cannot_be_chosen_and_says_so() {
+    let (ui, app, surface, sent) = software_setup(serde_json::json!({"screen": "system"}), true);
+    let state = |arch: &str| state_from(serde_json::json!({"type": "state", "schema": "cybexos.installer-state.v1", "phase": "setup",
+        "network": {"connected": true}, "draft": {"screen": "system"}, "arch": {"state": arch, "reason": "test"}}));
+    app.borrow_mut().apply_state(state("hold"));
+    draw(&surface);
+    sent.take();
+    let bases = nodes(&ui, AccessibleRole::RadioButton);
+    assert!(bases[1].said(Said::Description).contains("On hold today"));
+    assert_eq!(bases[1].said(Said::Enabled), "false");
+    click(&ui, &surface, 900., 400.);
+    key(&ui, &surface, Key::RightArrow);
+    assert!(sent.take().iter().all(|r| r["values"]["base"] != "arch"));
+    app.borrow_mut().apply_state(state("ok"));
+    draw(&surface);
+    click(&ui, &surface, 900., 400.);
+    assert_eq!(sent.take(), [serde_json::json!({"action": "draft", "values": {"base": "arch"}})]);
 }

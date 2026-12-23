@@ -5,14 +5,14 @@
 //!
 //! `static.json` comes from `cybexos-installerd --dump-static`. The renders use
 //! the real controller, Slint UI and software renderer with fixture snapshots
-//! at a fixed moment; nothing contacts the daemon. Slint's clock stands still:
-//! nothing on the screens moves but the 1 Hz activity tick. Compare them with
-//! the design reference in installer/ui-reference/.
+//! at a fixed moment, after their movements; nothing contacts the daemon.
 
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
+use cybexos_installer::art;
 use cybexos_installer::client::Client;
 use cybexos_installer::protocol::{parse, Message};
 use cybexos_installer::ui::App;
@@ -25,6 +25,9 @@ use slint::{ComponentHandle, PhysicalSize, Rgb8Pixel, SharedString};
 /// 2026-10-23 19:00 UTC, two days before Europe's clocks go back.
 const MOMENT: i64 = 1_792_782_000;
 
+/// Slint's clock, in seconds: it moves only to let animations finish.
+static CLOCK: AtomicU64 = AtomicU64::new(0);
+
 struct Headless {
     window: Rc<MinimalSoftwareWindow>,
 }
@@ -35,20 +38,24 @@ impl Platform for Headless {
     }
 
     fn duration_since_start(&self) -> Duration {
-        Duration::ZERO
+        Duration::from_secs(CLOCK.load(Ordering::SeqCst))
     }
 }
 
 fn base_state() -> Value {
     json!({
         "type": "state", "schema": "cybexos.installer-state.v1", "phase": "setup",
-        "message": "", "error": "", "stage": 0, "stages": 6, "elapsed": 0,
+        "message": "", "error": "", "preflight": null, "progress": null, "failure": null,
+        "arch": {"state": "ok", "reason": ""}, "stage": 0, "stages": 6, "elapsed": 0,
         "release": "Cybex OS 1.0.0 • bundled source verified", "unreleased": false,
         "disks": [
             {"path": "/dev/nvme0n1", "serial": "S6Z1NJ0W812345L", "model": "Samsung SSD 990 PRO 1TB", "size": 1000204886016u64,
-             "available": true, "reason": "", "filesystems": ["ntfs", "vfat"], "bus": "NVMe"},
+             "available": true, "reason": "", "filesystems": ["ntfs", "vfat"], "bus": "NVMe",
+             "parts": [{"label": "", "kind": "vfat", "size": 272629760u64}, {"label": "", "kind": "", "size": 16777216u64},
+                       {"label": "Windows", "kind": "ntfs", "size": 930000000000u64}, {"label": "Recovery", "kind": "ntfs", "size": 1100000000u64}]},
             {"path": "/dev/nvme1n1", "serial": "24125A800123", "model": "WD Blue SN580 500GB", "size": 500107862016u64,
-             "available": true, "reason": "", "filesystems": ["ext4", "swap"], "bus": "NVMe"},
+             "available": true, "reason": "", "filesystems": ["ext4", "swap"], "bus": "NVMe",
+             "parts": [{"label": "", "kind": "ext4", "size": 480000000000u64}, {"label": "", "kind": "swap", "size": 20000000000u64}]},
             {"path": "/dev/sda", "serial": "4C530001230824118312", "model": "SanDisk Ultra USB 3.0", "size": 30752636928u64,
              "available": false, "reason": "In use by this installer · smaller than 64 GiB", "filesystems": ["iso9660"], "bus": "USB"}
         ],
@@ -114,16 +121,24 @@ fn scenarios() -> Vec<(&'static str, Value, Setup)> {
         ("01-welcome-checking", json!({"phase": "loading", "message": "Checking this installation medium…", "disks": []}), none),
         ("02-welcome", json!({}), none),
         ("02a-system", json!({"draft": {"screen": "system"}}), none),
+        ("02c-system-hold", json!({"draft": {"screen": "system"}, "arch": {"state": "hold", "reason": "The daily Arch test has not passed."}}), none),
         ("02b-system-arch", json!({"draft": {"screen": "system", "base": "arch"},
             "network": {"kind": "wifi", "name": "Lovelace Research Laboratory 5G"}}), none),
         ("03-welcome-development", json!({"phase": "development", "message": "This is an unreleased development build. Use it only for testing on a backed-up or disposable disk.", "disks": []}), none),
         // After consenting to an unreleased build: still marked as a test build.
         ("03a-welcome-test-build", json!({"unreleased": true}), none),
-        ("04-welcome-offline", json!({"phase": "preflight", "error": "DNS could not resolve cache.nixos.org. Open the network menu and check the DNS provider and any VPN DNS settings, then retry. No disk has been erased.",
+        ("04a-welcome-medium", json!({"phase": "preflight", "error": "The installation source on this USB stick is damaged. Write the stick again, then retry. No disk has been erased.",
+            "preflight": {"kind": "medium"}, "disks": []}), none),
+        ("04-welcome-offline", json!({"phase": "preflight", "preflight": {"kind": "network"}, "error": "DNS could not resolve cache.nixos.org. Open the network menu and check the DNS provider and any VPN DNS settings, then retry. No disk has been erased.",
             "network": {"connected": false, "ethernetCable": false, "kind": "", "address": ""}, "disks": []}), none),
         ("05-disk", json!({"draft": {"screen": "disk"}}), none),
         ("05a-disk-arch", json!({"draft": {"screen": "disk", "base": "arch"}}), none),
-        ("06-disk-details", json!({"draft": {"screen": "disk", "encrypted": false}}), |store| store.invoke_toggle_all_disks()),
+        ("05b-disk-open", json!({"draft": {"screen": "disk", "encrypted": false}}), none),
+        ("05c-disk-none", json!({"disks": [], "draft": {"screen": "disk", "disk": ""}}), none),
+        ("05d-disk-pick", json!({"draft": {"screen": "disk", "disk": ""}}), none),
+        ("06-disk-details", json!({"draft": {"screen": "disk", "encrypted": false}}), |store| {
+            store.invoke_open_sheet(SharedString::from("disks"));
+        }),
         ("07-account", json!({"draft": {"screen": "account"}}), |store| {
             store.set_password(SharedString::from("correct horse battery"));
             store.set_confirm(SharedString::from("correct horse battery"));
@@ -164,17 +179,25 @@ fn scenarios() -> Vec<(&'static str, Value, Setup)> {
         ("10g-software-arch", json!({"draft": {"screen": "software", "base": "arch"}}), none),
         ("11-review", json!({"phase": "review", "draft": {"screen": "software"}}), none),
         ("11d-review-arch", json!({"phase": "review", "draft": {"screen": "software", "base": "arch"}}), none),
-        ("11e-review-base", json!({"phase": "review", "draft": {"screen": "software"}}), |store| {
-            store.invoke_open_sheet(SharedString::from("base"));
+        ("11e-review-summary", json!({"phase": "review", "draft": {"screen": "software"}}), |store| {
+            store.invoke_open_sheet(SharedString::from("summary"));
+        }),
+        ("11f-review-hostname", json!({"phase": "review", "draft": {"screen": "software"}}), |store| {
+            store.invoke_open_sheet(SharedString::from("hostname"));
         }),
         ("11a-review-software", several(json!({"phase": "review", "draft": {"screen": "software"}})), none),
         ("11b-review-test-build", json!({"phase": "review", "unreleased": true, "draft": {"screen": "software"}}), none),
         ("11c-review-offline", json!({"phase": "review", "draft": {"screen": "software"},
             "network": {"connected": false, "kind": "", "address": ""}, "software": {"online": false}}), none),
         ("12-installing", json!({"phase": "installing", "stage": 4, "elapsed": 754, "diskTouched": true,
-            "message": "Building and downloading packages"}), none),
+            "message": "Building and downloading packages", "progress": {"done": 2158, "total": 3376, "name": "firefox-151.0"}}), none),
+        ("12b-installing-prepare", json!({"phase": "installing", "stage": 2, "elapsed": 9, "diskTouched": true,
+            "message": "Creating the encrypted disk"}), none),
+        ("12c-installing-finish", json!({"phase": "installing", "stage": 5, "elapsed": 1210, "diskTouched": true,
+            "message": "Creating your account", "progress": {"done": 3376, "total": 3376, "name": ""}}), none),
         ("12a-installing-arch", json!({"phase": "installing", "stage": 3, "elapsed": 754, "diskTouched": true,
-            "draft": {"base": "arch"}, "message": "Downloading and installing Arch Linux and Cybex OS…"}), none),
+            "draft": {"base": "arch"}, "message": "Downloading and installing Arch Linux and Cybex OS…",
+            "progress": {"done": 201, "total": 1342, "name": "hyprland-0.57.1"}}), none),
         ("13-done", json!({"phase": "complete", "stage": 6, "diskTouched": true,
             "result": {"username": "ada", "hostname": "ada-cybexos", "encrypted": true}}), none),
         ("13a-done-unencrypted", json!({"phase": "complete", "stage": 6, "diskTouched": true,
@@ -182,12 +205,20 @@ fn scenarios() -> Vec<(&'static str, Value, Setup)> {
         ("14-stopped-secure-boot", json!({"phase": "error", "firmware": {"uefi": true, "secureBoot": true},
             "error": "Secure Boot is on. Turn it off in the firmware settings to install Cybex OS; the installer never turns it off for you. Nothing has been erased."}), none),
         ("15-failed", json!({"phase": "error", "diskTouched": true,
+            "progress": {"done": 2158, "total": 3376, "name": "firefox-151.0"},
+            "failure": {"code": "download", "retry": true, "stage": 4, "elapsed": 1114},
             "error": "Command nixos-install failed (exit 1). See the installation details."}), none),
+        ("15a-failed-final", json!({"phase": "error", "diskTouched": true,
+            "failure": {"code": "disk", "retry": false, "stage": 2, "elapsed": 31},
+            "error": "Command mkfs.ext4 failed (exit 1). See the installation details."}), none),
         ("16-wifi", json!({"network": {"connected": false, "kind": ""}}), |store| {
             store.invoke_open_sheet(SharedString::from("wifi"));
             store.invoke_wifi_select(0);
         }),
         ("17-keyboard", json!({}), |store| store.invoke_open_sheet(SharedString::from("keyboard"))),
+        ("17a-checks", json!({}), |store| store.invoke_open_sheet(SharedString::from("checks"))),
+        ("17b-language", json!({}), |store| store.invoke_open_sheet(SharedString::from("language"))),
+        ("17c-gpu", json!({"phase": "review", "draft": {"screen": "software"}}), |store| store.invoke_open_sheet(SharedString::from("gpu"))),
         ("18-tools", json!({"draft": {"screen": "disk"}}), |store| store.invoke_open_sheet(SharedString::from("tools"))),
         ("18a-tools-reduced-motion", json!({"phase": "loading", "message": "Checking this installation medium…", "disks": []}), |store| {
             store.invoke_toggle_reduced_motion();
@@ -203,6 +234,7 @@ fn scenarios() -> Vec<(&'static str, Value, Setup)> {
         ("21-reconnecting", json!({}), |store| store.set_connected(false)),
         ("22-installing-waiting", json!({"phase": "installing", "stage": 4, "elapsed": 754, "diskTouched": true,
             "message": "Connection interrupted. Reconnect Ethernet or Wi-Fi; installation will resume automatically.",
+            "progress": {"done": 2158, "total": 3376, "name": "firefox-151.0"},
             "network": {"connected": false, "kind": "", "address": "", "ethernetCable": false}}), none),
         ("23-stopped-failure", json!({"phase": "error",
             "error": "The installation download service could not be reached. Check the internet connection, proxy and system clock, then retry."}), none),
@@ -253,11 +285,12 @@ fn main() {
         }
         let store = ui.global::<Store>();
         store.set_sheet(SharedString::from(""));
-        store.set_show_all_disks(false);
         store.set_reduced_motion(false);
         App::message(&app, state(patch));
         store.set_connected(true);
         setup(&store);
+        let picture = art::finished(&App::resting_art(&store), (1280.0 * scale) as usize, (800.0 * scale) as usize);
+        store.set_art(slint::Image::from_rgb8(picture));
         if name.ends_with("-scrolled") {
             // Show the end of a long sheet, as the mouse wheel would.
             render(&window, width, height, &out.join(format!("{name}.png")));
@@ -267,6 +300,8 @@ fn main() {
                 delta_y: -2000.0,
             });
         }
+        draw(&window, width, height);
+        CLOCK.fetch_add(4, Ordering::SeqCst);
         render(&window, width, height, &out.join(format!("{name}.png")));
     }
 }

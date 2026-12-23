@@ -130,6 +130,12 @@ pub fn full_name_problem(name: &str) -> Option<&'static str> {
     }
 }
 
+/// The person's name, or their username when they gave none.
+pub fn given_or_user(full_name: &str, username: &str) -> String {
+    let name = full_name.trim();
+    if name.is_empty() { username.to_string() } else { name.to_string() }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
