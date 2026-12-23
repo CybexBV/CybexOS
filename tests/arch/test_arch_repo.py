@@ -590,7 +590,9 @@ class Signing(unittest.TestCase):
 
     def test_canary_baseline_verifies_history_and_the_exact_offline_generation(self):
         from arch.tests import vm_harness
-        blobs = {'cybexos.db': b'database', 'cybexos.db.sig': b'signature', FILENAME: b'package'}
+        # pacman asks the baseline for each package's own signature too, as from the real repository.
+        blobs = {'cybexos.db': b'database', 'cybexos.db.sig': b'signature', FILENAME: b'package',
+                 FILENAME + '.sig': b'package signature'}
         digest = lambda name: hashlib.sha256(blobs[name]).hexdigest()
         manifest = r2_manifest.build_arch_manifest(
             channel='beta', serial=17, db_sha256=digest('cybexos.db'),
@@ -718,7 +720,10 @@ class Signing(unittest.TestCase):
                                            keys=keys, channel='beta')
             self.assertEqual(trial['testedSnapshotUrl'], SNAPSHOT)
             self.assertEqual({p.name: p.read_bytes() for p in (baseline / 'repo').iterdir()}, blobs)
-            blobs[FILENAME] = b'changed'
+            signature = blobs.pop(FILENAME + '.sig')
+            with self.assertRaisesRegex(vm_harness.BaselineError, 'Cannot reconstruct the passing Arch baseline'):
+                prepare('unsigned-package', newer, history)
+            blobs.update({FILENAME: b'changed', FILENAME + '.sig': signature})
             with self.assertRaisesRegex(vm_harness.HarnessError, 'digest mismatch'):
                 prepare('corrupt', newer, history)
             (cache / '2026-12-19.json').write_bytes(history)
