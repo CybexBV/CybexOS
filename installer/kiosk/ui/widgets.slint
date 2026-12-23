@@ -243,6 +243,7 @@ export component Chip inherits Rectangle {
     in property <bool> warn;
     in property <bool> enabled: true;
     callback clicked;
+    // On Review the red arm is behind them: ink reads there, fog does not.
     property <bool> active: root.enabled && (root.in-sheet || Store.sheet == "");
     accessible-role: button;
     accessible-label: root.name != "" ? root.name : root.text;
@@ -261,14 +262,14 @@ export component Chip inherits Rectangle {
         SlotIcon {
             d: root.icon;
             size: 22px;
-            tint: root.warn ? Theme.amber : touch.has-hover ? Theme.ink : Theme.fog;
+            tint: root.warn ? Theme.amber : touch.has-hover || Store.screen == "review" ? Theme.ink : Theme.fog;
         }
         if root.text != "": Text {
             max-width: 168px;
             overflow: elide;
             text: root.text;
             font-size: 16px;
-            color: root.warn ? Theme.amber : touch.has-hover ? Theme.ink : Theme.fog;
+            color: root.warn ? Theme.amber : touch.has-hover || Store.screen == "review" ? Theme.ink : Theme.fog;
             vertical-alignment: center;
         }
     }

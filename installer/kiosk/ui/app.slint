@@ -193,8 +193,9 @@ export component InstallerWindow inherits Window {
             background: @linear-gradient(90deg, #000 0%, #0000 100%);
         }
         if root.width > 1300px: Rectangle {
-            x: parent.width - 59px;
-            width: 60px;
+            // Review's red arm runs off the picture: it goes dark over a longer way.
+            width: Store.screen == "review" ? 300px : 60px;
+            x: parent.width + 1px - self.width;
             background: @linear-gradient(90deg, #0000 0%, #000 100%);
         }
         // Its shade under the words is part of it (art::shade); one that ends

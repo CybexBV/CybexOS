@@ -492,7 +492,10 @@ impl Player {
         let speed = shown as f32 / start.elapsed().as_secs_f32().max(MOVE.as_secs_f32() / 2.0);
         self.speed.store(speed as u32, Ordering::SeqCst);
         // Under eight pictures a second a move is a stutter: change without one.
-        self.slow |= speed < 8.0;
+        if speed < 8.0 && !self.slow {
+            eprintln!("cybexos-installer: {speed:.0} pictures a second; changing screens without the camera from here on");
+            self.slow = true;
+        }
         self.fade(number, last, FADE / 2);
     }
 }
