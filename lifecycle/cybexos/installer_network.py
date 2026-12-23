@@ -5,8 +5,13 @@ import re
 import time
 from urllib.parse import urlsplit
 
-from .common import CommandFailure, Failure
+from .common import CommandFailure, Failure, coded
 
+# What a command prints when a transfer, not the computer or the build, failed.
+TRANSIENT = re.compile(
+    r'unable to download|could not resolve|couldn.t connect|connection (?:reset|refused|timed out)|'
+    r'network is unreachable|temporary failure in name resolution|timeout was reached|'
+    r'HTTP (?:error |status )?5\d\d|curl error', re.IGNORECASE)
 
 CACHE_URL = 'https://cache.nixos.org/nix-cache-info'
 DNS_ERROR = ('DNS could not resolve cache.nixos.org. Open the network menu and '
@@ -35,13 +40,13 @@ def _arch_internet(run, notify, note, suffix, mirror, cybex):
         except CommandFailure as error:
             note(f'Internet check of {host} failed (curl exit {error.returncode}).')
             if error.returncode == 6:
-                raise Failure(f'DNS could not resolve {host}. Open the network menu and check the DNS provider '
+                raise coded('network', f'DNS could not resolve {host}. Open the network menu and check the DNS provider '
                               'and any VPN DNS settings, then retry.' + suffix) from error
-            raise Failure(f'{host} could not be reached. Arch Linux downloads its packages from it while it '
+            raise coded('network', f'{host} could not be reached. Arch Linux downloads its packages from it while it '
                           'installs. Check the internet connection, proxy and system clock, then retry.' + suffix) from error
         except (Failure, OSError) as error:
             note('Internet check did not complete.')
-            raise Failure('The internet check did not complete. Check the network connection and retry.' + suffix) from error
+            raise coded('network', 'The internet check did not complete. Check the network connection and retry.' + suffix) from error
         note('Verified HTTPS access to ' + url + '.')
     notify('Internet connection ready.')
 
@@ -78,12 +83,12 @@ def ensure_internet(run, notify=lambda _message: None, note=lambda _message: Non
     except CommandFailure as error:
         note('Internet check failed (curl exit ' + str(error.returncode) + ').')
         if error.returncode == 6:
-            raise Failure(DNS_ERROR.removesuffix(' No disk has been erased.') + suffix) from error
-        raise Failure('The installation download service could not be reached. Check the internet '
+            raise coded('network', DNS_ERROR.removesuffix(' No disk has been erased.') + suffix) from error
+        raise coded('network', 'The installation download service could not be reached. Check the internet '
                       'connection, proxy and system clock, then retry.' + suffix) from error
     except (Failure, OSError) as error:
         note('Internet check did not complete.')
-        raise Failure('The internet check did not complete. Check the network connection and retry.' + suffix) from error
+        raise coded('network', 'The internet check did not complete. Check the network connection and retry.' + suffix) from error
     note('Verified HTTPS access to ' + CACHE_URL + '.')
     notify('Internet connection ready.')
 
@@ -111,15 +116,11 @@ def retry_download(operation, check, notify, *, wait=time.sleep, clock=time.mono
                 except Failure:
                     offline = True
                     if clock() >= deadline:
-                        raise Failure('The network did not return within 15 minutes. Installation stopped; '
+                        raise coded('network', 'The network did not return within 15 minutes. Installation stopped; '
                                       'the selected disk has already been changed. See the installation details.') from error
                     notify('Connection interrupted. Reconnect Ethernet or Wi-Fi; installation will resume automatically.')
                     wait(min(5, max(0, deadline - clock())))
-            transient = re.search(
-                r'unable to download|could not resolve|couldn.t connect|connection (?:reset|refused|timed out)|'
-                r'network is unreachable|temporary failure in name resolution|timeout was reached|'
-                r'HTTP (?:error |status )?5\d\d|curl error', error.output, re.IGNORECASE)
-            if not offline and not transient:
+            if not offline and not TRANSIENT.search(error.output):
                 raise
             notify('Connection restored. Resuming installation…' if offline else 'Retrying the interrupted download…')
             wait(2)

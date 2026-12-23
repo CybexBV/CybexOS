@@ -11,12 +11,22 @@ _LIBC = None
 
 
 class Failure(RuntimeError):
-    pass
+    # What kind of problem this is, where a person can act on it: the
+    # installer's failure codes (docs/installation.md).
+    code = ''
+
+
+def coded(code, message):
+    """A Failure that says what kind of problem it is."""
+    failure = Failure(message)
+    failure.code = code
+    return failure
 
 
 class CommandFailure(Failure):
     def __init__(self, command, returncode, output=''):
         self.returncode = returncode
+        self.command = Path(str(command)).name
         # Keep diagnostics private: callers may inspect them, but str(error)
         # and public status files must never include command output/secrets.
         self.output = output

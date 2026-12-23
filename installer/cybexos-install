@@ -3,6 +3,7 @@
 import argparse
 import contextlib
 from contextlib import contextmanager
+import errno
 import fcntl
 import getpass
 import hashlib
@@ -20,7 +21,7 @@ import threading
 import time
 from urllib.parse import urlencode
 
-from cybexos.common import CommandFailure, Failure, Runner, atomic, parse, read
+from cybexos.common import CommandFailure, Failure, Runner, atomic, coded, parse, read
 from cybexos.engine import Engine, copy_config
 from cybexos import install_features
 from cybexos.install_features import BASE_KEYS, FEATURES, UNFREE_FEATURES
@@ -28,7 +29,7 @@ from cybexos.install_progress import PacmanCount, StoreCount, Watch
 from cybexos.inputs import supported_branch
 from cybexos.credentials import validate_password
 from cybexos.hardware import detect, support_lines, validate_hardware
-from cybexos.installer_network import ARCH_MIRROR, ensure_internet, retry_download
+from cybexos.installer_network import ARCH_MIRROR, TRANSIENT, ensure_internet, retry_download
 from cybexos.prebuilt import dry_run
 from cybexos.software import packages as software_packages
 from cybexos.trust import ARCH_BASE, REPO, version
@@ -43,6 +44,8 @@ MAX_DETAILS = 256 * 1024
 NETWORK_WAITING = threading.Event()
 # The progress count and the activity message come from threads of their own.
 EVENTS = threading.Lock()
+# The stage and base of the running installation: they place a failed command.
+STARTED = {'stage': 0, 'base': 'nixos'}
 
 
 def installation_details():
@@ -129,9 +132,41 @@ def download(run, *arguments, network=None, **options):
 
 
 def stage(number, message):
+    STARTED['stage'] = number
     event('stage', stage=number, total=6, message=message)
     if not JSON_UI:
         print(f'[{number}/6] {message}', flush=True)
+
+
+DISK_COMMANDS = ('sgdisk', 'blockdev', 'udevadm', 'mkfs.vfat', 'mkfs.ext4', 'mkfs.btrfs', 'cryptsetup', 'mount', 'umount',
+                 'btrfs', 'blkid')
+NO_SPACE = re.compile(r'no space left on device|not enough free disk space|disk quota exceeded', re.IGNORECASE)
+
+
+def failure_code(error):
+    """What kind of problem stopped the installation, for the screen (contract: network, download, build, ...).
+
+    Where the code knows, the failure says so itself (coded). Otherwise the
+    failed command, its private output and the stage it ran in decide.
+    """
+    if isinstance(error, (KeyboardInterrupt, EOFError)):
+        return 'interrupted'
+    if isinstance(error, OSError):
+        return 'space' if error.errno in (errno.ENOSPC, errno.EDQUOT) else 'unknown'
+    if getattr(error, 'code', ''):
+        return error.code
+    if not isinstance(error, CommandFailure):
+        return 'unknown'
+    if NO_SPACE.search(error.output):
+        return 'space'
+    if error.command in DISK_COMMANDS:
+        return 'disk'
+    if error.command in ('curl', 'gpg') or TRANSIENT.search(error.output):
+        return 'download'
+    # Stage 5 sets up the account on both bases. Stage 3 is the lock of the
+    # sources on NixOS and pacman's downloads on Arch Linux.
+    kinds = {0: 'download', 3: 'download', 4: 'build', 5: 'account', 6: 'build' if STARTED['base'] == 'arch' else 'download'}
+    return kinds.get(STARTED['stage'], 'unknown')
 
 
 class Cancelled(Exception):
@@ -501,19 +536,19 @@ def disk_guard(plan):
     minimum = layout()['minimumDiskGiB']
     found = next((d for d in disks() if d['path'] == plan['disk'] and d['type'] == 'disk'), None)
     if not found or found['ro'] or not disk_identity(found) or disk_identity(found) != plan['serial']:
-        raise Failure('Disk identity changed or is unavailable. Nothing has been erased.')
+        raise coded('disk', 'Disk identity changed or is unavailable. Nothing has been erased.')
     def mounted(node):
         return any(node.get('mountpoints', [])) or any(mounted(c) for c in node.get('children', []))
     if mounted(found) or found['size'] < minimum * 1024**3:
-        raise Failure(f'Selected disk is mounted or smaller than {minimum} GiB. Nothing has been erased.')
+        raise coded('disk', f'Selected disk is mounted or smaller than {minimum} GiB. Nothing has been erased.')
     def mapped(node):
         return node.get('type', 'part') not in ('disk', 'part') or any(mapped(c) for c in node.get('children', []))
     if mapped(found):
-        raise Failure('Selected disk has active device mappings. Close its encryption, LVM or RAID mappings first. Nothing has been erased.')
+        raise coded('disk', 'Selected disk has active device mappings. Close its encryption, LVM or RAID mappings first. Nothing has been erased.')
     swap_devices = {os.path.realpath(s.split()[0]) for s in Path('/proc/swaps').read_text().splitlines()[1:]}
     nodes = subprocess.check_output(['lsblk', '-nrpo', 'PATH', plan['disk']], text=True).splitlines()
     if swap_devices.intersection(map(os.path.realpath, nodes)):
-        raise Failure('Selected disk contains active swap. Nothing has been erased.')
+        raise coded('disk', 'Selected disk contains active swap. Nothing has been erased.')
 
 
 # Software profiles switch on developer and steam; the assistant is always
@@ -1470,16 +1505,38 @@ def arch_manifest(channel, workspace, *, minimum=0, minimum_hold=0, minimum_snap
                                                   min_serial=minimum, min_hold_serial=minimum_hold,
                                                   min_snapshot_date=minimum_snapshot_date)
     except Failure as error:
-        raise Failure(f'The signed Cybex OS repository for Arch Linux is not available: {str(error).rstrip(".")}. '
-                      'Nothing has been erased.') from error
+        # A canary record that is missing or expired pauses Arch as a hold does.
+        raise coded('arch-hold' if isinstance(error, trust.ArchHoldStaleFailure) else 'download',
+                    f'The signed Cybex OS repository for Arch Linux is not available: {str(error).rstrip(".")}. '
+                    'Nothing has been erased.') from error
     if manifest['hold']:
         reason = manifest.get('holdReason') if isinstance(manifest.get('holdReason'), str) else ''
-        raise Failure(f'Arch Linux updates are on hold: {reason.strip().rstrip(".") or "the canary holds them"}. '
-                      'Install NixOS or try again later. Nothing has been erased.')
+        raise coded('arch-hold', f'Arch Linux updates are on hold: {reason.strip().rstrip(".") or "the canary holds them"}. '
+                    'Install NixOS or try again later. Nothing has been erased.')
     if trust.active_arch_canary_keys() and type(manifest.get('holdSerial')) is not int:
-        raise Failure("The Arch Linux canary's signed hold record is missing. "
+        raise coded('arch-hold', "The Arch Linux canary's signed hold record is missing. "
                       'Install NixOS or try again later. Nothing has been erased.')
     return manifest
+
+
+ARCH_UNAVAILABLE = ('The signed Cybex OS repository for Arch Linux is not available: ', 'Nothing has been erased.',
+                    'Install NixOS or try again later.')
+
+
+def arch_availability(channel, workspace):
+    """Whether Arch Linux can be installed right now, from the signed records a review checks (arch_manifest).
+
+    'hold' is a hold, or a canary record that is missing or expired;
+    'unreachable' is everything else that keeps the records from being checked.
+    """
+    try:
+        arch_manifest(channel, workspace)
+    except Failure as error:
+        reason = str(error)
+        for part in ARCH_UNAVAILABLE:
+            reason = reason.replace(part, '')
+        return {'state': 'hold' if error.code == 'arch-hold' else 'unreachable', 'reason': reason.strip()}
+    return {'state': 'ok', 'reason': ''}
 
 
 def arch_review(plan, hardware, run, *, channel, workspace=ARCH_WORKSPACE):
@@ -1659,8 +1716,8 @@ def arch_preload_onepassword(run, binding, manifest, workspace):
             raise Failure('The download does not match its pinned hash')
         return path
     except (Failure, OSError, ValueError, KeyError, TypeError, StopIteration) as error:
-        raise Failure('Could not prepare native 1Password. Retry or turn off proprietary applications. '
-                      'Nothing has been erased.') from error
+        raise coded('download', 'Could not prepare native 1Password. Retry or turn off proprietary applications. '
+                    'Nothing has been erased.') from error
 
 
 def arch_verify_onepassword(run, bootstrap, target):
@@ -1726,7 +1783,7 @@ def arch_install_vendor_apps(run, bootstrap, target, names, *, network, onepassw
             installed.append(name)
         except Failure as error:
             if name == '1password' and onepassword is not None:
-                raise Failure('Could not install native 1Password. Check the installation log and retry.') from error
+                raise coded('download', 'Could not install native 1Password. Check the installation log and retry.') from error
             event('activity', message=f'{name} could not be installed now; Software offers it after the first start.')
             pending.append(name)
     if onepassword is not None:
@@ -2115,6 +2172,7 @@ def main():
     parser.add_argument('--base', choices=BASE_KEYS, help='Base operating system to install: nixos (default) or arch')
     parser.add_argument('--json-ui', action='store_true', help=argparse.SUPPRESS)
     parser.add_argument('--diagnostics', action='store_true', help=argparse.SUPPRESS)
+    parser.add_argument('--arch-availability', type=Path, metavar='FOLDER', help=argparse.SUPPRESS)
     args = parser.parse_args()
     JSON_UI = args.json_ui
     os.umask(0o077)
@@ -2126,6 +2184,14 @@ def main():
         raise Failure('Run the installer as root. The recovery shell (Alt+F2) is root')
     if args.diagnostics:
         print(json.dumps(installation_details()), flush=True)
+        return
+    if args.arch_availability:
+        # Reads signed records only: no lock, so it also answers beside the worker.
+        channel = read(ETC / 'update.json', {}).get('channel')
+        if channel not in ('stable', 'beta'):
+            raise Failure('Installation requires a supported release channel')
+        args.arch_availability.mkdir(mode=0o700, exist_ok=True)
+        print(json.dumps(arch_availability(channel, args.arch_availability)), flush=True)
         return
     # The live desktop and another terminal must never prepare disks together.
     with LOCK.open('a') as operation:
@@ -2271,6 +2337,7 @@ def graphical_session(args, runner):
             secret = request.get('secrets')
             if args.serial_console:
                 reviewed['serialConsole'] = True
+            STARTED['base'] = reviewed.get('base', 'nixos')
             event('started')
             if reviewed.get('base') == 'arch':
                 install_arch(reviewed, secret, run=runner, channel=channel)
@@ -2326,14 +2393,14 @@ if __name__ == '__main__':
         event('cancelled')
         print('\nInstallation cancelled. Nothing has been erased. You can restart with cybex install.')
     except (KeyboardInterrupt, EOFError):
-        event('error', message='Installation was interrupted. Review the private installation log before retrying.')
+        event('error', code='interrupted', message='Installation was interrupted. Review the private installation log before retrying.')
         print('\nInstallation interrupted. Review /run/cybexos-installer.log before retrying.', file=sys.stderr)
         sys.exit(130)
     except Exception as error:
         message = str(error).rstrip('.')
         if isinstance(error, CommandFailure):
             message = str(error).partition('. Use cybex update log')[0]
-        event('error', message=message, log='/run/cybexos-installer.log')
+        event('error', message=message, code=failure_code(error), log='/run/cybexos-installer.log')
         print(f'\nInstallation stopped: {message}.\nPrivate diagnostics: less /run/cybexos-installer.log', file=sys.stderr)
         if isinstance(error, DevelopmentMedia):
             print('This development medium installs only with explicit consent.\n'

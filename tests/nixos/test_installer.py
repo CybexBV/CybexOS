@@ -405,6 +405,25 @@ class DiskPartsTests(unittest.TestCase):
         self.assertEqual([part['label'] for part in installer.disk_parts(disk)], [str(n) for n in range(5, 17)])
 
 
+class FailureCodeTests(unittest.TestCase):
+    def test_a_failure_says_what_a_person_can_act_on(self):
+        failed, coded = installer.CommandFailure, installer.coded
+        for stage, base, error, code in (
+                (4, 'nixos', coded('network', 'The network did not return within 15 minutes.'), 'network'),
+                (4, 'nixos', failed('nixos-install', 1, 'error: unable to download \'https://cache.nixos.org\''), 'download'),
+                (4, 'nixos', failed('nixos-install', 1, 'error: builder for initrd failed with exit code 1'), 'build'),
+                (4, 'nixos', failed('nix', 1, 'error: writing to file: No space left on device'), 'space'),
+                (3, 'arch', failed('unshare', 1, 'error: Partition /mnt too full\nerror: not enough free disk space'), 'space'),
+                (3, 'arch', failed('unshare', 1, 'error: failed retrieving file'), 'download'),
+                (2, 'nixos', failed('/run/bin/cryptsetup', 4), 'disk'), (1, 'nixos', coded('disk', 'Disk identity changed'), 'disk'),
+                (5, 'nixos', failed('nixos-enter', 1), 'account'), (5, 'arch', failed('unshare', 1), 'account'),
+                (6, 'arch', failed('unshare', 1), 'build'), (6, 'nixos', failed('nix', 1), 'download'),
+                (3, 'arch', coded('arch-hold', 'On hold'), 'arch-hold'), (4, 'nixos', OSError(28, 'No space left on device'), 'space'),
+                (4, 'nixos', KeyboardInterrupt(), 'interrupted'), (0, 'nixos', installer.Failure('Secure Boot is on'), 'unknown')):
+            with self.subTest(error=str(error), stage=stage), patch.dict(installer.STARTED, {'stage': stage, 'base': base}):
+                self.assertEqual(installer.failure_code(error), code)
+
+
 class PrebuiltStoreTests(unittest.TestCase):
     derivation = '/nix/store/' + 'a' * 32 + '-machine.drv'
     package = '/nix/store/' + 'b' * 32 + '-prebuilt-completions'

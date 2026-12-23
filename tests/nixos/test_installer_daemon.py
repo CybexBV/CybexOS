@@ -29,6 +29,8 @@ PASSWORD = 'correct horse battery'
 
 WORKER = r'''#!PYTHON
 import json, os, sys
+if '--arch-availability' in sys.argv:
+    print(open(os.environ['FAKE_ARCH']).read()); sys.exit()
 log = open(os.environ['FAKE_WORKER_LOG'], 'a')
 def emit(**values):
     print(json.dumps(values), flush=True)
@@ -57,6 +59,14 @@ for line in sys.stdin:
             emit(event='error', message='unconfirmed'); break
         emit(event='started')
         emit(event='disk-writing')
+        failure = os.environ['FAKE_WORKER_FAILURE']
+        if os.path.exists(failure):
+            emit(event='stage', stage=4, total=6, message='Stage 4')
+            emit(event='progress', done=2, total=5, name='firefox-161.0')
+            text = open(failure).read()
+            os.unlink(failure)
+            print(text, flush=True)
+            break
         for stage in range(1, 7):
             emit(event='stage', stage=stage, total=6, message='Stage %d' % stage)
         emit(event='complete', username='ada', encrypted=True, hostname='ada-cybexos')
@@ -136,7 +146,8 @@ class DaemonTests(unittest.IsolatedAsyncioTestCase):
             patch.object(daemon, 'graphics_names', return_value=['QA GPU']),
             patch.object(daemon, 'detect', return_value={'nvidia': False}),
             patch.dict(os.environ, {'PATH': f'{binary}{os.pathsep}{os.environ.get("PATH", "")}',
-                                    'FAKE_WORKER_LOG': str(self.log), 'TZDIR': str(zoneinfo(self.root / 'zoneinfo')),
+                                    'FAKE_WORKER_LOG': str(self.log), 'FAKE_WORKER_FAILURE': str(self.root / 'failure.json'),
+                                    'FAKE_ARCH': str(self.root / 'arch.json'), 'TZDIR': str(zoneinfo(self.root / 'zoneinfo')),
                                     'CYBEXOS_INSTALLER_GROUP': 'nonexistent-group'}),
         ]
         for fixture in fixtures:
@@ -386,6 +397,120 @@ class DaemonTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(service.state['progress']['done'], 99, 'a failure keeps the last count')
         await self.send(action='start-over')
         await self.until(lambda m: m['type'] == 'state' and m['phase'] == 'setup' and m['progress'] is None)
+
+    async def fail_installing(self, **event):
+        """Install, and let the worker fail with this event (or just stop)."""
+        (self.root / 'failure.json').write_text(json.dumps({'event': 'error', **event}) if event else 'Killed')
+        await self.send(action='draft', values={'username': 'ada', 'screen': 'software'})
+        await self.send(action='review', password=PASSWORD, confirm=PASSWORD)
+        await self.until(lambda m: m['type'] == 'state' and m['phase'] == 'review' and not m['reviewPending'])
+        await self.send(action='install')
+        return await self.until(lambda m: m['type'] == 'state' and m['phase'] == 'error')
+
+    async def test_a_failure_names_its_kind_and_try_again_ends_in_a_new_review(self):
+        state = await self.setup_phase()
+        self.assertIsNone(state['failure'])
+        state = await self.fail_installing(code='download', message='nixos-install failed (exit 1).')
+        self.assertEqual({key: state['failure'][key] for key in ('code', 'retry', 'stage')},
+                         {'code': 'download', 'retry': True, 'stage': 4})
+        self.assertEqual(state['failure']['elapsed'], state['elapsed'])
+        self.assertEqual(state['error'], 'nixos-install failed (exit 1).')
+        self.assertEqual(state['progress'], {'done': 2, 'total': 5, 'name': 'firefox-161.0'})
+        first = [r for r in self.requests() if r['action'] == 'review'][-1]['plan']
+        self.received.clear()
+        await self.send(action='try-again')
+        state = await self.until(lambda m: m['type'] == 'state' and m['phase'] == 'review' and not m['reviewPending'])
+        self.assertTrue(state['diskTouched'], 'the first attempt erased the disk')
+        self.assertEqual((state['failure'], state['progress'], state['error']), (None, None, ''))
+        self.assertNotIn('setup', {json.loads(line).get('phase') for line in self.received}, 'no step in between')
+        self.assertEqual([r['action'] for r in self.requests()], ['review', 'install', 'review'], 'nothing installs by itself')
+        self.assertEqual(self.requests()[-1]['plan'], first)
+        # The person confirms once more, with the password they typed before.
+        await self.send(action='install')
+        await self.until(lambda m: m['type'] == 'state' and m['phase'] == 'complete')
+        self.assertEqual(self.requests()[-1]['secrets'], {'password': PASSWORD})
+        self.assertEqual(self.service.password, '', 'a completed installation needs no password')
+        self.assertNotIn(PASSWORD, ''.join(self.received) + (self.root / 'run/draft.json').read_text())
+
+    async def test_a_worker_that_just_stops_was_interrupted_and_can_be_tried_again(self):
+        await self.setup_phase()
+        state = await self.fail_installing()
+        self.assertEqual((state['failure']['code'], state['failure']['retry']), ('interrupted', True))
+        # A second try whose disk is gone never reviews another disk by itself.
+        with patch.object(self.service, 'handle_event', wraps=self.service.handle_event) as handled:
+            def changed(value):
+                if value['event'] == 'ready':
+                    value['disks'][0]['serial'] = 'ANOTHER-DISK'
+                return Daemon.handle_event(self.service, value)
+            Daemon = daemon.Daemon
+            handled.side_effect = changed
+            await self.send(action='try-again')
+            state = await self.until(lambda m: m['type'] == 'state' and m['phase'] == 'setup')
+        self.assertIn('no longer available', state['error'])
+        self.assertEqual(state['draft']['screen'], 'disk')
+        self.assertEqual(self.service.password, '')
+        self.assertEqual([r['action'] for r in self.requests()], ['review', 'install'])
+
+    async def test_try_again_is_offered_only_when_it_can_work(self):
+        await self.setup_phase()
+        service = self.service
+        for value, code in (({'code': 'arch-hold'}, 'arch-hold'), ({'code': 'space'}, 'space'), ({'code': 'nonsense'}, 'unknown'),
+                            ({}, 'unknown'), ({'code': 'build'}, 'build')):
+            with self.subTest(value=value):
+                service.password, service.reviewed = PASSWORD, {'disk': '/dev/vda', 'serial': 'QA-DISK'}
+                service.update(phase='installing')
+                service.handle_event({'event': 'error', 'message': 'Stopped.', **value})
+                retry = code not in ('arch-hold', 'space')
+                self.assertEqual({key: service.snapshot()['failure'][key] for key in ('code', 'retry')}, {'code': code, 'retry': retry})
+                self.assertEqual(bool(service.password), retry, 'a password no second try needs is dropped')
+        # Another keyboard, a power action and starting over drop the password, and with it the second try.
+        service.set_keyboard('de')
+        self.assertFalse(service.snapshot()['failure']['retry'])
+        service.password = PASSWORD
+        with patch.object(daemon, 'request_power', new_callable=AsyncMock, side_effect=daemon.Failure('refused')):
+            await service.handle_request(self.writer, {'action': 'power', 'kind': 'reboot'})
+        self.assertEqual((service.password, service.snapshot()['failure']['retry']), ('', False))
+        with patch.object(service, 'start_worker', new_callable=AsyncMock) as started:
+            await service.handle_request(self.writer, {'action': 'try-again'})
+            started.assert_not_called()
+        # Before an installation began there is nothing to repeat.
+        service.password = PASSWORD
+        service.update(phase='loading')
+        service.handle_event({'event': 'error', 'code': 'unknown', 'message': 'Secure Boot is on.'})
+        self.assertEqual((service.snapshot()['failure']['retry'], service.password), (False, ''))
+
+    async def test_arch_availability_is_asked_in_the_background_and_when_chosen(self):
+        state = await self.setup_phase()
+        self.assertEqual(state['arch'], {'state': 'unknown', 'reason': ''})
+        service, answer = self.service, self.root / 'arch.json'
+        service.state['network']['connected'] = False
+        service.refresh_arch()
+        self.assertIsNone(service.arch_task, 'nothing is asked without a network')
+        service.state['network']['connected'] = True
+        held = {'state': 'hold', 'reason': 'Arch canary safety check record has expired.'}
+        answer.write_text(json.dumps(held))
+        service.refresh_arch()
+        await self.until(lambda m: m['type'] == 'state' and m['arch']['state'] == 'checking')
+        await self.until(lambda m: m['type'] == 'state' and m['arch'] == held)
+        first = service.arch_task
+        service.refresh_arch()
+        self.assertIs(service.arch_task, first, 'the answer stands for a while')
+        # Choosing Arch asks again; the earlier answer stands meanwhile.
+        answer.write_text('{"state": "ok", "reason": ""}')
+        await self.send(action='draft', values={'base': 'arch'})
+        await self.until(lambda m: m['type'] == 'state' and m['draft']['base'] == 'arch' and m['arch'] == held)
+        await self.until(lambda m: m['type'] == 'state' and m['arch'] == {'state': 'ok', 'reason': ''})
+        service.arch_checked -= daemon.ARCH_INTERVAL
+        for broken in ('not json', '{"state": "maybe"}'):
+            answer.write_text(broken)
+            service.refresh_arch()
+            await service.arch_task
+            self.assertEqual(service.state['arch']['state'], 'unreachable')
+            service.arch_checked -= daemon.ARCH_RETRY
+        service.update(phase='installing')
+        done = service.arch_task
+        service.refresh_arch()
+        self.assertIs(service.arch_task, done, 'an installation is left alone')
 
     async def test_started_event_does_not_claim_erasure_before_disk_writing(self):
         await self.setup_phase()

@@ -717,6 +717,25 @@ class ChannelStateTests(unittest.TestCase):
         with self.assertRaisesRegex(Failure, r'not available: .*hold record is unavailable \(HTTP 404\).*Nothing has been erased'):
             installer.arch_manifest('stable', self.root / 'workspace')
 
+    def test_availability_tells_a_pause_from_records_that_cannot_be_checked(self):
+        from cybexos import trust
+        hold = f'{trust.ARCH_BASE}/channels/stable-hold.json'
+        def ask():
+            return installer.arch_availability('stable', self.root / 'workspace')
+        self.publish()
+        self.assertEqual(ask(), {'state': 'ok', 'reason': ''})
+        self.publish(hold='Snapshot broke Hyprland.', snapshot=None)
+        self.assertEqual(ask(), {'state': 'hold', 'reason': 'Arch Linux updates are on hold: Snapshot broke Hyprland.'})
+        self.publish(expires=-60, issued=-7200)
+        self.assertEqual(ask(), {'state': 'hold', 'reason': 'Arch canary safety check record has expired.'})
+        self.publish()
+        del self.files[hold]
+        self.assertEqual(ask()['state'], 'hold')
+        self.publish()
+        self.files[hold] = self.files[hold].replace(b'arch-canary-1', b'test-arch-1')
+        self.assertEqual(ask()['state'], 'unreachable', 'a record that does not verify says nothing')
+        self.files.clear()
+        self.assertEqual(ask()['state'], 'unreachable')
 
     def test_without_an_active_canary_key_the_channel_alone_is_refused_unless_a_test_medium_allows_it(self):
         from cybexos import trust
