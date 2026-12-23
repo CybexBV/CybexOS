@@ -1,6 +1,6 @@
 name: Arch canary
 # Daily Arch rolling canary circuit-breaker (owner's decision, 2026-12-19):
-# stages an Arch update from today's mirror snapshot in a disposable KVM VM.
+# stages an Arch update from the newest daily mirror snapshot in a disposable KVM VM.
 # On failure writes the signed Arch hold record (or files a hold request
 # issue when the canary signer is unavailable). On pass it clears the hold.
 # Never starts nixos.yml, publishes no release, and pushes nothing to main.
@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       snapshot_date:
-        description: 'Arch Linux Archive snapshot date (YYYY/MM/DD; default: today UTC)'
+        description: 'Arch Linux Archive snapshot date (YYYY/MM/DD; default: the newest one)'
         required: false
         default: ''
       channel:
@@ -71,7 +71,21 @@ jobs:
           if [ -n "$INPUT_DATE" ]; then
             snapshot_date="$INPUT_DATE"
           else
-            snapshot_date=$(date -u +%Y/%m/%d)
+            # Arch publishes a day's folder around 12:45 UTC. Before that, test the day before:
+            # a folder that isn't there yet would look like a broken Arch and hold it.
+            snapshot_date=
+            for day in 'today' 'yesterday'; do
+              candidate=$(date -u -d "$day" +%Y/%m/%d)
+              if curl -fsSI --fail-early --retry 3 --max-time 30 -o /dev/null \
+                  "https://archive.archlinux.org/repos/$candidate/{core/os/x86_64/core,extra/os/x86_64/extra}.db"; then
+                snapshot_date=$candidate
+                break
+              fi
+            done
+            if [ -z "$snapshot_date" ]; then
+              echo "Arch's archive has no snapshot of today or yesterday" >&2
+              exit 1
+            fi
           fi
           if ! [[ "$snapshot_date" =~ ^[0-9]{4}/[0-9]{2}/[0-9]{2}$ ]]; then
             echo "Invalid snapshot_date: $snapshot_date (expected YYYY/MM/DD)" >&2
