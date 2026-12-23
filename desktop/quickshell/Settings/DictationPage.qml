@@ -658,7 +658,7 @@ SettingsPage {
                     Repeater {
                         model: [
                             {value: "off", name: I18n.tr("Off"), detail: I18n.tr("Exactly what you said")},
-                            {value: "basic", name: I18n.tr("Basic"), detail: I18n.tr("Hesitations out, capitals and full stops")},
+                            {value: "basic", name: I18n.tr("Basic"), detail: I18n.tr("Hesitations and repeats out, capitals and full stops")},
                             {value: "polish", name: I18n.tr("Polish"), detail: I18n.tr("Clean sentences, same meaning")}
                         ]
 
@@ -732,7 +732,7 @@ SettingsPage {
                     text: page.opts.dictationTidy === "polish"
                         ? I18n.format("Rewrites into clean sentences and follows your own corrections (\"no wait\"). %1 does it, which takes a few seconds: only the text goes to it, never the recording. Click the pill meanwhile to type the words as said.", [page.agentLabel])
                         : page.opts.dictationTidy === "basic"
-                            ? I18n.tr("Takes out um and uh and adds capitals and a full stop, on this computer, instantly. Corrections (above) apply too.")
+                            ? I18n.tr("Takes out um, uh and words said twice, and adds capitals and a full stop, on this computer, instantly. Corrections (above) apply too.")
                             : I18n.tr("Types what was heard. Corrections (above) still apply.")
                 }
             }
