@@ -615,10 +615,25 @@ SettingsPage {
                 }
             }
 
+            SelectRow {
+                width: parent.width
+                label: I18n.tr("Orb position")
+                model: [
+                    {value: "top", label: I18n.tr("Top")},
+                    {value: "center", label: I18n.tr("Center")},
+                    {value: "bottom", label: I18n.tr("Bottom")}
+                ].concat(page.opts.dictationOrb === "custom" ? [{value: "custom", label: I18n.tr("Where you dragged it")}] : [])
+                current: page.opts.dictationOrb
+                dirty: page.dirty("dictationOrb")
+                hint: I18n.tr("Where the orb floats while you dictate. You can also drag it.")
+                onPicked: value => page.setOpt("dictationOrb", value)
+                onResetRequested: page.resetOpt("dictationOrb")
+            }
+
             SwitchRow {
                 width: parent.width
                 label: I18n.tr("Live text")
-                description: I18n.tr("Show your words while you speak. Keeps the speech model loaded, which uses more memory.")
+                description: I18n.tr("Show your words while you speak, beside the orb and in Ask Cybex. Keeps the speech model loaded, which uses more memory.")
                 checked: page.opts.dictationLiveText
                 dirty: page.dirty("dictationLiveText")
                 onToggled: value => page.setOpt("dictationLiveText", value)
@@ -730,7 +745,7 @@ SettingsPage {
                 SettingsHint {
                     width: parent.width
                     text: page.opts.dictationTidy === "polish"
-                        ? I18n.format("Rewrites into clean sentences and follows your own corrections (\"no wait\"). %1 does it, which takes a few seconds: only the text goes to it, never the recording. Click the pill meanwhile to type the words as said.", [page.agentLabel])
+                        ? I18n.format("Rewrites into clean sentences and follows your own corrections (\"no wait\"). %1 does it, which takes a few seconds: only the text goes to it, never the recording. Click the orb meanwhile to type the words as said.", [page.agentLabel])
                         : page.opts.dictationTidy === "basic"
                             ? I18n.tr("Takes out um, uh and words said twice, and adds capitals and a full stop, on this computer, instantly. Corrections (above) apply too.")
                             : I18n.tr("Types what was heard. Corrections (above) still apply.")

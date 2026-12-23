@@ -24,7 +24,7 @@ const EXPECTED_SHADERS = [
     "dock_caustic",
     "media_aura",
     "specular_rim",
-    "voice_silk",
+    "voice_orb",
     "wallpaper_morph",
     "weather_sky"
 ];
@@ -100,7 +100,7 @@ test("every GPU ShaderEffect is gated on opticalEffects, GPU availability and ac
         "Popovers/MediaPopover.qml",
         "Popovers/WeatherPopover.qml",
         "DockWindow.qml",
-        "DictationPill.qml",
+        "DictationOrb.qml",
         "Assistant/AssistantVisualizer.qml",
         "PolkitPrompt.qml"
     ];
@@ -118,7 +118,6 @@ test("every GPU ShaderEffect is gated on opticalEffects, GPU availability and ac
     const loopingHolders = [
         ["Popovers/MediaPopover.qml", /running:\s*root\.visible && root\.playing && Theme\.opticalEffects/],
         ["Popovers/WeatherPopover.qml", /running:\s*skyBackdrop\.activeSky/],
-        ["DictationPill.qml", /running:\s*pill\.silkActive/],
         ["Assistant/AssistantVisualizer.qml", /running:\s*root\.silkActive/],
         ["PolkitPrompt.qml", /running:\s*root\.waitingHalo && root\.visible && Theme\.opticalEffects/]
     ];
@@ -133,7 +132,7 @@ test("every GPU ShaderEffect is gated on opticalEffects, GPU availability and ac
 test("optical enhancements stay wired to all nine target surfaces", () => {
     for (const rel of ["Bar/PopoutHost.qml", "Popovers/Surface.qml", "LauncherWindow.qml",
         "Assistant/AssistantSurface.qml", "PolkitWindow.qml", "OsdWindow.qml",
-        "DockWindow.qml", "DictationPill.qml", "NotificationToasts.qml", "OverviewView.qml"])
+        "DockWindow.qml", "DictationOrb.qml", "NotificationToasts.qml", "OverviewView.qml"])
         assert.match(read(rel), /OpticalRim\s*\{/, `${rel} attaches OpticalRim`);
 
     assert.match(read("OsdWindow.qml"), /backlit:\s*Theme\.opticalEffects && !root\.muted/);

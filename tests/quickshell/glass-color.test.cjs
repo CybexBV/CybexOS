@@ -115,7 +115,7 @@ test("detached solid surfaces draw drop shadows only when glass is inactive", ()
     const shadowed = [
         "Bar/Bar.qml", "Bar/PopoutHost.qml", "NotificationToasts.qml",
         "LauncherWindow.qml", "DockWindow.qml", "OsdWindow.qml",
-        "DictationPill.qml", "DictationOffer.qml",
+        "DictationOrb.qml", "DictationOffer.qml",
     ];
     for (const file of shadowed) {
         const text = read(file);
@@ -125,7 +125,7 @@ test("detached solid surfaces draw drop shadows only when glass is inactive", ()
             `${file} must use !Theme.glassActive so high contrast keeps its shadow`);
     }
     for (const file of ["LauncherWindow.qml", "DockWindow.qml", "NotificationToasts.qml",
-        "OsdWindow.qml", "DictationPill.qml", "DictationOffer.qml"])
+        "OsdWindow.qml", "DictationOrb.qml", "DictationOffer.qml"])
         assert.match(read(file), /border\.width:\s*Math\.max\(1,\s*Theme\.surfaceBorderWidth\)/,
             `${file} must keep a 1 px hairline in solid mode`);
     // Bar-attached popouts rely on shadow rather than an extra outer rim.
@@ -164,7 +164,7 @@ test("the named Hyprland blur rule persists and applies without remapping surfac
     assert.match(look,
         /quickshell_blur_rule = hl\.layer_rule\(\{[\s\S]*?enabled = persisted_glass_enabled\(\)/);
     assert.match(look,
-        /namespace = \[\[\^qs-\(bar\|bar-popout\|launcher\|notifications\|osd\|shortcuts\|dock\|switcher\|capture-studio\|dictation\|dictation-offer\|dictation-history\|network-overlay\|polkit\)\$\]\]/);
+        /namespace = \[\[\^qs-\(bar\|bar-popout\|launcher\|notifications\|osd\|shortcuts\|dock\|switcher\|capture-studio\|dictation-offer\|dictation-history\|network-overlay\|polkit\)\$\]\]/);
     assert.match(look,
         /name = "quickshell-no-animation"[\s\S]{0,400}?polkit\|recovery/);
     assert.match(settings,
@@ -177,7 +177,7 @@ test("the named Hyprland blur rule persists and applies without remapping surfac
 
     for (const file of ["Bar/Bar.qml", "Bar/BarPopoutWindow.qml", "LauncherWindow.qml",
         "NotificationToasts.qml", "OsdWindow.qml", "ShortcutsOverlay.qml",
-        "DockWindow.qml", "OverviewWindow.qml", "DictationPill.qml",
+        "DockWindow.qml", "OverviewWindow.qml", "DictationOrb.qml",
         "DictationOffer.qml", "DictationHistory.qml", "NetworkOverlayWindow.qml",
         "PolkitWindow.qml"])
         assert.doesNotMatch(read(file), /WlrLayershell\.namespace:\s*Settings\./,

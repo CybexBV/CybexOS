@@ -127,7 +127,7 @@ test('defaults preserve the baseline with the reviewed dictation changes, includ
                     keys: 'SUPER + CTRL + SHIFT + X',
                     dispatcher: {name: 'global', args: ['quickshell:dictationHistory']},
                     options: {description: 'Dictation: Show dictation history'}
-                }];
+                }, {...toggle, keys: 'ALT + SPACE'}];
             }
             if (features.includes('xps_2026=true') && row.dispatcher.name === 'exec_cmd'
                 && typeof row.dispatcher.args[0] === 'string'

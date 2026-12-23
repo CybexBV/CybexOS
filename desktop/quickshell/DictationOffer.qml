@@ -11,7 +11,7 @@ import "Settings" as SettingsUi
 // After the first dictation that typed words (docs/dictation.md): offer the
 // speech model that suits the languages (Parakeet for 25 European ones,
 // Whisper turbo for the rest) and ask about a second language. It appears where the
-// dictation pill was, once the words are typed, and takes the keyboard only
+// volume OSD sits, once the words are typed, and takes the keyboard only
 // when clicked, so the window you dictated into keeps its focus. Settings →
 // Assistant → Dictation holds the same choices afterwards.
 PanelWindow {

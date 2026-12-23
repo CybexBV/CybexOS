@@ -25,15 +25,16 @@ max_duration_secs = 60
 model = "base"
 language = "en"
 translate = false
-# Live text: the shell's recordings stream, re-reading the words as you speak.
-# Voxtype streams only with the model loaded, so it stays resident.
-streaming = true
-on_demand_loading = false
+# Live text (off by default): the shell's recordings stream, re-reading the
+# words as you speak. Voxtype streams only with the model loaded, so it would
+# stay resident; without it the model loads while you speak.
+streaming = false
+on_demand_loading = true
 
 [streaming]
 # The shell's recordings go to a file, so a revised guess only edits text in
 # memory; nothing is typed until the dictation ends.
-revision_mode = true
+revision_mode = false
 
 # Silence (or a recording with no speech) produces nothing instead of
 # Whisper's invented "Thank you." The energy detector needs no model.

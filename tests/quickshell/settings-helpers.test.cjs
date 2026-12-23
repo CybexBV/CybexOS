@@ -334,7 +334,7 @@ test("normalizeModOpts clamps, snaps, and validates option values", () => {
     const vocabulary = H.normalizeModOpts({ indicators: {
         dictationVocabulary: "Cybex,\n\tHyprland  Audacity", dictationLiveText: "yes", dictationPrompted: 1 } }).indicators;
     assert.equal(vocabulary.dictationVocabulary, "Cybex, Hyprland Audacity");
-    assert.equal(vocabulary.dictationLiveText, true);
+    assert.equal(vocabulary.dictationLiveText, false);
     assert.equal(vocabulary.dictationPrompted, false);
     assert.equal(H.normalizeModOpts({ indicators: { dictationVocabulary: "x".repeat(401) } })
         .indicators.dictationVocabulary, "");

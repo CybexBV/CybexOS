@@ -445,7 +445,7 @@ hl.layer_rule({
 quickshell_blur_rule = hl.layer_rule({
   name = "quickshell-blur",
   enabled = persisted_glass_enabled(),
-  match = { namespace = [[^qs-(bar|bar-popout|launcher|notifications|osd|shortcuts|dock|switcher|capture-studio|dictation|dictation-offer|dictation-history|network-overlay|polkit)$]] },
+  match = { namespace = [[^qs-(bar|bar-popout|launcher|notifications|osd|shortcuts|dock|switcher|capture-studio|dictation-offer|dictation-history|network-overlay|polkit)$]] },
   blur = true,
   ignore_alpha = 0.1,
 })

@@ -9,9 +9,9 @@ import "SettingsHelpers.js" as SettingsHelpers
 // keeps the menubar honest even when this shell did not start the recording.
 //
 // The shell's own dictations record to a file instead of letting Voxtype type
-// as it goes: the words appear in the dictation pill while you speak (from
-// the `.live` file the Cybex OS patch writes) and are typed once, finished,
-// when you stop, after corrections and tidy-up (scripts/dictation.py
+// as it goes: the dictation orb listens (with Live text it shows the words
+// from the `.live` file the Cybex OS patch writes) and they are typed once,
+// finished, when you stop, after corrections and tidy-up (scripts/dictation.py
 // deliver), which also keeps them in the dictation history. Settings owns the
 // speech model, languages, live text and vocabulary; changes are written to
 // Voxtype's config.toml here.
@@ -43,7 +43,7 @@ Singleton {
 
     // This shell's own dictation: "" (none), "starting", "listening",
     // "finishing", "tidying", "typing", then briefly "done", "copied",
-    // "empty" or "failed" for the pill to say how it ended.
+    // "empty" or "failed" for the orb to say how it ended.
     property string phase: ""
     readonly property bool sessionActive: phase === "starting" || phase === "listening"
         || phase === "finishing" || phase === "tidying" || phase === "typing"
@@ -128,7 +128,7 @@ Singleton {
         if (busy || sessionActive)
             return;
         endHold.stop();
-        // The pill takes the offer's place; a download carries on, and
+        // Only the orb is on screen while it listens; a download carries on, and
         // Settings shows its progress.
         offerShown = false;
         phase = "starting";
@@ -204,7 +204,7 @@ Singleton {
         resultPoll.start();
     }
 
-    // The pill keeps the ending on screen for a moment, then goes.
+    // The orb keeps the ending on screen for a moment, then goes.
     function finish(outcome) {
         startGuard.stop();
         resultPoll.stop();

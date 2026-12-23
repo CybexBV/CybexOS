@@ -119,7 +119,7 @@ test("every shipped vendor group is ordered and the sheet reads well", { skip: !
     assert.deepEqual(labels["Windows: Move focus"], [["Super", "← → ↑ ↓"]]);
     assert.deepEqual(labels["Windows: Overview"], [["Super", "Tab"]]);
     assert.deepEqual(labels["Dictation: Start or stop dictation"],
-        [["Super", "Ctrl", "X"], ["F9"], ["Mic mute"]]);
+        [["Super", "Ctrl", "X"], ["Alt", "Space"], ["F9"], ["Mic mute"]]);
     assert.deepEqual(labels["Capture: Screenshot a region or window"], [["Super", "`"], ["Print"]]);
     assert.deepEqual(labels["Capture: Scrolling screenshot"], [["Alt", "Print"], ["Super", "Alt", "`"]]);
     assert.deepEqual(labels["Capture: Record with webcam"], [["Super", "Ctrl", "Shift", "`"]]);
