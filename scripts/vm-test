@@ -42,6 +42,9 @@ COVERS = {
                          'nix/modules/applications.nix', 'desktop/hypr/**',
                          'desktop/quickshell/AssistantWindow.qml', 'desktop/quickshell/Common/Assistant.qml',
                          'desktop/quickshell/shell.qml'),
+    # Ardia's link with the real 1Password, its Polkit question and keyring,
+    # and the guide's sign-in opening in it.
+    'browser-ardia': ('nix/packages/ardia.nix', 'arch/vendor/ardia.json'),
     # Reading update history and build logs, and the update steps that
     # install nothing, without a password: the helpers and their Polkit
     # actions and rule, in a real login session.

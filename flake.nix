@@ -71,6 +71,7 @@
         symbols-font = pkgs.callPackage ./nix/packages/symbols-font.nix { source = self; };
         t3-code = pkgs.callPackage ./nix/packages/t3-code.nix {};
         ardia = pkgs.callPackage ./nix/packages/ardia.nix {};
+        ardia-nightly = pkgs.callPackage ./nix/packages/ardia.nix { channel = "nightly"; };
         # Built by the vendor-updates workflow before it releases a Brave update.
         brave-origin = pkgs.callPackage ./nix/packages/brave {};
         # The agent CLIs from the vendors' own builds, kept current the same way.
@@ -215,6 +216,11 @@
         # 1Password with Google Chrome (the proprietary application choice) and
         # Brave Origin (from Software); the vendor-updates workflow runs it for Brave.
         browser-1password = import ./nix/tests/browser-1password.nix {
+          module = checkModule;
+          pkgs = import nixpkgs { inherit system; config.allowUnfree = true; };
+        };
+        # Ardia (from Software) as the default browser, with the same 1Password.
+        browser-ardia = import ./nix/tests/browser-ardia.nix {
           module = checkModule;
           pkgs = import nixpkgs { inherit system; config.allowUnfree = true; };
         };

@@ -827,6 +827,7 @@ class ArchSoftwareRegionAndContractTests(unittest.TestCase):
             ({'id': 'kate', 'attribute': 'kdePackages.kate', 'appstream': 'org.kde.kate'}, 'native', 'kate', None),
             ({'id': 'chrome', 'attribute': 'google-chrome', 'appstream': 'com.google.Chrome'}, 'vendor', 'google-chrome', None),
             ({'id': 'ardia', 'attribute': 'ardia'}, 'vendor', 'ardia', None),
+            ({'id': 'ardia-nightly', 'attribute': 'ardia-nightly'}, 'vendor', 'ardia-nightly', None),
             ({'id': 'vscode', 'attribute': 'vscode', 'appstream': 'com.visualstudio.code'}, 'flathub', None, 'com.visualstudio.code'),
         ]
         for app, delivery, pkg, fh in cases:
@@ -835,6 +836,21 @@ class ArchSoftwareRegionAndContractTests(unittest.TestCase):
                 self.assertEqual(res['delivery'], delivery)
                 self.assertEqual(res['package'], pkg)
                 self.assertEqual(res['flathub'], fh)
+
+    def test_changing_ardias_channel_installs_one_and_removes_the_other(self):
+        selected = self.state / 'software-selected.json'
+        arch_software.write_selected(['ardia', 'gimp'], selected)
+        plan = arch_software.plan_software_change(
+            {'packages': ['ardia-nightly', 'gimp'], 'previous': ['ardia', 'gimp']}, root=self.live, selected_path=selected,
+            source=ROOT / 'desktop/software', vendor_dirs=[ROOT / 'arch/vendor'])
+        self.assertEqual((plan['addVendor'], plan['add'], plan['remove']), (['ardia-nightly'], [], ['ardia']))
+        # As pacman orders them, with or without its vercmp.
+        from unittest.mock import patch
+        with patch.object(arch_software.shutil, 'which', return_value=None):
+            for older, newer in (('0.2.53nightly.9-1', '0.2.53-1'), ('0.2.53nightly.9-1', '0.2.53nightly.10-1'),
+                                 ('0.2.53-1', '0.2.54nightly.1-1'), ('0.2.53-1', '0.2.53-2')):
+                self.assertTrue(arch_software._pacman_version_older(older, newer), (older, newer))
+                self.assertFalse(arch_software._pacman_version_older(newer, older), (newer, older))
 
     def test_sync_selected_from_root_restores_validated_selection(self):
         sel_path = self.state / 'software-selected.json'

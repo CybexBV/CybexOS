@@ -1,6 +1,12 @@
 # Adapted from https://github.com/ardia-browser/ardia/blob/v0.2.52/nix/package.nix (GPL-3.0-only).
-# Both bases use the same verified tarball and add the private window action.
+# Both bases use the same verified tarballs (arch/vendor/ardia.json and
+# ardia-nightly.json) and the same changes to them: a private window action,
+# saved passwords in the GNOME keyring, the polkit question before Ardia shows
+# them, and updates left to Cybex OS. Stable and Nightly install the same files
+# and share one profile, so a machine has one of them.
 {
+  channel ? "stable",
+  pin ? null,
   lib,
   stdenvNoCC,
   stdenv,
@@ -50,14 +56,25 @@ let
     [ "$#" -eq 1 ] && [ "$1" = kind ] || exit 1
     echo managed
   '';
-  release = lib.importJSON ../../arch/vendor/ardia.json;
+  pname = if channel == "nightly" then "ardia-nightly" else "ardia";
+  default = lib.importJSON (../../arch/vendor + "/${pname}.json");
+  # 0.2.53-nightly.9 comes before 0.2.53, which Nix only knows of "pre".
+  order = lib.replaceStrings [ "-nightly." ] [ "pre" ];
+  release =
+    if pin != null && builtins.compareVersions (order pin.version) (order default.version) > 0
+    then pin else default;
 in
 stdenvNoCC.mkDerivation (finalAttrs: {
-  pname = "ardia";
+  inherit pname;
   inherit (release) version;
 
   src = fetchurl {
-    inherit (release) url sha256;
+    inherit (release) url;
+    hash = release.hash or (builtins.convertHash {
+      hash = release.sha256;
+      hashAlgo = "sha256";
+      toHashFormat = "sri";
+    });
   };
 
   nativeBuildInputs = [
@@ -117,7 +134,7 @@ stdenvNoCC.mkDerivation (finalAttrs: {
   installPhase = ''
     runHook preInstall
     mkdir -p "$out/bin" "$out/share" "$out/lib/ardia-cli/current"
-    cp -r share/{applications,icons} "$out/share/"
+    cp -r share/{applications,icons,polkit-1} "$out/share/"
     cp -r lib/ardia "$out/lib/"
     cd "$out/lib/ardia"
     tar -xzf cli/ardia-cli-${finalAttrs.version}-linux-x64.tar.gz \
@@ -125,7 +142,18 @@ stdenvNoCC.mkDerivation (finalAttrs: {
     ln -s "$out/lib/ardia-cli/current/bin/ardia" "$out/bin/ardia-cli"
     rm -r cli chrome-sandbox libqt5_shim.so ardia-update-verify
     ln -sf ${managedUpdate} ardia-update
-    echo nix > package-manager
+    # Ardia's own steps for Nix and pacman would have people add its flake or
+    # repository; any other name says to update where it was installed.
+    echo cybexos > package-manager
+    # Chromium does not know Hyprland as a desktop with a keyring and would
+    # keep saved passwords in a form it only obfuscates, as Chrome does
+    # (nix/modules/applications.nix). `ardia tabs` and the like never get here.
+    substituteInPlace ardia-launch --replace-fail \
+      $'if userns_ready || setuid_ready; then\n  exec "$browser" "$@"' \
+      $'if userns_ready || setuid_ready; then\n  exec "$browser" --password-store=gnome-libsecret "$@"'
+    # The action for Ardia's own updater, which Cybex OS replaces.
+    sed -i '/<action id="dev.ardia.linux.update">/,/<\/action>/d' \
+      "$out/share/polkit-1/actions/dev.ardia.linux.policy"
     ln -sfn ${lib.getLib vulkan-loader}/lib/libvulkan.so.1 libvulkan.so.1
     cat >> "$out/share/applications/ardia.desktop" <<'EOF'
     Actions=new-private-window;
@@ -166,17 +194,24 @@ stdenvNoCC.mkDerivation (finalAttrs: {
     desktop-file-validate "$out"/share/applications/*.desktop
     test "$(cat "$out/lib/ardia/VERSION")" = "${finalAttrs.version}"
     test "$(env -i "$out/lib/ardia/ardia-update" kind)" = managed
-    test "$(cat "$out/lib/ardia/package-manager")" = nix
+    test "$(cat "$out/lib/ardia/package-manager")" = cybexos
+    grep -q -- '--password-store=gnome-libsecret "$@"' "$out/lib/ardia/ardia-launch"
+    test "$(grep -o 'action id="[^"]*"' "$out/share/polkit-1/actions/dev.ardia.linux.policy")" = \
+      'action id="dev.ardia.linux.reauthenticate"'
     if "$out/lib/ardia/ardia-update" install "$TMPDIR"; then exit 1; fi
     test -s "$out/lib/ardia/Resources/Extensions/ublock/manifest.json"
     test -s "$out/share/icons/hicolor/256x256/apps/ardia.png"
     runHook postInstallCheck
   '';
 
-  passthru.cybexosLocalBuilds = [ finalAttrs.src managedUpdate ];
+  passthru = {
+    cybexosLocalBuilds = [ finalAttrs.src managedUpdate ];
+    defaultVersion = default.version;
+  };
 
   meta = {
-    description = "Chromium browser with a native sidebar, spaces and command line tools";
+    description = "Chromium browser with a native sidebar, spaces and command line tools"
+      + lib.optionalString (channel == "nightly") " (Nightly)";
     homepage = "https://ardia.dev";
     license = lib.licenses.gpl3Only;
     mainProgram = "ardia";

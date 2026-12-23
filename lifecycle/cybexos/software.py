@@ -234,10 +234,12 @@ def shipped_roles(data):
     """Each role's options, keeping only well-formed ones: an option's desktop
     entry and attribute reach cybexos-apps and Nix, its Flathub ID flatpak."""
     def valid(option):
-        attribute, flathub = option.get('attribute'), option.get('flathub')
+        attribute, flathub, nightly = option.get('attribute'), option.get('flathub'), option.get('nightly')
         return (isinstance(option, dict) and isinstance(option.get('id'), str) and APP_ID.fullmatch(option['id'])
                 and isinstance(option.get('desktop'), str) and DESKTOP_ID.fullmatch(option['desktop'])
                 and (attribute is None or (isinstance(attribute, str) and len(attribute) <= 200 and ATTRIBUTE.fullmatch(attribute)))
+                and (nightly is None or (attribute is not None and isinstance(nightly, str) and len(nightly) <= 200
+                                         and ATTRIBUTE.fullmatch(nightly)))
                 and (flathub is None or (isinstance(flathub, str) and len(flathub) <= 255 and FLATPAK_ID.fullmatch(flathub)
                                          and option.get('flathubDesktop') == flathub + '.desktop'))
                 and (attribute is not None or flathub is not None or option.get('included') is True or option.get('web') is True))

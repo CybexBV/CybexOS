@@ -60,6 +60,7 @@ DEFAULT_NIX_TO_ARCH: dict[str, str | None] = {
     'google-chrome': None,  # proprietary vendor/Flathub
     'brave-origin': None,
     'ardia': None,
+    'ardia-nightly': None,
     '1password': None,
     '1password-gui': None,
     '_1password-gui': None,
@@ -589,9 +590,10 @@ def load_vendor_recipes(
 
 
 def _version_key(version: str) -> tuple[tuple[int, int | str], ...]:
-    """Split a version string into comparable numeric/lexical tokens."""
+    """Split a version string into comparable numeric/lexical tokens, ordered
+    as vercmp does: 1.0nightly.2 is older than 1.0, and that older than 1.0.1."""
     tokens = re.findall(r'\d+|[A-Za-z]+', version)
-    return tuple((0, int(t)) if t.isdigit() else (1, t.lower()) for t in tokens)
+    return (*((2, int(t)) if t.isdigit() else (0, t.lower()) for t in tokens), (1, 0))
 
 
 def _pacman_version_older(installed_ver: str, target_ver: str) -> bool:
@@ -630,7 +632,8 @@ def vendor_upgrades(root: Path) -> list[str]:
         name = vendor_package_name(recipe)
         if name not in installed:
             continue
-        version = recipe['version'].replace('-', '_')
+        # As cybexos-vendor-install's package_version names it.
+        version = recipe['version'].replace('-nightly.', 'nightly.').replace('-', '_')
         release = int((recipe.get('package') or {}).get('pkgrel', 1))
         target = f'{version}-{release}'
         has_fixed_groups = any('gid' in g for g in recipe.get('install', {}).get('groups', []))

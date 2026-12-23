@@ -331,7 +331,8 @@ def package_version(recipe):
     release = recipe['package'].get('pkgrel', 1)
     if type(release) is not int or release < 1:
         raise Failure('Invalid vendor package release')
-    return recipe['version'].replace('-', '_') + f'-{release}'
+    # pacman sorts 0.2.53nightly.9 before 0.2.53, as Ardia's own packages do.
+    return recipe['version'].replace('-nightly.', 'nightly.').replace('-', '_') + f'-{release}'
 
 
 def pkginfo(recipe, pkg):
@@ -354,6 +355,10 @@ def pkginfo(recipe, pkg):
         if not NAME_RE.fullmatch(dependency):
             raise Failure(f'Invalid dependency {dependency}')
         lines.append(f'depend = {dependency}')
+    for other in info.get('conflicts', []):
+        if not NAME_RE.fullmatch(other):
+            raise Failure(f'Invalid conflict {other}')
+        lines.append(f'conflict = {other}')
     return '\n'.join(lines) + '\n'
 
 

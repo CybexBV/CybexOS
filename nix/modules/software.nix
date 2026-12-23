@@ -23,6 +23,8 @@ let
     origin = origin (toString definition.file);
     paths = map toString definition.value;
   }) options.environment.systemPackages.definitionsWithLocations;
+  # Ardia's channels install the same files: the one Software selected.
+  ardia = lib.findFirst (name: lib.elem name cfg.software.packages) null [ "ardia-nightly" "ardia" ];
   origins = path: lib.unique (map (definition: definition.origin)
     (builtins.filter (definition: builtins.elem path definition.paths) definitions));
 in {
@@ -44,15 +46,18 @@ in {
     assertions = map (entry: {
       assertion = builtins.elem (toString entry.package) (map toString config.environment.systemPackages);
       message = "Software selection ${entry.attribute} is excluded by another systemPackages definition. Preserve that declaration and resolve the conflict explicitly.";
-    }) selected;
+    }) selected ++ [ {
+      assertion = !(lib.elem "ardia" cfg.software.packages && lib.elem "ardia-nightly" cfg.software.packages);
+      message = "Ardia and Ardia Nightly install the same files. Keep one of them in cybexos.software.packages.";
+    } ];
     environment.systemPackages = map (entry: entry.package) selected;
     # Like Chromium, Ardia needs user namespaces for its sandbox. Its launcher
     # checks the exact profile name and executable before starting the browser.
-    security.apparmor.policies.ardia = lib.mkIf (lib.elem "ardia" cfg.software.packages) {
+    security.apparmor.policies.ardia = lib.mkIf (ardia != null) {
       profile = ''
         abi <abi/4.0>,
         include <tunables/global>
-        profile ardia ${cfg.software.optionalPackages.ardia}/lib/ardia/ardia flags=(unconfined) {
+        profile ardia ${cfg.software.optionalPackages.${ardia}}/lib/ardia/ardia flags=(unconfined) {
           userns,
           include if exists <local/ardia>
         }
