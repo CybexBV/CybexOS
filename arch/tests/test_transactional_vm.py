@@ -600,6 +600,9 @@ def gate_rolling_upgrade_confirm(
         before_root = active_root_id(vm)
         before_kernel = vm.run_stdout('uname -r', timeout=30).strip()
         before_packages = installed_packages(vm)
+        if archive_url:
+            # The update is what is tested here, not Arch's archive.
+            repo_server.prepare_update(before_packages)
     except Exception as error:
         raise BaselineError(f'Cannot prepare the rolling baseline: {error}') from error
 
@@ -1211,6 +1214,8 @@ def _run_one_trial(
             created = _make_repo_server(args, gates)
             server = stack.enter_context(created) if created is not None else None
         try:
+            if server is not None and server.mirror_url and server.mirror_url.startswith(ARCHIVE):
+                server.prepare_databases()
             result = run_case(
                 args, encrypted=encrypted, gates=gates, repo_server=server,
             )
@@ -1218,6 +1223,8 @@ def _run_one_trial(
             result = {'result': 'failed', 'failedGate': 'install', 'error': str(error)[-6000:]}
         except Exception as error:
             result = {'result': 'failed', 'error': str(error)[-6000:]}
+        if result['result'] == 'failed' and server is not None and server.silences:
+            result['networkSilences'] = server.silences[-20:]
         requests = server.summary() if (owns_server and server is not None) else []
     return label, result, requests
 
@@ -1312,7 +1319,8 @@ def main(argv: list[str] | None = None) -> int:
         candidate_gates = {'rolling-upgrade-confirm'}
         if args.iso and not args.baseline_repo_dir:
             candidate_gates.update({'install', 'first-boot', 'boot-layout'})
-        if any(case['result'] == 'failed' and case.get('failedGate') not in candidate_gates
+        # Neither does a silent archive say anything about today's packages.
+        if any(case['result'] == 'failed' and (case.get('failedGate') not in candidate_gates or case.get('networkSilences'))
                for case in report['cases'].values()):
             return 2
     return 0 if report['result'] == 'passed' else 1
