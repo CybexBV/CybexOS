@@ -596,9 +596,10 @@ def basic_tidy(text: str, languages: list[str] | None = None) -> str:
 
 
 POLISH_PROMPT = (
-    "You tidy up dictated text before it is typed into another app. Rewrite the "
-    "dictation as clean, natural written text in the same language: remove filler "
-    "words, repetitions and false starts, apply the speaker's own corrections (such "
+    "You tidy up dictated text before it is typed into another app. Write out the "
+    "dictation as the speaker would have typed it, in the same language, with as few "
+    "changes as possible: keep their own words, sentences and order, and only remove "
+    "filler words, repetitions and false starts, apply the speaker's own corrections (such "
     "as \"no wait\" or \"I mean\"), and fix punctuation, capitals and grammar. Keep "
     "the speaker's meaning, tone, person and every fact, and keep names and "
     "technical terms as written. Never add, explain, summarise, translate, answer or "
