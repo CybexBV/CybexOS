@@ -463,13 +463,23 @@ class DaemonTests(unittest.IsolatedAsyncioTestCase):
                 retry = code not in ('arch-hold', 'space')
                 self.assertEqual({key: service.snapshot()['failure'][key] for key in ('code', 'retry')}, {'code': code, 'retry': retry})
                 self.assertEqual(bool(service.password), retry, 'a password no second try needs is dropped')
-        # Another keyboard, a power action and starting over drop the password, and with it the second try.
+        # Another keyboard and a power action drop the password, and with it the second try.
         service.set_keyboard('de')
         self.assertFalse(service.snapshot()['failure']['retry'])
         service.password = PASSWORD
-        with patch.object(daemon, 'request_power', new_callable=AsyncMock, side_effect=daemon.Failure('refused')):
-            await service.handle_request(self.writer, {'action': 'power', 'kind': 'reboot'})
-        self.assertEqual((service.password, service.snapshot()['failure']['retry']), ('', False))
+        for refused in (True, False):
+            with patch.object(daemon, 'request_power', new_callable=AsyncMock,
+                              side_effect=daemon.Failure('refused') if refused else None):
+                await service.handle_request(self.writer, {'action': 'power', 'kind': 'reboot'})
+            self.assertEqual((bool(service.password), service.snapshot()['failure']['retry']), (refused, refused))
+        service.state['power']['busy'] = False
+        # A password dropped while the new worker starts is asked for again: no review it could not install.
+        service.resume = {'disk': '/dev/vda', 'serial': 'QA-DISK'}
+        with patch.object(service, 'worker_send') as sent:
+            service.resume_review()
+            sent.assert_not_called()
+        self.assertEqual((service.state['phase'], service.state['error']), ('setup', 'Type your password again to continue.'))
+        service.state['phase'] = 'error'
         with patch.object(service, 'start_worker', new_callable=AsyncMock) as started:
             await service.handle_request(self.writer, {'action': 'try-again'})
             started.assert_not_called()

@@ -500,6 +500,8 @@ class Daemon:
                 raise Failure('The disk you chose is no longer available. Choose the installation disk again.')
             if not disk['available']:
                 raise Failure(disk['reason'] or 'The disk you chose cannot be used now.')
+            if not self.password:  # Dropped meanwhile, by another keyboard.
+                raise Failure('Type your password again to continue.')
             self.draft['disk'] = disk['path']
             self.request_review()
         except Failure as error:
@@ -912,10 +914,10 @@ class Daemon:
                     'Installation is in progress. Keep the computer on until it finishes.'})
             else:
                 kind = request['kind']
-                self.password = ''
                 self.update(power={'busy': True, 'kind': kind, 'error': ''})
                 try:
                     await request_power(kind)
+                    self.password = ''
                 except Failure as error:
                     self.update(power={'busy': False, 'kind': kind, 'error': str(error)})
         elif action == 'shell':
