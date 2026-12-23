@@ -11,7 +11,9 @@ from .common import CommandFailure, Failure, coded
 TRANSIENT = re.compile(
     r'unable to download|could not resolve|couldn.t connect|connection (?:reset|refused|timed out)|'
     r'network is unreachable|temporary failure in name resolution|timeout was reached|'
-    r'HTTP (?:error |status )?5\d\d|curl error', re.IGNORECASE)
+    r'HTTP (?:error |status )?5\d\d|curl error|'
+    # pacman, whose mirror stalled or lacked a file: what it has stays in its cache.
+    r'operation too slow|failed retrieving file', re.IGNORECASE)
 
 CACHE_URL = 'https://cache.nixos.org/nix-cache-info'
 DNS_ERROR = ('DNS could not resolve cache.nixos.org. Open the network menu and '
