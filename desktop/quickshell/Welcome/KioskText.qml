@@ -13,6 +13,8 @@ Text {
     color: tone === "fog" ? Kiosk.fog : tone === "faint" ? Kiosk.faint : tone === "amber" ? Kiosk.amber
         : tone === "onAccent" ? Kiosk.accentInk : Kiosk.ink
     textFormat: Text.PlainText
+    // Qt's default text loses its sharp corners when it is drawn very large.
+    renderType: size < 36 ? Text.QtRendering : Text.CurveRendering
     Accessible.role: Accessible.StaticText
     Accessible.name: text
 }
