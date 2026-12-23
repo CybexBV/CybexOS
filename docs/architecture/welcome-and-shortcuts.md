@@ -371,8 +371,8 @@ As built:
 
 ### 2.3 Steps
 
-Hello and Ready stand outside the step indicator, as the installer's welcome
-and done screens stand outside Disk · You · Review. The indicator shows
+Hello and Ready stand outside the steps, as the installer's first and last
+screens do. The line of steps (§2.5) names
 Apps · Connect · Wallpaper · Style · Shortcuts. `Welcome.steps`
 (`WelcomeHelpers.steps`) leaves Connect out when there is nothing to connect:
 no selected password manager is available, Chrome is not the selected
@@ -380,19 +380,19 @@ browser and the assistant is off. Continue
 and Back follow that route (`WelcomeHelpers.neighbour`), and a saved
 `connect` step on such a computer opens on its neighbour.
 
-1. **`hello`.** The installer's welcome-screen composition: kicker, headline
-   ("Welcome home, <first name>."), lead and what comes next on the left, Get
-   started and Not now. A card on the right lists what the installer set,
-   read from the live backends: language, keyboard layout, time zone,
-   network, account and computer name. Change opens the language, keyboard
-   or time zone sheet; the network row steps aside to Settings → Network.
+1. **`hello`.** The installer's first screen: one very large line ("Welcome
+   home."), the X at the right, a lead with the first name, Get started and
+   Not now. Under the lead stands what the installer set, read from the live
+   backends: language, keyboard layout, time zone and network. Each value is a
+   link: it opens the language, keyboard or time zone sheet, or steps aside to
+   Settings → Network. What comes next stands on the line of steps, with the
+   account, the computer's name and the version at its end.
 2. **`apps`.** Use Software's browser and password roles. An installed
    choice applies at once. **Install and use** submits the downloads together
    through Software, one request per source. Only installed choices become
    effective. Store extension permissions belong to the browser profile.
-3. **`connect`.** Up to three optional sign-ins as installer cards, side by
-   side and numbered when there is more than one, all of which step aside
-   because they open windows:
+3. **`connect`.** Up to three optional sign-ins side by side, all of which
+   step aside because they open windows:
    - **Password manager**, shown once the chosen entry is available. The
      window class follows the selected manager. Only 1Password reports a
      signed-in state. Its entry is
@@ -415,8 +415,8 @@ and Back follow that route (`WelcomeHelpers.neighbour`), and a saved
      rows of its `accounts` table, as 1Password itself does. It reads no row.
      The guide asks again when it opens or resumes, when Connect is shown,
      and every 4 s while Connect shows after 1Password was opened. An account
-     gives the card its tick. A database it cannot read, or a 1Password
-     without that table, leaves the card without one.
+     gives it its tick. A database it cannot read, or a 1Password
+     without that table, leaves it without one.
      `connect.password` is `available`, `opened` (this session) or `ready`
      (signed in).
    - **Google account**, shown when Google Chrome's desktop entry
@@ -434,7 +434,7 @@ and Back follow that route (`WelcomeHelpers.neighbour`), and a saved
      (a `FileView`, read again rather than watched, since Chrome replaces the
      file): `WelcomeHelpers.chromeAccount` takes the first profile in
      `profile.info_cache`, `profile.last_used` first, with a non-empty
-     `gaia_id` or `user_name`, and the card shows that address. A missing,
+     `gaia_id` or `user_name`, and the step shows that address. A missing,
      partial or unreadable file is signed out. The guide reads it again when
      it opens or resumes, when Connect is shown, and every 4 s while Connect
      shows after Chrome was opened (Chrome saves the file some seconds after
@@ -461,24 +461,24 @@ and Back follow that route (`WelcomeHelpers.neighbour`), and a saved
      2 s, so the desktop appears without them. An application that asks
      before closing still asks.
 4. **`wallpaper`.** Wallhaven or the user's folder,
-   opening on Wallhaven. Choosing a tile applies it at once. A card shows the
-   wallpaper on a miniature desktop with the colours Matugen read from it.
+   opening on Wallhaven. Choosing a tile applies it at once. A miniature
+   desktop shows the wallpaper with the colours Matugen read from it.
 5. **`style`.** Dark or light; the accent from the wallpaper, a theme (in a
    sheet) or one accent colour; text size; glass. It writes the same
    `Settings` keys as the Appearance page. A preview drawn with the live
    `Theme` shows each choice.
 6. **`shortcuts`.** The keyboard map and the essentials (§1.7).
-7. **`finish`.** Ready: the installer's done screen. Three numbered cards
-   recap the wallpaper, the style and where the shortcuts are. A card
-   reports the system check (`Common/Doctor.qml`, which runs
+7. **`finish`.** Ready: the installer's last screen, with the whole X lit.
+   Three lines recap the wallpaper, the style and where the shortcuts are.
+   Under them stands the system check (`Common/Doctor.qml`, which runs
    `cybex doctor --json`, see [system check](../system-check.md)): it starts
    when the guide opens and again on Ready if the last report is older than
    two minutes. Problems come before suggestions, in the shell's own
    translated words per check id; info and unknown checks are not counted.
    **Ask the assistant** (with a signed-in agent) steps aside and calls
    `Assistant.checkSystem()`; otherwise **Connect the assistant** returns to
-   Connect, and a failed run offers Try again. Then the optional extras as
-   pills, up to five in one row. Each extra reads its real state (a tick,
+   Connect, and a failed run offers Try again. The optional extras stand
+   under the line, where the other steps have the steps' names. Each extra reads its real state (a tick,
    never set by a click) and opens its Settings page, stepping aside:
    - web apps;
    - fingerprint, only when a reader is ready;
@@ -491,8 +491,8 @@ The existing security backend has no cheap, reliable FIDO device-presence
 probe, so security keys never show a tick. `welcome.json` still validates a
 `checklist` of `"later"` entries, but the guide no longer writes them.
 
-Every step can be skipped. Back and Continue are in the footer of the
-middle steps; Escape dismisses, preserving progress as specified above.
+Every step can be skipped. Continue is at the bottom right of the middle
+steps and Back at the end of the line of steps; Escape dismisses, preserving progress as specified above.
 
 Integration notes (as implemented):
 
@@ -563,6 +563,24 @@ They are deleted. `browse`, `list`, `set` and `status` stay.
 The guide continues the installer visually, so it uses the installer's
 design rather than the shell theme:
 
+- **Look.** Black, off-white and the brand's red (owner's decision,
+  2026-12-23, [branding](../branding.md)). One very large line per step
+  (`KioskHeading`, `KioskIntro`), pill buttons, underlined words that act,
+  hairlines, and no boxes around plain content; only a sheet has a card. Red
+  is the X and the tip of the line, amber is what needs the person, including
+  errors, and there is no blue. What is chosen is lit: a beam of light on the
+  Apps step (`KioskBeam`), the large word on Style, the key on Shortcuts, the
+  rule above a connected account.
+- **Line of steps.** `KioskStepper` is the installer's `Line` and `Steps`: one
+  rule across the whole screen, also beside the canvas (`Kiosk.margin`), lit
+  up to the current step. The light takes `Theme.guideLineDuration`, the
+  shell's length nearest the installer's 700 ms, and none under Reduce motion.
+  A finished step is a button that calls `Welcome.leave(id)`, so waiting
+  shortcut changes are asked about as with Back.
+- **Pictures.** `KioskArt` shows the installer's X on Hello and Ready
+  (`assets/x-start.webp`, `x-done.webp`) under the installer's own shade
+  (`art.rs`, `shade()`). They are WebP: the Nix package puts Qt's image
+  formats on `QT_PLUGIN_PATH`, Arch installs `qt6-imageformats`.
 - **Tokens.** `Welcome/Kiosk.qml` holds `installer/kiosk/ui/theme.slint`'s
   colours verbatim (`welcome-kiosk.test.cjs` compares them) and the
   installer's faces: Space Grotesk, packaged for the desktop from the
@@ -576,9 +594,9 @@ design rather than the shell theme:
   floor instead of 0.8. The canvas is centred on the installer's page colour.
   The text-size setting does not change the guide's layout.
 - **Controls.** `KioskButton`, `KioskChip`, `KioskField`, `KioskSheet`,
-  `KioskStepper`, `KioskKeycap` and the rest port
-  `installer/kiosk/ui/widgets.slint` and the design reference
-  (`installer/ui-reference/index.html`), including 2 px focus rings.
+  `KioskToggle`, `KioskLink` and the rest port
+  `installer/kiosk/ui/widgets.slint`, including 2 px focus rings. A field on a
+  step is `plain`, text over a rule; in a sheet it is a well.
 - **Design reference.** The approved interactive comp for the guide was
   `desktop/welcome-ui-reference/index.html`, removed on 2026-11-24 once built
   (it remains in Git history). The shell is authoritative.
