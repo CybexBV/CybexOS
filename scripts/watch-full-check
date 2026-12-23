@@ -69,11 +69,17 @@ def minutes(seconds):
 
 
 def baseline(run_id):
-    runs = api('actions/workflows/nixos.yml/runs?status=success&per_page=5')['workflow_runs']
-    for run in runs:
+    """The longest each step took in the last passing runs.
+
+    One run is not enough: a round that reuses results (scripts/image-reuse)
+    ends the installation step at once, and the next real one looked stuck.
+    """
+    longest = {}
+    for run in api('actions/workflows/nixos.yml/runs?status=success&per_page=5')['workflow_runs']:
         if run['id'] != run_id:
-            return durations(api(f'actions/runs/{run["id"]}/jobs?per_page=100')['jobs'])
-    return {}
+            for key, spent in durations(api(f'actions/runs/{run["id"]}/jobs?per_page=100')['jobs']).items():
+                longest[key] = max(spent, longest.get(key, 0))
+    return longest
 
 
 def failed_steps(jobs):
