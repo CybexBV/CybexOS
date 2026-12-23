@@ -10,7 +10,7 @@ NotificationToasts NotificationToasts.qml
 NetworkOverlayWindow NetworkOverlayWindow.qml
 OsdWindow OsdWindow.qml
 ScreenCoverWindow ScreenCoverWindow.qml
-DictationPill DictationPill.qml
+DictationOrb DictationOrb.qml
 DictationOffer DictationOffer.qml
 DictationHistory DictationHistory.qml
 ShortcutsOverlay ShortcutsOverlay.qml

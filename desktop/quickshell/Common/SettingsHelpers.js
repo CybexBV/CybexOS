@@ -299,7 +299,8 @@ function defaultModOpts() {
             dictationPrimaryLanguage: "en",
             dictationSecondaryLanguage: "off",
             dictationModel: "base",
-            dictationLiveText: true,
+            dictationLiveText: false,
+            dictationOrb: "top",
             dictationVocabulary: "",
             dictationPrompted: false,
             dictationCorrections: [],
@@ -758,6 +759,8 @@ var MOD_OPT_CHECKS = {
         },
         dictationModel: function(v, d) { return enumIn(v, DICTATION_MODELS, d); },
         dictationLiveText: boolIn,
+        // Where the orb floats while you dictate.
+        dictationOrb: function(v, d) { return enumIn(v, ["top", "center", "bottom"], d); },
         dictationVocabulary: dictationVocabularyIn,
         dictationPrompted: boolIn,
         dictationCorrections: dictationCorrectionsIn,

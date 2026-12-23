@@ -1,10 +1,10 @@
 # Dictation end to end on a booted Cybex OS desktop (docs/dictation.md): F9
 # through Hyprland's binding and the shell's global shortcut, the real Voxtype
-# daemon recording PipeWire's default source, the live words in the dictation
-# pill while speech plays, and the finished words typed into the focused
+# daemon recording PipeWire's default source, the orb while speech plays, and
+# the finished words typed into the focused
 # window with wtype, which keeps its focus throughout.
 #
-# Then the first-use offer, live text off (the words arrive at the end), a
+# Then the first-use offer, live text on (the words arrive while speech plays), a
 # second language, and the enhanced model as a finished download leaves it
 # (there is no network; tests/nixos/test_dictation_helper.py covers the
 # download): English and Dutch, told apart by Whisper, with live text off.
@@ -130,17 +130,20 @@ in pkgs.testers.runNixOSTest {
             wait(lambda: voxtype_pid() not in ("0", previous_pid), 60, "a restarted daemon")
         machine.wait_until_succeeds(f"grep -qx idle /run/user/{uid}/voxtype/state", timeout=240)
 
-    def dictate(wav, label, expect_live=True):
+    def dictate(wav, label, expect_live=True, key="f9"):
         before = typed()
-        machine.send_key("f9")
+        machine.send_key(key)
         wait(lambda: dictation()["phase"] == "listening", 30, f"{label}: listening")
         time.sleep(0.5)
+        machine.screenshot(f"{label}-orb")
         user(f"pw-play --target cxmic {wav}")
         if expect_live:
             live = wait(lambda: dictation()["liveText"], 60, f"{label}: live words")
             machine.screenshot(f"{label}-live")
+        else:
+            assert not dictation()["liveText"], f"{label}: {dictation()}"
         time.sleep(1)
-        machine.send_key("f9")
+        machine.send_key(key)
         wait(lambda: dictation()["phase"] not in ("finishing", "tidying", "typing"), 180, f"{label}: finished")
         status = dictation()
         assert status["phase"] in ("", "done") and status["failure"] == "", f"{label}: {status}"
@@ -156,12 +159,13 @@ in pkgs.testers.runNixOSTest {
     cursor = machine.succeed("journalctl -n 0 --show-cursor -q").strip().split("cursor: ", 1)[-1]
     status = dictation()
     assert status["available"] and status["model"] == "base" and status["languages"] == "en", status
-    assert status["liveTextEnabled"] and not status["enhancedInstalled"], status
+    assert not status["liveTextEnabled"] and not status["enhancedInstalled"], status
 
-    # A fresh account's Voxtype streams with the built-in model, kept loaded.
+    # A fresh account's Voxtype reads the finished recording with the built-in
+    # model, loaded while you speak.
     seeded = config()
-    for line in ('model = "base"', 'language = "en"', "streaming = true", "on_demand_loading = false",
-                 "revision_mode = true", 'backend = "energy"'):
+    for line in ('model = "base"', 'language = "en"', "streaming = false", "on_demand_loading = true",
+                 "revision_mode = false", 'backend = "energy"'):
         assert line in seeded, f"{line} in the seeded config.toml"
     wait_ready()
 
@@ -174,7 +178,7 @@ in pkgs.testers.runNixOSTest {
     machine.wait_until_succeeds(f"runuser -u tester -- env {session} hyprctl -i 0 -j activewindow | grep -q cxo-typed", timeout=30)
 
     # ---- dictation with the built-in model --------------------------------------------
-    english = dictate("${speech}/english.wav", "base-english")
+    english = dictate("${speech}/english.wav", "base-english", expect_live=False, key="alt-spc")
     assert "morning" in english and "test" in english, english
 
     # It is in the history, as typed, with the app it went to.
@@ -210,14 +214,14 @@ in pkgs.testers.runNixOSTest {
     wait(lambda: not dictation()["historyOpen"], 15, "the history closed")
     machine.wait_until_succeeds(f"runuser -u tester -- env {session} hyprctl -i 0 -j activewindow | grep -q cxo-typed", timeout=30)
 
-    # A correction rewrites a word, live and typed; a kept recording sits
+    # A correction rewrites a word; a kept recording sits
     # beside its entry; Polish, the default, without a signed-in agent types
     # basic tidy-up and says nothing of it.
     ipc("addCorrection test trial")
     ipc("keepRecordings true")
     assert dictation()["tidy"] == "polish", dictation()
     wait(lambda: "trial" in machine.succeed("cat /home/tester/.config/cybexos/shell.json"), 15, "the correction saved")
-    corrected = dictate("${speech}/english.wav", "corrected-english")
+    corrected = dictate("${speech}/english.wav", "corrected-english", expect_live=False)
     assert "trial" in corrected and not re.search(r"\btest\b", corrected), corrected
     result = dictation()["lastResult"]
     assert not result["polishFailed"] and result["tidy"] == "basic", result
@@ -229,17 +233,13 @@ in pkgs.testers.runNixOSTest {
     ipc("keepRecordings false")
     ipc("removeCorrection test")
 
-    # Live text off: the model loads on demand and the words come at the end.
-    pid = voxtype_pid()
-    ipc("liveText false")
-    wait(lambda: "streaming = false" in config() and "on_demand_loading = true" in config(), 30, "live text off")
-    wait_ready(pid)
-    english = dictate("${speech}/english.wav", "batch-english", expect_live=False)
-    assert "morning" in english and "test" in english, english
+    # Live text on: the model stays loaded and the words come while speech plays.
     pid = voxtype_pid()
     ipc("liveText true")
     wait(lambda: "streaming = true" in config() and "on_demand_loading = false" in config(), 30, "live text on")
     wait_ready(pid)
+    english = dictate("${speech}/english.wav", "live-english")
+    assert "morning" in english and "test" in english, english
 
     # A second language from the offer: Voxtype detects between the two.
     pid = voxtype_pid()

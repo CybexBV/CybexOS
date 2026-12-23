@@ -2,7 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
-const { shellDir, untranslated } = require("./shell.cjs");
+const { load, shellDir, untranslated } = require("./shell.cjs");
 
 const repo = path.resolve(shellDir, "../..");
 
@@ -11,7 +11,7 @@ function read(relative) {
 }
 
 const dictation = read("Common/Dictation.qml");
-const pill = read("DictationPill.qml");
+const orb = read("DictationOrb.qml");
 const offer = read("DictationOffer.qml");
 const history = read("DictationHistory.qml");
 const page = read("Settings/DictationPage.qml");
@@ -35,7 +35,8 @@ test("the shell's dictations record to a file and type the finished words once",
         assert.match(dictation.slice(dictation.indexOf("function deliveryOptions()")), new RegExp(`options\\.${key}`), key);
     // The live words show the corrections they will be typed with.
     assert.match(dictation, /readonly property string shownText: SettingsHelpers\.applyDictationCorrections\(liveText,/);
-    assert.match(pill, /readonly property string words: tail\(Dictation\.shownText\)/);
+    // The orb keeps the words off the screen unless Live text is on.
+    assert.match(orb, /readonly property string words: Settings\.modOpts\.indicators\.dictationLiveText && \(listening \|\| phase === "finishing"\)\s*\? tail\(Dictation\.shownText\) : ""/);
     // "streaming" is a recording: the menubar must not read it as idle.
     assert.match(dictation, /readonly property bool recording: state === "recording" \|\| state === "streaming"/);
     assert.match(dictation, /\["idle", "recording", "streaming", "transcribing"\]\.indexOf\(value\)/);
@@ -69,10 +70,10 @@ test("the offer comes once, after typed words, and only while it can help", () =
 test("tidy-up can be skipped for the words as said, and the original is a click away", () => {
     assert.match(dictation, /function typeOriginal\(\) \{[\s\S]*?Quickshell\.execDetached\(\["touch", transcriptPath \+ "\.original"\]\);/);
     assert.match(dictation, /function copyOriginal\(\) \{[\s\S]*?Quickshell\.execDetached\(\["wl-copy", "--", text\]\);/);
-    assert.match(pill, /enabled: root\.listening \|\| \(root\.tidying && !Dictation\.originalRequested\)/);
-    assert.match(pill, /if \(root\.phase === "done"\)\s*Dictation\.copyOriginal\(\);\s*else\s*Dictation\.openHistory\(\);/);
-    // The pill shows a finished dictation only when there is something to say.
-    assert.match(pill, /readonly property bool doneNote: phase === "done" && \(result\.tidied === true \|\| result\.polishFailed === true\)/);
+    assert.match(orb, /enabled: root\.listening \|\| \(root\.tidying && !Dictation\.originalRequested\)/);
+    assert.match(orb, /if \(root\.phase === "done"\)\s*Dictation\.copyOriginal\(\);\s*else\s*Dictation\.openHistory\(\);/);
+    // The orb says something of a finished dictation only when there is something to say.
+    assert.match(orb, /readonly property bool doneNote: phase === "done" && \(result\.tidied === true \|\| result\.polishFailed === true\)/);
 });
 
 test("the history opens from the menubar, a shortcut and Settings, and gives the keyboard back", () => {
@@ -85,7 +86,7 @@ test("the history opens from the menubar, a shortcut and Settings, and gives the
     assert.match(indicators, /case "dictation":\s*if \(mouseButton === Qt\.MiddleButton\)\s*Dictation\.toggleHistory\(\);/);
     const shell = read("shell.qml");
     assert.match(shell, /name: "dictationHistory"[\s\S]{0,120}onPressed: Dictation\.toggleHistory\(\)/);
-    assert.match(shell, /DictationPill \{\}\s*DictationOffer \{\}\s*DictationHistory \{\}/);
+    assert.match(shell, /DictationOrb \{\}\s*DictationOffer \{\}\s*DictationHistory \{\}/);
     const bindings = fs.readFileSync(path.join(repo, "desktop/hypr/bindings.lua"), "utf8");
     assert.match(bindings, /bind\(mainMod \.\. " \+ CTRL \+ SHIFT \+ X", hl\.dsp\.global\("quickshell:dictationHistory"\),/);
     // History commands run one at a time, with the retention Settings chose.
@@ -94,18 +95,19 @@ test("the history opens from the menubar, a shortcut and Settings, and gives the
 });
 
 test("neither surface takes the keyboard from the window being dictated into", () => {
-    assert.match(pill, /WlrLayershell\.keyboardFocus: WlrKeyboardFocus\.None/);
-    assert.match(pill, /WlrLayershell\.layer: WlrLayer\.Overlay/);
-    assert.match(pill, /mask: Region \{\s*item: pill\s*\}/);
+    assert.match(orb, /WlrLayershell\.keyboardFocus: WlrKeyboardFocus\.None/);
+    assert.match(orb, /WlrLayershell\.layer: WlrLayer\.Overlay/);
+    // The glow around the sphere lets clicks through.
+    assert.match(orb, /mask: Region \{\s*item: sphere\s*shape: RegionShape\.Ellipse\s*Region \{\s*item: caption\s*\}\s*\}/);
     assert.match(offer, /WlrLayershell\.keyboardFocus: shown \? WlrKeyboardFocus\.OnDemand : WlrKeyboardFocus\.None/);
     assert.doesNotMatch(offer, /WlrKeyboardFocus\.Exclusive/);
 });
 
-test("F9, Super+Ctrl+X and the microphone key toggle dictation in the shell", () => {
+test("Alt+Space, F9, Super+Ctrl+X and the microphone key toggle dictation in the shell", () => {
     const bindings = fs.readFileSync(path.join(repo, "desktop/hypr/bindings.lua"), "utf8");
     const toggles = bindings.match(/bind\("[^"]*"[^\n]*quickshell:dictationToggle[^\n]*\n[^\n]*/g)
         .concat(bindings.match(/bind\(mainMod[^\n]*quickshell:dictationToggle[^\n]*\n[^\n]*/g));
-    assert.equal(toggles.length, 3, toggles.join("\n"));
+    assert.equal(toggles.length, 4, toggles.join("\n"));
     for (const binding of toggles) {
         assert.match(binding, /"dictation\.toggle"\)/);
         assert.doesNotMatch(binding, /locked = true/, "never typed into the lock screen");
@@ -113,7 +115,7 @@ test("F9, Super+Ctrl+X and the microphone key toggle dictation in the shell", ()
     assert.doesNotMatch(bindings, /voxtype/);
     const shell = read("shell.qml");
     assert.match(shell, /name: "dictationToggle"[\s\S]{0,120}onPressed: Dictation\.toggle\(\)/);
-    assert.match(shell, /DictationPill \{\}\s*DictationOffer \{\}/);
+    assert.match(shell, /DictationOrb \{\}\s*DictationOffer \{\}/);
 });
 
 test("Settings → Assistant has a Dictation tab, which the old links open", () => {
@@ -125,10 +127,10 @@ test("Settings → Assistant has a Dictation tab, which the old links open", () 
     assert.match(dictation, /Settings\.showPanel\("dictation", /);
 });
 
-test("the seeded Voxtype configuration streams, detects silence and keeps the model loaded", () => {
+test("the seeded Voxtype configuration reads the finished recording, detects silence and loads the model on demand", () => {
     const toml = fs.readFileSync(path.join(repo, "desktop/defaults/voxtype.toml"), "utf8");
-    for (const line of ['model = "base"', 'language = "en"', "streaming = true",
-        "on_demand_loading = false", "revision_mode = true", "enabled = true", 'backend = "energy"'])
+    for (const line of ['model = "base"', 'language = "en"', "streaming = false",
+        "on_demand_loading = true", "revision_mode = false", "enabled = true", 'backend = "energy"'])
         assert.ok(toml.includes(`\n${line}\n`), line);
     const desktop = fs.readFileSync(path.join(repo, "nix/modules/desktop.nix"), "utf8");
     assert.match(desktop, /ExecStart = "\$\{cfg\.dictationPackage\}\/bin\/voxtype daemon"/,
@@ -161,10 +163,22 @@ test("the seeded Voxtype configuration streams, detects silence and keeps the mo
     assert.match(dictation, /readonly property bool available: Settings\.developerToolsConfigured && cpuSupported/);
 });
 
-test("the dictation pill spins its working indicator and respects reduced motion", () => {
-    const pill = read("DictationPill.qml");
-    const glyph = pill.slice(pill.indexOf("id: statusGlyph"), pill.indexOf("id: statusGlyph") + 1200);
-    assert.match(glyph, /RotationAnimator on rotation\s*\{/);
-    assert.match(glyph, /running:\s*root\.working && !root\.tidying && root\.visible && !Theme\.reducedMotion/);
-    assert.match(glyph, /onRunningChanged:\s*if \(!running\) statusGlyph\.rotation = 0/);
+test("the orb listens only while it is asked to, and rests under reduced motion", () => {
+    // The peak monitor holds the microphone open: only while recording.
+    assert.match(orb, /enabled: root\.listening && orb\.animate && !!Audio\.source && !Audio\.sourceMuted/);
+    assert.match(orb, /readonly property bool animate: !Theme\.reducedMotion/);
+    assert.match(orb, /running: root\.visible && orb\.animate/);
+    // Without a GPU or optical effects a plain disc says the same.
+    assert.match(orb, /active: !orb\.glassActive && root\.visible/);
+});
+
+test("the orb floats where Settings puts it, and listens without showing words", () => {
+    const helpers = load("SettingsHelpers.js");
+    const defaults = helpers.normalizeModOpts({}).indicators;
+    assert.equal(defaults.dictationOrb, "top");
+    assert.equal(defaults.dictationLiveText, false);
+    for (const [value, kept] of [["center", "center"], ["bottom", "bottom"], ["left", "top"]])
+        assert.equal(helpers.normalizeModOpts({ indicators: { dictationOrb: value } }).indicators.dictationOrb, kept);
+    assert.match(orb, /Settings\.modOpts\.indicators\.dictationOrb/);
+    assert.match(page, /page\.setOpt\("dictationOrb", value\)/);
 });

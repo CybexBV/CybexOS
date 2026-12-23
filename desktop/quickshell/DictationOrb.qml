@@ -1,0 +1,437 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+import QtQuick.Effects
+import Quickshell
+import Quickshell.Services.Pipewire
+import Quickshell.Wayland
+import "Common"
+
+// A dictation on screen (docs/dictation.md): a glass orb that listens. It
+// moves with the voice, winds up while the words are understood, turns gold
+// while they are polished and settles in green once they are typed. The words
+// themselves stay off the screen unless Live text is on. It is on the overlay
+// layer and never takes the keyboard, so the window you are dictating into
+// keeps its focus. A line under it appears only when there is something to
+// say: polishing, what went wrong, or the original words a click away.
+PanelWindow {
+    id: root
+
+    readonly property string phase: Dictation.phase
+    readonly property var result: Dictation.lastResult
+    // A finished dictation says something only when it was tidied (the
+    // original is a click away) or polishing did not answer.
+    readonly property bool doneNote: phase === "done" && (result.tidied === true || result.polishFailed === true)
+    readonly property bool listening: phase === "starting" || phase === "listening"
+    readonly property bool tidying: phase === "tidying"
+    readonly property bool working: phase === "finishing" || phase === "typing" || tidying
+    readonly property bool problem: phase === "failed" || phase === "empty"
+    // The orb leaves soon after the words are typed; its line may stay.
+    readonly property bool orbShown: phase !== "" && !(phase === "done" && settled)
+    property bool settled: false
+    // The one action a finished dictation offers.
+    readonly property string action: phase === "done" && result.tidied === true ? I18n.tr("Copy original")
+        : phase === "failed" && result.id ? I18n.tr("Open history") : ""
+    readonly property string agentName: Settings.modOpts.indicators.dictationPolishAgent === "codex"
+        ? "Codex" : "Claude"
+
+    onPhaseChanged: {
+        settled = false;
+        if (phase === "done")
+            settle.restart();
+        else
+            settle.stop();
+        if (phase === "starting")
+            orb.begin();
+        else if (phase === "done")
+            orb.sendRing();
+    }
+
+    Timer {
+        id: settle
+        interval: 750
+        onTriggered: root.settled = true
+    }
+
+    visible: phase !== "" || orb.appear > 0.004 || orb.opacity > 0.001 || caption.opacity > 0.001
+    screen: Screens.focused
+
+    // ---- place ------------------------------------------------------------------------
+    // Not anchored to an edge, a layer surface sits in the middle.
+    readonly property string place: Settings.modOpts.indicators.dictationOrb
+    readonly property int barClearance: Theme.barTopMargin + Theme.barHeight + 12
+    readonly property bool sharesBarScreen: Screens.hasBar(root.screen)
+    // Clear of the welcome guide's resume pill, which sits at the bottom
+    // while the guide is set aside (WelcomeWindow.qml).
+    readonly property int welcomeClearance: Welcome.open && Welcome.aside ? Theme.scaled(56) : 0
+    anchors {
+        top: root.place === "top"
+        bottom: root.place === "bottom"
+    }
+    // The room for the glow is empty at rest: it may reach under the bar.
+    // PanelWindow.margins is a Quickshell group qmllint cannot resolve.
+    // qmllint disable unqualified
+    margins {
+        top: root.place === "top" && Settings.position === "top" && sharesBarScreen
+            ? Math.max(0, barClearance - Theme.scaled(34)) : 0
+        bottom: root.place !== "bottom" ? 0
+            : (Settings.position === "bottom" && sharesBarScreen ? barClearance : 12) + welcomeClearance
+    }
+    // qmllint enable unqualified
+    implicitWidth: Math.max(orb.width, maxCaptionWidth + captionPad * 2)
+    implicitHeight: orb.height + Theme.scaled(64)
+    exclusionMode: ExclusionMode.Ignore
+    color: "transparent"
+
+    WlrLayershell.layer: WlrLayer.Overlay
+    WlrLayershell.namespace: "qs-dictation"
+    WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
+
+    // Only the sphere and its line take clicks, not the glow.
+    mask: Region {
+        item: sphere
+        shape: RegionShape.Ellipse
+
+        Region {
+            item: caption
+        }
+    }
+
+    // ---- words ------------------------------------------------------------------------
+    readonly property int captionPad: Theme.scaled(20)
+    readonly property real maxCaptionWidth: Math.min(Theme.scaled(460), (screen ? screen.width : 1280) - 64)
+
+    // The end of what was said, cut at a word.
+    function tail(text) {
+        const limit = 110;
+        if (text.length <= limit)
+            return text;
+        const cut = text.slice(text.length - limit);
+        const space = cut.indexOf(" ");
+        return "…" + (space > 0 && space < 30 ? cut.slice(space + 1) : cut);
+    }
+
+    readonly property string words: Settings.modOpts.indicators.dictationLiveText && (listening || phase === "finishing")
+        ? tail(Dictation.shownText) : ""
+    // What is happening, for a screen reader and, when it needs saying, below the orb.
+    readonly property string statusText: {
+        switch (phase) {
+        case "starting": return I18n.tr("Starting…");
+        case "listening": return I18n.tr("Listening…");
+        case "finishing": return I18n.tr("Finishing…");
+        case "tidying":
+            return Dictation.tidyMode !== "polish" ? I18n.tr("Tidying…")
+                : sphereMouse.containsMouse ? I18n.tr("Click to type it as said")
+                : I18n.format("Polishing with %1…", [agentName]);
+        case "typing": return I18n.tr("Typing…");
+        case "done":
+            return result.polishFailed === true
+                ? I18n.format("Typed with basic tidy-up: %1 did not answer", [agentName])
+                : I18n.format("Typed %1 words · tidied", [result.words || 0]);
+        case "copied": return I18n.tr("Copied to the clipboard. Paste with Ctrl+V.");
+        case "empty": return I18n.tr("No speech heard");
+        case "failed":
+            switch (Dictation.failure) {
+            case "microphone": return I18n.tr("The microphone did not start");
+            case "timeout": return I18n.tr("Dictation took too long to finish");
+            case "typing": return result.id ? I18n.tr("Your words could not be typed. They are in history.")
+                : I18n.tr("Your words could not be typed");
+            default: return I18n.tr("Dictation failed");
+            }
+        default: return "";
+        }
+    }
+    readonly property string captionText: words !== "" ? words
+        : tidying && Dictation.tidyMode === "polish" || problem || phase === "copied" || doneNote ? statusText : ""
+
+    // ---- the orb ------------------------------------------------------------------------
+    PwNodePeakMonitor {
+        id: microphone
+        node: Audio.source
+        // It holds a capture stream open while enabled: only while the orb listens.
+        enabled: root.listening && orb.animate && !!Audio.source && !Audio.sourceMuted
+    }
+
+    Item {
+        id: orb
+
+        readonly property bool gpuReady: GraphicsInfo.api !== GraphicsInfo.Software
+            && GraphicsInfo.api !== GraphicsInfo.Unknown
+        readonly property bool animate: !Theme.reducedMotion
+        readonly property bool glassActive: Theme.opticalEffects && gpuReady && root.visible
+        // The sphere at rest, as a part of the item: the rest is room for its glow.
+        readonly property real sphereRatio: 0.46
+
+        // Its own clock and the voice, moved on by `clock` below.
+        property real time: 0
+        property real flow: 0
+        property real level: 0
+        property real swell: 0
+        property real loudest: -26
+        property real sinceRing: 1
+        property vector4d rings: Qt.vector4d(1, 1, 1, 1)
+
+        property real appear: root.orbShown ? 1 : 0
+        property real think: root.working ? 1 : 0
+        property real warm: root.tidying && Dictation.tidyMode === "polish" ? 1 : 0
+        property real done: root.phase === "done" || root.phase === "copied" ? 1 : 0
+        property real fail: root.problem ? 1 : 0
+
+        width: Theme.scaled(236)
+        height: width
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: 0
+        // Without motion it fades instead of growing.
+        opacity: animate ? 1 : appear
+
+        function begin() {
+            level = 0;
+            swell = 0;
+            loudest = -26;
+            rings = Qt.vector4d(1, 1, 1, 1);
+            sendRing();
+        }
+
+        // The oldest ring starts again from the sphere.
+        function sendRing() {
+            if (!animate)
+                return;
+            sinceRing = 0;
+            rings = Qt.vector4d(0, rings.x, rings.y, rings.z);
+        }
+
+        // 0..1 from the microphone's peak. The scale follows the loudest
+        // recent speech, so a quiet microphone moves the orb as well.
+        function heard(seconds) {
+            const peak = microphone.enabled ? microphone.peak : 0;
+            const db = peak > 0.00001 ? 20 * Math.log(peak) / Math.LN10 : -100;
+            loudest = Math.max(db, -32, loudest - 2.5 * seconds);
+            return Math.max(0, Math.min(1, (db - loudest + 30) / 30));
+        }
+
+        function advance(seconds) {
+            const voice = heard(seconds);
+            // Quick to rise, slower to fall: speech reads as movement, not flicker.
+            level += (voice - level) * (1 - Math.exp(-seconds * (voice > level ? 26 : 7)));
+            swell += (level - swell) * (1 - Math.exp(-seconds * 4));
+            time += seconds;
+            flow += seconds * (0.5 + 2.4 * level + 1.1 * think);
+            const aged = seconds / 1.5;
+            rings = Qt.vector4d(Math.min(1, rings.x + aged), Math.min(1, rings.y + aged),
+                Math.min(1, rings.z + aged), Math.min(1, rings.w + aged));
+            sinceRing += seconds;
+            if (root.listening && sinceRing > 0.34 && voice > 0.5 && voice - swell > 0.24)
+                sendRing();
+        }
+
+        FrameAnimation {
+            id: clock
+            running: root.visible && orb.animate
+            onTriggered: orb.advance(Math.min(frameTime, 0.05))
+        }
+
+        Behavior on appear {
+            NumberAnimation {
+                duration: !orb.animate ? Theme.panelFadeDuration : root.orbShown ? Theme.seconds(0.52) : Theme.seconds(0.26)
+                easing.type: !orb.animate ? Easing.OutCubic : root.orbShown ? Easing.OutBack : Easing.InCubic
+                easing.overshoot: 1.5
+            }
+        }
+        Behavior on think { NumberAnimation { duration: Theme.seconds(0.45); easing.type: Easing.InOutCubic } }
+        Behavior on warm { NumberAnimation { duration: Theme.seconds(0.6); easing.type: Easing.InOutCubic } }
+        Behavior on done { NumberAnimation { duration: Theme.seconds(0.3); easing.type: Easing.OutCubic } }
+        Behavior on fail { NumberAnimation { duration: Theme.seconds(0.3); easing.type: Easing.OutCubic } }
+
+        Loader {
+            anchors.fill: parent
+            active: orb.glassActive
+            sourceComponent: ShaderEffect {
+                readonly property real u_time: orb.time
+                readonly property real u_flow: orb.flow
+                readonly property real u_level: orb.animate ? orb.level : 0.25
+                readonly property real u_swell: orb.animate ? orb.swell : 0.2
+                readonly property real u_appear: orb.animate ? orb.appear : 1
+                readonly property real u_think: orb.think
+                readonly property real u_warm: orb.warm
+                readonly property real u_done: orb.done
+                readonly property real u_fail: orb.fail
+                readonly property real u_radius: orb.sphereRatio
+                readonly property real u_pixel: 2 / Math.max(1, width * Screen.devicePixelRatio)
+                readonly property vector4d u_rings: orb.rings
+                // A colourful accent tints the light; a grey one would drain it.
+                readonly property vector4d u_accent: Qt.vector4d(Theme.accent.r, Theme.accent.g, Theme.accent.b,
+                    Theme.accent.hslSaturation > 0.3 ? 0.28 : 0)
+                fragmentShader: Qt.resolvedUrl("Shaders/voice_orb.frag.qsb")
+            }
+        }
+
+        // Without a GPU or optical effects: a plain disc that says the same.
+        Loader {
+            anchors.centerIn: parent
+            active: !orb.glassActive && root.visible
+            sourceComponent: Rectangle {
+                width: orb.width * orb.sphereRatio * 0.8
+                    * (orb.animate ? Math.min(1, orb.appear) * (1 + 0.16 * orb.swell) : 1)
+                height: width
+                radius: width / 2
+                color: Theme.background
+                border.width: Theme.scaled(3)
+                border.color: root.problem ? Theme.redText : root.phase === "done" ? Theme.ok
+                    : orb.warm > 0.5 ? Theme.amber : Theme.accentText
+
+                Sym {
+                    anchors.centerIn: parent
+                    name: root.listening ? "mic" : root.tidying ? "sparkles" : root.working ? "more_horiz"
+                        : root.phase === "done" ? "check" : root.phase === "copied" ? "content_paste"
+                        : root.phase === "empty" ? "mic_off" : "error"
+                    size: Theme.iconMedium
+                    color: Theme.textHi
+                }
+            }
+        }
+
+        // A click stops a dictation that is listening; while tidy-up runs it
+        // types the words as they were said instead.
+        Item {
+            id: sphere
+            anchors.centerIn: parent
+            width: root.orbShown ? orb.width * orb.sphereRatio : 0
+            height: width
+            Accessible.role: Accessible.StatusBar
+            Accessible.name: root.words !== "" ? root.words + ". " + root.statusText : root.statusText
+
+            MouseArea {
+                id: sphereMouse
+                anchors.fill: parent
+                hoverEnabled: true
+                enabled: root.listening || (root.tidying && !Dictation.originalRequested)
+                cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                onClicked: {
+                    if (root.listening)
+                        Dictation.stop();
+                    else
+                        Dictation.typeOriginal();
+                }
+            }
+        }
+    }
+
+    // ---- its line -------------------------------------------------------------------------
+    RectangularShadow {
+        visible: !Theme.glassActive
+        x: caption.x
+        y: caption.y
+        width: caption.width
+        height: caption.height
+        radius: caption.radius
+        opacity: caption.opacity
+        blur: Theme.scaled(16)
+        spread: 0
+        offset.y: Theme.scaled(4)
+        color: Theme.shadowColor
+    }
+
+    Rectangle {
+        id: caption
+        readonly property bool shown: root.captionText !== ""
+        // The last line stays while it fades out.
+        property string line: ""
+        property string button: ""
+
+        function take() {
+            if (shown) {
+                line = root.captionText;
+                button = root.action;
+            }
+        }
+        onShownChanged: take()
+        Connections {
+            target: root
+            function onCaptionTextChanged() { caption.take(); }
+            function onActionChanged() { caption.take(); }
+        }
+
+        anchors.horizontalCenter: parent.horizontalCenter
+        // Close under the sphere, over the faint end of its glow.
+        y: orb.height * (0.5 + orb.sphereRatio / 2) + Theme.scaled(20)
+        width: shown || opacity > 0.001 ? captionRow.implicitWidth + Theme.scaled(28) : 0
+        height: captionRow.implicitHeight + Theme.scaled(14)
+        radius: Math.min(height / 2, Theme.popRadius * 2)
+        // Not blurred behind (looknfeel.lua), so nearly solid.
+        color: Qt.alpha(Theme.background, Settings.highContrast ? 1 : 0.94)
+        border.width: Math.max(1, Theme.surfaceBorderWidth)
+        border.color: root.problem ? Theme.redBorder
+            : Theme.surfaceBorderWidth > 0 ? Theme.surfaceBorderColor : Theme.popBorder
+        opacity: shown ? 1 : 0
+
+        Behavior on opacity {
+            NumberAnimation {
+                duration: Theme.panelFadeDuration
+                easing.type: Easing.OutCubic
+            }
+        }
+
+        Row {
+            id: captionRow
+            anchors.centerIn: parent
+            spacing: Theme.controlSpacing
+
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                width: Math.min(implicitWidth, root.maxCaptionWidth - Theme.scaled(28)
+                    - (actionButton.visible ? actionButton.width + Theme.controlSpacing : 0))
+                text: caption.line
+                wrapMode: Text.WordWrap
+                maximumLineCount: 2
+                elide: Text.ElideRight
+                horizontalAlignment: Text.AlignHCenter
+                font.family: Theme.fontMenu
+                font.pixelSize: Theme.typography.secondary
+                color: root.problem ? Theme.redText : Theme.textHi
+            }
+
+            // Copy original, or Open history for words that were not typed.
+            Rectangle {
+                id: actionButton
+                anchors.verticalCenter: parent.verticalCenter
+                visible: caption.button !== ""
+                width: actionLabel.implicitWidth + Theme.scaled(16)
+                height: actionLabel.implicitHeight + Theme.scaled(6)
+                radius: height / 2
+                color: actionMouse.containsMouse ? Theme.hoverFillStrong : Theme.hoverFill
+                Accessible.role: Accessible.Button
+                Accessible.name: caption.button
+
+                Text {
+                    id: actionLabel
+                    anchors.centerIn: parent
+                    text: caption.button
+                    font.family: Theme.fontMenu
+                    font.pixelSize: Theme.typography.metadata
+                    color: Theme.accentText
+                }
+
+                MouseArea {
+                    id: actionMouse
+                    anchors.fill: parent
+                    enabled: root.action !== ""
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: {
+                        if (root.phase === "done")
+                            Dictation.copyOriginal();
+                        else
+                            Dictation.openHistory();
+                    }
+                }
+            }
+        }
+
+        OpticalRim {
+            anchors.fill: parent
+            z: 50
+            radius: caption.radius
+            trackPointer: false
+            rimStrength: 0.9
+        }
+    }
+}

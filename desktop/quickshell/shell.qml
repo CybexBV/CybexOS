@@ -737,7 +737,7 @@ ShellRoot {
         onWantedChanged: ensure()
         Component.onCompleted: ensure()
     }
-    DictationPill {}
+    DictationOrb {}
     DictationOffer {}
     DictationHistory {}
     LazyLoader {

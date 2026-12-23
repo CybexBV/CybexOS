@@ -1,10 +1,10 @@
 # Dictation
 
-Press **F9** (or **Super+Ctrl+X**, or the microphone mute key) and speak.
-A pill at the bottom of the screen shows your words as you say them. Press
-the key again to stop: the finished words are tidied up and typed into the
-window you were using, which keeps its focus the whole time. A click on the
-pill also stops it. The menubar's microphone action does the same; a middle
+Press **Alt+Space** (or **F9**, **Super+Ctrl+X**, or the microphone mute key)
+and speak. A glass [orb](#the-orb) near the top of the screen listens and moves
+with your voice. Press the key again to stop: the finished words are tidied up
+and typed into the window you were using, which keeps its focus the whole time.
+A click on the orb also stops it. The menubar's microphone action does the same; a middle
 click on it, or **Super+Ctrl+Shift+X**, opens the [history](#history).
 
 Dictation comes with the developer tooling feature
@@ -19,11 +19,22 @@ unless you choose Basic or Off. The assistant's
 push-to-talk (Super+I) uses the same daemon and settings
 ([assistant.md](assistant.md)).
 
+### The orb
+
+The orb (`DictationOrb.qml`, `Shaders/voice_orb.frag`) shows each step without
+words. While it listens it swells, stirs and sends out rings with your voice
+(the default microphone's peak, scaled to your loudest recent speech). It winds
+up while the words are understood, turns gold while they are polished, settles
+in green once they are typed and turns red when something went wrong. A line
+below it appears only for polishing, a problem or **Copy original**. Only the
+sphere and that line take clicks. With reduced motion it does not move; with
+optical effects off or no GPU, a plain disc with an icon shows the same steps.
+
 ## First use
 
 The first dictation works straight away with the small Whisper model built
 into every installation (`base`, 142 MB, in `/etc/cybexos/models`). Once it
-has typed its words, a card appears where the pill was:
+has typed its words, a card appears at the bottom of the screen:
 
 - **Make dictation more accurate** offers the model that suits your
   languages: **Fast & accurate** (Parakeet, 639 MB download) when both are
@@ -64,7 +75,10 @@ indicator's module options (`modOpts.indicators.dictation*` in `shell.json`).
     which the shell does not offer). It tells them apart by itself; a later
     change to a language it does not know falls back to Accurate, or
     Standard. It cannot take the names and terms below.
-  - **Live text**: words in the pill while you speak (default on). It keeps
+  - **Orb position**: **Top** (default), **Center** or **Bottom** of the
+    screen you are on.
+  - **Live text** (default off): your words while you speak, below the orb and
+    in the assistant's field. It keeps
     the speech model loaded so the words can follow you; off, the model
     loads when a dictation starts and is released afterwards, and the words
     arrive when you stop.
@@ -72,7 +86,7 @@ indicator's module options (`modOpts.indicators.dictation*` in `shell.json`).
   - **Names and terms**: chips the Whisper models should expect (their
     initial prompt, one line of at most 400 characters).
   - **Corrections**: *When I say* → *Write*. Whole words, in any case, for
-    every model: they are applied to the live words in the pill and to the
+    every model: they are applied to the live words and to the
     typed text. Up to 200.
   - A suggestion appears when you have made the same fix to two dictations
     in the history (**Correct**, the pencil): *You changed "voxtipe" to
@@ -109,11 +123,11 @@ tidied before they are typed:
   out what was said; a reply more than twice as long as the dictation is
   refused, and the reply is typed as one line (a line break would be typed
   as Enter). It takes two or three seconds with Claude and up to ten with
-  Codex. The pill says *Polishing with Claude…*; a click on it types the
+  Codex. The orb says *Polishing with Claude…*; a click on it types the
   words as said instead. Without the agent installed and signed in, the
   basic text is typed and only Settings says why. If the agent is slower
   than 30 seconds (5 without a network) or refuses, the basic text is typed
-  and the pill says so.
+  and the orb says so.
   Polish is the default since 2026-12-23 (owner's decision). Settings saved
   before that keep the level they hold.
 - In a terminal or code editor (Ghostty, kitty, Alacritty, foot, WezTerm,
@@ -122,7 +136,7 @@ tidied before they are typed:
   words are typed as heard unless **Leave terminals and code editors
   alone** is off. Corrections still apply.
 
-A tidied dictation leaves the pill on screen for a moment with **Copy
+A tidied dictation leaves a line on screen for a moment with **Copy
 original**, which puts the words as heard (with corrections) on the
 clipboard.
 
@@ -134,7 +148,7 @@ was typed, the words as heard, the app it went to, the tidy-up used and
 whether it was typed or copied. Nothing leaves this computer.
 
 The history opens from the menubar's dictation action (middle click),
-**Super+Ctrl+Shift+X**, Settings and the pill. It lists the dictations by
+**Super+Ctrl+Shift+X**, Settings and the orb. It lists the dictations by
 day, newest first, with a search field. Each one can be typed again into the
 window underneath (the panel closes first), copied, corrected, deleted, and,
 with a recording, played (`pw-play`) or transcribed again with the current
@@ -142,7 +156,7 @@ speech model (`voxtype transcribe`). Escape or a click elsewhere closes it.
 
 Words that could not be typed (no virtual keyboard and no clipboard) are
 kept even with Don't save, until you type them again or delete them; the
-pill offers **Open history**. Expired entries and their recordings are
+orb offers **Open history**. Expired entries and their recordings are
 removed the next time the history is read or written.
 
 With **Keep recordings**, each dictation's audio (16 kHz 16-bit mono WAV,
@@ -158,7 +172,7 @@ typed while you speak. Cybex OS patches Voxtype
 (`nix/patches/voxtype/`) to:
 
 - write the running text (committed words plus the current guess) to
-  `PATH.live`, which the pill shows;
+  `PATH.live`, which the orb shows with Live text on;
 - publish a streamed transcript's outcome in `PATH.done`, as Voxtype already
   does for one transcribed after recording, so the shell knows it is
   complete;
@@ -197,7 +211,7 @@ dictation in the history, keeping or deleting `PATH.wav`. It reports each
 step to the shell as a JSON line (`tidying`, `typing` with the text, then
 `result`). Where no virtual keyboard is available the words are copied to
 the clipboard instead, with a notification. A `PATH.original` file, which
-a click on the pill creates while tidy-up runs, makes it type the words as
+a click on the orb creates while tidy-up runs, makes it type the words as
 heard. Voxtype's state file
 (`$XDG_RUNTIME_DIR/voxtype/state`) keeps the menubar's microphone action
 honest for every recording, including ones the shell did not start.
@@ -267,7 +281,7 @@ turns them back on (`GGML_SSE42`, `GGML_AVX`, `GGML_AVX2`, `GGML_FMA`,
 needs an x86-64 processor with AVX2, FMA, F16C and BMI2: Intel from 2013
 (Haswell) and AMD from 2015 (Excavator) on. On an older one the voxtype unit
 does not start (`ConditionCPUFeature`), and the menubar, the shortcuts'
-pill and the assistant's push-to-talk do not offer dictation; the rest of
+orb and the assistant's push-to-talk do not offer dictation; the rest of
 the desktop is unaffected.
 
 On the development host (64 cores, no GPU used), a 6-second sentence took:
@@ -304,7 +318,7 @@ runs.
 
 `checks.x86_64-linux.dictation` boots the desktop in a VM and dictates
 through F9, the real Voxtype daemon and PipeWire, with espeak-ng speech
-played into a null sink as the microphone: live words in the pill, typing
+played into a null sink as the microphone: dictation without and with live words, typing
 into a focused terminal that keeps its focus, the history entry it leaves,
 the first-use offer (recommending Parakeet for English), the history panel
 from its shortcut, a correction, Polish falling back to basic tidy-up
