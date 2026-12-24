@@ -265,6 +265,8 @@ def kind(path):
         found = os.lstat(path)
     except FileNotFoundError:
         return None
+    except OSError:  # Somebody else's home, or a file where a folder belongs.
+        return 'foreign'
     if found.st_uid != os.geteuid():
         return 'foreign'
     return 'folder' if stat.S_ISDIR(found.st_mode) else 'file' if stat.S_ISREG(found.st_mode) else 'foreign'

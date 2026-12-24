@@ -377,6 +377,10 @@ class UpdateTests(ToolsCase):
                 self.site.claude('2.1.402')
                 self.assertEqual(self.claude()['state'], 'foreign')
                 self.assertEqual((elsewhere / 'claude').read_text(), 'mine')
+        # A home this account can't look into, as `runuser -u NAME` leaves root's.
+        with patch.object(tools.os, 'lstat', side_effect=PermissionError):
+            self.assertEqual(tools.status()[0]['state'], 'foreign')
+            self.assertEqual(tools.versions()['claude-code'], '2.1.400')
         with patch.object(tools.os, 'geteuid', return_value=os.geteuid() + 1):
             self.assertEqual(tools.versions()['claude-code'], '2.1.400', "another account's copy")
 

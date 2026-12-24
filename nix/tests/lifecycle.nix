@@ -148,21 +148,21 @@ in pkgs.testers.runNixOSTest {
     # Background preparation and restart confirmation: default policy, fixed
     # units and a timer. Only an active local administrator session may start
     # the units without authentication; this inactive runuser session may not.
-    assert json.loads(machine.succeed("runuser -u tester -- cybex update status --json"))["automatic"] == {"prepare": True, "apps": False, "confirm": True, "tools": True}
+    assert json.loads(machine.succeed("runuser -u tester -- env HOME=/home/tester cybex update status --json"))["automatic"] == {"prepare": True, "apps": False, "confirm": True, "tools": True}
     machine.succeed("systemctl is-active cybexos-update-auto.timer")
     machine.succeed("grep -l 'cybexos-update-confirm.service' /etc/polkit-1/rules.d/*.rules")
     machine.fail("runuser -u tester -- systemctl --no-ask-password start cybexos-update-auto.service")
     machine.succeed("cybex update automatic prepare off --json")
-    assert json.loads(machine.succeed("runuser -u tester -- cybex update status --json"))["automatic"] == {"prepare": False, "apps": False, "confirm": True, "tools": True}
+    assert json.loads(machine.succeed("runuser -u tester -- env HOME=/home/tester cybex update status --json"))["automatic"] == {"prepare": False, "apps": False, "confirm": True, "tools": True}
     machine.succeed("test \"$(stat -c %a /var/lib/cybexos/update-automatic.json)\" = 644")
     machine.succeed("systemctl start cybexos-update-auto.service")
     machine.succeed("journalctl -u cybexos-update-auto.service --no-pager | grep -F '\"skipped\": \"disabled\"'")
     machine.succeed("cybex update automatic apps on --json")
     # Claude Code and Codex are each account's own choice, without authorization.
-    assert json.loads(machine.succeed("runuser -u tester -- cybex update automatic tools off --json"))["automatic"]["tools"] is False
-    assert json.loads(machine.succeed("runuser -u tester -- cybex update automatic --json")) == {"prepare": False, "apps": True, "confirm": True, "tools": False}
+    assert json.loads(machine.succeed("runuser -u tester -- env HOME=/home/tester cybex update automatic tools off --json"))["automatic"]["tools"] is False
+    assert json.loads(machine.succeed("runuser -u tester -- env HOME=/home/tester cybex update automatic --json")) == {"prepare": False, "apps": True, "confirm": True, "tools": False}
     machine.fail("cybex update automatic tools on --json")
-    machine.succeed("runuser -u tester -- cybex update automatic tools on --json", "cybex update automatic apps off --json")
+    machine.succeed("runuser -u tester -- env HOME=/home/tester cybex update automatic tools on --json", "cybex update automatic apps off --json")
     machine.succeed("cybex update automatic prepare on --json")
     # The release channel: declared by the machine, chosen at runtime by an
     # administrator (no rebuild), readable by the signed-in person.
