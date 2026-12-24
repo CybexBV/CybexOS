@@ -1,0 +1,335 @@
+#!/usr/bin/env python3
+"""Test NixOS's newest packages with the Cybex OS releases machines run, and list what passed.
+
+    release/nixpkgs-snapshot find --output FILE
+    release/nixpkgs-snapshot test --candidate FILE --version VERSION|main --output FILE
+    release/nixpkgs-snapshot publish --candidate FILE RESULT...
+    release/nixpkgs-snapshot yank REVISION REASON
+    release/nixpkgs-snapshot pin
+    release/nixpkgs-snapshot show
+
+The nixpkgs-snapshots workflow runs the first three a few times a day
+(docs/releasing.md#nixos-package-snapshots). Machines take their NixOS packages
+from the signed list it keeps (lifecycle/cybexos/snapshots.py), so these no
+longer wait for a Cybex OS release.
+
+`find` names the newest channel release and the Cybex OS releases it still
+needs testing with: the newest stable and beta. `test` does what a machine
+would: that release's own source with the new packages. It evaluates the
+systems, checks that everything comes prebuilt, builds what machines build and
+starts the desktop in a VM. NVIDIA's driver is judged on its own: when only
+that fails, machines with it wait and the others don't.
+
+`yank` stops a bad snapshot for every machine that hasn't installed it yet.
+`pin` moves flake.lock to the newest listed snapshot that works everywhere:
+the packages the next Cybex OS release is checked with.
+"""
+import argparse
+import datetime
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.request
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.dont_write_bytecode = True
+sys.path[:0] = [str(ROOT / 'release'), str(ROOT / 'lifecycle')]
+
+from cybexos import inputs, snapshots, trust  # noqa: E402
+from cybexos.common import Failure  # noqa: E402
+from r2_manifest import DEFAULT_CREDENTIALS, R2Client, load_r2_config  # noqa: E402
+
+KEY = Path.home() / '.config/cybexos/nixpkgs-snapshots-1.key'
+OBJECT = 'cybexos/snapshots/nixpkgs.json'
+KEEP = 40
+NIX = ['nix', '--extra-experimental-features', 'nix-command flakes']
+# What every machine's system is made of, evaluated one at a time: together
+# they need more memory than a hosted runner has.
+SYSTEMS = ('system', 'product', 'xps-system')
+# main's own rules about the systems, and the installation medium.
+MAIN_CHECKS = ('checks.x86_64-linux.parity', 'checks.x86_64-linux.kernel-policy', 'packages.x86_64-linux.iso')
+DESKTOP_TEST = 'shell-startup'
+
+
+def say(text):
+    print(text, flush=True)
+
+
+def get(url):
+    with urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': 'CybexOS-snapshots/1'}), timeout=60) as response:
+        return response.read(), response.url
+
+
+def now():
+    return datetime.datetime.now(datetime.UTC).strftime('%Y-%m-%dT%H:%M:%SZ')
+
+
+def run(*arguments, **options):
+    say('+ ' + ' '.join(map(str, arguments)))
+    subprocess.run(list(map(str, arguments)), check=True, **options)
+
+
+def output(*arguments, **options):
+    return subprocess.run(list(map(str, arguments)), check=True, stdout=subprocess.PIPE, text=True, **options).stdout
+
+
+def listed():
+    """The published list, or an empty one before the first."""
+    try:
+        return snapshots.verify(get(snapshots.URL)[0])
+    except urllib.error.HTTPError as error:
+        if error.code != 404:
+            raise
+    return {'schema': 1, 'kind': snapshots.KIND, 'serial': 0, 'publishedAt': now(), 'snapshots': []}
+
+
+def newest_releases():
+    """The newest stable and beta release, with the NixOS branch each follows."""
+    found = {}
+    for channel in ('stable', 'beta'):
+        manifest = trust.verify_manifest(get(f'{trust.CHANNELS_BASE}/{channel}.json')[0], channel)
+        eligible = [item for item in (trust._validate_release_entry(item, channel) for item in manifest['releases']) if item]
+        newest = max(eligible, key=lambda item: item['key'])
+        found[newest['version']] = {'version': newest['version'], 'revision': newest['revision'],
+                                    'ref': inputs.pin(newest['nixpkgs'])['ref']}
+    return list(found.values())
+
+
+def channel_release(ref):
+    """The newest release of a NixOS channel: its name and revision, as NixOS publishes them."""
+    page = get(f'https://channels.nixos.org/{ref}')[1]
+    name = page.rstrip('/').rsplit('/', 1)[-1]
+    return name, get(f"{snapshots.NIXOS_BASE}/{ref.removeprefix('nixos-')}/{name}/git-revision")[0].decode().strip()
+
+
+def find(options):
+    releases = newest_releases()
+    # Stable can still be on the branch before beta's during a NixOS move:
+    # its packages then come with its next release.
+    ref = max((item['ref'] for item in releases), key=inputs.branch_order)
+    releases = [item for item in releases if item['ref'] == ref]
+    name, rev = channel_release(ref)
+    known = next((entry for entry in listed()['snapshots'] if entry['rev'] == rev), {})
+    wanted = [item for item in releases if item['version'] not in known.get('releases', ())]
+    if 'yanked' in known:
+        wanted = []
+    candidate = {'ref': ref, 'release': name, 'rev': rev}
+    if wanted:
+        locked = json.loads(output(*NIX, 'flake', 'prefetch', '--json', f'github:NixOS/nixpkgs/{rev}'))
+        candidate |= {'narHash': locked['hash'], 'lastModified': locked['locked']['lastModified']}
+        inputs.pin(candidate)
+    Path(options.output).write_text(json.dumps(candidate | {'releases': wanted}, indent=2) + '\n')
+    say(f"{name}: " + ('test with ' + ', '.join(item['version'] for item in wanted) if wanted else 'nothing new to test'))
+
+
+def source(directory, revision, candidate):
+    """A release's own source with the candidate's packages, as a machine would stage them."""
+    archive = subprocess.run(['git', 'archive', revision], cwd=ROOT, check=True, stdout=subprocess.PIPE).stdout
+    subprocess.run(['tar', '-x', '-C', str(directory)], input=archive, check=True)
+    lock = directory / 'flake.lock'
+    lock.write_text(json.dumps(inputs.take(json.loads(lock.read_text()), inputs.pin(candidate)), indent=2) + '\n')
+
+
+def start_desktop(directory, work):
+    """The release's own desktop start test, outside Nix's sandbox, where KVM is."""
+    driver = output(*NIX, 'build', '--no-link', '--print-out-paths', '-L',
+                    f'path:{directory}#checks.x86_64-linux.{DESKTOP_TEST}.driver').strip()
+    for attempt in (1, 2):
+        # QEMU's sockets need short paths.
+        with tempfile.TemporaryDirectory(prefix='cxs.', dir=work) as short:
+            env = dict(os.environ, TMPDIR=short, XDG_RUNTIME_DIR=short)
+            if subprocess.run([f'{driver}/bin/nixos-test-driver', '-o', short], cwd=short, env=env,
+                              stdin=subprocess.DEVNULL, timeout=1800).returncode == 0:
+                return
+        say(f'The desktop did not start properly (attempt {attempt}).')
+    raise Failure('the desktop does not start')
+
+
+def test(options):
+    candidate = json.loads(Path(options.candidate).read_text())
+    is_main = options.version == 'main'
+    revision = 'HEAD' if is_main else next(item['revision'] for item in candidate['releases'] if item['version'] == options.version)
+    result = {'version': options.version, 'rev': candidate['rev'], 'without': [], 'failed': []}
+    work = Path(tempfile.mkdtemp(prefix='cybexos-snapshot-'))
+    directory = work / 'source'
+    directory.mkdir()
+
+    def step(name, action):
+        say(f'\n== {name}')
+        started = time.monotonic()
+        try:
+            action()
+        except (subprocess.SubprocessError, OSError, Failure) as error:
+            say(f'FAILED: {name}: {error}')
+            return False
+        say(f'passed: {name} ({time.monotonic() - started:.0f} s)')
+        return True
+
+    def evaluate(attribute):
+        return output(*NIX, 'eval', '--raw', f'path:{directory}#{attribute}.drvPath')
+
+    def prebuilt(*arguments):
+        run(sys.executable, '-B', directory / 'scripts/check-prebuilt', *arguments)
+
+    def profiles():
+        catalogue = json.loads((directory / 'lifecycle/cybexos/hardware-profiles.json').read_text())
+        for item in catalogue['profiles']:
+            if item.get('approved'):
+                prebuilt('--profile', item['id'])
+
+    def build(name):
+        run(*NIX, 'build', '--no-link', '--keep-going', '-L', f'path:{directory}#checks.x86_64-linux.{name}')
+
+    def nvidia():
+        evaluate('checks.x86_64-linux.nvidia-evaluation')
+        prebuilt('--nvidia')
+        build('nvidia-kernels')
+
+    try:
+        source(directory, revision, candidate)
+        # Machines judge an update with the Nix they run, which these packages bring next.
+        nix = output(*NIX, 'build', '--no-link', '--print-out-paths', '--inputs-from', f'path:{directory}', 'nixpkgs#nix^out').strip()
+        os.environ['PATH'] = f'{nix}/bin:' + os.environ['PATH']
+        steps = [(f'Evaluate {name}', lambda name=name: evaluate('checks.x86_64-linux.' + name)) for name in SYSTEMS]
+        if is_main:
+            steps += [(f'Evaluate {name}', lambda name=name: evaluate(name)) for name in MAIN_CHECKS]
+        steps += [('Everything comes prebuilt', prebuilt),
+                  ("So do Software's apps", lambda: prebuilt('--catalogue')),
+                  ('So do the laptop profiles', profiles),
+                  ('Build what a machine builds', lambda: build('system')),
+                  ('Start the desktop', lambda: start_desktop(directory, options.work))]
+        for name, action in steps:
+            if not step(name, action):
+                result['failed'].append(name)
+                # Nothing after a system that doesn't evaluate says anything.
+                if name.startswith('Evaluate'):
+                    break
+        else:
+            if not step("NVIDIA's driver", nvidia):
+                result['without'].append('nvidia')
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    Path(options.output).write_text(json.dumps(result, indent=2) + '\n')
+    say(f"\n{candidate['release']} with Cybex OS {options.version}: "
+        + ('FAILED: ' + ', '.join(result['failed']) if result['failed']
+           else 'passed' + (', but not for machines with an NVIDIA card' if result['without'] else '')))
+
+
+def merge(record, candidate, results, tested):
+    """The next list: the candidate added, or tested with more releases. None when nothing passed."""
+    passed = sorted({item['version'] for item in results
+                     if item['rev'] == candidate['rev'] and not item['failed'] and item['version'] != 'main'}, key=trust.version)
+    if not passed:
+        return None
+    others = [entry for entry in record['snapshots'] if entry['rev'] != candidate['rev']]
+    known = next((entry for entry in record['snapshots'] if entry['rev'] == candidate['rev']), None)
+    if known and 'yanked' in known:
+        return None
+    without = {name for item in results if item['version'] in passed for name in item['without']} | set((known or {}).get('without', ()))
+    entry = {name: candidate[name] for name in ('rev', 'narHash', 'lastModified', 'ref', 'release')}
+    entry |= {'testedAt': known['testedAt'] if known else tested,
+              'releases': sorted({*passed, *(known or {}).get('releases', ())}, key=trust.version)}
+    if without:
+        entry['without'] = sorted(without)
+    newest = sorted([entry, *others], key=lambda item: item['lastModified'], reverse=True)[:KEEP]
+    return snapshots.validate(record | {'serial': record['serial'] + 1, 'publishedAt': tested, 'snapshots': newest})
+
+
+def upload(update, options):
+    """Sign and publish the list `update` makes of the current one, refusing to overwrite someone else's."""
+    client = R2Client(load_r2_config(credentials_path=options.credentials))
+    data, etag = client.read_channel(OBJECT)
+    # Read from the bucket itself: the public copy may be a cached one.
+    record = snapshots.verify(data) if data else {'schema': 1, 'kind': snapshots.KIND, 'serial': 0, 'publishedAt': now(), 'snapshots': []}
+    new = update(record)
+    if new is None:
+        say('The list stays as it is.')
+        return
+    signed = trust.sign_manifest(new, trust.SNAPSHOT_KEY_ID, options.key)
+    # As a machine will: against the key the updater ships.
+    snapshots.verify(signed, min_serial=record['serial'] + 1)
+    client.put_object(OBJECT, signed, content_type='application/json', cache_control='public, max-age=300, must-revalidate',
+                      condition={'if-match': etag} if etag else {'if-none-match': '*'})
+    say(f"Published list {new['serial']}: " + ', '.join(entry['release'] for entry in new['snapshots'][:3]))
+
+
+def publish(options):
+    candidate = json.loads(Path(options.candidate).read_text())
+    results = [json.loads(Path(name).read_text()) for name in options.results]
+    upload(lambda record: merge(record, candidate, results, now()), options)
+
+
+def yank(options):
+    def withdraw(record):
+        found = [entry for entry in record['snapshots'] if entry['rev'].startswith(options.revision)]
+        if len(found) != 1 or len(options.revision) < 8:
+            raise Failure(f'{options.revision} names {len(found)} listed snapshots; give at least 8 characters of one')
+        entries = [entry | {'yanked': options.reason} if entry is found[0] else entry for entry in record['snapshots']]
+        return snapshots.validate(record | {'serial': record['serial'] + 1, 'publishedAt': now(), 'snapshots': entries})
+    if not options.reason.strip():
+        raise Failure('Say why: people read it')
+    upload(withdraw, options)
+
+
+def pin(options):
+    del options
+    path = ROOT / 'flake.lock'
+    lock = json.loads(path.read_text())
+    entry = next((entry for entry in sorted(listed()['snapshots'], key=lambda item: item['lastModified'], reverse=True)
+                  if 'yanked' not in entry and not entry.get('without') and inputs.newer(inputs.pin(entry), lock)), None)
+    if not entry:
+        say('flake.lock already has the newest packages that work on every machine.')
+        return
+    path.write_text(json.dumps(inputs.take(lock, inputs.pin(entry)), indent=2) + '\n')
+    say(f"flake.lock now has {entry['release']}. Commit it: the release's full check decides.")
+
+
+def show(options):
+    del options
+    record = listed()
+    say(f"List {record['serial']}, {record['publishedAt']}")
+    for entry in record['snapshots']:
+        say(f"{entry['release']:44} tested {entry['testedAt'][:10]} with {', '.join(entry['releases'])}"
+            + (f" without {', '.join(entry['without'])}" if entry.get('without') else '')
+            + (f"  WITHDRAWN: {entry['yanked']}" if 'yanked' in entry else ''))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    commands = parser.add_subparsers(dest='command', required=True)
+    signing = argparse.ArgumentParser(add_help=False)
+    signing.add_argument('--key', type=Path, default=Path(os.environ.get('CYBEXOS_SNAPSHOT_KEY') or KEY))
+    signing.add_argument('--credentials', type=Path, default=Path(os.environ.get('CYBEXOS_R2_CREDENTIALS') or DEFAULT_CREDENTIALS))
+    command = commands.add_parser('find')
+    command.add_argument('--output', required=True)
+    command = commands.add_parser('test')
+    command.add_argument('--candidate', required=True)
+    command.add_argument('--version', required=True)
+    command.add_argument('--output', required=True)
+    command.add_argument('--work', default='/tmp', help="a short path for the VM's disks")
+    command = commands.add_parser('publish', parents=[signing])
+    command.add_argument('--candidate', required=True)
+    command.add_argument('results', nargs='+')
+    command = commands.add_parser('yank', parents=[signing])
+    command.add_argument('revision')
+    command.add_argument('reason')
+    commands.add_parser('pin')
+    commands.add_parser('show')
+    options = parser.parse_args()
+    if options.command == 'test' and options.version != 'main' and not re.fullmatch(r'\d+\.\d+\.\d+', options.version):
+        parser.error('--version takes a release version or main')
+    try:
+        globals()[options.command](options)
+    except (Failure, OSError) as error:
+        sys.exit(f'release/nixpkgs-snapshot: {error}')
+
+
+if __name__ == '__main__':
+    main()
