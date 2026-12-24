@@ -11,8 +11,8 @@ import unittest
 from unittest.mock import patch
 
 import test_lifecycle as lifecycle
-from cybexos import app_pins, automatic, cli, cli_format
-from cybexos.common import CommandFailure, Failure, atomic
+from cybexos import app_pins, automatic, cli, cli_format, closure
+from cybexos.common import CommandFailure, Failure, atomic, locked
 from cybexos.engine import NotBuilt
 from test_tools import Key
 
@@ -65,6 +65,7 @@ class FakeFetcher:
         self.tags = {}
         self.urls = {}
         self.errors = {}
+        self.seen = app_pins.SignedDates()
 
     def latest_tag(self, repository, *, max_age=None):
         del max_age
@@ -154,7 +155,14 @@ class AppPinVerificationTests(unittest.TestCase):
         codex = app_pins.TOOLS['codex']
         sums_url = 'https://github.com/openai/codex/releases/download/rust-v0.175.0/codex-package_SHA256SUMS'
         self.fetcher.urls[sums_url] = f'{CHROME_DIGEST}  codex-package-x86_64-unknown-linux-musl.tar.gz\n'.encode()
-        pin = codex.resolve({'version': '0.175.0', 'tag': 'rust-v0.175.0'}, self.fetcher, None)
+        archive = 'https://github.com/openai/codex/releases/download/rust-v0.175.0/codex-package-x86_64-unknown-linux-musl.tar.gz'
+        with self.assertRaisesRegex(Failure, 'not recorded'):  # The checksum alone is not enough.
+            codex.resolve({'version': '0.175.0', 'tag': 'rust-v0.175.0'}, self.fetcher, None)
+        self.fetcher.urls[archive + '.sigstore'] = b'signed'
+        with patch('cybexos.sigstore.verify') as verify:
+            pin = codex.resolve({'version': '0.175.0', 'tag': 'rust-v0.175.0'}, self.fetcher, None)
+        verify.assert_called_once_with(b'signed', CHROME_DIGEST, 'https://github.com/openai/codex/.github/workflows/'
+                                                                 'rust-release.yml@refs/tags/rust-v0.175.0')
         self.assertEqual(pin, {
             'version': '0.175.0',
             'url': 'https://github.com/openai/codex/releases/download/rust-v0.175.0/codex-package-x86_64-unknown-linux-musl.tar.gz',
@@ -264,8 +272,7 @@ class SignedPackageListTests(unittest.TestCase):
         self.root = Path(directory.name)
         self.key = Key('Vendor')
         self.fetcher = FakeFetcher()
-        self.fetcher.cache = self.root
-        self.apps = {}
+        self.fetcher.seen = app_pins.SignedDates(self.root, record=True)
         for name in app_pins.FROM_NIXPKGS:
             self.enterContext(patch.object(app_pins.APPS[name], 'fingerprint', self.key.fingerprint))
         self.enterContext(patch.object(app_pins.time, 'time', lambda: self.NOW))
@@ -327,14 +334,71 @@ class SignedPackageListTests(unittest.TestCase):
         app = self.publish('1password', '8.12.50', date=self.NOW - 1000)
         self.assertEqual(app.latest(self.fetcher)['version'], '8.12.50')
         self.publish('1password', '8.12.46', date=self.NOW - 5000)
-        with self.assertRaisesRegex(Failure, 'older than one already seen'):
+        with self.assertRaisesRegex(Failure, 'older than one already used'):
             app.latest(self.fetcher)
         self.publish('1password', '8.12.50', date=self.NOW - 1000)
         self.assertEqual(app.latest(self.fetcher)['version'], '8.12.50')
         # 1Password signs again only with a release, which can be weeks apart.
-        (self.root / 'apt-1password.json').unlink()
+        (self.root / app_pins.SIGNED_DATES).unlink()
         self.publish('1password', '8.12.50', date=self.NOW - 100 * 24 * 3600)
         self.assertEqual(app.latest(self.fetcher)['version'], '8.12.50')
+
+    def test_only_an_update_moves_the_newest_date_and_every_check_reads_it(self):
+        atomic(self.root / 'software.json', software_manifest({'1password': '8.12.46'}))
+        accepted = []
+
+        def fetcher(cache, max_age=0, seen=None):
+            self.fetcher.seen = seen
+            accepted.append(seen.record)
+            return self.fetcher
+
+        self.enterContext(patch.object(app_pins, 'PinFetcher', fetcher))
+        arguments = (self.root / 'cache', self.root / 'software.json')
+        self.publish('1password', '8.12.50', date=self.NOW - 1000)
+        # What the desktop saw is not kept, so it can neither replay nor block.
+        self.assertEqual(app_pins.discover(*arguments, state=self.root)['available'], '1password=8.12.50')
+        self.assertFalse((self.root / app_pins.SIGNED_DATES).exists())
+        pins, failed = app_pins.resolve_updates(*arguments, None, state=self.root)
+        self.assertEqual((sorted(pins), failed, accepted), (['1password'], {}, [False, True]))
+        self.assertEqual(json.loads((self.root / app_pins.SIGNED_DATES).read_text()), {'1password': self.NOW - 1000})
+        # An older one is then refused by both, from any cache.
+        self.publish('1password', '8.12.48', date=self.NOW - 2000)
+        self.assertIn('older than one already used', app_pins.discover(*arguments, state=self.root)['error'])
+        self.assertEqual(app_pins.resolve_updates(*arguments, None, state=self.root), ({}, {}))
+        # Two updates at once can't both write it, and a damaged one stops them.
+        self.publish('1password', '8.12.50', date=self.NOW)
+        with locked(self.root / 'signed-lists.lock'):
+            self.assertEqual(app_pins.resolve_updates(*arguments, None, state=self.root), ({}, {}))
+        (self.root / app_pins.SIGNED_DATES).write_text('{"1password": "x"}')
+        self.assertEqual(app_pins.resolve_updates(*arguments, None, state=self.root), ({}, {}))
+
+    def test_a_malformed_list_stays_that_apps_own_fault(self):
+        atomic(self.root / 'software.json', software_manifest({'1password': '8.12.46', 'brave-origin': '1.99.55', 'folio': '0.7.5'}))
+        self.fetcher.tags = {'brave/brave-browser': 'v1.99.60', 'omacom/folio': 'v0.8.0'}
+        sums = brave('1.99.60')['url'] + '.sha256'
+        for body in (b'\xff\xfe', b'', None):
+            with self.subTest(body=body):
+                self.fetcher.urls = {sums: b'\xff\xfe not text'}
+                self.publish('1password', index='Package: 1password\nArchitecture: amd64\nVersion: \u0660\n')
+                with patch.object(app_pins, 'clearsigned', return_value=b'SHA256:\n \n\nDate: ' + (body or b'0')):
+                    found = app_pins.discover(self.root, self.root / 'software.json', fetcher=self.fetcher)
+                    self.assertEqual(found['available'], 'brave-origin=1.99.60,folio=0.8.0')
+                    pins, failed = app_pins.resolve_updates(self.root, self.root / 'software.json', lambda *a, **k: (
+                        f'{FOLIO_SHA}\trefs/tags/v0.8.0' if a[0] == 'git' else json.dumps({'hash': FOLIO_SRI})), fetcher=self.fetcher)
+                self.assertEqual((sorted(pins), sorted(failed)), (['folio'], ['brave-origin']))
+        # Nor does a damaged note in the cache stop anything for good.
+        cache = app_pins.PinFetcher(self.root / 'pages')
+        for note in ('x', '[]'):
+            for page in (self.root / 'pages').glob('*'):
+                page.unlink()
+            name = hashlib.sha256(b'*/* https://github.com/x').hexdigest()
+            (self.root / 'pages' / (name + '.json')).write_text(note)
+            response = SimpleNamespace(read=lambda _: b'\xff', headers={}, url='')
+            with patch.object(app_pins, 'open_trusted') as opened:
+                opened.return_value.__enter__.return_value = response
+                self.assertEqual(cache.get('https://github.com/x'), b'\xff')
+                with self.assertRaisesRegex(Failure, 'not text'):
+                    cache.text('https://github.com/x', max_age=0)
 
     def test_an_expired_or_revoked_key_no_longer_counts(self):
         app = self.publish()
@@ -393,7 +457,10 @@ class AutomaticAppTests(unittest.TestCase):
             return json.dumps({'schema': 1, 'components': {'kernel': '6.12.58'}})
         return self.runner(*args, **kwargs)
 
-    def update(self, *, background=True, consent=True):
+    def update(self, *, background=True, consent=True, alike=True):
+        # The two systems of this test exist in name only (test_closure.py).
+        if alike:
+            self.compared = self.enterContext(patch('cybexos.closure.only_apps'))
         state = self.engine.state
         if consent:
             automatic.choose(state, 'apps', True)
@@ -419,6 +486,33 @@ class AutomaticAppTests(unittest.TestCase):
         for mode in ('system', 'desktop'):
             self.assertIn((lifecycle.NEW_SYSTEM + '/sw/bin/cybexos-health', mode), self.runner.calls)
         self.assertFalse(self.engine.pending_path.exists())
+        self.assertEqual(self.compared.call_args.args[2:], (lifecycle.NEW_SYSTEM, {
+            'google-chrome': {'before': '158.0.1.1', 'after': '159.0.1.1', 'names': {'google-chrome'}},
+            'brave-origin': {'before': '1.99.55', 'after': '1.99.60', 'names': {'brave-origin'}}}))
+
+    def test_systems_that_cannot_be_compared_wait_whatever_the_summary_says(self):
+        for summary in ('', 'nothing it knows', self.diff):
+            with self.subTest(summary=summary):
+                self.diff = summary
+                self.assertEqual(self.update(alike=False)['state'], 'ready')
+                record = next((self.engine.state / 'transactions').glob('*/build.log'))
+                self.assertIn('waits for its review', record.read_text())
+                self.engine.discard(cli.update_status(self.engine.state, self.working)['transaction'])
+                (self.engine.state / automatic.LAST_RUN).unlink()
+
+    def test_apps_without_their_makers_word_wait_for_a_click(self):
+        self.diff = 'folio: 0.7.5 → 0.8.0\n'
+        self.old, self.new = {'folio': '0.7.5'}, {'folio': '0.8.0'}
+        folio = {'version': '0.8.0', 'url': f'https://codeload.github.com/omacom/folio/tar.gz/{FOLIO_SHA}', 'hash': FOLIO_SRI}
+        self.resolve.return_value = ({'folio': folio}, {})
+        self.assertEqual(self.update()['state'], 'ready')
+        self.assertEqual(app_pins.VOUCHED, app_pins.APPS.keys() - {'folio', 'omasnap', 'omawrite'})
+
+    def test_an_app_without_it_does_not_hold_the_others_back(self):
+        folio = {'version': '0.8.0', 'url': f'https://codeload.github.com/omacom/folio/tar.gz/{FOLIO_SHA}', 'hash': FOLIO_SRI}
+        self.resolve.return_value = (self.pins | {'folio': folio}, {})
+        self.assertEqual(self.update()['state'], 'done')
+        self.assertEqual(sorted(app_pins.read_pins(self.working)), ['brave-origin', 'google-chrome'])
 
     def test_existing_preparation_policy_does_not_authorize_installs(self):
         atomic(self.engine.state / automatic.POLICY, {'prepare': True, 'confirm': True})
@@ -445,8 +539,8 @@ class AutomaticAppTests(unittest.TestCase):
         self.assertEqual(self.update()['state'], 'ready')
 
     def test_background_component_changes_require_review(self):
-        self.diff += 'openssl: 3.5.2 → 3.5.4\n'
-        self.assertEqual(self.update()['state'], 'ready')
+        with patch('cybexos.closure.only_apps', side_effect=closure.Unlike('The update changes more than its apps')):
+            self.assertEqual(self.update(alike=False)['state'], 'ready')
 
     def test_consent_revoked_during_preparation_keeps_the_review(self):
         def revoke(*args, **kwargs):
@@ -604,6 +698,33 @@ class AppPinStagingAndFallbackTests(unittest.TestCase):
         # Failed Folio version is remembered in state.
         failed = app_pins.failed_pins(self.engine.state)
         self.assertEqual(failed['folio']['version'], '0.8.0')
+
+    def test_a_download_that_fails_drops_its_app_alone(self):
+        # Named after its file, not after the app: google-chrome-stable_….deb.
+        for wrong, remembered in ((False, {}), (True, {'google-chrome'})):
+            with self.subTest(wrong=wrong):
+                pin = chrome('159.0.8154.112')
+                drv = f'/nix/store/{"c" * 32}-{pin["url"].rsplit("/", 1)[-1]}.drv'
+                output = f"error: builder for '{drv}' failed with exit code 1" if not wrong else (
+                    f"error: hash mismatch in fixed-output derivation '{drv}':")
+                original = self.engine._build_candidate_system
+
+                def build(kind, scope, config, *arguments, output=output, original=original, **options):
+                    if 'google-chrome' in app_pins.read_pins(config):
+                        raise CommandFailure('nix', 1, output)
+                    return original(kind, scope, config, *arguments, **options)
+
+                with patch.object(self.engine, '_build_candidate_system', build):
+                    record = self._stage_with_pins({'google-chrome': pin, 'brave-origin': brave('1.99.60')})
+                self.assertEqual(record['appUpdates'], 'brave-origin=1.99.60')
+                self.assertEqual([item['name'] for item in record['skippedApps']], ['google-chrome'])
+                # The network's fault is tried again; other content is not.
+                self.assertEqual(set(app_pins.failed_pins(self.engine.state)), set(remembered))
+        for name, pin, path in (('ardia', {'version': '0.2.53', 'url': 'https://github.com/x/Ardia-0.2.53-linux-x64.tar.xz'}, 'Ardia-0.2.53-linux-x64.tar.xz'),
+                                ('1password', {'version': '8.12.50', 'url': 'https://x/1password-8.12.50.amd64.deb'}, '1password-8.12.50.amd64.deb'),
+                                ('folio', {'version': '0.8.0', 'url': 'https://x/tar.gz/abc'}, 'folio-0.8.0.tar.gz')):
+            self.assertEqual(app_pins.match_failed_derivations([f'/nix/store/{"c" * 32}-{path}.drv'], {name: pin}), [name])
+            self.assertTrue(app_pins.is_download(f'/nix/store/{"c" * 32}-{path}.drv', name, pin))
 
     def test_all_apps_failing_holds_cleanly_as_not_built(self):
         pins = {'folio': {'version': '0.8.0', 'url': f'https://codeload.github.com/omacom/folio/tar.gz/{FOLIO_SHA}', 'hash': FOLIO_SRI}}

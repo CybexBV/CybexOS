@@ -19,8 +19,8 @@ Cybex OS releases) and avoid multi-megabyte release-list JSON responses.
   signed both release manifests (packed download and unpacked executable).
 - Google Chrome and 1Password come from their makers' APT repositories: the
   pinned OpenPGP key signs the Release file, which names the package index,
-  which names the package's SHA-256. An older Release than one already seen,
-  or one past its age limit, is refused as a replay.
+  which names the package's SHA-256. An older Release than one an update
+  already used, or one past its age limit, is refused as a replay.
 - Folio, Omasnap and Omawrite resolve their latest release tag to an immutable
   commit tarball URL via git ls-remote and prefetch it into the Nix store.
 
@@ -33,9 +33,9 @@ import hashlib
 from pathlib import Path
 import re
 import time
-from urllib.parse import unquote, urlsplit
+from urllib.parse import unquote, urljoin, urlsplit
 
-from .common import Failure, atomic, parse, read
+from .common import Failure, atomic, locked, parse, read
 from .trust import CHECK_MAX_AGE
 
 HOSTS = {
@@ -66,6 +66,8 @@ WRAPPERS = {'1password': {'1password-wayland'}}
 FAILED_PINS_TTL = 7 * 24 * 3600
 FAILED_PINS_FILE = 'failed-app-pins.json'
 ROLLED_BACK = 'rolled-back-apps.json'
+SIGNED_DATES = 'signed-lists.json'
+REDIRECTS = 4
 APP_PINS_NIX = (
     '{ ... }:\n'
     'let data = builtins.fromJSON (builtins.readFile ./app-pins.json);\n'
@@ -88,17 +90,22 @@ def _no_redirect_handler():
 
 def open_trusted(request, timeout=30):
     """Open an HTTPS request; every redirect must stay on the trusted hosts."""
+    import urllib.error
     import urllib.request
-
-    class _Trusted(urllib.request.HTTPRedirectHandler):
-        max_redirections = 4
-
-        def redirect_request(self, req, fp, code, msg, headers, newurl):
-            https(newurl)
-            return super().redirect_request(req, fp, code, msg, headers, newurl)
-
-    https(request.full_url)
-    return urllib.request.build_opener(_Trusted()).open(request, timeout=timeout)
+    # Followed here: Python's own handler reads a redirect's whole body, of
+    # any size, before it goes on.
+    opener, url = urllib.request.build_opener(_no_redirect_handler()), request.full_url
+    for _ in range(REDIRECTS + 1):
+        https(url)
+        try:
+            return opener.open(urllib.request.Request(url, headers=dict(request.headers)), timeout=timeout)
+        except urllib.error.HTTPError as error:
+            location = error.headers.get('Location') if error.code in (301, 302, 303, 307, 308) else None
+            if not location:
+                raise
+            error.close()
+            url = urljoin(url, location)
+    raise Failure('App release endpoint redirects too often')
 
 
 def https(url):
@@ -180,19 +187,78 @@ def clearsigned(message, key, fingerprint):
         return files['text'].read_bytes() if good and files['text'].is_file() else None
 
 
+class SignedDates:
+    """The date of the newest signed list an update used, per vendor.
+
+    One record for the machine, written only by the updater that installs. A
+    check the desktop makes reads it, so a list that is too old for an update
+    isn't offered, but never moves it: what an account saw decides nothing.
+    """
+
+    def __init__(self, state=None, *, record=False):
+        self.path = Path(state) / SIGNED_DATES if state else None
+        self.record = record
+
+    def _dates(self):
+        value = read(self.path, {})
+        if not isinstance(value, dict) or any(type(date) not in (int, float) for date in value.values()):
+            raise Failure(f'{self.path} is unreadable. No app was updated from a signed list.')
+        return value
+
+    def accept(self, app, date):
+        """Refuse a list older than the newest one used, and remember a newer one."""
+        if self.path is None:
+            return
+        if not self.record:
+            self._compare(app, date, self._dates())
+            return
+        with locked(self.path.with_suffix('.lock')):
+            dates = self._dates()
+            self._compare(app, date, dates)
+            if date > dates.get(app.name, 0):
+                atomic(self.path, dates | {app.name: date}, 0o644)
+
+    @staticmethod
+    def _compare(app, date, dates):
+        if date < dates.get(app.name, 0):
+            raise Failure(f'The {app.title} package list is older than one already used')
+
+
+def ask(source, question, *arguments):
+    """One source's answer. Whatever it published, its fault stays its own."""
+    try:
+        return getattr(source, question)(*arguments)
+    except Failure:
+        raise
+    except OSError as error:
+        raise Failure(f'{source.title} could not be checked ({error.strerror or type(error).__name__}).') from error
+    except Exception as error:
+        raise Failure(f'{source.title} published something that could not be read.') from error
+
+
 class PinFetcher:
     """Cached HTTPS client restricted to the app release hosts."""
 
-    def __init__(self, cache, max_age=0):
+    def __init__(self, cache, max_age=0, seen=None):
         self.cache = Path(cache)
         self.cache.mkdir(parents=True, exist_ok=True)
         self.max_age = max_age
+        self.seen = seen or SignedDates()
+
+    @staticmethod
+    def _remembered(meta):
+        """What the cache knows of an answer; a damaged note counts as none."""
+        try:
+            value = read(meta, {})
+        except Failure:
+            return {}
+        return value if isinstance(value, dict) else {}
 
     def get(self, url, *, limit=2 * 1024 * 1024, accept='*/*', max_age=None):
         https(url)
         name = hashlib.sha256((accept + ' ' + url).encode()).hexdigest()
         body, meta = self.cache / name, self.cache / (name + '.json')
-        old = read(meta, {}) or {}
+        old = self._remembered(meta)
         now = time.time()
         fetched = old.get('at')
         age_limit = self.max_age if max_age is None else max_age
@@ -227,7 +293,7 @@ class PinFetcher:
         https(url)
         name = hashlib.sha256(('redirect ' + url).encode()).hexdigest()
         meta = self.cache / (name + '.json')
-        old = read(meta, {}) or {}
+        old = self._remembered(meta)
         now = time.time()
         fetched = old.get('at')
         age_limit = self.max_age if max_age is None else max_age
@@ -263,7 +329,10 @@ class PinFetcher:
         return tag
 
     def text(self, url, *, max_age=None):
-        return self.get(url, max_age=max_age).decode()
+        try:
+            return self.get(url, max_age=max_age).decode()
+        except UnicodeDecodeError as error:
+            raise Failure('App release metadata is not text') from error
 
 
 def resolve_git_tag(repository, tag, run):
@@ -287,7 +356,12 @@ def resolve_git_tag(repository, tag, run):
 
 
 class GitHubSource:
-    """A source-built app pinned to its latest GitHub release tag's commit tarball."""
+    """A source-built app pinned to its latest GitHub release tag's commit tarball.
+
+    Its hash is this computer's own, of what it downloaded: no statement by
+    the maker backs it, so its updates always wait for a person (VOUCHED).
+    """
+    vouched = False
 
     def __init__(self, name, title, repository):
         self.name, self.title, self.repository = name, title, repository
@@ -313,12 +387,18 @@ class GitHubSource:
 
 
 class Codex:
-    """OpenAI Codex stable releases (rust-vX.Y.Z), checksum verified."""
+    """OpenAI Codex stable releases (rust-vX.Y.Z), signed by their release workflow.
+
+    The checksum list and the archive come from the same GitHub release, so
+    the archive's Sigstore signature decides: only OpenAI's own release
+    workflow, run for exactly this version's tag, can have made it.
+    """
     name = 'codex'
     title = 'Codex'
     repository = 'openai/codex'
     asset = 'codex-package-x86_64-unknown-linux-musl.tar.gz'
     sums = 'codex-package_SHA256SUMS'
+    signer = 'https://github.com/openai/codex/.github/workflows/rust-release.yml@refs/tags/{}'
 
     def latest(self, fetcher):
         tag = fetcher.latest_tag(self.repository)
@@ -339,6 +419,11 @@ class Codex:
         if not HEX64.fullmatch(digest):
             raise Failure(f'Codex {ver} checksum list has no valid entry for {self.asset}')
         url = f'https://github.com/{self.repository}/releases/download/{tag}/{self.asset}'
+        from . import sigstore
+        try:
+            sigstore.verify(fetcher.get(url + '.sigstore', limit=256 * 1024, max_age=0), digest, self.signer.format(tag))
+        except sigstore.Unsigned as error:
+            raise Failure(f"Codex {ver} is not signed by OpenAI's release workflow. {error}.") from error
         return {'version': ver, 'url': url, 'sha256': digest}
 
 
@@ -465,8 +550,8 @@ class AptPackage:
     Trust runs from the pinned OpenPGP primary key to the clear-signed Release
     file, from there to the package index and from there to the package, each
     by SHA-256. Neither vendor's Release says how long it is valid, so a
-    replayed one is recognised by its date: it may not be older than one this
-    computer has already seen, nor older than `max_age`.
+    replayed one is recognised by its date: it may not be older than one an
+    update already used (SignedDates), nor older than `max_age`.
     """
     index = 'main/binary-amd64/Packages'
 
@@ -504,16 +589,7 @@ class AptPackage:
             raise Failure(f'The {self.title} package list has no valid date')
         if now - dated > self.max_age or dates.get('Valid-Until', now) < now:
             raise Failure(f'The {self.title} package list is out of date')
-        seen = fetcher.cache / f'apt-{self.name}.json'
-        try:
-            newest = (read(seen, {}) or {}).get('date', 0)
-        except (Failure, AttributeError):
-            newest = 0
-        if isinstance(newest, (int, float)) and not isinstance(newest, bool):
-            if dated < newest:
-                raise Failure(f'The {self.title} package list is older than one already seen')
-            if dated > newest:
-                atomic(seen, {'date': dated})
+        fetcher.seen.accept(self, dated)
         return fields
 
     def _entry(self, fetcher, max_age):
@@ -592,6 +668,9 @@ APPS = {
         Ardia('ardia-nightly', 'Ardia Nightly', nightly=True),
     )
 }
+# Apps whose maker states what the download must be, by a signature or a
+# published checksum. Only these may ever install themselves.
+VOUCHED = {name for name, app in APPS.items() if getattr(app, 'vouched', True)}
 
 
 def installed_apps(software_path=Path('/etc/cybexos/software.json')):
@@ -797,7 +876,7 @@ def _check_latest(installed, client):
 
     def probe(name):
         try:
-            return name, APPS[name].latest(client), None
+            return name, ask(APPS[name], 'latest', client), None
         except Failure as error:
             return name, None, str(error)
 
@@ -814,7 +893,7 @@ def discover(cache, software_path=Path('/etc/cybexos/software.json'), *, max_age
     installed = installed_apps(software_path)
     if not installed:
         return {'state': 'current', 'available': '', 'updates': []}
-    client = fetcher or PinFetcher(Path(cache) / 'apps', max_age=max_age)
+    client = fetcher or PinFetcher(Path(cache) / 'apps', max_age=max_age, seen=SignedDates(state))
     failed = {} if include_failed else failed_pins(state, release_version=release_version)
     updates, skipped, errors = [], [], {}
     checked = 0
@@ -862,7 +941,7 @@ def resolve_updates(cache, software_path, run, *, state=None, release_version=No
         return {}, {}
     # A background stage can reuse the latest tags it just discovered.
     # Per-version checksums and signed manifests are still verified afresh.
-    client = fetcher or PinFetcher(Path(cache) / 'apps', max_age=max_age)
+    client = fetcher or PinFetcher(Path(cache) / 'apps', max_age=max_age, seen=SignedDates(state, record=True))
     failed_before = {} if include_failed else failed_pins(state, release_version=release_version)
     resolved, failed = {}, {}
     for name, info, error in _check_latest(installed, client):
@@ -875,24 +954,32 @@ def resolve_updates(cache, software_path, run, *, state=None, release_version=No
             continue
         app = APPS[name]
         try:
-            pin = validate_pin(name, app.resolve(info, client, run))
+            pin = validate_pin(name, ask(app, 'resolve', info, client, run))
             resolved[name] = pin
         except Failure as resolve_error:
             failed[name] = (info['version'], str(resolve_error))
     return resolved, failed
 
 
+def _derivation(path):
+    """The name of a store derivation, without its hash and suffix."""
+    base = path.rsplit('/', 1)[-1]
+    return (base.split('-', 1)[1] if '-' in base else base).removesuffix('.drv')
+
+
+def is_download(path, name, pin):
+    """Whether a derivation is a pin's download: named after its file, or as the recipe names it."""
+    return _derivation(path) in (unquote(urlsplit(pin['url']).path).rsplit('/', 1)[-1], f"{name}-{pin['version']}.tar.gz")
+
+
 def match_failed_derivations(derivation_paths, candidate_pins):
     """Return app names in candidate_pins whose derivation appears in derivation_paths."""
     matched = []
     for path in derivation_paths:
-        base = path.rsplit('/', 1)[-1]
-        drv_name = base.split('-', 1)[1] if '-' in base else base
-        if drv_name.endswith('.drv'):
-            drv_name = drv_name[:-4]
+        found = _derivation(path)
         for name, pin in candidate_pins.items():
             prefix = f'{name}-{pin["version"]}'
-            if drv_name == prefix or drv_name.startswith(prefix + '-') or drv_name.startswith(prefix + '.'):
-                if name not in matched:
-                    matched.append(name)
+            if name not in matched and (found == prefix or found.startswith((prefix + '-', prefix + '.'))
+                                        or is_download(path, name, pin)):
+                matched.append(name)
     return matched

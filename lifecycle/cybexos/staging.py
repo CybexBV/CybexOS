@@ -7,7 +7,7 @@ import shutil
 import time
 import uuid
 
-from . import app_pins, compatibility, firmware, inputs, prebuilt, review, snapshots
+from . import app_pins, closure, compatibility, firmware, inputs, prebuilt, review, snapshots
 from .common import CommandFailure, Failure, atomic, locked, parse, read
 from .config_tree import config_digest, copy_config
 from .trust import FORMER_REPOS, REPO
@@ -336,6 +336,10 @@ class StagingMixin:
             include_failed=include_failed,
             max_age=120 if background else 0,
         )
+        if background and scope == 'apps' and self._apps_install_themselves():
+            # Alone, the apps their makers vouch for can install themselves.
+            # The others are prepared next, for a person.
+            resolved = {name: pin for name, pin in resolved.items() if name in app_pins.VOUCHED} or resolved
         skipped = []
         for name, (ver, err) in sorted(failed.items()):
             app_pins.remember_failure(self.state, name, ver, err, release_version=installed_release)
@@ -349,6 +353,11 @@ class StagingMixin:
             raise _AlreadyCurrent('All managed apps are already up to date.')
         return {'previous': previous_pins, 'candidates': resolved, 'defaults': defaults,
                 'skipped': skipped, 'release': installed_release}
+
+    def _apps_install_themselves(self):
+        from . import automatic
+        policy = automatic.policy(self.state)
+        return policy['prepare'] and policy['apps']
 
     def _build_with_app_fallback(self, kind, scope, config, tx, old, new, candidate, request_id, region, app_state):
         """Build the candidate system, dropping only an app pin whose own build fails."""
@@ -370,10 +379,15 @@ class StagingMixin:
                 culprits = app_pins.match_failed_derivations(failed_drvs, app_state['candidates'])
                 if not culprits:
                     raise
+                wrong = prebuilt.mismatched(output)
                 for name in culprits:
                     broken = app_state['candidates'].pop(name)
-                    app_pins.remember_failure(self.state, name, broken['version'], str(error),
-                                              release_version=app_state['release'])
+                    # A download that failed can be the network's fault, so it is
+                    # tried again. One with other content than its maker says isn't.
+                    if any(path in wrong or not app_pins.is_download(path, name, broken) for path in failed_drvs
+                           if app_pins.match_failed_derivations([path], {name: broken})):
+                        app_pins.remember_failure(self.state, name, broken['version'], str(error),
+                                                  release_version=app_state['release'])
                     app_state['skipped'].append({'name': name, 'version': broken['version'],
                                                  'error': str(error)[:256]})
                 remaining = app_pins.prune_pins(app_state['previous'] | app_state['candidates'], app_state['defaults'])
@@ -467,10 +481,10 @@ class StagingMixin:
             raise Failure('Invalid system build output')
         return system
 
-    @staticmethod
-    def _apps_only(record, tx, candidates):
-        """Require both the verified pins and the built diff to be app upgrades."""
-        if (not candidates or record['restartRequired'] or record['sessionRestarts']
+    def _apps_only(self, record, tx, candidates):
+        """Whether this may install itself: only apps their makers vouch for, and nothing beside them."""
+        if (not candidates or not candidates.keys() <= app_pins.VOUCHED
+                or record['restartRequired'] or record['sessionRestarts']
                 or record['highlights']['components'] or record['firmware']
                 or len(record['packageChanges']) != len(candidates)):
             return False
@@ -479,16 +493,23 @@ class StagingMixin:
                 or any(item['kind'] != 'updated' or item['after'] != candidates[item['name']]['version']
                        or not app_pins.newer(item['after'], item['before']) for item in changes)):
             return False
-        # Nothing else may change below them either.
-        names, _ = review.closure((tx / 'changes.txt').read_text())
-        if names - candidates.keys() - {part for name in candidates for part in app_pins.WRAPPERS.get(name, ())}:
-            return False
         # The working tree must already be deployed. Even the first addition
         # of the app-pins module, or pruning a different pin, needs review.
         before, after = tx / 'previous-config', tx / 'config'
-        return (config_digest(before) == record['baseline']
+        if not (config_digest(before) == record['baseline']
                 and config_digest(before, omit_app_pins=True) == config_digest(after, omit_app_pins=True)
-                and app_pins.read_pins(after) == app_pins.read_pins(before) | candidates)
+                and app_pins.read_pins(after) == app_pins.read_pins(before) | candidates):
+            return False
+        # What was built has the last word: the whole of both systems, compared.
+        moved = {item['name']: {'before': item['before'], 'after': item['after'],
+                                'names': {item['name']} | app_pins.WRAPPERS.get(item['name'], set())} for item in changes}
+        try:
+            closure.only_apps(self.run, record['previousSystem'], record['system'], moved)
+        except Failure as error:
+            with (tx / 'build.log').open('a') as log:
+                log.write(f'\nThis update waits for its review: {error}.\n')
+            return False
+        return True
 
     def _validate_and_publish_stage(self, identifier, tx, scope, kind, request_id, baseline, config, new,
                                     candidate, selections, device_firmware, system, replacing, previous, app_state=None):
