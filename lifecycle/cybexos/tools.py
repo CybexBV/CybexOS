@@ -120,6 +120,13 @@ def download(url, target, *, sha256, size=None, limit=DOWNLOAD_LIMIT, clock=time
     from . import app_pins
     digest, done, started = hashlib.sha256(), 0, clock()
     request = urllib.request.Request(url, headers={'User-Agent': 'CybexOS-updater/1', 'Accept': '*/*'})
+
+    def received(response):
+        try:
+            return response.read(BLOCK)
+        except (OSError, http.client.HTTPException) as error:
+            raise Interrupted('The download was interrupted') from error
+
     try:
         with app_pins.open_trusted(request) as response, open(target, 'xb') as sink:
             length = response.headers.get('Content-Length') or ''
@@ -128,7 +135,7 @@ def download(url, target, *, sha256, size=None, limit=DOWNLOAD_LIMIT, clock=time
                 raise Failure('The download exceeds its size limit')
             if shutil.disk_usage(target.parent).free < 4 * (expected or limit // 4):
                 raise Failure('There is not enough free space for this update')
-            while block := response.read(BLOCK):
+            while block := received(response):
                 done += len(block)
                 if done > (limit if expected is None else expected):
                     raise Failure('The download is larger than its publisher says')

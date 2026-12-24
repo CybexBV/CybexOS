@@ -755,7 +755,7 @@ def _handle_update(args, *, json_mode):
         return
     if action == 'automatic':
         data = cli_flows.run_privileged('automatic', args.name, args.enabled)
-        print(cli_format.format_automatic(data.get('automatic') or data, style=style))
+        print(cli_format.format_automatic(with_tools(data.get('automatic') or data), style=style))
         return
     if action == 'stage':
         if args.no_wait:
