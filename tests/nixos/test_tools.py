@@ -314,6 +314,11 @@ class UpdateTests(ToolsCase):
         self.assertEqual(tools.versions()['claude-code'], '2.1.400')
         self.assertEqual(self.claude()['state'], 'updated')
         self.assertFalse(left.exists())
+        # Killed while it wrote its very first record.
+        self.clean()
+        (self.base / 'claude-code').mkdir(parents=True)
+        (self.base / 'claude-code/.publish-abc').write_text('{')
+        self.assertEqual(self.claude()['state'], 'updated')
 
     def test_the_second_of_two_runs_stops(self):
         self.site.claude('2.1.401')

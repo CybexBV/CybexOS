@@ -297,7 +297,11 @@ class Copies:
     def record(self):
         """Our record, after checking that everything it names is still ours."""
         empty = {'schema': 1, 'versions': [], 'refused': [], 'work': '', 'failed': None}
-        if not expect(self.base, 'folder') or not expect(self.root, 'folder') or not os.listdir(self.root):
+        if not expect(self.base, 'folder') or not expect(self.root, 'folder'):
+            return empty
+        # A first run killed while it wrote its record leaves only that write's
+        # own temporary file (common.atomic).
+        if all(name.startswith('.publish-') and kind(self.root / name) == 'file' for name in os.listdir(self.root)):
             return empty
         if not expect(self.file, 'file'):
             raise Foreign(FOREIGN)
