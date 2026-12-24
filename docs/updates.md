@@ -722,8 +722,8 @@ Update offers no channel choice and does not name the channel. A machine running
 than its channel's newest release (after leaving beta) waits for that
 channel's next release instead of going back, and says so on the up-to-date
 page. An unpublished channel is quietly skipped;
-other delivery failures remain visible. Independent NixOS package updates remain
-usable when their source check succeeds.
+other delivery failures remain visible. NixOS package updates remain usable
+when their own list can be read.
 
 See [the investigation](measurements/update-system-audit-2026-10-26.md) for the
 original failures and [the implementation record](measurements/update-system-fix-2026-10-26.md)

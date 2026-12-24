@@ -29,9 +29,9 @@ Run `cybex update stage local`, review `cybex update status`, and apply the
 returned transaction/token. Failed evaluation/build leaves the active system
 available. Correct the personal module; do not disable unrelated modules.
 
-Nixpkgs must remain the single root input, and it moves only with a Cybex OS
-release: each release pins the Nixpkgs revision its full check built, and
-`cybex update stage both` (or `upstream`) moves the machine to that revision.
+Nixpkgs must remain the single root input, and only the updater moves it:
+`cybex update stage upstream` (or `both`) takes the newest revision tested with
+the Cybex OS release.
 Never run `nix flake update`, `nix flake update nixpkgs` or `nix flake lock
 --update-input` on the machine flake, and never edit its `nixpkgs.url` by
 hand: a release on a later NixOS branch rewrites the literal `nixpkgs.url` in
