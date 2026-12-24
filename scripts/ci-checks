@@ -1,0 +1,220 @@
+#!/usr/bin/env python3
+"""The checks job of the full check (.github/workflows/nixos.yml): every flake check the source job doesn't build.
+
+    scripts/ci-checks [--vm-memory GIB] [--vms N]
+
+It runs whatever can run already, instead of one kind of work after the other:
+
+ 1. `nix flake check --no-build` and the evaluation of checks.x86_64-linux,
+    side by side; the checks are evaluated in several processes, because Nix
+    evaluates on one core.
+ 2. One `nix build` of everything that isn't a VM test, with the machines and
+    disk images the VM tests run (their drivers).
+ 3. Each VM test as soon as its own driver is there, the longest first, as
+    many as fit in the memory given to VMs.
+ 4. While they run, what was built so far goes into the runner's Nix cache
+    (scripts/ci-nix-cache), so the job doesn't end with minutes of copying.
+ 5. shell-startup when all of that is done: it measures Quickshell's startup
+    time on software rendering, so nothing runs beside it.
+
+A new check is part of this by itself. Everything runs whatever the others'
+result, so one run reports every failure. What failed runs once more, by
+itself, before it counts; a warning on the run names it, so a flaky test
+stays visible.
+"""
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import threading
+import time
+
+ROOT = Path(__file__).resolve().parent.parent
+CHECKS = '.#checks.x86_64-linux'
+SOURCE_JOB = {'omasnap', 'folio'}  # built in the workflow's source job
+ALONE = {'shell-startup'}
+# Seconds each long VM test took in the full check of 2026-12-23. The longest
+# start first; any order gives a right result.
+SECONDS = {'boot': 486, 'tiling-motion': 451, 'settings-audit': 369, 'settings-audit-2': 360, 'screen-cover': 267,
+           'dictation': 250, 'vm': 220, 'window-motion': 188, 'hyprland-pointer': 186, 'session-restarts': 184,
+           'wayland-scale': 158, 'browser-1password': 120, 'browser-ardia': 120, 'pointer': 103, 'lock-terminal': 97}
+# What the scheduler needs of each check: its derivation and, for a VM test,
+# its driver and the memory its machines get.
+DESCRIBE = '''names: checks: builtins.mapAttrs (name: check: {
+  drv = check.drvPath;
+  driver = check.driver.drvPath or null;
+  machines = builtins.unsafeDiscardStringContext (check.driver.outPath or "");
+  memory = builtins.foldl' builtins.add 0
+    (map (node: node.virtualisation.memorySize) (builtins.attrValues (check.nodes or { })));
+}) (builtins.intersectAttrs (builtins.listToAttrs (map (name: { inherit name; value = null; }) names)) checks)'''
+
+lock = threading.Lock()
+started = time.monotonic()
+
+
+def say(line):
+    with lock:
+        print(line, flush=True)
+
+
+def note(line):
+    say(f'ci-checks: {time.monotonic() - started:4.0f}s {line}')
+
+
+def name_of(installable):
+    return re.sub(r'^/nix/store/[a-z0-9]{32}-|\.drv\^\*$', '', installable)
+
+
+def run(command, **options):
+    """Run a command with its output in this log, a line at a time. True when it passed."""
+    process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                               text=True, errors='replace', cwd=ROOT, **options)
+    for line in process.stdout:
+        say(line.rstrip('\n'))
+    return process.wait() == 0
+
+
+def shares(names, count):
+    """The names in `count` lists to evaluate side by side, the VM tests spread over them."""
+    ordered = sorted(names, key=lambda name: (-SECONDS.get(name, 0), name))
+    return [part for part in (ordered[start::count] for start in range(count)) if part]
+
+
+def evaluate(names):
+    apply = f'({DESCRIBE}) (builtins.fromJSON {json.dumps(json.dumps(names))})'
+    result = subprocess.run(['nix', 'eval', '--no-eval-cache', '--json', CHECKS, '--apply', apply], cwd=ROOT,
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    if result.returncode:
+        say(result.stderr)
+        raise SystemExit('ci-checks: could not evaluate ' + ' '.join(names))
+    return json.loads(result.stdout)
+
+
+def check_names():
+    out = subprocess.run(['nix', 'eval', '--json', CHECKS, '--apply', 'builtins.attrNames'], cwd=ROOT, check=True,
+                         stdout=subprocess.PIPE, text=True).stdout
+    return json.loads(out)
+
+
+def plan(checks):
+    """Every check in one of the parts: what is built first, the VM tests in their order, and what runs alone."""
+    missing = sorted((SOURCE_JOB | ALONE | set(SECONDS)) - set(checks))
+    if missing:
+        raise ValueError(f'the flake does not have these checks: {", ".join(missing)}')
+    mine = {name: check for name, check in checks.items() if name not in SOURCE_JOB}
+    tests = sorted((name for name, check in mine.items() if check['driver'] and name not in ALONE),
+                   key=lambda name: (-SECONDS.get(name, 0), name))
+    return {'build': [check['driver'] or check['drv'] for check in mine.values()],
+            'tests': tests, 'alone': sorted(ALONE)}
+
+
+class Tests:
+    """Runs the VM tests, each once its driver is built and there is room for its machines."""
+
+    def __init__(self, checks, order, memory, places, start, exists=os.path.exists):
+        self.checks, self.waiting = checks, list(order)
+        self.memory, self.places, self.start, self.exists = memory, places, start, exists
+        self.running, self.results = {}, {}
+        self.changed = threading.Condition()
+
+    def next(self):
+        """The first waiting test that can start now, or None."""
+        used = sum(self.checks[name]['memory'] for name in self.running)
+        for name in self.waiting:
+            fits = not self.running or (len(self.running) < self.places
+                                        and used + self.checks[name]['memory'] <= self.memory)
+            if fits and self.exists(self.checks[name]['machines']):
+                return name
+        return None
+
+    def one(self, name):
+        begun = time.monotonic()
+        passed = self.start(self.checks[name]['drv'])
+        note(f'{name}: {"passed" if passed else "FAILED"} in {time.monotonic() - begun:.0f}s')
+        with self.changed:
+            self.results[name] = passed
+            del self.running[name]
+            self.changed.notify()
+
+    def run(self, builds_done, every=2):
+        """Until all ran, or the builds ended without a test's driver. Returns the tests that did not pass."""
+        with self.changed:
+            while self.waiting or self.running:
+                done = builds_done()  # before next(): a driver may appear in between
+                name = self.next()
+                if name:
+                    self.waiting.remove(name)
+                    self.running[name] = threading.Thread(target=self.one, args=(name,))
+                    self.running[name].start()
+                elif done and not self.running and self.waiting:
+                    break  # their drivers did not build
+                else:
+                    self.changed.wait(every)
+            return [name for name, passed in self.results.items() if not passed] + self.waiting
+
+
+def build(installables, *options):
+    return run(['nix', 'build', '-L', '--no-link', '--keep-going', *options, *installables])
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('--vm-memory', type=int, default=40, metavar='GIB', help='the sizes of the VMs that run at once, added up')
+    parser.add_argument('--vms', type=int, default=6, help='VM tests at once, whatever their size')
+    parser.add_argument('--evaluators', type=int, default=6)
+    args = parser.parse_args()
+    flake = []
+    whole = threading.Thread(target=lambda: flake.append(run(['nix', 'flake', 'check', '--no-build'])))
+    whole.start()
+    with ThreadPoolExecutor(args.evaluators) as pool:
+        checks = {name: check for part in pool.map(evaluate, shares(check_names(), args.evaluators))
+                  for name, check in part.items()}
+    parts = plan(checks)
+    note(f'{len(checks)} checks evaluated: {len(parts["tests"]) + len(parts["alone"])} VM tests, '
+         f'{len(SOURCE_JOB)} in the source job')
+
+    failed = []
+    everything = [f'{drv}^*' for drv in parts['build']]
+
+    built = threading.Event()
+
+    def packages():
+        if not build(everything):
+            say('::warning title=Checks retried::Some builds failed and run once more')
+            if not build(everything):
+                failed.append('the builds')
+        built.set()
+        note('everything but the VM tests is built')
+        run(['nice', '-n', '19', 'python3', '-B', 'scripts/ci-nix-cache', 'save'])
+        note('kept what was built so far')
+
+    builds = threading.Thread(target=packages)
+    builds.start()
+    tests = Tests(checks, parts['tests'], args.vm_memory * 1024, args.vms, lambda drv: build([f'{drv}^*']))
+    again = tests.run(built.is_set)
+    whole.join()
+    builds.join()
+    if not flake[0]:
+        failed.append('nix flake check')
+    # Now one at a time, so nothing else on the runner is to blame.
+    for name in [*parts['alone'], *again]:
+        if name in again:
+            say(f'::warning title=Checks retried::{name} failed and runs once more')
+        begun = time.monotonic()
+        passed = build([f'{checks[name]["drv"]}^*'])
+        if not passed and name in parts['alone']:
+            say(f'::warning title=Checks retried::{name} failed and runs once more')
+            passed = build([f'{checks[name]["drv"]}^*'])
+        note(f'{name}: {"passed" if passed else "FAILED"} in {time.monotonic() - begun:.0f}s')
+        if not passed:
+            failed.append(name)
+    note('failed: ' + ', '.join(failed) if failed else 'all passed')
+    return 1 if failed else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
