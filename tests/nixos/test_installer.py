@@ -24,6 +24,26 @@ loader.exec_module(installer)
 # The record of what was written to a disk, beside /run on the medium.
 RUN = tempfile.TemporaryDirectory(prefix='cybexos-installer-run-')
 installer.WRITTEN = Path(RUN.name) / 'written'
+HeldDisk = installer.HeldDisk
+
+
+class UnheldDisk:
+    """The held disk for installations whose disk and commands are made up (HeldDiskTests has the real one)."""
+
+    def __init__(self, plan):
+        installer.disk_guard(plan)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_error):
+        pass
+
+    def guarded(self, run):
+        return run
+
+
+installer.HeldDisk = UnheldDisk
 
 
 # The vendor checkout's own lock is the tested-Nixpkgs fixture.
@@ -199,6 +219,16 @@ class InteractiveTests(unittest.TestCase):
                         patch.dict(os.environ, {'CYBEXOS_UPDATER_SHARE': str(ROOT / 'assets'),
                                                 'CYBEXOS_INSTALLER_SOFTWARE': str(ROOT / 'desktop/software')})):
             fixture.start(); self.addCleanup(fixture.stop)
+        self.addCleanup(installer.SHOWN.clear)
+
+    def test_a_disk_that_changed_after_the_list_shows_a_new_list(self):
+        changed = installer.coded('disk', 'What is on this disk changed since it was shown. Nothing has been erased.')
+        with patch.object(installer, 'disk_guard', side_effect=[changed, None]) as guard:
+            result, output = self.run_flow(['1', '1', 'cybexqa', '', '', '', '', '', '', *[''] * 7, 'n', 'no', 'continue', 'yes'],
+                                           ['private-qualification-password'])
+        self.assertEqual((guard.call_count, output.count('1 of 5')), (2, 2))
+        self.assertEqual(result[0]['disk'], '/dev/vda')
+        self.assertIn('/dev/vda', installer.SHOWN, 'the check before erasing compares with this list')
 
     def run_flow(self, answers, passwords):
         output = io.StringIO()
@@ -383,6 +413,7 @@ class GraphicalProtocolTests(unittest.TestCase):
             self.run_protocol([], guard)
         ready = next(e for e in map(json.loads, self.output.getvalue().splitlines()) if e['event'] == 'ready')
         self.assertEqual([(disk['available'], disk['reason']) for disk in ready['disks']], [(False, 'This disk contains active swap.')])
+        self.assertRegex(ready['disks'][0]['device'], r'^[0-9a-f]{32}$')
 
     def test_preflight_tells_a_missing_network_from_a_medium_problem(self):
         for target, kind in (('ensure_network', 'network'), ('resolve_source', 'medium')):
@@ -440,6 +471,162 @@ class GraphicalProtocolTests(unittest.TestCase):
         self.assertIs(events[-1]['diskChanged'], True)
         self.assertEqual(self.installs, [])
         self.assertNotIn('Cybexos8!', self.output.getvalue())
+
+
+class HeldDiskTests(unittest.TestCase):
+    """A disk that is pulled out or replaced at any moment gets no further command (nix/tests/installer-disk.nix: a real kernel)."""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory(prefix='cybexos-held-disk-')
+        self.addCleanup(directory.cleanup)
+        self.dev, self.block = Path(directory.name) / 'dev', Path(directory.name) / 'sys'
+        self.dev.mkdir()
+        self.numbers, self.sequences = {}, {}
+        self.attach('sda', 9, '8:0')
+        (self.dev / 'sda').touch()
+        real_open = os.open
+        def number(target):
+            if isinstance(target, int):
+                return '8:0'
+            if target not in self.numbers:
+                raise FileNotFoundError(target)
+            return self.numbers[target]
+        for fixture in (patch.object(installer, 'BLOCK', self.block), patch.object(installer, 'device_number', side_effect=number),
+                        patch.object(installer, 'disk_sequence', side_effect=lambda _descriptor: self.held),
+                        patch.object(installer.os, 'open', side_effect=lambda path, *rest, **named: real_open(
+                            self.dev / 'sda' if path == '/dev/sda' else path, *rest, **named)),
+                        patch.object(installer, 'disk_guard', side_effect=lambda _plan: {'disk-seq': self.sequences['sda']})):
+            fixture.start(); self.addCleanup(fixture.stop)
+        self.held = 9
+        self.plan = {**plan(), 'disk': '/dev/sda'}
+
+    def attach(self, name, sequence, number, partitions=2):
+        """A disk as the kernel shows it: its folder holds its partitions', and /sys/dev/block leads to each by number."""
+        major, minor = number.split(':')
+        disk = self.block / 'devices' / f'{number}-{sequence}' / name
+        for folder, own in ((disk, number), *((disk / f'{name}{n}', f'{major}:{int(minor) + n}') for n in range(1, partitions + 1))):
+            folder.mkdir(parents=True)
+            (folder / 'dev').write_text(own + '\n')
+            (folder / ('diskseq' if folder == disk else 'partition')).write_text(f'{sequence if folder == disk else folder.name[len(name):]}\n')
+            (self.block / own).unlink(missing_ok=True)
+            (self.block / own).symlink_to(folder)
+            self.numbers['/dev/' + folder.name] = own
+        self.sequences[name] = sequence
+
+    def detach(self, name):
+        for path in [path for path in self.numbers if path.startswith('/dev/' + name)]:
+            (self.block / self.numbers.pop(path)).unlink()
+
+    def mapping(self, *slaves):
+        folder = self.block / 'devices/virtual/dm-0'
+        shutil.rmtree(folder, ignore_errors=True)
+        for index, slave in enumerate(slaves):
+            (folder / 'slaves' / str(index)).mkdir(parents=True)
+            (folder / 'slaves' / str(index) / 'dev').write_text(slave + '\n')
+        (self.block / '253:0').unlink(missing_ok=True)
+        (self.block / '253:0').symlink_to(folder)
+        self.numbers['/dev/mapper/cybexos-install-root'] = '253:0'
+
+    def test_a_command_runs_while_every_device_it_names_is_of_this_disk(self):
+        run = Mock(return_value='done')
+        with HeldDisk(self.plan) as held:
+            write = held.guarded(run)
+            self.assertEqual(write('sgdisk', '--zap-all', '/dev/sda'), 'done')
+            write('mkfs.vfat', '-F', '32', '/dev/sda1')
+            write('cryptsetup', 'open', '--key-file', '-', '/dev/sda2', 'cybexos-install-root', input=b'secret', sensitive=True)
+            self.mapping('8:2')
+            write('mkfs.ext4', '/dev/mapper/cybexos-install-root')
+            self.assertEqual(run.call_count, 4)
+            self.assertEqual(run.call_args_list[2].kwargs, {'input': b'secret', 'sensitive': True})
+            self.attach('sdb', 12, '8:16')
+            for path in ('/dev/sdb', '/dev/sdb1', '/dev/sda3'):
+                with self.subTest(path=path), self.assertRaisesRegex(installer.Failure, 'removed or replaced'):
+                    write('mkfs.ext4', path)
+            for slaves in ((), ('8:1',), ('8:18',), ('8:2', '8:18')):
+                self.mapping(*slaves)
+                with self.subTest(slaves=slaves), self.assertRaisesRegex(installer.Failure, 'removed or replaced'):
+                    write('mkfs.ext4', '/dev/mapper/cybexos-install-root')
+            self.assertEqual(run.call_count, 4)
+        with self.assertRaises(OSError):
+            os.fstat(held.descriptor)
+
+    def test_a_disk_pulled_out_or_replaced_stops_the_next_command(self):
+        def gone():
+            self.detach('sda')
+        def replaced():  # The same path, another disk.
+            self.detach('sda'); self.attach('sda', 12, '8:16')
+        def same_number():
+            self.detach('sda'); self.attach('sda', 12, '8:0')
+        def medium():  # Another card in the same reader.
+            self.held = 12
+        def foreign_partition():
+            self.attach('sdb', 12, '8:16')
+            self.numbers['/dev/sda1'] = '8:17'
+        for change in (gone, replaced, same_number, medium, foreign_partition):
+            run = Mock()
+            with self.subTest(change=change.__name__), HeldDisk(self.plan) as held:
+                held.guarded(run)('mkfs.vfat', '/dev/sda1')
+                change()
+                with self.assertRaisesRegex(installer.Failure, 'removed or replaced') as refused:
+                    held.guarded(run)('mkfs.vfat', '/dev/sda1')
+                self.assertEqual((refused.exception.code, run.call_count), ('disk', 1))
+                self.assertNotIn('erased', str(refused.exception))
+            self.numbers.clear(); self.held = 9
+            shutil.rmtree(self.block); self.attach('sda', 9, '8:0')
+
+    def test_the_last_check_is_about_the_disk_that_is_held(self):
+        self.sequences['sda'] = 12  # Another disk took the path before lsblk looked at it.
+        before = len(os.listdir('/proc/self/fd'))
+        with self.assertRaisesRegex(installer.Failure, 'removed or replaced'):
+            HeldDisk(self.plan)
+        self.assertEqual(len(os.listdir('/proc/self/fd')), before)
+
+    def test_every_writing_command_of_an_installation_is_checked(self):
+        """Taken from the source: a new command on the disk cannot skip the check."""
+        source = (ROOT / 'installer/cybexos-install').read_text()
+        for base, name, following in (('nixos', 'def install(', '# ── Arch Linux'), ('arch', 'def install_arch(', 'def arch_target_conf(')):
+            body = source[source.index(name):source.index(following, source.index(name))]
+            writes = re.findall(r"\b(\w+)\('(sgdisk|blockdev|mkfs\.\w+|cryptsetup|mount)', ('\w+')?", body)
+            with self.subTest(base=base):
+                self.assertGreater(len(writes), 8)
+                self.assertEqual({(function, command) for function, command, word in writes
+                                  if function != 'write' and word != "'close'"}, set())
+
+
+class ReassuranceTests(unittest.TestCase):
+    """"Nothing has been erased" is only said while no installer of this boot wrote to a disk."""
+
+    def setUp(self):
+        installer.WRITTEN.unlink(missing_ok=True)
+        self.addCleanup(installer.WRITTEN.unlink, missing_ok=True)
+
+    def said(self):
+        """What a second attempt says when the network is still away: on the screen, on the terminal and in the disk list."""
+        output = io.StringIO()
+        offline = installer.CommandFailure('curl', 6, 'could not resolve')
+        run = Mock(side_effect=offline)
+        with patch.object(installer, 'JSON_UI', True), patch.object(installer, 'check_platform'), patch.object(installer, 'note'), \
+                patch.object(installer, 'resolve_source', return_value=('path:/source', 'revision', 'nar', 'beta', 'TEST')), \
+                patch.object(installer.sys, 'stdin', io.StringIO('')), \
+                contextlib.redirect_stdout(output), self.assertRaises(installer.Cancelled):
+            installer.graphical_session(installer.argparse.Namespace(), run)
+        events = [json.loads(line) for line in output.getvalue().splitlines()]
+        error = installer.Failure('Secure Boot is on. Nothing has been erased.')
+        return next(e['message'] for e in events if e['event'] == 'preflight-error'), installer.failure_message(error)
+
+    def test_a_message_reassures_until_a_disk_was_written_to(self):
+        first, second = self.said()
+        self.assertIn('No disk has been erased.', first)
+        self.assertEqual(second, 'Secure Boot is on. Nothing has been erased')
+        installer.WRITTEN.write_text('{}')
+        first, second = self.said()
+        self.assertRegex(first, r'then retry\.$')
+        self.assertEqual(second, 'Secure Boot is on')
+
+    def test_every_wording_of_the_reassurance_is_recognised(self):
+        for text, rest in (('Stopped. Nothing has been erased.', 'Stopped.'), ('Boot in UEFI mode. Nothing has been erased', 'Boot in UEFI mode.'),
+                           ('No stack; no disk has been erased.', 'No stack'), ('This disk is in use.', 'This disk is in use.')):
+            self.assertEqual(installer.install_features.without_reassurance(text), rest)
 
 
 class WrittenRecordTests(unittest.TestCase):
@@ -734,6 +921,37 @@ class DiskSafetyTests(unittest.TestCase):
                 self.assertEqual(refused.exception.code, 'disk')
                 disk['children'][0] = original
             installer.disk_guard(plan())
+            del installer.SHOWN['/dev/vda']
+            installer.SHOWN['/dev/vdb'] = []
+            with self.assertRaisesRegex(installer.Failure, 'changed since it was shown'):
+                installer.disk_guard(plan())  # A disk that was not in the list at all.
+
+    def test_another_disk_with_the_same_serial_number_is_not_the_shown_one(self):
+        """USB bridges give every disk the same serial number, and a cloned disk has the same layout and labels."""
+        partition = {'path': '/dev/vda1', 'type': 'part', 'start': 2048, 'size': 10**10, 'fstype': 'ext4', 'label': 'Data',
+                     'partuuid': 'part-1', 'uuid': 'file-system-1', 'mountpoints': [None]}
+        shown = {**self.disk(), 'wwn': '0x5000c500a1b2c3d4', 'model': 'Bridge', 'disk-seq': 9, 'ptuuid': 'table-1',
+                 'children': [partition]}
+        with patch.dict(installer.SHOWN, {'/dev/vda': installer.disk_contents(shown)}, clear=True), \
+                patch.object(installer.subprocess, 'check_output', return_value='/dev/vda\n/dev/vda1\n'):
+            for change in ({}, {'wwn': '0x5000c500ffffffff'}, {'wwn': None}, {'model': 'Other'}, {'disk-seq': 10}, {'ptuuid': 'table-2'},
+                           {'children': [{**partition, 'partuuid': 'part-2'}]},
+                           {'children': [{**partition, 'uuid': 'file-system-2'}]}):
+                with self.subTest(change=change), patch.object(installer, 'disks', return_value=[{**shown, **change}]):
+                    if not change:
+                        installer.disk_guard(plan())
+                        continue
+                    with self.assertRaisesRegex(installer.Failure, 'changed since it was shown'):
+                        installer.disk_guard(plan())
+
+    def test_a_disk_choice_belongs_to_one_attached_disk(self):
+        shown = {**self.disk(), 'wwn': '0x5000c500a1b2c3d4', 'model': 'Bridge', 'disk-seq': 9}
+        device = installer.disk_device(shown)
+        # Erasing the disk doesn't make it another one: Try again finds it back.
+        self.assertEqual(installer.disk_device({**shown, 'ptuuid': 'new', 'children': [{'type': 'part'}]}), device)
+        for change in ({'wwn': '0x1'}, {'model': 'Other'}, {'disk-seq': 10}, {'size': 5}, {'serial': 'OTHER'}):
+            with self.subTest(change=change):
+                self.assertNotEqual(installer.disk_device({**shown, **change}), device)
 
     def test_mounted_readonly_wrong_identity_and_small_disks_rejected(self):
         invalid = [{'serial':'OTHER'}, {'ro':True}, {'size':1024}, {'size':63 * 1024**3},

@@ -195,6 +195,8 @@
         update-records = import ./nix/tests/update-records.nix { inherit pkgs; module = checkModule; };
         dictation = import ./nix/tests/dictation.nix { inherit pkgs; module = checkModule; };
         installer-power = import ./nix/tests/installer-power.nix { inherit pkgs; };
+        # USB disks with one serial number, swapped while the installer prepares one.
+        installer-disk = import ./nix/tests/installer-disk.nix { inherit pkgs; };
         lid-guard = import ./nix/tests/lid-guard.nix { inherit pkgs; };
         # Settings -> Appearance -> Pointer: a download, Hyprland and the next login.
         pointer = import ./nix/tests/pointer.nix { inherit pkgs; module = checkModule; };

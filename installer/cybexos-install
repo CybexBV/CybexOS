@@ -49,11 +49,15 @@ NETWORK_WAITING = threading.Event()
 EVENTS = threading.Lock()
 # The stage and base of the running installation: they place a failed command.
 STARTED = {'stage': 0, 'base': 'nixos'}
-# The disks as the screen last showed them, by path: a review and an erase are
+# The disks as the list last showed them, by path: a review and an erase are
 # only valid for a disk that still looks like that.
 SHOWN = {}
 # The disk this process writes to, once it does.
 WRITING = {'disk': ''}
+# The kernel's sequence number of an open disk (linux/fs.h). Every disk that is
+# attached and every medium put in a drive gets the next one.
+BLKGETDISKSEQ = 0x80081280
+BLOCK = Path('/sys/dev/block')
 
 
 def installation_details():
@@ -119,11 +123,16 @@ def end_writing(outcome, **values):
             atomic(WRITTEN, {'disk': WRITING['disk'], 'outcome': outcome, **values}, 0o600)
 
 
+def told(message):
+    """The message, without "Nothing has been erased" once an installer of this boot wrote to a disk."""
+    return install_features.without_reassurance(message) if WRITTEN.exists() else message
+
+
 def failure_message(error):
     """The failure for the person, without a command's private output."""
     if isinstance(error, CommandFailure):
         return str(error).partition('. Use cybex update log')[0]
-    return str(error).rstrip('.')
+    return told(str(error)).rstrip('.')
 
 
 def note(message):
@@ -134,6 +143,8 @@ def note(message):
 
 
 def ensure_network(run, *, disk_touched=False, base='nixos', mirror=ARCH_MIRROR, channel='stable'):
+    disk_touched = disk_touched or WRITTEN.exists()
+
     def notify(message):
         event('network', message=message)
         if not JSON_UI:
@@ -235,7 +246,7 @@ def ask(label, default=None, check=None):
                 check(answer)
             return answer
         except Failure as error:
-            print(f'  {str(error).rstrip(".")}. Please try again.\n')
+            print(f'  {told(str(error)).rstrip(".")}. Please try again.\n')
 
 
 def yes_no(label, default=True):
@@ -541,7 +552,8 @@ def disks():
     # PATH alone does not enable lsblk's JSON children. The safety checks must
     # see mounted partitions and open mappings beneath each whole disk.
     return parse(subprocess.check_output(['lsblk', '--json', '--tree', '--bytes', '--output',
-                                          'PATH,TYPE,TRAN,SIZE,MODEL,SERIAL,WWN,FSTYPE,LABEL,PARTTYPE,START,MOUNTPOINTS,RO']))['blockdevices']
+                                          'PATH,TYPE,TRAN,SIZE,MODEL,SERIAL,WWN,DISK-SEQ,PTUUID,FSTYPE,LABEL,UUID,PARTTYPE,PARTUUID,'
+                                          'START,MOUNTPOINTS,RO']))['blockdevices']
 
 
 # Partition types as lsblk's PARTTYPE names them: a GUID, or an MBR type.
@@ -581,9 +593,20 @@ def disk_parts(disk):
 
 
 def disk_contents(disk):
-    """What the disk holds, as the person judged it: its size and every partition's place, type, filesystem and label."""
-    return [[node.get(key) for key in ('path', 'type', 'start', 'size', 'parttype', 'fstype', 'label')]
+    """The disk and what it holds, as the person judged it, with every identifier there is.
+
+    Many USB bridges report one serial number for every disk, and a copied
+    disk has the same layout and labels: those alone say little.
+    """
+    return [[node.get(key) for key in ('path', 'type', 'start', 'size', 'parttype', 'fstype', 'label', 'serial', 'wwn', 'model',
+                                       'disk-seq', 'ptuuid', 'partuuid', 'uuid')]
             for node in (disk, *(child for child in disk.get('children') or [] if child.get('type') == 'part'))]
+
+
+def disk_device(disk):
+    """One attached disk, whatever is written to it. Plugged in again, or replaced by another, it is a different one."""
+    facts = [disk.get(key) for key in ('serial', 'wwn', 'model', 'size', 'disk-seq')]
+    return hashlib.sha256(json.dumps(facts).encode()).hexdigest()[:32]
 
 
 def disk_identity(disk):
@@ -615,6 +638,7 @@ def layout():
 
 
 def disk_guard(plan):
+    """Refuse a disk that is not the one of the plan and the list, or that is in use. What lsblk says of it comes back."""
     minimum = layout()['minimumDiskGiB']
     found = next((d for d in disks() if d['path'] == plan['disk'] and d['type'] == 'disk'), None)
     if not found or found['ro'] or not disk_identity(found) or disk_identity(found) != plan['serial']:
@@ -633,8 +657,93 @@ def disk_guard(plan):
     nodes = subprocess.check_output(['lsblk', '-nrpo', 'PATH', plan['disk']], text=True).splitlines()
     if swap_devices.intersection(map(os.path.realpath, nodes)):
         raise coded('disk', 'This disk contains active swap. Nothing has been erased.')
-    if SHOWN.get(plan['disk'], disk_contents(found)) != disk_contents(found):
+    if SHOWN and SHOWN.get(plan['disk']) != disk_contents(found):
         raise coded('disk', 'What is on this disk changed since it was shown. Nothing has been erased.')
+    return found
+
+
+def device_number(target):
+    """The number the kernel knows a device node by, given its path or a descriptor, as /sys/dev/block names it."""
+    status = os.stat(target)
+    if not stat.S_ISBLK(status.st_mode):
+        raise OSError(errno.ENOTBLK, os.strerror(errno.ENOTBLK))
+    return f'{os.major(status.st_rdev)}:{os.minor(status.st_rdev)}'
+
+
+def disk_sequence(descriptor):
+    value = bytearray(8)
+    fcntl.ioctl(descriptor, BLKGETDISKSEQ, value)
+    return int.from_bytes(value, sys.byteorder)
+
+
+class HeldDisk:
+    """The disk of the plan, kept open from its last check until the installation ends.
+
+    A path says nothing about the disk behind it a moment later: a USB disk can
+    be pulled out and another put in its place. While this one is open, the
+    kernel gives its number to no other disk. Right before every command that
+    writes, `check` makes sure that the path still leads to this disk, that the
+    disk is still attached with the same medium in it, and that every partition
+    or mapping the command names lies on it.
+    """
+
+    def __init__(self, plan):
+        self.path = plan['disk']
+        try:
+            self.descriptor = os.open(self.path, os.O_RDONLY | os.O_CLOEXEC)
+        except OSError as error:
+            raise coded('disk', 'Disk identity changed or is unavailable. Nothing has been erased.') from error
+        try:
+            try:
+                self.number, self.sequence = device_number(self.descriptor), disk_sequence(self.descriptor)
+            except OSError as error:
+                raise coded('disk', 'Disk identity changed or is unavailable. Nothing has been erased.') from error
+            # lsblk looks at the path: its answer counts only when it is about the disk held here.
+            if disk_guard(plan).get('disk-seq') != self.sequence:
+                self.refuse()
+            self.check()
+        except BaseException:
+            os.close(self.descriptor)
+            raise
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_error):
+        os.close(self.descriptor)
+
+    def refuse(self):
+        raise coded('disk', 'The disk was removed or replaced. The installation stopped.')
+
+    def partition(self, number):
+        """Which partition of this disk has this device number: sysfs keeps a partition in its disk's folder."""
+        folder = (BLOCK / number).resolve(strict=True)
+        if (folder.parent / 'dev').read_text().strip() != self.number:
+            self.refuse()
+        return self.path + ('p' if self.path[-1].isdigit() else '') + (folder / 'partition').read_text().strip()
+
+    def check(self, *devices):
+        try:
+            if (device_number(self.path) != self.number or disk_sequence(self.descriptor) != self.sequence
+                    or (BLOCK / self.number / 'diskseq').read_text().strip() != str(self.sequence)):
+                self.refuse()
+            for device in devices:
+                number = device_number(device)
+                if device.startswith('/dev/mapper/'):  # The encryption of the second partition, and nothing else.
+                    below = [(slave / 'dev').read_text().strip() for slave in (BLOCK / number / 'slaves').iterdir()]
+                    if len(below) != 1 or not self.partition(below[0]).endswith('2'):
+                        self.refuse()
+                elif self.partition(number) != device:
+                    self.refuse()
+        except OSError:
+            self.refuse()
+
+    def guarded(self, run):
+        """`run` for commands on the disk: each one right after the check of the disk and of every device it names."""
+        def write(*arguments, **options):
+            self.check(*(argument for argument in map(str, arguments) if argument.startswith('/dev/') and argument != self.path))
+            return run(*arguments, **options)
+        return write
 
 
 # Software profiles switch on developer and steam; the assistant is always
@@ -743,20 +852,27 @@ def interactive(release, base='nixos'):
     consoles = {key: console for key, _, console in install_features.LAYOUTS}
     while True:
         print('\n1 of 5 · Choose a disk\n')
+        with contextlib.suppress(OSError, subprocess.SubprocessError):  # As the screen's list: once udev has looked at every disk.
+            subprocess.run(['udevadm', 'settle', '--timeout=10'], check=False)
         available = [disk for disk in disks() if disk['type'] == 'disk' and re.fullmatch(DISK_PATTERN, disk['path'])]
+        SHOWN.clear()
+        SHOWN.update({disk['path']: disk_contents(disk) for disk in available})
         if not available:
             raise Failure(f'No installation disks found. Attach a writable disk of at least {layout()["minimumDiskGiB"]} GiB and restart the installer')
         for index, disk in enumerate(available, 1):
             print(f"  {index}. {disk['path']}  {disk['size'] // 1024**3} GiB  {(disk.get('model') or '').strip()}  serial: {disk.get('serial') or 'unavailable'}")
         print('\nThe entire selected disk will be erased, including every partition.')
         def select(answer, available=available):
-            choice = next((disk for index, disk in enumerate(available, 1)
-                           if answer in (str(index), disk['path'])), None)
-            if choice is None:
+            if not any(answer in (str(index), disk['path']) for index, disk in enumerate(available, 1)):
                 raise Failure('Choose a listed disk number or its complete /dev path')
-            disk_guard({'disk': choice['path'], 'serial': disk_identity(choice)})
         selected = ask('Disk number or path', plan.get('disk'), select)
         disk = next(disk for index, disk in enumerate(available, 1) if selected in (str(index), disk['path']))
+        try:
+            disk_guard({'disk': disk['path'], 'serial': disk_identity(disk)})
+        except Failure as error:
+            # The disk may have changed since the list was printed: a new list follows.
+            print(f'  {told(str(error)).rstrip(".")}. Please choose again.')
+            continue
         plan.update(disk=disk['path'], serial=disk_identity(disk))
         print('\n2 of 5 · Make it yours\n')
         for key, label in (('username', 'Your username'), ('hostname', 'Computer name'),
@@ -892,15 +1008,15 @@ def install(plan, secrets, source, revision, nar_hash, run=None, *, channel):
     # with; resolving the moving branch here would install an untested set.
     nixpkgs = vendor_nixpkgs(source_path)
     ensure_network(run)
-    # Recheck the disk immediately before preparation: source downloads can
-    # take long enough for a device to be unplugged or remounted.
-    disk_guard(plan)
     suffix = 'p' if plan['disk'][-1].isdigit() else ''
     esp, root = plan['disk'] + suffix + '1', plan['disk'] + suffix + '2'
     mounted, opened = False, False
     # Nix's local target store rejects world-writable ancestry, including /tmp.
     # /run is a root-owned trusted parent in the shared NixOS live environment.
     with contextlib.ExitStack() as cleanup:
+        # Recheck the disk immediately before preparation: source downloads can
+        # take long enough for a device to be unplugged or remounted.
+        write = cleanup.enter_context(HeldDisk(plan)).guarded(run)
         temporary = mkdtemp(prefix='cybexos-install-', dir='/run')
         target = Path(temporary) / 'target'
 
@@ -930,25 +1046,25 @@ def install(plan, secrets, source, revision, nar_hash, run=None, *, channel):
         try:
             stage(1, 'Preparing the selected disk…')
             begin_writing(plan)
-            run('sgdisk', '--zap-all', plan['disk'])
-            run('sgdisk', '-n', f'1:1MiB:+{layout()["espGiB"]}GiB', '-t', '1:ef00', '-c', '1:Cybex OS EFI',
+            write('sgdisk', '--zap-all', plan['disk'])
+            write('sgdisk', '-n', f'1:1MiB:+{layout()["espGiB"]}GiB', '-t', '1:ef00', '-c', '1:Cybex OS EFI',
                 '-n', '2:0:0', '-t', '2:8300', '-c', '2:Cybex OS root', plan['disk'])
-            run('blockdev', '--rereadpt', plan['disk'])
+            write('blockdev', '--rereadpt', plan['disk'])
             run('udevadm', 'settle')
             stage(2, 'Creating filesystems' + (' and LUKS2 encryption…' if plan['encrypted'] else '…'))
-            run('mkfs.vfat', '-F', '32', '-n', 'CYBEXOS_EFI', esp)
+            write('mkfs.vfat', '-F', '32', '-n', 'CYBEXOS_EFI', esp)
             if plan['encrypted']:
-                run('cryptsetup', 'luksFormat', '--type', 'luks2', '--batch-mode', '--key-file', '-', root,
+                write('cryptsetup', 'luksFormat', '--type', 'luks2', '--batch-mode', '--key-file', '-', root,
                     input=secrets['password'].encode(), sensitive=True)
-                run('cryptsetup', 'open', '--key-file', '-', root, 'cybexos-install-root', input=secrets['password'].encode(), sensitive=True)
+                write('cryptsetup', 'open', '--key-file', '-', root, 'cybexos-install-root', input=secrets['password'].encode(), sensitive=True)
                 opened = True
                 root = '/dev/mapper/cybexos-install-root'
-            run('mkfs.ext4', '-L', 'cybexos-root', root)
+            write('mkfs.ext4', '-L', 'cybexos-root', root)
             # Udev's filesystem hints can lag immediately after formatting a
             # reused device. Mount the filesystem we just created explicitly.
-            run('mount', '-t', 'ext4', root, target); mounted = True
+            write('mount', '-t', 'ext4', root, target); mounted = True
             (target / 'boot').mkdir()
-            run('mount', '-t', 'vfat', esp, target / 'boot')
+            write('mount', '-t', 'vfat', esp, target / 'boot')
             secret_dir = target / 'var/lib/cybexos/secrets'
             secret_dir.mkdir(parents=True, mode=0o700)
             # Hash the login password over stdin; neither plaintext nor hash is
@@ -2086,14 +2202,14 @@ def install_arch(plan, secrets, run=None, *, channel, workspace=ARCH_WORKSPACE):
         # pacstrap reads the verified [cybexos] database as pacman's download
         # user: a copy it cannot read would stop it after the disk is erased.
         arch_check_repo_access(bootstrap, manifest)
-        # Recheck the disk immediately before preparation: the downloads can
-        # take long enough for a device to be unplugged or remounted.
-        disk_guard(plan)
         suffix = 'p' if plan['disk'][-1].isdigit() else ''
         esp, root = plan['disk'] + suffix + '1', plan['disk'] + suffix + '2'
         part = root
         state = {'mounted': False, 'top': False, 'opened': False}
         with contextlib.ExitStack() as cleanup:
+            # Recheck the disk immediately before preparation: the downloads can
+            # take long enough for a device to be unplugged or remounted.
+            write = cleanup.enter_context(HeldDisk(plan)).guarded(run)
             temporary = mkdtemp(prefix='cybexos-install-', dir='/run')
             target, top = Path(temporary) / 'target', Path(temporary) / 'top'
 
@@ -2118,32 +2234,32 @@ def install_arch(plan, secrets, run=None, *, channel, workspace=ARCH_WORKSPACE):
             try:
                 stage(1, 'Preparing the selected disk…')
                 begin_writing(plan)
-                run('sgdisk', '--zap-all', plan['disk'])
-                run('sgdisk', '-n', f'1:1MiB:+{layout()["espGiB"]}GiB', '-t', '1:ef00', '-c', '1:Cybex OS EFI',
+                write('sgdisk', '--zap-all', plan['disk'])
+                write('sgdisk', '-n', f'1:1MiB:+{layout()["espGiB"]}GiB', '-t', '1:ef00', '-c', '1:Cybex OS EFI',
                     '-n', '2:0:0', '-t', '2:8300', '-c', '2:Cybex OS root', plan['disk'])
-                run('blockdev', '--rereadpt', plan['disk'])
+                write('blockdev', '--rereadpt', plan['disk'])
                 run('udevadm', 'settle')
                 stage(2, 'Creating Btrfs snapshots' + (' inside LUKS2 encryption…' if plan['encrypted'] else '…'))
-                run('mkfs.vfat', '-F', '32', '-n', 'CYBEXOS_EFI', esp)
+                write('mkfs.vfat', '-F', '32', '-n', 'CYBEXOS_EFI', esp)
                 if plan['encrypted']:
-                    run('cryptsetup', 'luksFormat', '--type', 'luks2', '--batch-mode', '--key-file', '-', part,
+                    write('cryptsetup', 'luksFormat', '--type', 'luks2', '--batch-mode', '--key-file', '-', part,
                         input=secrets['password'].encode(), sensitive=True)
-                    run('cryptsetup', 'open', '--key-file', '-', part, 'cybexos-install-root',
+                    write('cryptsetup', 'open', '--key-file', '-', part, 'cybexos-install-root',
                         input=secrets['password'].encode(), sensitive=True)
                     state['opened'] = True
                     root = '/dev/mapper/cybexos-install-root'
-                run('mkfs.btrfs', '-f', '-L', 'cybexos-root', root)
-                run('mount', '-t', 'btrfs', '-o', 'subvolid=5', root, top); state['top'] = True
+                write('mkfs.btrfs', '-f', '-L', 'cybexos-root', root)
+                write('mount', '-t', 'btrfs', '-o', 'subvolid=5', root, top); state['top'] = True
                 for name in ARCH_SUBVOLUMES:
                     run('btrfs', 'subvolume', 'create', top / name)
-                run('mount', '-t', 'btrfs', '-o', f'subvol=@roots/1,{ARCH_BTRFS_OPTIONS}', root, target); state['mounted'] = True
+                write('mount', '-t', 'btrfs', '-o', f'subvol=@roots/1,{ARCH_BTRFS_OPTIONS}', root, target); state['mounted'] = True
                 target.chmod(0o755)
                 for name, path in ARCH_MOUNTS:
                     mkdir_public(target / path, target)
-                    run('mount', '-t', 'btrfs', '-o', f'subvol={name},{ARCH_BTRFS_OPTIONS}', root, target / path)
+                    write('mount', '-t', 'btrfs', '-o', f'subvol={name},{ARCH_BTRFS_OPTIONS}', root, target / path)
                     (target / path).chmod(0o755)
                 (target / 'efi').mkdir()
-                run('mount', '-t', 'vfat', '-o', 'umask=0077', esp, target / 'efi')
+                write('mount', '-t', 'vfat', '-o', 'umask=0077', esp, target / 'efi')
                 # pacman's database and DKMS's built modules live with the root
                 # they describe, so a rollback brings them back together (docs/arch.md).
                 # Create the target directories before pacstrap, but install the
@@ -2445,7 +2561,7 @@ def graphical_session(args, runner):
             ensure_network(runner)
             break
         except Failure as error:
-            event('preflight-error', kind=problem, message=str(error))
+            event('preflight-error', kind=problem, message=told(str(error)))
             if ui_request().get('action') != 'retry':
                 raise Cancelled() from error
     defaults = read(ETC / 'installer-defaults.json')
@@ -2470,9 +2586,9 @@ def graphical_session(args, runner):
                 disk_guard({'disk': disk['path'], 'serial': disk_identity(disk)})
             except Failure as error:
                 # In the list the reason alone is enough: nothing is being erased.
-                reason = str(error).removesuffix(' Nothing has been erased.')
+                reason = install_features.without_reassurance(str(error))
             choices.append({key: disk.get(key) for key in ('path', 'serial', 'model', 'size', 'tran')} | {'identity': disk_identity(disk),
-                'available': not reason, 'reason': reason, 'parts': disk_parts(disk),
+                'device': disk_device(disk), 'available': not reason, 'reason': reason, 'parts': disk_parts(disk),
                 'filesystems': sorted({node.get('fstype') for node in disk.get('children', []) if node.get('fstype')})})
         event('ready', disks=choices, defaults=defaults, region=regions, layout=layout(),
               release=label, unreleased=not getattr(args, 'bundled_source', False), hardware=detect())
@@ -2497,7 +2613,7 @@ def graphical_session(args, runner):
             except Failure as error:
                 reviewed, token = None, None
                 # Only the disk's own checks fail with this code: the person looks at it again.
-                event('validation-error', message=str(error), diskChanged=getattr(error, 'code', '') == 'disk')
+                event('validation-error', message=told(str(error)), diskChanged=getattr(error, 'code', '') == 'disk')
         elif request.get('action') == 'install':
             if (reviewed is None or not token_matches(reviewed, token, request.get('token'))
                     or request.get('confirmed') is not True):
@@ -2508,7 +2624,7 @@ def graphical_session(args, runner):
                 # The disk is not what was confirmed: nothing starts, and it is chosen and reviewed again.
                 reviewed, token = None, None
                 request.clear()
-                event('validation-error', message=str(error), diskChanged=True)
+                event('validation-error', message=told(str(error)), diskChanged=True)
                 continue
             secret = request.get('secrets')
             if args.serial_console:
@@ -2570,7 +2686,7 @@ if __name__ == '__main__':
         main()
     except Cancelled:
         event('cancelled')
-        print('\nInstallation cancelled. Nothing has been erased. You can restart with cybex install.')
+        print(told('\nInstallation cancelled. Nothing has been erased.') + ' You can restart with cybex install.')
     except (KeyboardInterrupt, EOFError):
         event('error', code='interrupted', message='Installation was interrupted. Review the private installation log before retrying.')
         print('\nInstallation interrupted. Review /run/cybexos-installer.log before retrying.', file=sys.stderr)

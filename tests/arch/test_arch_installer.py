@@ -33,6 +33,25 @@ loader.exec_module(installer)
 RUN = tempfile.TemporaryDirectory(prefix='cybexos-installer-run-')
 installer.WRITTEN = Path(RUN.name) / 'written'
 
+
+class UnheldDisk:
+    """The held disk for a made-up disk: tests/nixos/test_installer.py has the real one."""
+
+    def __init__(self, plan):
+        installer.disk_guard(plan)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_error):
+        pass
+
+    def guarded(self, run):
+        return run
+
+
+installer.HeldDisk = UnheldDisk
+
 from cybexos.common import CommandFailure, Failure  # noqa: E402
 from cybexos.backends.arch import boot, machine as arch_machine  # noqa: E402
 

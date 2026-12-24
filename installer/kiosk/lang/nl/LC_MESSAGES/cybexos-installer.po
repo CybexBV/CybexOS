@@ -215,8 +215,8 @@ msgid "Paused."
 msgstr "Pauze."
 
 #: installing.slint
-msgid "The internet dropped. Nothing is lost, and it goes on by itself."
-msgstr "Het internet viel weg. Er is niets verloren en het gaat vanzelf verder."
+msgid "The internet dropped. The installation goes on by itself once it is back."
+msgstr "Het internet viel weg. De installatie gaat vanzelf verder zodra het terug is."
 
 #: installing.slint
 msgid "Choose Wi-Fi"
@@ -2093,8 +2093,8 @@ msgid "What is on this disk changed since it was shown. Nothing has been erased.
 msgstr "De inhoud van deze schijf is veranderd sinds je hem zag. Er is niets gewist."
 
 #: service
-msgid "Review the installation again."
-msgstr "Controleer de installatie nog een keer."
+msgid "The disk was removed or replaced. The installation stopped."
+msgstr "De schijf is weggehaald of verwisseld. De installatie is gestopt."
 
 #: service
 msgid "The installation ended. Its result is unknown."

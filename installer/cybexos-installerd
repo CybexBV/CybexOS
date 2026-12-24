@@ -63,10 +63,8 @@ FINAL_FAILURES = ('arch-hold', 'space')
 # asked for again sooner.
 ARCH_INTERVAL = 30 * 60
 ARCH_RETRY = 60
-# Installing downloads packages, so review and install wait for a connection.
-# Said to reassure, by a worker that knows only its own work.
-UNTOUCHED = re.compile(r'\s*(?:Nothing|No disk) has been erased\.?')
 RETYPE = 'Type your password again to continue.'
+# Installing downloads packages, so review and install wait for a connection.
 OFFLINE = 'Connect to the internet to continue: Cybex OS downloads its packages while it installs. Your choices are kept.'
 GEO_URL = 'https://ipapi.co/json/'
 
@@ -660,7 +658,7 @@ class Daemon:
         code = record.get('code') if known and record.get('code') in FAILURES else 'interrupted'
         self.update(phase='error', diskTouched=True, restartRequired=not (known and disk_released(record['disk'])),
                     failure={'code': code, 'retry': False, 'stage': 0, 'elapsed': 0},
-                    error=(UNTOUCHED.sub('', str(record.get('message') or ''))[:600] if known
+                    error=(install_features.without_reassurance(str(record.get('message') or ''))[:600] if known
                            else 'The installation ended. Its result is unknown.'))
 
     def drop_review(self):
@@ -709,7 +707,7 @@ class Daemon:
     def told(self, message):
         """What the worker says went wrong. It reassures only while this service is certain that no disk was written to."""
         message = str(message)
-        return (message if self.state['diskTouched'] is False else UNTOUCHED.sub('', message))[:600]
+        return (message if self.state['diskTouched'] is False else install_features.without_reassurance(message))[:600]
 
     def handle_event(self, value):
         kind = value['event']
