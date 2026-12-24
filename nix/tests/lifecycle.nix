@@ -171,6 +171,13 @@ in pkgs.testers.runNixOSTest {
     machine.succeed("cybex update channel stable --json")
     machine.succeed("test ! -e /var/lib/cybexos/update-channel.json")
     assert json.loads(machine.succeed("runuser -u tester -- cybex update channel --json"))["selected"] == "stable"
+    # How often NixOS packages update: daily unless an administrator chose otherwise.
+    assert json.loads(machine.succeed("runuser -u tester -- cybex update packages --json")) == {"packages": "daily"}
+    machine.succeed("cybex update packages weekly --json")
+    machine.succeed("test \"$(stat -c %a /var/lib/cybexos/update-packages.json)\" = 644")
+    assert json.loads(machine.succeed("runuser -u tester -- cybex update status --json"))["packages"] == "weekly"
+    machine.fail("cybex update packages hourly")
+    machine.succeed("cybex update packages daily --json")
     machine.succeed("systemctl start cybexos-update-confirm.service")
     machine.succeed("journalctl -u cybexos-update-confirm.service --no-pager | grep -F '\"skipped\": \"idle\"'")
     machine.succeed("test ! -e /var/lib/cybexos/update-request.json")

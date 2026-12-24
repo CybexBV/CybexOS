@@ -460,6 +460,13 @@ Nixpkgs revision that updater should have chosen (the release's own from
 1.0.32 on), and a healthy desktop. The JSON evidence names both releases, the
 ISO's checksum, each step and every request the stand-in answered.
 
+With the `snapshot` input (`-f snapshot=nixos-26.11.3468.a70507a5bf7d`, any
+channel release newer than the pin) the updated machine then takes that NixOS
+package snapshot with the new release's updater, as machines do between
+releases: it is offered, refused once withdrawn, installed, trial-booted and
+confirmed. Use it after a change to that path (`snapshots.py`, activation,
+health); it adds a second update to the job.
+
 `scripts/qualify-upgrade run ISO --from TAG --to TAG` runs the same test
 outside the workflow, for example with `--to` a published release. A plain
 installation in one VM of 16 GiB and 12 cores.
