@@ -1,8 +1,12 @@
 """Machine-managed upstream app pin discovery, verification, staging and fallback."""
 import base64
+from email.utils import formatdate
+import hashlib
 import json
 from pathlib import Path
+import shutil
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -10,8 +14,9 @@ import test_lifecycle as lifecycle
 from cybexos import app_pins, automatic, cli, cli_format
 from cybexos.common import CommandFailure, Failure, atomic
 from cybexos.engine import NotBuilt
+from test_tools import Key
 
-CODEX_DIGEST = 'ab' * 32
+CHROME_DIGEST = 'ab' * 32
 BRAVE_DIGEST = '12' * 32
 CLAUDE_BINARY = 'cd' * 32
 CLAUDE_PACKED = 'ef' * 32
@@ -31,6 +36,7 @@ def software_manifest(packages):
         'packages': [
             {'name': name, 'version': ver, 'path': '/nix/store/' + 'a' * 32 + f'-{name}-{ver}',
              'description': '', 'attributes': [], 'origins': ['cybexos'], 'managedElsewhere': True}
+            | ({'pin': name} if name in app_pins.FROM_NIXPKGS else {})
             for name, ver in packages.items()
         ],
     }
@@ -42,6 +48,16 @@ def claude_manifest(ver, binary, checksum):
         'buildDate': '2026-12-08T00:00:00Z',
         'platforms': {'linux-x64': {'binary': binary, 'checksum': checksum, 'size': 1}},
     }).encode()
+
+
+def chrome(ver, digest=CHROME_DIGEST):
+    return {'version': ver, 'hash': sri(digest), 'url':
+            f'https://dl.google.com/linux/chrome/deb/pool/main/g/google-chrome-stable/google-chrome-stable_{ver}-1_amd64.deb'}
+
+
+def brave(ver, digest=BRAVE_DIGEST):
+    return {'version': ver, 'hash': sri(digest), 'url':
+            f'https://github.com/brave/brave-browser/releases/download/v{ver}/brave-origin_{ver}_amd64.deb'}
 
 
 class FakeFetcher:
@@ -82,9 +98,9 @@ class AppPinVerificationTests(unittest.TestCase):
         self.fetcher = FakeFetcher()
 
     def test_discover_only_checks_installed_apps_and_skips_current(self):
-        atomic(self.software, software_manifest({'folio': '0.7.5', 'codex': '0.172.0'}))
+        atomic(self.software, software_manifest({'folio': '0.7.5', 'brave-origin': '1.99.55', 'codex': '0.172.0'}))
         self.fetcher.tags['omacom/folio'] = 'v0.8.0'
-        self.fetcher.tags['openai/codex'] = 'rust-v0.172.0'
+        self.fetcher.tags['brave/brave-browser'] = 'v1.99.55'
         result = app_pins.discover(self.root / 'cache', self.software, state=self.state, fetcher=self.fetcher)
         self.assertEqual(result['state'], 'available')
         self.assertEqual(result['available'], 'folio=0.8.0')
@@ -93,13 +109,13 @@ class AppPinVerificationTests(unittest.TestCase):
         ])
 
     def test_one_unreachable_app_does_not_block_other_apps(self):
-        atomic(self.software, software_manifest({'folio': '0.7.5', 'omasnap': '1.25.0', 'claude-code': '2.1.332'}))
+        atomic(self.software, software_manifest({'folio': '0.7.5', 'omasnap': '1.25.0', 'omawrite': '0.4.0'}))
         self.fetcher.errors['omacom/folio'] = Failure('App release endpoint unreachable.')
         self.fetcher.tags['omacom/omasnap'] = 'v1.27.0'
-        self.fetcher.urls[f'{CLAUDE_BASE}/latest'] = b'2.1.340\n'
+        self.fetcher.tags['omacom/omawrite'] = 'v0.5.0'
         result = app_pins.discover(self.root / 'cache', self.software, state=self.state, fetcher=self.fetcher)
         self.assertEqual(result['state'], 'available')
-        self.assertEqual(result['available'], 'claude-code=2.1.340,omasnap=1.27.0')
+        self.assertEqual(result['available'], 'omasnap=1.27.0,omawrite=0.5.0')
         self.assertIn('folio', result['errors'])
 
     def test_ardia_nightly_follows_its_feed_and_the_stable_releases_in_between(self):
@@ -135,14 +151,14 @@ class AppPinVerificationTests(unittest.TestCase):
             app_pins.APPS['ardia-nightly'].resolve({'version': '0.2.53-nightly.10'}, self.fetcher, None)
 
     def test_codex_and_brave_verify_vendor_checksum_files(self):
-        codex = app_pins.APPS['codex']
+        codex = app_pins.TOOLS['codex']
         sums_url = 'https://github.com/openai/codex/releases/download/rust-v0.175.0/codex-package_SHA256SUMS'
-        self.fetcher.urls[sums_url] = f'{CODEX_DIGEST}  codex-package-x86_64-unknown-linux-musl.tar.gz\n'.encode()
+        self.fetcher.urls[sums_url] = f'{CHROME_DIGEST}  codex-package-x86_64-unknown-linux-musl.tar.gz\n'.encode()
         pin = codex.resolve({'version': '0.175.0', 'tag': 'rust-v0.175.0'}, self.fetcher, None)
         self.assertEqual(pin, {
             'version': '0.175.0',
             'url': 'https://github.com/openai/codex/releases/download/rust-v0.175.0/codex-package-x86_64-unknown-linux-musl.tar.gz',
-            'hash': sri(CODEX_DIGEST),
+            'sha256': CHROME_DIGEST,
         })
         self.fetcher.urls[sums_url] = b'not-a-digest  codex-package-x86_64-unknown-linux-musl.tar.gz\n'
         with self.assertRaisesRegex(Failure, 'no valid entry'):
@@ -162,7 +178,7 @@ class AppPinVerificationTests(unittest.TestCase):
             brave.resolve({'version': '1.101.0', 'tag': 'v1.101.0'}, self.fetcher, None)
 
     def test_claude_code_requires_valid_openpgp_signatures(self):
-        claude = app_pins.APPS['claude-code']
+        claude = app_pins.TOOLS['claude-code']
         binary = claude_manifest('2.1.340', 'claude', CLAUDE_BINARY)
         packed = claude_manifest('2.1.340', 'claude.zst', CLAUDE_PACKED)
         self.fetcher.urls.update({
@@ -173,16 +189,12 @@ class AppPinVerificationTests(unittest.TestCase):
             f'{CLAUDE_BASE}/2.1.340/manifest.zst.json.sig': b'sig-packed',
         })
         with patch.object(app_pins, 'signed', return_value=True):
-            pin = claude.resolve({'version': '2.1.340'}, self.fetcher, None)
-        self.assertEqual(pin, {
-            'version': '2.1.340',
-            'url': f'{CLAUDE_BASE}/2.1.340/linux-x64/claude.zst',
-            'hash': sri(CLAUDE_PACKED),
-            'binarySha256': CLAUDE_BINARY,
-        })
+            entries = claude.signed_entries('2.1.340', self.fetcher)
+        self.assertEqual([(entry['binary'], entry['checksum']) for entry in entries],
+                         [('claude', CLAUDE_BINARY), ('claude.zst', CLAUDE_PACKED)])
         with patch.object(app_pins, 'signed', return_value=False):
             with self.assertRaisesRegex(Failure, 'not signed'):
-                claude.resolve({'version': '2.1.340'}, self.fetcher, None)
+                claude.signed_entries('2.1.340', self.fetcher)
 
     def test_github_source_resolves_peeled_annotated_tag_via_git_ls_remote(self):
         folio = app_pins.APPS['folio']
@@ -241,18 +253,129 @@ class AppPinVerificationTests(unittest.TestCase):
         self.assertEqual(newer['available'], 'folio=0.8.1')
 
 
-class AutomaticToolTests(unittest.TestCase):
+@unittest.skipUnless(shutil.which('gpg'), 'gpg is not installed')
+class SignedPackageListTests(unittest.TestCase):
+    """Google Chrome and 1Password: key, signed list, its date, index, package."""
+    NOW = 1_800_000_000
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory(prefix='cybexos-apt-')
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.key = Key('Vendor')
+        self.fetcher = FakeFetcher()
+        self.fetcher.cache = self.root
+        self.apps = {}
+        for name in app_pins.FROM_NIXPKGS:
+            self.enterContext(patch.object(app_pins.APPS[name], 'fingerprint', self.key.fingerprint))
+        self.enterContext(patch.object(app_pins.time, 'time', lambda: self.NOW))
+
+    def publish(self, name='google-chrome', ver='159.0.8154.112-1', *, date=NOW, key=None, index=None, listed=None,
+                extra='', message=None, **changes):
+        app = app_pins.APPS[name]
+        fields = {'Package': app.package, 'Version': ver, 'Architecture': 'amd64', 'Filename': app.filename.format(ver),
+                  'SHA256': CHROME_DIGEST} | changes
+        other = 'Package: google-chrome-beta\nVersion: 999.0.0.0-1\nArchitecture: amd64\nFilename: beta.deb\nSHA256: 00\n\n'
+        body = (other + ''.join(f'{field}: {value}\n' for field, value in fields.items()) if index is None else index).encode()
+        text = (f'Origin: Vendor\nDate: {formatdate(date, usegmt=True)}\n{extra}MD5Sum:\n {"0" * 32} 1 {app.index}\nSHA256:\n '
+                + (listed or f'{hashlib.sha256(body).hexdigest()} {len(body)} {app.index}') + '\n').encode()
+        self.fetcher.urls |= {app.key: self.key.public, f'{app.base}/dists/stable/{app.index}': body,
+                              f'{app.base}/dists/stable/InRelease': (message or (key or self.key).clear)(text)}
+        return app
+
+    def resolve(self, app):
+        info = app.latest(self.fetcher)
+        return app_pins.validate_pin(app.name, app.resolve(info, self.fetcher, None))
+
+    def test_the_signed_package_is_pinned_with_its_own_checksum(self):
+        self.assertEqual(self.resolve(self.publish()), chrome('159.0.8154.112'))
+        self.assertEqual(self.resolve(self.publish('1password', '8.12.50')), {
+            'version': '8.12.50', 'hash': sri(CHROME_DIGEST),
+            'url': 'https://downloads.1password.com/linux/debian/amd64/pool/main/1/1password/1password-8.12.50.amd64.deb'})
+
+    def test_everything_unsigned_or_unexpected_is_refused(self):
+        self.enterContext(patch.object(app_pins, 'read', app_pins.read))
+        app = app_pins.CHROME
+        cases = {
+            'not signed by its pinned release key': [
+                {'key': Key('Somebody')}, {'message': lambda text: text},
+                {'message': lambda text: self.key.clear(text).replace(b'Origin: Vendor', b'Origin: Forger')},
+                {'message': lambda text: self.key.clear(text) + self.key.clear(text)}],
+            'differs from its signed list': [{'listed': f'{"0" * 64} 5 {app.index}'}],
+            'names no package index': [{'listed': f'{"0" * 64} 5 main/other/Packages'}, {'listed': f'zz 5 {app.index}'}],
+            'does not list google-chrome-stable': [{'index': 'Package: other\n'}, {'Architecture': 'arm64'}],
+            'Unexpected Google Chrome version': [{'ver': '159.0.8154.112'}, {'ver': '159.0-1'}, {'ver': '../../x-1'}],
+            'package file': [{'Filename': 'pool/main/g/google-chrome-stable/../../evil.deb'}, {'Filename': 'https://example.com/x.deb'}],
+            'Invalid SHA-256 digest': [{'SHA256': 'no'}, {'SHA256': 'ab' * 20}],
+            'out of date': [{'date': self.NOW - 31 * 24 * 3600},
+                            {'extra': f'Valid-Until: {formatdate(self.NOW - 60, usegmt=True)}\n'}],
+            'no valid date': [{'date': self.NOW + 2 * 24 * 3600}],
+            'repeats Date': [{'extra': f'Date: {formatdate(self.NOW, usegmt=True)}\n'}],
+            'no valid Valid-Until': [{'extra': 'Valid-Until: whenever\n'}],
+        }
+        for reason, variants in cases.items():
+            for changes in variants:
+                with self.subTest(reason=reason, changes=str(changes)[:80]):
+                    self.publish(**changes)
+                    with self.assertRaisesRegex(Failure, reason):
+                        self.resolve(app)
+        # Text around the signed part is never read.
+        self.publish(message=lambda text: b'SHA256:\n forged 1 main/binary-amd64/Packages\n' + self.key.clear(text))
+        self.assertEqual(self.resolve(app)['version'], '159.0.8154.112')
+
+    def test_a_replayed_list_is_refused_and_the_newest_seen_is_remembered(self):
+        app = self.publish('1password', '8.12.50', date=self.NOW - 1000)
+        self.assertEqual(app.latest(self.fetcher)['version'], '8.12.50')
+        self.publish('1password', '8.12.46', date=self.NOW - 5000)
+        with self.assertRaisesRegex(Failure, 'older than one already seen'):
+            app.latest(self.fetcher)
+        self.publish('1password', '8.12.50', date=self.NOW - 1000)
+        self.assertEqual(app.latest(self.fetcher)['version'], '8.12.50')
+        # 1Password signs again only with a release, which can be weeks apart.
+        (self.root / 'apt-1password.json').unlink()
+        self.publish('1password', '8.12.50', date=self.NOW - 100 * 24 * 3600)
+        self.assertEqual(app.latest(self.fetcher)['version'], '8.12.50')
+
+    def test_an_expired_or_revoked_key_no_longer_counts(self):
+        app = self.publish()
+        for status in ('EXPKEYSIG', 'REVKEYSIG', 'EXPSIG'):
+            lines = f'[GNUPG:] {status} 0 x\n[GNUPG:] VALIDSIG {self.key.fingerprint} 2027 1 0 4 0 1 8 01 {self.key.fingerprint}\n'
+            with self.subTest(status=status), patch('subprocess.run', return_value=SimpleNamespace(returncode=0, stdout=lines)), \
+                    patch.object(Path, 'write_bytes'), self.assertRaisesRegex(Failure, 'not signed'):
+                app.latest(self.fetcher)
+
+    def test_a_list_published_between_the_two_downloads_is_asked_for_again(self):
+        app = self.publish()
+        url = f'{app.base}/dists/stable/{app.index}'
+        fresh, asked = self.fetcher.urls[url], []
+
+        def get(address, *, max_age=None, **_):
+            asked.append((address, max_age))
+            return b'yesterday' if address == url and max_age != 0 else self.fetcher.urls[address]
+
+        with patch.object(self.fetcher, 'get', get):
+            self.assertEqual(app.latest(self.fetcher)['version'], '159.0.8154.112')
+        self.assertEqual(asked[-1], (url, 0))
+        self.assertNotEqual(fresh, b'yesterday')
+
+    def test_only_the_copy_cybex_os_installs_is_followed(self):
+        manifest = software_manifest({'google-chrome': '158.0.1.1', '1password': '8.12.46'})
+        path = self.root / 'software.json'
+        atomic(path, manifest)
+        self.assertEqual(app_pins.installed_apps(path), {'google-chrome': '158.0.1.1', '1password': '8.12.46'})
+        for package in manifest['packages']:
+            del package['pin']  # a personal module's own pkgs.google-chrome
+        atomic(path, manifest)
+        self.assertEqual(app_pins.installed_apps(path), {})
+
+
+class AutomaticAppTests(unittest.TestCase):
     def setUp(self):
         lifecycle.EngineTests.setUp(self)
-        self.diff = 'claude-code: 2.1.345 → 2.1.346, 1.5 MiB\ncodex: 0.177.1 → 0.177.3, 83.2 KiB\n'
-        self.old = {'claude-code': '2.1.345', 'codex': '0.177.1'}
-        self.new = {'claude-code': '2.1.346', 'codex': '0.177.3'}
-        self.pins = {
-            'codex': {'version': '0.177.3', 'url': 'https://github.com/openai/codex/releases/download/rust-v0.177.3/codex.tar.gz',
-                      'hash': sri(CODEX_DIGEST)},
-            'claude-code': {'version': '2.1.346', 'url': f'{CLAUDE_BASE}/2.1.346/linux-x64/claude.zst',
-                            'hash': sri(CLAUDE_PACKED), 'binarySha256': CLAUDE_BINARY},
-        }
+        self.diff = 'google-chrome: 158.0.1.1 → 159.0.1.1, 1.5 MiB\nbrave-origin: 1.99.55 → 1.99.60, 83.2 KiB\n'
+        self.old = {'google-chrome': '158.0.1.1', 'brave-origin': '1.99.55'}
+        self.new = {'google-chrome': '159.0.1.1', 'brave-origin': '1.99.60'}
+        self.pins = {'google-chrome': chrome('159.0.1.1'), 'brave-origin': brave('1.99.60')}
         for directory in (self.working, self.engine.state / 'deployed'):
             (directory / 'flake.nix').write_text('modules = [ ./settings.nix ./app-pins.nix ];')
             app_pins.write_pins(directory, {})
@@ -273,11 +396,11 @@ class AutomaticToolTests(unittest.TestCase):
     def update(self, *, background=True, consent=True):
         state = self.engine.state
         if consent:
-            automatic.choose(state, 'tools', True)
+            automatic.choose(state, 'apps', True)
         with patch('cybexos.cli.subprocess.run'):
             if background:
                 discovery = {'upstream': {}, 'cybexos': {},
-                             'apps': {'state': 'available', 'available': 'claude-code=2.1.346,codex=0.177.3'}}
+                             'apps': {'state': 'available', 'available': 'brave-origin=1.99.60,google-chrome=159.0.1.1'}}
                 request = automatic.prepare(self.engine, cli.enqueue_update, lambda: cli.update_status(state, self.working),
                                             lifecycle.config_digest, discover=lambda: discovery, is_metered=lambda: False)
             else:
@@ -286,7 +409,7 @@ class AutomaticToolTests(unittest.TestCase):
         self.firmware.assert_not_called()
         return cli.update_status(state, self.working)
 
-    def test_background_request_installs_verified_tools_through_activation_and_health(self):
+    def test_background_request_installs_verified_apps_through_activation_and_health(self):
         status = self.update()
         self.assertEqual(status['state'], 'done')
         self.assertEqual(status['request']['state'], 'done')
@@ -305,6 +428,14 @@ class AutomaticToolTests(unittest.TestCase):
         self.assertEqual(self.update(background=False)['state'], 'ready')
         self.assertEqual(self.resolve.call_args.kwargs['max_age'], 0)
 
+    def test_the_wrapper_around_an_app_is_part_of_it(self):
+        self.diff = '1password: 8.12.46 → 8.12.50\n1password-wayland: 8.12.46 → 8.12.50\n'
+        self.old, self.new = {'1password': '8.12.46'}, {'1password': '8.12.50'}
+        self.pins = {'1password': {'version': '8.12.50', 'hash': sri(CHROME_DIGEST), 'url': 'https://downloads.1password.com/linux/'
+                                   'debian/amd64/pool/main/1/1password/1password-8.12.50.amd64.deb'}}
+        self.resolve.return_value = (self.pins, {})
+        self.assertEqual(self.update()['state'], 'done')
+
     def test_unapplied_personal_edits_require_review(self):
         (self.working / 'local/personal.nix').write_text('# unreviewed\n{}')
         self.assertEqual(self.update()['state'], 'ready')
@@ -319,7 +450,7 @@ class AutomaticToolTests(unittest.TestCase):
 
     def test_consent_revoked_during_preparation_keeps_the_review(self):
         def revoke(*args, **kwargs):
-            automatic.choose(self.engine.state, 'tools', False)
+            automatic.choose(self.engine.state, 'apps', False)
             return self.pins, {}
         self.resolve.side_effect = revoke
         self.assertEqual(self.update()['state'], 'ready')
@@ -367,9 +498,7 @@ class AppPinStagingAndFallbackTests(unittest.TestCase):
             return self.engine.stage(scope)
 
     def test_desktop_rollback_pauses_only_the_rejected_combination_after_dismissal(self):
-        pin = {'version': '0.177.3', 'url': 'https://github.com/openai/codex/releases/download/rust-v0.177.3/codex.tar.gz',
-               'hash': sri(CODEX_DIGEST)}
-        record = self._stage_with_pins({'codex': pin})
+        record = self._stage_with_pins({'brave-origin': brave('1.99.60')})
         original = self.runner
 
         def run(*args, **kwargs):
@@ -385,17 +514,17 @@ class AppPinStagingAndFallbackTests(unittest.TestCase):
         self.assertIn(record['id'], status['error'])
         self.assertNotIn('private journal', status['error'])
         self.engine.discard(record['id'])
-        atomic(self.engine.software, software_manifest({'codex': '0.177.1'}))
+        atomic(self.engine.software, software_manifest({'brave-origin': '1.99.55'}))
         fetcher = FakeFetcher()
-        fetcher.tags['openai/codex'] = 'rust-v0.177.3'
+        fetcher.tags['brave/brave-browser'] = 'v1.99.60'
         with patch.object(app_pins, 'PinFetcher', return_value=fetcher):
             check = self.engine.check_apps()
             self.assertEqual(check['state'], 'rolled-back')
             self.assertIn(record['id'], cli_format.format_update_check({'apps': check}))
             self.assertEqual(automatic.target('cfg', {'upstream': {}, 'cybexos': {}, 'apps': check})[0], '')
-            fetcher.tags['openai/codex'] = 'rust-v0.177.4'
+            fetcher.tags['brave/brave-browser'] = 'v1.99.61'
             self.assertEqual(self.engine.check_apps()['state'], 'available')
-            fetcher.tags['openai/codex'] = 'rust-v0.177.3'
+            fetcher.tags['brave/brave-browser'] = 'v1.99.60'
             (self.working / 'local/personal.nix').write_text('# changed\n{}')
             self.assertEqual(self.engine.check_apps()['state'], 'available')
 
@@ -403,15 +532,15 @@ class AppPinStagingAndFallbackTests(unittest.TestCase):
         before_lock = (self.working / 'flake.lock').read_text()
         pins = {
             'folio': {'version': '0.8.0', 'url': f'https://codeload.github.com/omacom/folio/tar.gz/{FOLIO_SHA}', 'hash': FOLIO_SRI},
-            'codex': {'version': '0.175.0', 'url': 'https://github.com/openai/codex/releases/download/rust-v0.175.0/codex-package-x86_64-unknown-linux-musl.tar.gz', 'hash': sri(CODEX_DIGEST)},
+            'brave-origin': brave('1.99.60'),
         }
         record = self._stage_with_pins(pins)
         self.assertEqual(record['scope'], 'apps')
-        self.assertEqual(record['appUpdates'], 'codex=0.175.0,folio=0.8.0')
+        self.assertEqual(record['appUpdates'], 'brave-origin=1.99.60,folio=0.8.0')
         self.assertEqual(record['skippedApps'], [])
         tx_cfg = self.engine.tx(record['id']) / 'config'
         self.assertEqual((tx_cfg / 'flake.lock').read_text(), before_lock)
-        self.assertEqual(sorted(app_pins.read_pins(tx_cfg)), ['codex', 'folio'])
+        self.assertEqual(sorted(app_pins.read_pins(tx_cfg)), ['brave-origin', 'folio'])
         # Single NixOS evaluation: dry-run and build reuse the evaluated .drv^out.
         evals = [c for c in self.runner.calls if c[:2] == ('nix', 'eval')]
         dry_runs = [c for c in self.runner.calls if c[:2] == ('nix', 'build') and '--dry-run' in c]
@@ -421,6 +550,28 @@ class AppPinStagingAndFallbackTests(unittest.TestCase):
         self.assertTrue(any(a.endswith('.drv^out') for a in builds[-1]), builds[-1])
         self.assertFalse(any(a.startswith('path:') for a in dry_runs[-1]), dry_runs[-1])
         self.assertFalse(any(a.startswith('path:') for a in builds[-1]), builds[-1])
+
+    def test_pins_from_before_accounts_kept_their_own_tools_are_dropped(self):
+        atomic(self.working / 'app-pins.json', {'schema': 1, 'pins': {}}, 0o644)
+        old = {'codex': {'version': '0.175.0', 'url': 'https://github.com/x', 'hash': 'x'}, 'claude-code': 'anything',
+               'omasnap': {'version': '9.0.0', 'url': 'https://codeload.github.com/x', 'hash': FOLIO_SRI}}
+        original = self.engine._prepare_app_pins
+
+        def with_old_pins(config, *arguments):
+            atomic(config / 'app-pins.json', {'schema': 1, 'pins': old}, 0o644)
+            self.assertTrue(app_pins.retired(config))
+            self.assertEqual(sorted(app_pins.read_pins(config)), ['omasnap'])
+            return original(config, *arguments)
+
+        with patch.object(self.engine, '_prepare_app_pins', with_old_pins):
+            record = self._stage_with_pins({'brave-origin': brave('1.99.60')})
+        staged = json.loads((self.engine.tx(record['id']) / 'config/app-pins.json').read_text())
+        self.assertEqual(sorted(staged['pins']), ['brave-origin', 'omasnap'])
+        # Without anything newer to pin they go as well, with the update that comes.
+        with patch.object(self.engine, '_prepare_app_pins', with_old_pins):
+            record = self._stage_with_pins({}, scope='cybexos')
+        staged = json.loads((self.engine.tx(record['id']) / 'config/app-pins.json').read_text())
+        self.assertEqual(sorted(staged['pins']), ['omasnap'])
 
     def test_apps_scope_already_current_returns_idle_without_error_state(self):
         record = self._stage_with_pins({})
@@ -435,7 +586,7 @@ class AppPinStagingAndFallbackTests(unittest.TestCase):
         lock_2611['nodes']['nixpkgs']['original']['ref'] = 'nixos-26.11'
         atomic(self.working / 'flake.lock', lock_2611)
         (self.working / 'machine.nix').write_text('{ system.stateVersion = "26.05"; }\n')
-        pins = {'codex': {'version': '0.175.0', 'url': 'https://github.com/openai/codex/releases/download/rust-v0.175.0/codex-package-x86_64-unknown-linux-musl.tar.gz', 'hash': sri(CODEX_DIGEST)}}
+        pins = {'brave-origin': brave('1.99.60')}
         self._stage_with_pins(pins)
         raw_evals = [c for c in self.runner.calls if c[:3] == ('nix', 'eval', '--raw')]
         self.assertEqual(raw_evals, [])
@@ -443,13 +594,13 @@ class AppPinStagingAndFallbackTests(unittest.TestCase):
     def test_per_app_fallback_drops_only_broken_app_and_succeeds_with_rest(self):
         pins = {
             'folio': {'version': '0.8.0', 'url': f'https://codeload.github.com/omacom/folio/tar.gz/{FOLIO_SHA}', 'hash': FOLIO_SRI},
-            'codex': {'version': '0.175.0', 'url': 'https://github.com/openai/codex/releases/download/rust-v0.175.0/codex-package-x86_64-unknown-linux-musl.tar.gz', 'hash': sri(CODEX_DIGEST)},
+            'brave-origin': brave('1.99.60'),
         }
         record = self._stage_with_pins(pins, build_fail_for={'folio'})
-        self.assertEqual(record['appUpdates'], 'codex=0.175.0')
+        self.assertEqual(record['appUpdates'], 'brave-origin=1.99.60')
         self.assertEqual([item['name'] for item in record['skippedApps']], ['folio'])
         tx_cfg = self.engine.tx(record['id']) / 'config'
-        self.assertEqual(sorted(app_pins.read_pins(tx_cfg)), ['codex'])
+        self.assertEqual(sorted(app_pins.read_pins(tx_cfg)), ['brave-origin'])
         # Failed Folio version is remembered in state.
         failed = app_pins.failed_pins(self.engine.state)
         self.assertEqual(failed['folio']['version'], '0.8.0')
@@ -503,7 +654,7 @@ class AppPinStagingAndFallbackTests(unittest.TestCase):
             '    import urllib.request as _ur\n'
             '    with patch.object(_ur, "build_opener", return_value=FakeOpener()):\n'
             '        assert fetcher.latest_tag("omacom/folio") == "v0.9.0"\n'
-            '    with patch.object(_ur, "urlopen", return_value=FakeResp()):\n'
+            '    with patch.object(app_pins, "open_trusted", return_value=FakeResp()):\n'
             '        assert fetcher.get("https://github.com/omacom/folio/releases/tag/v0.9.0") == b"ok"\n'
             'print("PASS")\n'
         )

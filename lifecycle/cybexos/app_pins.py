@@ -58,6 +58,9 @@ VERSIONS = {'ardia-nightly': NIGHTLY, 'google-chrome': re.compile(r'^\d+\.\d+\.\
 # installs, which software.json marks (nix/packages/vendor-apps.nix). A
 # personal module's own pkgs.google-chrome stays with Nixpkgs.
 FROM_NIXPKGS = {'google-chrome', '1password'}
+# Cybex OS's own packages around one, which take its version along
+# (nix/packages/native-wayland.nix).
+WRAPPERS = {'1password': {'1password-wayland'}}
 # A pin whose build failed on this machine is skipped by automatic discovery
 # for a week unless upstream ships a newer version or Cybex OS itself updates.
 FAILED_PINS_TTL = 7 * 24 * 3600

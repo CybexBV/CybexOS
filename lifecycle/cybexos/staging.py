@@ -430,13 +430,17 @@ class StagingMixin:
     def _apps_only(record, tx, candidates):
         """Require both the verified pins and the built diff to be app upgrades."""
         if (not candidates or record['restartRequired'] or record['sessionRestarts']
-                or record['highlights']['components'] or record['highlights']['background'] or record['firmware']
+                or record['highlights']['components'] or record['firmware']
                 or len(record['packageChanges']) != len(candidates)):
             return False
         changes = record['packageChanges']
         if ({item['name'] for item in changes} != candidates.keys()
                 or any(item['kind'] != 'updated' or item['after'] != candidates[item['name']]['version']
                        or not app_pins.newer(item['after'], item['before']) for item in changes)):
+            return False
+        # Nothing else may change below them either.
+        names, _ = review.closure((tx / 'changes.txt').read_text())
+        if names - candidates.keys() - {part for name in candidates for part in app_pins.WRAPPERS.get(name, ())}:
             return False
         # The working tree must already be deployed. Even the first addition
         # of the app-pins module, or pruning a different pin, needs review.
