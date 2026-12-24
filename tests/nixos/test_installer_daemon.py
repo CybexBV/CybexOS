@@ -59,6 +59,8 @@ for line in sys.stdin:
     elif action == 'install':
         if request.get('token') != token or request.get('confirmed') is not True:
             emit(event='error', message='unconfirmed'); break
+        if os.path.exists(os.environ['FAKE_WORKER_FAILURE'] + '.early'):
+            break  # It took the request and died before it said a word.
         emit(event='started')
         emit(event='disk-writing')
         failure = os.environ['FAKE_WORKER_FAILURE']
@@ -203,6 +205,10 @@ class DaemonTests(unittest.IsolatedAsyncioTestCase):
             self.service.handle_event({'event': 'ready', 'hardware': {'nvidia': False}, 'disks': [disk]})
             self.assertEqual(self.service.draft['disk'], chosen, 'an external disk can be a backup')
 
+    async def confirm(self):
+        """Confirm the review that is shown, as the screen does."""
+        await self.send(action='install', review=self.service.snapshot().get('reviewId'))
+
     def requests(self):
         return [json.loads(line) for line in self.log.read_text().splitlines()] if self.log.exists() else []
 
@@ -246,7 +252,7 @@ class DaemonTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(pending['power'], {'busy': True, 'kind': 'reboot', 'error': ''})
             await self.send(action='power', kind='poweroff')
             await self.send(action='review', password=PASSWORD, confirm=PASSWORD)
-            await self.send(action='install')
+            await self.confirm()
             await self.send(action='hello')
             state = await self.until(lambda m: m['type'] == 'state' and m['power']['busy'])
             self.assertEqual(state['phase'], 'complete')
@@ -420,7 +426,7 @@ class DaemonTests(unittest.IsolatedAsyncioTestCase):
         await self.send(action='draft', values={'username': 'ada', 'screen': 'software'})
         await self.send(action='review', password=PASSWORD, confirm=PASSWORD)
         await self.until(lambda m: m['type'] == 'state' and m['phase'] == 'review' and not m['reviewPending'])
-        await self.send(action='install')
+        await self.confirm()
         return await self.until(lambda m: m['type'] == 'state' and m['phase'] == 'error')
 
     async def test_a_failure_names_its_kind_and_try_again_ends_in_a_new_review(self):
@@ -442,7 +448,7 @@ class DaemonTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([r['action'] for r in self.requests()], ['review', 'install', 'review'], 'nothing installs by itself')
         self.assertEqual(self.requests()[-1]['plan'], first)
         # The person confirms once more, with the password they typed before.
-        await self.send(action='install')
+        await self.confirm()
         await self.until(lambda m: m['type'] == 'state' and m['phase'] == 'complete')
         self.assertEqual(self.requests()[-1]['secrets'], {'password': PASSWORD})
         self.assertEqual(self.service.password, '', 'a completed installation needs no password')
@@ -561,7 +567,7 @@ class DaemonTests(unittest.IsolatedAsyncioTestCase):
         await self.reviewed()
         service = self.service
         with patch.object(service, 'worker_send') as sent:
-            await self.send(action='install')
+            await self.confirm()
             await self.until(lambda m: m['type'] == 'state' and m['phase'] == 'installing')
             self.assertEqual(sent.call_args.args[0]['action'], 'install')
         service.handle_event({'event': 'validation-error', 'message': 'Changed.', 'diskChanged': True})
@@ -602,7 +608,7 @@ class DaemonTests(unittest.IsolatedAsyncioTestCase):
         # A second submission while a review is shown or on its way: nobody knows which password counts.
         await self.send(action='review', password=PASSWORD + '2', confirm=PASSWORD + '2')
         state = await self.until(lambda m: m['type'] == 'state' and m['phase'] == 'setup')
-        self.assertEqual((state['error'], service.password), ('Review the installation again.', ''))
+        self.assertEqual((state['error'], service.password), ('Type your password again to continue.', ''))
         with patch.object(service, 'worker_send') as sent:
             for _ in range(2):
                 await service.handle_request(self.writer, {'action': 'review', 'password': PASSWORD, 'confirm': PASSWORD})
@@ -620,15 +626,15 @@ class DaemonTests(unittest.IsolatedAsyncioTestCase):
         service = self.service
         with patch.object(service, 'worker_send') as sent:
             service.draft['timezone'] = 'UTC'  # Behind the review's back.
-            await service.handle_request(self.writer, {'action': 'install'})
+            await service.handle_request(self.writer, {'action': 'install', 'review': service.snapshot().get('reviewId')})
             sent.assert_not_called()
         self.assertEqual((service.state['phase'], service.state['error'], service.password, service.token),
-                         ('setup', 'Review the installation again.', '', ''))
+                         ('setup', 'Type your password again to continue.', '', ''))
         await self.send(action='review', password=PASSWORD, confirm=PASSWORD)
         await self.until(lambda m: m['type'] == 'state' and m['phase'] == 'review' and not m['reviewPending'])
         # A handoff that fails keeps neither the confirmation nor the password.
         with patch.object(service.worker.stdin, 'write', side_effect=RuntimeError('closed')):
-            await service.handle_request(self.writer, {'action': 'install'})
+            await service.handle_request(self.writer, {'action': 'install', 'review': service.snapshot().get('reviewId')})
         self.assertEqual((service.state['phase'], service.password, service.token), ('setup', '', ''))
         self.assertIn('not running', service.state['error'])
         self.assertFalse(service.state['diskTouched'])
@@ -722,7 +728,7 @@ class DaemonTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(service.state['failure']['code'], 'other-installer')
                 daemon.WRITTEN.write_text(record if isinstance(record, str) else json.dumps(record))
                 self.assertIs(daemon.installer_busy(), False)
-                await service.installer_left()
+                await service.begin()
                 state = service.snapshot()
                 self.assertEqual({key: state[key] for key in ending}, ending)
                 self.assertTrue(state['diskTouched'])
@@ -732,7 +738,7 @@ class DaemonTests(unittest.IsolatedAsyncioTestCase):
         service = daemon.Daemon([], network_helper='')
         service.other_installer = True
         with patch.object(service, 'start_worker', new_callable=AsyncMock) as started:
-            await service.installer_left()
+            await service.begin()
             started.assert_awaited_once_with()
         self.assertFalse(service.other_installer)
 
@@ -749,6 +755,158 @@ class DaemonTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(daemon.subprocess, 'run', side_effect=OSError):
             self.assertFalse(RELEASED('/dev/vda'))
 
+    # ── what an independent review found (2026-12-24) ───────────────────────
+
+    async def test_a_confirmation_counts_only_for_the_review_it_was_given_for(self):
+        old = (await self.reviewed()).get('reviewId')
+        service = self.service
+        # The clock changed the plan after the person saw it, and a new review is complete.
+        await self.send(action='draft', values={'timezone': 'Europe/Kiev'})
+        state = await self.until(lambda m: m['type'] == 'state' and m['phase'] == 'review' and not m['reviewPending']
+                                 and m['draft']['timezone'] == 'Europe/Kyiv')
+        with patch.object(service, 'worker_send') as sent:
+            for given in ({}, {'review': ''}, {'review': old}, {'review': True}, {'review': None}):
+                await service.handle_request(self.writer, {'action': 'install', **given})
+                self.assertEqual((service.state['phase'], sent.call_count), ('review', 0), given)
+            self.assertTrue(state['reviewId'])
+            self.assertNotEqual(state['reviewId'], old)
+            await service.handle_request(self.writer, {'action': 'install', 'review': state['reviewId']})
+            self.assertEqual((service.state['phase'], sent.call_count), ('installing', 1))
+        self.assertEqual(service.snapshot()['reviewId'], '', 'a used review can not be confirmed again')
+        self.assertNotIn(service.reviewed and 'token-2', ''.join(self.received), 'the worker\'s token never leaves the service')
+
+    async def test_a_saved_choice_never_moves_to_another_disk(self):
+        await self.setup_phase()
+        disk = lambda **values: {'path': '/dev/sda', 'serial': 'SAME', 'wwn': '0x1', 'size': 10**12, 'available': True, 'tran': 'sata',
+                                 'device': 'first', **values}
+        service = self.service
+        ready = lambda which, *disks: which.handle_event({'event': 'ready', 'hardware': {'nvidia': False}, 'disks': list(disks)})
+        ready(service, disk(), disk(path='/dev/sdb', serial='TWO', device='second'))
+        service.change_draft({'disk': '/dev/sda', 'screen': 'software'})
+        service.flush()
+        # The service restarts, and the only disk now is another one: even its serial number is no proof.
+        for replacement in (disk(serial='OTHER', device='third'), disk(device='third')):
+            restarted = daemon.Daemon([], network_helper='')
+            restarted.region_attempted = True
+            ready(restarted, replacement)
+            self.assertEqual((restarted.draft['disk'], restarted.draft['screen']), ('', 'disk'), replacement)
+            # Searching again doesn't choose it either: the person does.
+            ready(restarted, replacement)
+            self.assertEqual(restarted.draft['disk'], '')
+            restarted.change_draft({'disk': '/dev/sda'})
+            ready(restarted, replacement)
+            self.assertEqual(restarted.draft['disk'], '/dev/sda')
+            restarted.pending_push.cancel()
+
+    async def test_a_worker_that_wrote_and_died_while_the_service_started_is_not_missed(self):
+        await self.setup_phase()
+        with daemon.INSTALLER_LOCK.open('a') as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            service = daemon.Daemon([], network_helper='')
+            self.assertFalse(service.state['diskTouched'])
+        # Between the first look and the start: it began to write, and was killed.
+        daemon.WRITTEN.write_text(json.dumps({'disk': '/dev/vda', 'outcome': 'writing'}))
+        with patch.object(service, 'start_worker', new_callable=AsyncMock) as started:
+            await service.begin()
+            started.assert_not_awaited()
+        state = service.snapshot()
+        self.assertEqual((state['phase'], state['diskTouched'], state['restartRequired']), ('error', True, True))
+        # What is on record is read only while nobody can be writing it.
+        with daemon.INSTALLER_LOCK.open('a') as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            daemon.WRITTEN.unlink()
+            service = daemon.Daemon([], network_helper='')
+            with patch.object(service, 'start_worker', new_callable=AsyncMock) as started:
+                await service.begin()
+                started.assert_not_awaited()
+            self.assertEqual(service.state['failure']['code'], 'other-installer')
+        service.pending_push.cancel()
+
+    async def test_starting_over_notices_what_another_installer_did_meanwhile(self):
+        await self.setup_phase()
+        service = self.service
+        self.service.handle_event({'event': 'error', 'message': 'Stopped.'})
+        service.worker.kill()
+        await service.worker.wait()
+        # The text installer ran on another console, wrote to a disk and was killed.
+        daemon.WRITTEN.write_text(json.dumps({'disk': '/dev/vda', 'outcome': 'writing'}))
+        worker = service.worker
+        await self.send(action='start-over')
+        state = await self.until(lambda m: m['type'] == 'state' and m['restartRequired'])
+        self.assertIs(service.worker, worker)
+        self.assertEqual((state['phase'], state['diskTouched']), ('error', True))
+
+    async def test_a_lost_screen_leaves_nothing_that_can_be_installed(self):
+        await self.send(action='hello', client='screen')
+        await self.reviewed()
+        service = self.service
+        # Automation that looks on is no screen.
+        reader, writer = await asyncio.open_unix_connection(str(self.root / 'run/control.sock'), limit=daemon.MAX_LINE)
+        await reader.readline()
+        writer.close()
+        await writer.wait_closed()
+        await asyncio.sleep(0.05)
+        self.assertEqual((service.state['phase'], bool(service.password)), ('review', True))
+        self.writer.close()
+        await self.writer.wait_closed()
+        for _ in range(100):
+            if not service.screens:
+                break
+            await asyncio.sleep(0.02)
+        self.assertEqual((service.state['phase'], service.password, service.token, service.reviewed), ('setup', '', '', None))
+        self.assertEqual(service.snapshot().get('reviewId'), '')
+
+    async def test_a_lost_screen_does_not_disturb_an_installation(self):
+        await self.send(action='hello', client='screen')
+        await self.reviewed()
+        service = self.service
+        with patch.object(service, 'worker_send'):
+            await self.confirm()
+            await self.until(lambda m: m['type'] == 'state' and m['phase'] == 'installing')
+        self.writer.close()
+        await self.writer.wait_closed()
+        for _ in range(100):
+            if not service.screens:
+                break
+            await asyncio.sleep(0.02)
+        self.assertEqual((service.state['phase'], bool(service.password)), ('installing', True))
+
+    async def test_a_worker_that_dies_with_the_request_leaves_no_password(self):
+        await self.reviewed()
+        (self.root / 'failure.json.early').touch()
+        await self.confirm()
+        state = await self.until(lambda m: m['type'] == 'state' and m['phase'] == 'error')
+        self.assertEqual((state['failure']['retry'], self.service.password), (False, ''), 'nothing had begun that could be repeated')
+        self.assertFalse(state['diskTouched'])
+
+    async def test_an_unclear_submission_tells_the_screen_to_drop_its_password_too(self):
+        before = (await self.reviewed()).get('passwordReset')
+        await self.send(action='review', password=PASSWORD, confirm=PASSWORD)
+        state = await self.until(lambda m: m['type'] == 'state' and m['phase'] == 'setup')
+        self.assertGreater(state['passwordReset'], before)
+        self.assertEqual((state['draft']['screen'], state['error']), ('account', 'Type your password again to continue.'))
+
+    async def test_without_its_disk_a_review_goes_back_to_the_disk_step(self):
+        await self.setup_phase()
+        service = self.service
+        service.change_draft({'username': 'ada', 'screen': 'system'})
+        service.state['disks'], service.draft['disk'] = [], ''
+        await self.send(action='review', password=PASSWORD, confirm=PASSWORD)
+        state = await self.until(lambda m: m['type'] == 'state' and 'Choose' in m['error'])
+        self.assertEqual((state['phase'], state['draft']['screen']), ('setup', 'disk'))
+
+    async def test_nothing_reassures_once_this_boot_wrote_to_a_disk(self):
+        await self.setup_phase()
+        service = self.service
+        for text in ('DNS could not resolve cache.nixos.org. No disk has been erased.', 'The medium is damaged. Nothing has been erased.'):
+            for touched in (False, True):
+                service.state['diskTouched'] = touched
+                for kind in ('preflight-error', 'error'):
+                    service.state['phase'] = 'loading'
+                    service.handle_event({'event': kind, 'kind': 'network', 'message': text})
+                    self.assertIs('has been erased' in service.state['error'], not touched, (kind, touched))
+                    self.assertTrue(service.state['error'].startswith(text[:12]))
+
     async def test_try_again_is_offered_only_when_it_can_work(self):
         await self.setup_phase()
         service = self.service
@@ -757,6 +915,7 @@ class DaemonTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(value=value):
                 service.password, service.reviewed = PASSWORD, {'disk': '/dev/vda', 'serial': 'QA-DISK'}
                 service.update(phase='installing')
+                service.handle_event({'event': 'started'})
                 service.handle_event({'event': 'error', 'message': 'Stopped.', **value})
                 retry = code not in ('arch-hold', 'space')
                 self.assertEqual({key: service.snapshot()['failure'][key] for key in ('code', 'retry')}, {'code': code, 'retry': retry})
@@ -960,7 +1119,7 @@ class DaemonTests(unittest.IsolatedAsyncioTestCase):
                              and m['draft']['encrypted'] is encrypted and not m['reviewPending'])
             self.assertIs(self.requests()[-1]['plan']['autoLogin'], encrypted)
 
-        await self.send(action='install')
+        await self.confirm()
         done = await self.until(lambda m: m['type'] == 'state' and m['phase'] == 'complete')
         self.assertEqual(done['result'], {'username': 'ada', 'hostname': 'ada-cybexos', 'encrypted': True})
         self.assertTrue(done['diskTouched'])
@@ -1127,7 +1286,7 @@ class DaemonTests(unittest.IsolatedAsyncioTestCase):
         # A dropped connection keeps the reviewed plan and holds the install.
         online.unlink()
         await self.service.run_network('snapshot', None)
-        await self.send(action='install')
+        await self.confirm()
         await self.until(lambda m: m['type'] == 'state' and m['phase'] == 'review' and 'Connect to the internet' in m['error'])
         self.assertEqual(len([r for r in self.requests() if r['action'] == 'review']), 1)
         self.assertFalse([r for r in self.requests() if r['action'] == 'install'])
