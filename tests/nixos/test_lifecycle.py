@@ -641,8 +641,8 @@ class EngineTests(unittest.TestCase):
         device_firmware = patch('cybexos.engine.firmware.discover', return_value={'state': 'current', 'devices': []})
         device_firmware.start()
         self.addCleanup(device_firmware.stop)
-        # So are NixOS package snapshots, in test_snapshots: no list here.
-        listed = patch('cybexos.engine.snapshots.fetch', side_effect=Failure('no snapshot list in this test'))
+        # So are NixOS package snapshots, in test_snapshots: an empty list here.
+        listed = patch('cybexos.engine.snapshots.fetch', return_value={'snapshots': []})
         listed.start()
         self.addCleanup(listed.stop)
         self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup)

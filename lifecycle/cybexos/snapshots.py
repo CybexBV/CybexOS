@@ -10,9 +10,11 @@ docs/updates.md#nixos-packages-on-their-own-schedule).
 
 The list's signing key lives online with that workflow, so the list alone
 decides little: a snapshot must also be one NixOS itself published
-(`published`), on the branch the machine follows, newer than what it has and
-tested with the exact release it will run. A list that can't be read or
-verified means "unknown": the machine then takes what its release pins.
+(`published`), with the content and date GitHub gives for that revision
+(`confirm`), on the branch the machine follows, newer than what it has and
+tested with the exact release it will run. A list that can't be read, doesn't
+verify or has expired means "unknown": the machine says so, and takes what its
+release pins.
 """
 import re
 import time
@@ -28,9 +30,14 @@ LIMIT = 1024 * 1024
 NIXOS_HOSTS = {'releases.nixos.org'}
 NIXOS_BASE = 'https://releases.nixos.org/nixos'
 
-# The highest list serial this machine has accepted: an older list again
-# could hide that a snapshot was withdrawn.
-SERIAL = 'snapshots-serial.json'
+# The newest list this machine has verified, and when it read it. An older one
+# could hide that a snapshot was withdrawn, so it is refused; this copy stands
+# in while the network is away.
+SEEN = 'snapshots-list.json'
+# How long that copy may still vouch for a prepared snapshot.
+STAND_IN = 3 * 24 * 3600
+# When this machine last installed a snapshot, for the weekly schedule.
+INSTALLED = 'snapshot-installed.json'
 # Snapshots that failed on this machine, so the next one is tried instead.
 FAILED = 'failed-snapshots.json'
 FAILED_SECONDS = 7 * 24 * 3600
@@ -52,12 +59,13 @@ def understood(entry):
 
 def validate(record):
     """The signed list's own shape: every entry complete, whatever else it says."""
-    if (not isinstance(record, dict) or set(record) != {'schema', 'kind', 'serial', 'publishedAt', 'snapshots'}
+    if (not isinstance(record, dict) or set(record) != {'schema', 'kind', 'serial', 'publishedAt', 'expiresAt', 'snapshots'}
             or type(record['schema']) is not int or record['schema'] != 1 or record['kind'] != KIND
             or type(record['serial']) is not int or record['serial'] <= 0
             or not isinstance(record['snapshots'], list)):
         raise Failure('Invalid NixOS package snapshot list')
-    _arch_timestamp(record['publishedAt'])
+    if _arch_timestamp(record['publishedAt']) >= _arch_timestamp(record['expiresAt']):
+        raise Failure('Invalid NixOS package snapshot list')
     seen = set()
     for entry in record['snapshots']:
         if not isinstance(entry, dict) or not ENTRY <= set(entry):
@@ -80,26 +88,66 @@ def validate(record):
     return record
 
 
-def verify(data, keys=None, min_serial=0):
+def verify(data, keys=None, min_serial=0, now=None):
     if not isinstance(data, (bytes, str)) or len(data) > LIMIT:
         raise Failure('Invalid NixOS package snapshot list size')
     record = validate(_verified_payload(data, keys, snapshots=True))
     if record['serial'] < min_serial:
         raise Failure('The NixOS package snapshot list is older than one this computer already read')
+    if (time.time() if now is None else now) >= _arch_timestamp(record['expiresAt']):
+        raise Failure('The NixOS package snapshot list has expired')
     return record
 
 
-def fetch(state, max_age=0, keys=None):
-    """The verified list. Remembers its serial, so an older one is refused later."""
+def last_seen(state):
+    """(when, raw list, serial) of the newest list verified here; zeros without one."""
+    try:
+        seen = read(state / SEEN, {}) or {}
+        when, data, serial = seen['at'], seen['list'], seen['serial']
+        if type(serial) is int and serial > 0 and isinstance(data, str) and isinstance(when, (int, float)):
+            return when, data, serial
+    except (Failure, OSError, KeyError, TypeError):
+        pass
+    return 0, '', 0
+
+
+def fetch(state, max_age=0, keys=None, now=None):
+    """The verified current list, kept as the newest seen."""
     if not active_snapshot_keys(keys):
         raise Failure('The NixOS package snapshot key has not been provisioned')
-    seen = read(state / SERIAL, {}) or {}
-    least = seen.get('serial') if isinstance(seen, dict) else 0
-    least = least if type(least) is int and least > 0 else 0
-    record = verify(Fetcher(state / 'cache', max_age).get(URL, limit=LIMIT), keys, least)
-    if record['serial'] > least:
-        atomic(state / SERIAL, {'serial': record['serial']}, 0o644)
+    _, _, least = last_seen(state)
+    data = Fetcher(state / 'cache', max_age).get(URL, limit=LIMIT)
+    record = verify(data, keys, least, now)
+    atomic(state / SEEN, {'serial': record['serial'], 'at': time.time() if now is None else now,
+                          'list': data.decode() if isinstance(data, bytes) else data}, 0o644)
     return record
+
+
+class Unauthorized(Failure):
+    """A prepared snapshot the list no longer vouches for."""
+
+
+def authorize(state, entry, release, keys=None, now=None):
+    """Raise unless the list still vouches for a prepared snapshot.
+
+    Right before it is installed. A list read in the last days stands in while
+    this one can't be reached; without that the person connects first.
+    """
+    now = time.time() if now is None else now
+    try:
+        record = fetch(state, keys=keys, now=now)
+    except Failure as error:
+        when, data, serial = last_seen(state)
+        if not 0 <= now - when < STAND_IN:
+            raise Failure('These NixOS packages could not be checked for problems found since they were prepared. '
+                          'Connect to the internet, then install them.') from error
+        record = verify(data, keys, serial, now)
+    listed = next((item for item in record['snapshots'] if item['rev'] == entry['rev']), None)
+    if listed and 'yanked' in listed:
+        raise Unauthorized('These NixOS packages were withdrawn after they were prepared '
+                           f"({listed['yanked'].rstrip('.')}). Prepare again.")
+    if not listed or not understood(listed) or release not in listed['releases']:
+        raise Unauthorized('These NixOS packages are too old to install now. Prepare again.')
 
 
 def failed(state, now=None):
@@ -118,18 +166,38 @@ def remember_failure(state, rev, now=None):
     atomic(state / FAILED, failed(state, now) | {rev: now}, 0o644)
 
 
-def pick(record, *, chosen, lock, release, pinned=None, nvidia=False, skip=(), now=None):
+def forget_failure(state, rev):
+    known = failed(state)
+    if known.pop(rev, None) is not None:
+        atomic(state / FAILED, known, 0o644)
+
+
+def remember_installed(state, rev, now=None):
+    atomic(state / INSTALLED, {'rev': rev, 'at': time.time() if now is None else now}, 0o644)
+
+
+def last_installed(state):
+    try:
+        when = (read(state / INSTALLED, {}) or {}).get('at')
+    except (Failure, OSError, AttributeError):
+        return 0
+    return when if isinstance(when, (int, float)) and not isinstance(when, bool) else 0
+
+
+def pick(record, *, chosen, lock, release, pinned=None, nvidia=False, skip=(), installed_at=0, now=None):
     """The snapshot to move to, or None: the release's own packages stay.
 
     `release` is the Cybex OS version the machine will run with it and
     `pinned` that release's Nixpkgs, which the snapshot must be newer than.
     A release that moves the machine to a later NixOS branch does so with its
     own, fully checked revision; snapshots of that branch follow after it.
+    Weekly means a week after the last one installed here, and a week tested.
     """
     if chosen not in ('daily', 'weekly'):
         return None
     now = time.time() if now is None else now
-    installed = inputs.identity(lock, 'nixpkgs')
+    if chosen == 'weekly' and 0 <= now - installed_at < WEEK:
+        return None
     branch = inputs.resolved(lock, 'nixpkgs')['original'].get('ref')
     if pinned is not None and pinned['ref'] != branch:
         return None
@@ -139,16 +207,10 @@ def pick(record, *, chosen, lock, release, pinned=None, nvidia=False, skip=(), n
                 or not inputs.newer(inputs.pin(entry), lock)
                 or pinned is not None and entry['lastModified'] <= pinned['lastModified']):
             continue
-        if chosen == 'weekly' and (now - _arch_timestamp(entry['testedAt']) < WEEK
-                                   or entry['lastModified'] - installed['lastModified'] < WEEK):
+        if chosen == 'weekly' and now - _arch_timestamp(entry['testedAt']) < WEEK:
             continue
         return entry
     return None
-
-
-def withdrawn(record, rev):
-    """Why a snapshot was withdrawn, or None."""
-    return next((entry['yanked'] for entry in record['snapshots'] if entry['rev'] == rev and 'yanked' in entry), None)
 
 
 def published(entry, fetcher):
@@ -162,4 +224,18 @@ def published(entry, fetcher):
     data = fetcher.get(f"{NIXOS_BASE}/{branch}/{entry['release']}/git-revision", limit=256, accept='*/*', max_age=FOREVER)
     if data.decode('ascii', 'replace').strip() != entry['rev']:
         raise Failure(f"NixOS did not publish {entry['release']} from this revision")
+    return entry
+
+
+def confirm(entry, found):
+    """The revision's own content hash and date are the listed ones.
+
+    Nix takes a source it already has, or finds in a cache, by the lock's
+    content hash alone, and only the date keeps a machine from moving back. So
+    neither may come from the list: `found` is what `nix flake prefetch` got
+    from GitHub for the bare revision.
+    """
+    locked = found.get('locked') or {}
+    if (found.get('hash'), locked.get('lastModified')) != (entry['narHash'], entry['lastModified']):
+        raise Failure(f"The listed content of {entry['release']} is not what NixOS published")
     return entry

@@ -289,25 +289,41 @@ class Engine(ConfigTreeMixin, StagingMixin, ActivationMixin):
         """The tested NixOS package snapshot this machine moves to, or None.
 
         `pinned` and `release` are the Nixpkgs revision and version of the
-        Cybex OS release it will run. None also when the list can't be read or
-        verified, or NixOS doesn't confirm the revision: the release's own
-        packages then stay the newest known, as before snapshots.
+        Cybex OS release it will run. Fails when that can't be known: the list
+        can't be read or verified, or NixOS doesn't confirm the revision.
         """
         chosen = schedule.schedule(self.channel_state)
         if chosen == 'release':
             return None
         try:
             record = snapshots.fetch(self.state, max_age)
-            entry = snapshots.pick(record, chosen=chosen, lock=lock, release=release, pinned=pinned,
-                                   nvidia=self.nvidia(), skip=snapshots.failed(self.channel_state))
+            entry = snapshots.pick(record, chosen=chosen, lock=lock, release=release, pinned=pinned, nvidia=self.nvidia(),
+                                   skip=snapshots.failed(self.channel_state),
+                                   installed_at=snapshots.last_installed(self.channel_state))
             return entry and snapshots.published(entry, Fetcher(self.state / 'cache', hosts=snapshots.NIXOS_HOSTS))
-        except (Failure, KeyError, TypeError, ValueError, OSError):
-            return None
+        except (KeyError, TypeError, ValueError, OSError) as error:
+            raise Failure('The list of tested NixOS packages could not be read') from error
 
     def installed_pin(self):
         """The installed release's Nixpkgs revision, or None for a release without one."""
         value = read(self.release).get('nixpkgs')
         return inputs.pin(value) if value is not None else None
+
+    def prepared_covers(self, scope):
+        """Whether the update still prepared here holds the release `scope` would bring.
+
+        Then a fallback to that release's older packages would take it back.
+        """
+        current = read(self.status_path, {}) or {}
+        if current.get('state') != 'ready' or current.get('changeKind') != 'update':
+            return False
+        if scope == 'upstream':
+            return True
+        try:
+            return (current.get('scope') in ('cybexos', 'both')
+                    and version(current.get('availableVersion')) >= version(self.channel(max_age=600)['version']))
+        except (Failure, KeyError, TypeError):
+            return False
 
     def release_pin_newer(self):
         """Whether the installed release's own Nixpkgs is newer than the machine's."""
@@ -317,15 +333,25 @@ class Engine(ConfigTreeMixin, StagingMixin, ActivationMixin):
         except (Failure, KeyError, TypeError, ValueError):
             return False
 
-    def snapshot_withdrawn(self, record):
-        """Why a prepared snapshot was withdrawn since, or None (also when that can't be asked)."""
+    def authorize_snapshot(self, record):
+        """Raise unless a prepared snapshot may still be installed (snapshots.authorize)."""
         entry = record.get('snapshot')
         if not entry:
-            return None
-        try:
-            return snapshots.withdrawn(snapshots.fetch(self.state), entry['rev'])
-        except (Failure, KeyError, TypeError, ValueError, OSError):
-            return None
+            return
+        if schedule.schedule(self.channel_state) == 'release':
+            raise snapshots.Unauthorized('This computer now takes NixOS packages only with Cybex OS releases. Prepare again.')
+        snapshots.authorize(self.state, entry, entry['for'])
+
+    def schedule_changed(self):
+        """Mark a prepared snapshot stale once the machine waits for releases (operation lock held)."""
+        status = read(self.status_path, {})
+        if (status.get('state') != 'ready' or not status.get('transaction')
+                or schedule.schedule(self.channel_state) != 'release'
+                or not (read(self.tx(status['transaction']) / 'deployment.json', {}) or {}).get('snapshot')):
+            return False
+        message = 'This computer now takes NixOS packages only with Cybex OS releases. Prepare again.'
+        self.status(state='stale', phase=message, error=message, reviewToken=None)
+        return True
 
     @staticmethod
     def nixpkgs_branch(config, ref):
@@ -462,13 +488,22 @@ class Engine(ConfigTreeMixin, StagingMixin, ActivationMixin):
                     'Retry when connected; no account or token is required.'}
         if pinned is not None and (held := inputs.held_back(pinned, lock)):
             return {'state': 'current', 'installed': installed, 'available': installed, 'held': held}
-        entry = self.snapshot(lock, pinned, source, max_age)
+        unknown = ''
+        try:
+            entry = self.snapshot(lock, pinned, source, max_age)
+        except Failure as error:
+            # The release's own packages can still be offered; without newer
+            # ones there, "up to date" would be a guess.
+            entry, unknown = None, str(error)
         if entry:
             return {'state': 'available', 'installed': installed, 'available': entry['rev'], 'release': source,
                     'snapshot': entry['release'], 'testedAt': entry['testedAt'],
                     'detail': f'These NixOS packages were tested with Cybex OS {source}. '
                               'Prepare them to build and review the actual package changes.'}
         if pinned is None or not inputs.newer(pinned, lock):
+            if unknown:
+                return {'state': 'unreachable', 'installed': installed,
+                        'error': f'NixOS package status is unknown: {unknown.rstrip(".")}. Retry when connected.'}
             return {'state': 'current', 'installed': installed, 'available': installed}
         return {'state': 'available', 'installed': installed, 'available': pinned['rev'], 'release': source,
                 'detail': f'Cybex OS {source} was checked with these NixOS packages. '

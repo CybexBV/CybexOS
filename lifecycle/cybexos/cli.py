@@ -296,7 +296,10 @@ def stage_update(engine, scope, identifier):
         try:
             staged = engine.stage(scope, request_id=identifier)
         except Failure:
-            if not (engine.snapshot_used and (scope == 'both' or engine.release_pin_newer())):
+            # An update prepared before stays installable; the fallback must
+            # not replace it with the same release on older packages.
+            if (not engine.snapshot_used or engine.prepared_covers(scope)
+                    or not (scope == 'both' or engine.release_pin_newer())):
                 raise
             staged = engine.stage(scope, request_id=identifier, channel_max_age=RETRY_MAX_AGE, snapshot=False)
     except Failure:
@@ -1102,7 +1105,13 @@ def request():
         print(json.dumps({'automatic': automatic.choose(state, values[0], values[1] == 'on')})); return
     if action == 'packages' and len(values) == 1 and not paths.is_arch():
         from . import schedule
-        print(json.dumps({'packages': schedule.choose(state, values[0])})); return
+        chosen = schedule.choose(state, values[0])
+        # As with the channel: a running operation checks again before it installs.
+        with locked(state / 'operation.lock', skip_busy=True) as held:
+            if held:
+                from .engine import Engine
+                Engine(state=state).schedule_changed()
+        print(json.dumps({'packages': chosen})); return
     if action == 'channel' and len(values) == 1:
         print(json.dumps({'channel': choose_channel(state, values[0])})); return
     if action == 'retry-failed' and len(values) == 1:
@@ -1121,6 +1130,10 @@ def request():
                 if read(failed.parent / 'deployment.json', {}).get('system') == system:
                     atomic(failed.parent / 'retry-authorized.json', {'authorizedAt': time.time()})
                     authorized.append(failed.parent.name)
+                    snapshot = (read(failed.parent / 'deployment.json', {}) or {}).get('snapshot')
+                    if snapshot:
+                        from . import snapshots
+                        snapshots.forget_failure(state, snapshot['rev'])
             from .app_pins import ROLLED_BACK
             if read(state / ROLLED_BACK, {}).get('id') in authorized:
                 (state / ROLLED_BACK).unlink()

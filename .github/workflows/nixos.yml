@@ -189,6 +189,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           FROM: ${{ inputs.from }}
+          SNAPSHOT: ${{ inputs.snapshot }}
         run: python3 -I -B scripts/image-reuse find
       - if: ${{ steps.reuse.outputs.run == '' }}
         run: python3 -B scripts/ci-nix-cache prepare

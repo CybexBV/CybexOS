@@ -125,8 +125,8 @@ def main(argv):
     if argv != ['find']:
         print(__doc__, file=sys.stderr)
         return 2
-    if os.environ.get('FROM'):
-        print('This run upgrades from a release of its own choice: nothing to reuse.')
+    if os.environ.get('FROM') or os.environ.get('SNAPSHOT'):
+        print('This run upgrades from a release, or to a package snapshot, of its own choice: nothing to reuse.')
         return 0
     try:
         run = find(image_key(commit_entries(), product_files()), datetime.now(UTC), previous_release_time(),

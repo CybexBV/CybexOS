@@ -20,8 +20,8 @@ those packages between Cybex OS releases, on the schedule the person chooses in
 `cybex update packages daily|weekly|release` (owner's decision, 2026-12-24):
 
 - **Every day** (default): the newest packages tested with Cybex OS.
-- **Every week**: at most once a week, and only packages tested a week ago or
-  longer.
+- **Every week**: a week after the last time, and only packages tested a week
+  ago or longer.
 - **With Cybex OS releases**: only the packages a release was checked with.
 
 A machine never takes the channel head itself. It takes a **tested snapshot**:
@@ -31,19 +31,22 @@ passed is in one list, `cybexos/snapshots/nixpkgs.json` on
 `download.cybex.net`, signed with a key of its own (`nixpkgs-snapshots-1`)
 that can sign nothing else. `lifecycle/cybexos/snapshots.py` takes a snapshot only when
 
-- the list's signature holds and it is no older than one read before;
+- the list's signature holds, it is no older than one read before, and it
+  hasn't expired: each list counts for a week and every run renews it;
 - it was tested with the exact Cybex OS version the machine will run;
 - it is on the machine's own NixOS branch, and newer than what the machine and
   that release have: packages never move back;
 - NixOS itself names that revision as that channel release
-  (`releases.nixos.org`), so the list's key alone can't bring in other code;
+  (`releases.nixos.org`), and its content and date are what GitHub gives for
+  that revision. So the list's key alone can bring in no other code, and nothing older;
 - it wasn't withdrawn, didn't fail on this machine in the last week, and works
   with the machine's hardware: a snapshot can be listed as tested without
   NVIDIA, whose driver often needs weeks for a new kernel series (Linux 7.4,
   December 2026). Machines with that driver wait for the next one.
 
-When the list can't be read, the machine knows of nothing newer than its
-release's packages and says so; it never guesses.
+When the list can't be read, the machine still offers what its release pins.
+Without anything newer there it says that the status is unknown, never that it
+is up to date.
 
 A snapshot gets fewer checks than a release, so the machine checks more itself:
 
@@ -56,9 +59,13 @@ A snapshot gets fewer checks than a release, so the machine checks more itself:
   administrator prompt and the keyring of an automatic login must still work
   if they worked before (`health.PROBES`).
 - When preparing it fails, the packages the release was checked with are tried
-  next, then the release alone. The failed snapshot isn't tried again for a
-  week; the next one is. The same goes for one the person went back from.
-- A snapshot withdrawn after it was prepared can no longer be installed.
+  next, then the release alone, but never over an update that is already
+  prepared. The failed snapshot isn't tried again for a week; the next one is.
+  The same goes for one the person went back from, until
+  `cybex update retry-failed`.
+- Right before installing, the list must still vouch for the snapshot: one
+  withdrawn since, or gone from the list, is prepared again. Without a
+  connection, a list read in the last three days will do.
 
 Preparing stays automatic and installing stays the person's click. A prepared
 update that still waits after a day is brought up to date.

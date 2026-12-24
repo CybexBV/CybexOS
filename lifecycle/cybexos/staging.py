@@ -199,6 +199,30 @@ class StagingMixin:
         if entry:
             snapshots.remember_failure(self.channel_state, entry['rev'])
 
+    def _choose_snapshot(self, lock, pinned, scope, candidate):
+        """The snapshot this update moves to, its content confirmed, or None."""
+        release = candidate['version'] if candidate else read(self.release)['version']
+        try:
+            entry = self.snapshot(lock, pinned, release)
+        except Failure:
+            # The release's own packages still update; without them there is
+            # nothing to prepare, and the reason to say.
+            if scope == 'upstream' and not (pinned and inputs.newer(pinned, lock)):
+                raise
+            return None
+        if not entry:
+            return None
+        found = parse(self.nix('flake', 'prefetch', '--json', f"github:NixOS/nixpkgs/{entry['rev']}", step='inputs'))
+        try:
+            snapshots.confirm(entry, found)
+        except Failure:
+            snapshots.remember_failure(self.channel_state, entry['rev'])
+            if scope == 'upstream' and not (pinned and inputs.newer(pinned, lock)):
+                raise
+            return None
+        # The release it was tested with, for the check before installing.
+        return entry | {'for': release}
+
     def _prepare_staged_config(self, tx, scope, candidate, region, software, maintenance, request_id=None, snapshot=True):
         config = tx / 'config'
         baseline = config_digest(self.working)
@@ -229,8 +253,7 @@ class StagingMixin:
             # release was checked with. Only forwards. Without a newer one
             # the machine's Nixpkgs stays.
             pinned = candidate['nixpkgs'] if candidate else self.installed_pin()
-            entry = self.snapshot(old, pinned, candidate['version'] if candidate else read(self.release)['version']) if snapshot else None
-            if entry:
+            if snapshot and (entry := self._choose_snapshot(old, pinned, scope, candidate)):
                 pinned = inputs.pin(entry)
                 atomic(tx / 'snapshot.json', entry)
                 self.snapshot_used = True
@@ -482,7 +505,12 @@ class StagingMixin:
         (tx / 'previous-inputs').mkdir()
         self.archive(tx / 'previous-config', tx / 'previous-inputs')
         self.status(state='validating', phase='Checking desktop and plugin compatibility', progress=None)
-        self.run(system + '/sw/bin/cybexos-desktop-check', '--system', system, timeout=180)
+        try:
+            self.run(system + '/sw/bin/cybexos-desktop-check', '--system', system, timeout=180)
+        except CommandFailure:
+            # Built and found wanting: it would fail the same way tomorrow.
+            self.skip_snapshot(tx)
+            raise
         changes = self.run('nix', 'store', 'diff-closures', previous_system, system)
         package_changes = review.compare(
             self.run('cat', previous_system + '/etc/cybexos/software.json', sensitive=True),

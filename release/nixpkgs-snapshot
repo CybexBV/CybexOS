@@ -3,7 +3,7 @@
 
     release/nixpkgs-snapshot find --output FILE
     release/nixpkgs-snapshot test --candidate FILE --version VERSION|main --output FILE
-    release/nixpkgs-snapshot publish --candidate FILE RESULT...
+    release/nixpkgs-snapshot publish [--candidate FILE RESULT...]
     release/nixpkgs-snapshot yank REVISION REASON
     release/nixpkgs-snapshot pin
     release/nixpkgs-snapshot show
@@ -19,6 +19,9 @@ would: that release's own source with the new packages. It evaluates the
 systems, checks that everything comes prebuilt, builds what machines build and
 starts the desktop in a VM. NVIDIA's driver is judged on its own: when only
 that fails, machines with it wait and the others don't.
+
+`publish` without results renews the list as it is: machines trust one for a
+week (VALID), so that nobody can keep showing them an old one.
 
 `yank` stops a bad snapshot for every machine that hasn't installed it yet.
 `pin` moves flake.lock to the newest listed snapshot that works everywhere:
@@ -50,6 +53,9 @@ from r2_manifest import DEFAULT_CREDENTIALS, R2Client, load_r2_config  # noqa: E
 KEY = Path.home() / '.config/cybexos/nixpkgs-snapshots-1.key'
 OBJECT = 'cybexos/snapshots/nixpkgs.json'
 KEEP = 40
+# How long machines trust a list. Every run renews it, so an outage of the
+# workflow may last this long before machines report that they can't tell.
+VALID = datetime.timedelta(days=7)
 NIX = ['nix', '--extra-experimental-features', 'nix-command flakes']
 # What every machine's system is made of, evaluated one at a time: together
 # they need more memory than a hosted runner has.
@@ -72,6 +78,22 @@ def now():
     return datetime.datetime.now(datetime.UTC).strftime('%Y-%m-%dT%H:%M:%SZ')
 
 
+def fresh(record, entries, at):
+    """The next list: these entries, trusted from `at` for VALID."""
+    expires = datetime.datetime.strptime(at, '%Y-%m-%dT%H:%M:%SZ') + VALID
+    return snapshots.validate({'schema': 1, 'kind': snapshots.KIND, 'serial': record['serial'] + 1, 'publishedAt': at,
+                               'expiresAt': expires.strftime('%Y-%m-%dT%H:%M:%SZ'), 'snapshots': entries})
+
+
+EMPTY = {'serial': 0, 'snapshots': []}
+
+
+def confirmed(entry):
+    """The entry, once NixOS and GitHub say the same of it as the list: what a machine checks too."""
+    snapshots.published(entry, trust.Fetcher(tempfile.mkdtemp(prefix='cybexos-snapshot-'), hosts=snapshots.NIXOS_HOSTS))
+    return snapshots.confirm(entry, json.loads(output(*NIX, 'flake', 'prefetch', '--json', f"github:NixOS/nixpkgs/{entry['rev']}")))
+
+
 def run(*arguments, **options):
     say('+ ' + ' '.join(map(str, arguments)))
     subprocess.run(list(map(str, arguments)), check=True, **options)
@@ -81,14 +103,14 @@ def output(*arguments, **options):
     return subprocess.run(list(map(str, arguments)), check=True, stdout=subprocess.PIPE, text=True, **options).stdout
 
 
-def listed():
+def listed(**options):
     """The published list, or an empty one before the first."""
     try:
-        return snapshots.verify(get(snapshots.URL)[0])
+        return snapshots.verify(get(snapshots.URL)[0], **options)
     except urllib.error.HTTPError as error:
         if error.code != 404:
             raise
-    return {'schema': 1, 'kind': snapshots.KIND, 'serial': 0, 'publishedAt': now(), 'snapshots': []}
+    return EMPTY
 
 
 def newest_releases():
@@ -117,7 +139,7 @@ def find(options):
     ref = max((item['ref'] for item in releases), key=inputs.branch_order)
     releases = [item for item in releases if item['ref'] == ref]
     name, rev = channel_release(ref)
-    known = next((entry for entry in listed()['snapshots'] if entry['rev'] == rev), {})
+    known = next((entry for entry in listed(now=0)['snapshots'] if entry['rev'] == rev), {})
     wanted = [item for item in releases if item['version'] not in known.get('releases', ())]
     if 'yanked' in known:
         wanted = []
@@ -242,19 +264,20 @@ def merge(record, candidate, results, tested):
     if without:
         entry['without'] = sorted(without)
     newest = sorted([entry, *others], key=lambda item: item['lastModified'], reverse=True)[:KEEP]
-    return snapshots.validate(record | {'serial': record['serial'] + 1, 'publishedAt': tested, 'snapshots': newest})
+    return fresh(record, newest, tested)
 
 
 def upload(update, options):
-    """Sign and publish the list `update` makes of the current one, refusing to overwrite someone else's."""
+    """Sign and publish the list `update` makes of the current one, refusing to overwrite someone else's.
+
+    An update that changes nothing still renews it.
+    """
     client = R2Client(load_r2_config(credentials_path=options.credentials))
     data, etag = client.read_channel(OBJECT)
     # Read from the bucket itself: the public copy may be a cached one.
-    record = snapshots.verify(data) if data else {'schema': 1, 'kind': snapshots.KIND, 'serial': 0, 'publishedAt': now(), 'snapshots': []}
-    new = update(record)
-    if new is None:
-        say('The list stays as it is.')
-        return
+    # After an outage it may have expired; it is still ours to renew.
+    record = snapshots.verify(data, now=0) if data else EMPTY
+    new = update(record) or fresh(record, record['snapshots'], now())
     signed = trust.sign_manifest(new, trust.SNAPSHOT_KEY_ID, options.key)
     # As a machine will: against the key the updater ships.
     snapshots.verify(signed, min_serial=record['serial'] + 1)
@@ -264,6 +287,9 @@ def upload(update, options):
 
 
 def publish(options):
+    if not options.results:
+        upload(lambda record: None, options)
+        return
     candidate = json.loads(Path(options.candidate).read_text())
     results = [json.loads(Path(name).read_text()) for name in options.results]
     upload(lambda record: merge(record, candidate, results, now()), options)
@@ -275,7 +301,7 @@ def yank(options):
         if len(found) != 1 or len(options.revision) < 8:
             raise Failure(f'{options.revision} names {len(found)} listed snapshots; give at least 8 characters of one')
         entries = [entry | {'yanked': options.reason} if entry is found[0] else entry for entry in record['snapshots']]
-        return snapshots.validate(record | {'serial': record['serial'] + 1, 'publishedAt': now(), 'snapshots': entries})
+        return fresh(record, entries, now())
     if not options.reason.strip():
         raise Failure('Say why: people read it')
     upload(withdraw, options)
@@ -285,19 +311,22 @@ def pin(options):
     del options
     path = ROOT / 'flake.lock'
     lock = json.loads(path.read_text())
+    branch = inputs.resolved(lock, 'nixpkgs')['original']['ref']
     entry = next((entry for entry in sorted(listed()['snapshots'], key=lambda item: item['lastModified'], reverse=True)
-                  if 'yanked' not in entry and not entry.get('without') and inputs.newer(inputs.pin(entry), lock)), None)
+                  if snapshots.understood(entry) and entry['ref'] == branch and 'yanked' not in entry
+                  and not entry.get('without') and inputs.newer(inputs.pin(entry), lock)), None)
     if not entry:
         say('flake.lock already has the newest packages that work on every machine.')
         return
-    path.write_text(json.dumps(inputs.take(lock, inputs.pin(entry)), indent=2) + '\n')
+    # A release carries it to every machine: the list alone doesn't decide that either.
+    path.write_text(json.dumps(inputs.take(lock, inputs.pin(confirmed(entry))), indent=2) + '\n')
     say(f"flake.lock now has {entry['release']}. Commit it: the release's full check decides.")
 
 
 def show(options):
     del options
-    record = listed()
-    say(f"List {record['serial']}, {record['publishedAt']}")
+    record = listed(now=0)
+    say(f"List {record['serial']}, {record['publishedAt']}, trusted until {record['expiresAt']}" if record['serial'] else 'No list yet')
     for entry in record['snapshots']:
         say(f"{entry['release']:44} tested {entry['testedAt'][:10]} with {', '.join(entry['releases'])}"
             + (f" without {', '.join(entry['without'])}" if entry.get('without') else '')
@@ -318,8 +347,8 @@ def main():
     command.add_argument('--output', required=True)
     command.add_argument('--work', default='/tmp', help="a short path for the VM's disks")
     command = commands.add_parser('publish', parents=[signing])
-    command.add_argument('--candidate', required=True)
-    command.add_argument('results', nargs='+')
+    command.add_argument('--candidate')
+    command.add_argument('results', nargs='*')
     command = commands.add_parser('yank', parents=[signing])
     command.add_argument('revision')
     command.add_argument('reason')
@@ -328,6 +357,8 @@ def main():
     options = parser.parse_args()
     if options.command == 'test' and options.version != 'main' and not re.fullmatch(r'\d+\.\d+\.\d+', options.version):
         parser.error('--version takes a release version or main')
+    if options.command == 'publish' and bool(options.results) != bool(options.candidate):
+        parser.error('publish takes a candidate and its results, or neither')
     try:
         globals()[options.command](options)
     except (Failure, OSError) as error:

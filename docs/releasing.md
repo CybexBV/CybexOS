@@ -270,7 +270,10 @@ four times a day on GitHub's own runners: it never waits for The Beast.
    included), build what a machine builds, and start the desktop in a VM.
    NVIDIA's driver is judged on its own: when only that fails, the snapshot is
    listed `without` it and machines that have it wait.
-3. `publish` adds what passed to the list, signs it and uploads it.
+3. `publish` adds what passed to the list, signs it and uploads it. It also runs
+   when there was nothing to test: machines trust a list for a week, so that an
+   old one can't hide a withdrawal for long. When the workflow fails for longer,
+   machines report that they can't tell, and keep what they have.
 
 `main` is tried too. Its result holds back no machine; it shows early what the
 next release would trip over. Whatever fails is in the `nixpkgs-snapshots`

@@ -112,8 +112,10 @@ jobs:
 
   publish:
     needs: [find, test]
-    # A runner that broke down leaves no result; what the others found still counts.
-    if: ${{ !cancelled() && needs.find.result == 'success' && needs.find.outputs.versions != '[]' }}
+    # A runner that broke down leaves no result; what the others found still
+    # counts. With nothing to test this only renews the list, which machines
+    # trust for a week.
+    if: ${{ !cancelled() && needs.find.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     # Holds the upload credentials of download.cybex.net, for main only.
@@ -131,6 +133,7 @@ jobs:
           ref: main
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        if: needs.find.outputs.versions != '[]'
         with:
           path: found
           merge-multiple: true
@@ -145,17 +148,17 @@ jobs:
           set -euo pipefail
           shopt -s nullglob
           results=(found/result-*.json)
-          if [ "${#results[@]}" -eq 0 ]; then
-            echo 'No test left a result.'
-            exit 0
+          tested=()
+          if [ "${#results[@]}" -gt 0 ]; then
+            tested=(--candidate found/candidate.json "${results[@]}")
           fi
           key=$(mktemp "$RUNNER_TEMP/snapshot-key-XXXXXX")
           trap 'rm -f "$key"' EXIT
           printf '%s\n' "$SIGNING_KEY" > "$key"
           unset SIGNING_KEY
-          python3 -B release/nixpkgs-snapshot publish --key "$key" --candidate found/candidate.json "${results[@]}"
+          python3 -B release/nixpkgs-snapshot publish --key "$key" "${tested[@]}"
       - name: Report what failed, or that it passes again
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && needs.find.outputs.versions != '[]' }}
         env:
           VERSIONS: ${{ needs.find.outputs.versions }}
         run: |

@@ -87,7 +87,7 @@ class Publishing(unittest.TestCase):
             self.addCleanup(patched.stop)
 
     def listed(self):
-        return snapshots.verify(self.bucket[tool.OBJECT][0])
+        return snapshots.verify(self.bucket[tool.OBJECT][0], now=0)
 
     def publish(self, number):
         found = entry(number, NOW + number)
@@ -102,8 +102,10 @@ class Publishing(unittest.TestCase):
         self.assertEqual([item['rev'] for item in self.listed()['snapshots']], [rev(2), rev(1)])
         tool.yank(argparse.Namespace(revision=rev(2)[:12], reason='Sound stops after suspend', **vars(self.options)))
         self.assertEqual(self.listed()['serial'], 3)
-        self.assertEqual(snapshots.withdrawn(self.listed(), rev(2)), 'Sound stops after suspend')
-        self.assertIsNone(snapshots.withdrawn(self.listed(), rev(1)))
+        self.assertEqual([item.get('yanked') for item in self.listed()['snapshots']], ['Sound stops after suspend', None])
+        before = self.listed()
+        tool.publish(argparse.Namespace(candidate=None, results=[], **vars(self.options)))
+        self.assertEqual((self.listed()['serial'], self.listed()['snapshots']), (4, before['snapshots']), 'renewed as it was')
         for wrong in ('02', rev(9)):
             with self.subTest(wrong=wrong), self.assertRaises(Failure):
                 tool.yank(argparse.Namespace(revision=wrong, reason='x', **vars(self.options)))
@@ -120,9 +122,16 @@ class Publishing(unittest.TestCase):
         lock = self.base / 'flake.lock'
         value = lifecycle.release_lock(entry(1, NOW))
         lock.write_text(json.dumps(value))
-        found = record(entry(2, NOW + 2), entry(3, NOW + 3, without=['nvidia']), entry(4, NOW + 4, yanked='Broken'))
+        found = record(entry(2, NOW + 2), entry(3, NOW + 3, without=['nvidia']), entry(4, NOW + 4, yanked='Broken'),
+                       entry(5, NOW + 5, ref='nixos-27.05'), entry(6, NOW + 6, needs='something new'))
+        def refuse(item):
+            raise Failure('NixOS did not publish this')
         with patch.object(tool, 'ROOT', self.base), patch.object(tool, 'listed', lambda: found):
-            tool.pin(None)
+            with patch.object(tool, 'confirmed', refuse), self.assertRaises(Failure):
+                tool.pin(None)
+            self.assertEqual(json.loads(lock.read_text()), value, 'an unconfirmed revision never reaches a release')
+            with patch.object(tool, 'confirmed', lambda item: item):
+                tool.pin(None)
         self.assertEqual(json.loads(lock.read_text())['nodes']['nixpkgs']['locked']['rev'], rev(2))
 
 

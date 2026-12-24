@@ -179,7 +179,8 @@ in {
         ++ lib.optional config.programs.hyprland.enable config.programs.hyprland.package
         ++ lib.optional config.services.displayManager.sddm.enable config.services.displayManager.sddm.package
         ++ lib.optionals config.services.pipewire.enable [ config.services.pipewire.package config.services.pipewire.wireplumber.package ]
-        ++ [ pkgs.quickshell pkgs.qt6.qtbase pkgs.xdg-desktop-portal-hyprland ]);
+        ++ lib.optionals config.xdg.portal.enable ([ pkgs.xdg-desktop-portal ] ++ config.xdg.portal.extraPortals)
+        ++ [ pkgs.quickshell pkgs.qt6.qtbase pkgs.xdg-desktop-portal-hyprland pkgs.gnome-keyring ]);
     };
     # Ordinary nix-collect-garbage cannot delete the indirect roots retained by
     # deployments. The Cybex OS maintenance worker owns recovery-aware retention.

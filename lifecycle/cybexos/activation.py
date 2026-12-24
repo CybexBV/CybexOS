@@ -136,10 +136,11 @@ class ActivationMixin:
                 message = reason + 'The system or personal configuration changed after preparation. Prepare again to preserve those changes.'
                 self.status(state='stale', phase=message, error=message, reviewToken=None)
                 raise Failure(message)
-            if withdrawn := self.snapshot_withdrawn(record):
-                message = f'These NixOS packages were withdrawn after they were prepared ({withdrawn.rstrip(".")}). Prepare again.'
-                self.status(state='stale', phase=message, error=message, reviewToken=None)
-                raise Failure(message)
+            try:
+                self.authorize_snapshot(record)
+            except snapshots.Unauthorized as error:
+                self.status(state='stale', phase=str(error), error=str(error), reviewToken=None)
+                raise
             self.git_metadata(self.working)
             # Recorded before anything changes, and kept in every later pending
             # record, so trial boot, confirmation and recovery use the same baseline.
@@ -400,6 +401,8 @@ class ActivationMixin:
         once the computer has started again.
         """
         link(self.tx(record['id']) / 'config', self.state / 'deployed')
+        if record.get('snapshot'):
+            snapshots.remember_installed(self.channel_state, record['snapshot']['rev'])
         # Publish the completed state before removing the recovery record. A
         # crash after unlink must never leave an unconfirmable awaiting-login UI.
         self.status(state='done', phase=phase,
