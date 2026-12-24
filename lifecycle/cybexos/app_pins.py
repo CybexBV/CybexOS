@@ -32,6 +32,7 @@ from email.utils import parsedate_to_datetime
 import hashlib
 from pathlib import Path
 import re
+import threading
 import time
 from urllib.parse import unquote, urljoin, urlsplit
 
@@ -195,6 +196,10 @@ class SignedDates:
     isn't offered, but never moves it: what an account saw decides nothing.
     """
 
+    # The lists are read at once, a thread each; the file's own lock is for
+    # other updaters and doesn't wait.
+    turn = threading.Lock()
+
     def __init__(self, state=None, *, record=False):
         self.path = Path(state) / SIGNED_DATES if state else None
         self.record = record
@@ -212,7 +217,7 @@ class SignedDates:
         if not self.record:
             self._compare(app, date, self._dates())
             return
-        with locked(self.path.with_suffix('.lock')):
+        with self.turn, locked(self.path.with_suffix('.lock')):
             dates = self._dates()
             self._compare(app, date, dates)
             if date > dates.get(app.name, 0):

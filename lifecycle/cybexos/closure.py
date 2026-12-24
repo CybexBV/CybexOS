@@ -55,6 +55,8 @@ class Side:
         self.names = {name[:32]: name for name in changed}
         # The apps' own paths, by the exact names their versions give them.
         self.own = {name[:32]: app for name in changed for app, own in apps.items() if name[33:] in own['names']}
+        # Which of its app's paths each is: the program and its wrapper differ.
+        self.part = {name[:32]: own['names'][name[33:]] for name in changed for own in apps.values() if name[33:] in own['names']}
         self.known, self.open = {}, set()
         self.mention = re.compile(b'(' + b'|'.join(sorted(key.encode() for key in self.names)) + rb')(-[A-Za-z0-9+._?=-]+)?') \
             if self.names else None
@@ -74,7 +76,7 @@ class Side:
     def identity(self, key):
         """What a changed path is: the app it belongs to, or its content's digest."""
         if key in self.own:
-            return 'app ' + self.own[key]
+            return 'app ' + self.part[key]
         if key not in self.known:
             if key in self.open:
                 raise Unlike('Two store paths mention each other')
@@ -141,7 +143,8 @@ def only_apps(run, before, after, apps, *, store=STORE):
     for system, changed, when in ((before, old - new, 'before'), (after, new - old, 'after')):
         # Beside each package, the completions NixOS makes from its own manual.
         side = Side(store, changed, {app: {'version': moved[when], 'names': {
-            f'{name}-{moved[when]}{part}' for name in moved['names'] for part in ('', '_fish-completions')}} for app, moved in apps.items()})
+            f'{name}-{moved[when]}{part}': name + part for name in moved['names'] for part in ('', '_fish-completions')}}
+                                     for app, moved in apps.items()})
         if set(side.own.values()) != set(apps):
             raise Unlike('An updated app is not in the system under its own name')
         key = system.removeprefix(STORE + '/')[:32]

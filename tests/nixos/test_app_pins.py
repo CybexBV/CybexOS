@@ -6,6 +6,8 @@ import json
 from pathlib import Path
 import shutil
 import tempfile
+import threading
+import time
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -371,6 +373,27 @@ class SignedPackageListTests(unittest.TestCase):
             self.assertEqual(app_pins.resolve_updates(*arguments, None, state=self.root), ({}, {}))
         (self.root / app_pins.SIGNED_DATES).write_text('{"1password": "x"}')
         self.assertEqual(app_pins.resolve_updates(*arguments, None, state=self.root), ({}, {}))
+
+    def test_two_signed_lists_read_at_once_both_count(self):
+        atomic(self.root / 'software.json', software_manifest({'1password': '8.12.46', 'google-chrome': '158.0.1.1'}))
+        both, slow = threading.Barrier(2, timeout=5), app_pins.SignedDates._dates
+
+        def dates(seen):
+            time.sleep(.05)
+            return slow(seen)
+
+        original = self.fetcher.get
+
+        def get(url, **options):
+            if url.endswith('InRelease') and options.get('max_age') is None:
+                both.wait()
+            return original(url, **options)
+
+        self.publish('1password', '8.12.50')
+        self.publish()
+        with patch.object(app_pins.SignedDates, '_dates', dates), patch.object(self.fetcher, 'get', get):
+            pins, failed = app_pins.resolve_updates(self.root, self.root / 'software.json', None, fetcher=self.fetcher)
+        self.assertEqual((sorted(pins), failed), (['1password', 'google-chrome'], {}))
 
     def test_a_malformed_list_stays_that_apps_own_fault(self):
         atomic(self.root / 'software.json', software_manifest({'1password': '8.12.46', 'brave-origin': '1.99.55', 'folio': '0.7.5'}))

@@ -21,7 +21,7 @@ class Store:
         wrapper = self.add(f'chrome-wrapper-{version}', {'bin/chrome': f'exec {app}/bin/chrome'})
         fish = self.add(f'chrome-{version}_fish-completions', {'chrome.fish': f'# from {app} {version}'})
         completions = self.add('system_fish-completions', {'chrome.fish': (fish + '/chrome.fish',), **changes.get('fish', {})})
-        unit = self.add('unit-polkit.service', {'polkit.service': f'Restart={wrapper}\n' + changes.get('unit', '')})
+        unit = self.add('unit-polkit.service', {'polkit.service': f'Restart={app if changes.get("inner") else wrapper}\n' + changes.get('unit', '')})
         rules = self.add('apparmor-closure-rules-chrome', '\n'.join(sorted([wrapper + ' r,', app + ' r,', self.closure[0] + ' r,'])))
         path = self.add('system-path', {'bin/chrome': (wrapper + '/bin/chrome',), 'bin/ls': (self.closure[0] + '/ls',),
                                         f'share/icons/theme-{version}': (app + '/share/icons/x',),
@@ -78,6 +78,7 @@ class ClosureTests(unittest.TestCase):
         cases = {
             'a changed unit': {'unit': 'ExecStart=/evil\n'},
             "another program's completions": {'fish': {'ls.fish': 'x'}},
+            'the app instead of its wrapper': {'inner': True},
             'a new unit': {'etc': {'systemd/user/new.service': 'x'}},
             'another package': {'packages': [{'name': 'other', 'version': '1', 'path': '/y'}]},
             'another version in the list': {'listed': '3'},
