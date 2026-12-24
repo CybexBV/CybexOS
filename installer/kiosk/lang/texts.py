@@ -13,7 +13,7 @@ CATALOGUE = KIOSK / 'lang/nl/LC_MESSAGES/cybexos-installer.po'
 STRING = r'"((?:[^"\\]|\\.)*)"'
 # What the service and the worker say, which the screen looks up as it is.
 SERVICE_FILES = ('installer/cybexos-installerd', 'installer/cybexos-install', 'desktop/quickshell/scripts/network-tool.py',
-                 'lifecycle/cybexos/installer_network.py', 'lifecycle/cybexos/install_features.py',
+                 'lifecycle/cybexos/installer_network.py', 'lifecycle/cybexos/credentials.py', 'lifecycle/cybexos/install_features.py',
                  'desktop/software/catalogue.json')
 
 
@@ -33,10 +33,17 @@ def texts():
     return found
 
 
+def country(text):
+    """A country's name by its code, for the time zone picker (src/zones.rs)."""
+    return bool(re.fullmatch(r'country-[A-Z]{2}', text))
+
+
 def service():
     """Their source, with the parts of a text over several lines joined."""
     source = '\n'.join((KIOSK.parents[1] / path).read_text() for path in SERVICE_FILES)
-    return re.sub(r"""(['"])\s*\n\s*(?:f|r)?\1""", '', source)
+    source = re.sub(r"""(['"])\s*\n\s*(?:f|r)?\1""", '', source)
+    # The smallest disk is the shared module contract's (nix/modules).
+    return source.replace('{minimum}', '64')
 
 
 def catalogue():
@@ -58,7 +65,7 @@ def main():
     used, known = texts(), catalogue()
     missing = [text for text in used if not known.get(text)]
     said = service()
-    stale = [text for text in known if text not in used and text not in said]
+    stale = [text for text in known if text not in used and text not in said and not country(text)]
     for text in missing:
         print(f'missing ({used[text]}): {text!r}')
     for text in stale:

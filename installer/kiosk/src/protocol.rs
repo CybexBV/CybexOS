@@ -322,6 +322,8 @@ pub struct State {
     pub power: Power,
     pub stage: i64,
     pub stages: i64,
+    /// What the stage does now, when that has a name of its own.
+    pub step: String,
     pub elapsed: i64,
     /// The worker installs an unreleased test source (consented to, or named
     /// for a test), not the medium's own verified release.
@@ -335,12 +337,30 @@ pub struct State {
     pub graphics: Vec<String>,
     pub review: Option<HashMap<String, Value>>,
     pub result: Option<InstallResult>,
+    /// Whether a disk was written to since this computer started; None when
+    /// another installer may be doing it right now.
     #[serde(rename = "diskTouched")]
-    pub disk_touched: bool,
+    pub disk_touched: Option<bool>,
+    #[serde(rename = "onBattery")]
+    pub on_battery: bool,
+    /// The disks are being read.
+    pub scanning: bool,
+    /// The chosen disk is not what was shown any more: it is chosen again.
+    #[serde(rename = "diskChanged")]
+    pub disk_changed: bool,
+    /// The medium itself comes over the network.
+    #[serde(rename = "networkBoot")]
+    pub network_boot: bool,
+    /// A failure left the disk in use, or nobody knows how it ended.
+    #[serde(rename = "restartRequired")]
+    pub restart_required: bool,
     pub draft: Draft,
     pub software: SoftwareSummary,
     #[serde(rename = "reviewPending")]
     pub review_pending: bool,
+    /// The last review request the service has seen (App::send_review).
+    #[serde(rename = "reviewRequest")]
+    pub review_request: u64,
     pub preflight: Option<Preflight>,
     pub progress: Option<Progress>,
     pub arch: Arch,

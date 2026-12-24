@@ -1,7 +1,7 @@
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
 import { Store } from "../store.slint";
-import { Heading, Btn, LinkButton } from "../widgets.slint";
+import { Heading, Btn, LinkButton, Mark } from "../widgets.slint";
 import { Strip } from "shared.slint";
 
 // ── installing ───────────────────────────────────────────────────────────────
@@ -25,6 +25,33 @@ component KeyCap inherits Rectangle {
 export component InstallingScreen inherits Rectangle {
     width: 1280px;
     height: 800px;
+    if !Store.install-waiting: VerticalLayout {
+        x: 56px;
+        y: 134px;
+        width: 570px;
+        alignment: start;
+        spacing: 14px;
+        HorizontalLayout {
+            height: 30px;
+            spacing: 12px;
+            alignment: start;
+            Mark { state: 1; tick: Store.tick; }
+            Text {
+                text: Store.stage-step;
+                font-size: 20px;
+                color: Theme.ink;
+                vertical-alignment: center;
+            }
+        }
+        Text {
+            text: Store.on-battery ? @tr("Running on battery. Plug in the charger and keep this computer on.")
+                : Store.network-boot ? @tr("Keep the network cable connected until installation finishes.")
+                : @tr("Keep this computer on until installation finishes.");
+            font-size: 20px;
+            wrap: word-wrap;
+            color: Store.on-battery || Store.network-boot ? Theme.amber : Theme.fog;
+        }
+    }
     // The count while packages arrive; before and after it, what happens now.
     if !Store.install-waiting && Store.count != "": Rectangle {
         accessible-role: progress-indicator;
@@ -34,10 +61,10 @@ export component InstallingScreen inherits Rectangle {
         // climbs without shifting.
         Text {
             x: 42px;
-            y: 297px;
+            y: 306px;
             text: Store.count + " ";
             font-family: "Cybex Count";
-            font-size: 214px;
+            font-size: 198px;
             font-weight: 700;
             letter-spacing: -12px;
             color: Theme.ink;
@@ -45,7 +72,7 @@ export component InstallingScreen inherits Rectangle {
         }
         Text {
             x: 56px;
-            y: 548px;
+            y: 538px;
             text: Store.count-what;
             font-size: 30px;
             font-weight: 500;
@@ -53,12 +80,12 @@ export component InstallingScreen inherits Rectangle {
         }
         Text {
             x: 56px;
-            y: 602px;
+            y: 594px;
             width: 560px;
             text: Store.count-name;
             font-family: Theme.mono;
             font-size: 18px;
-            color: Theme.faint;
+            color: Theme.fog;
             overflow: elide;
         }
     }
@@ -70,14 +97,32 @@ export component InstallingScreen inherits Rectangle {
             size: 96px;
             lines: [@tr("Installing.")];
         }
-        Text {
+        VerticalLayout {
             x: 56px;
             y: 440px;
             width: 520px;
-            text: Store.stage-title;
-            font-size: 27px;
-            color: Theme.fog;
-            wrap: word-wrap;
+            alignment: start;
+            spacing: 18px;
+            Text {
+                text: Store.stage-title;
+                font-size: 27px;
+                color: Theme.fog;
+                wrap: word-wrap;
+            }
+            // What the stage is busy with, when it has a name.
+            HorizontalLayout {
+                height: 24px;
+                spacing: 12px;
+                Text {
+                    text: Store.count-name;
+                    font-family: Theme.mono;
+                    font-size: 18px;
+                    color: Theme.fog;
+                    overflow: elide;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+            }
         }
     }
     if Store.install-waiting: Rectangle {

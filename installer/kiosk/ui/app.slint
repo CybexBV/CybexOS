@@ -15,7 +15,7 @@ import "../assets/fonts/JetBrainsMono-Bold.ttf";
 import { Theme } from "theme.slint";
 import { Icons } from "icons.slint";
 import { Store, Check, Choice, DiskRow, ZoneRow, SummaryRow, DiskPart, WifiRow, AppTile, ProfileCard, CustomRow, UsbRow, Filtered } from "store.slint";
-import { Icon, SlotIcon, Chip, KeyFocus, PressArea } from "widgets.slint";
+import { Icon, SlotIcon, Chip, KeyFocus, PressArea, Mark } from "widgets.slint";
 import { WelcomeScreen, SystemScreen, DiskScreen, AccountScreen, SoftwareScreen, ReviewScreen, InstallingScreen, DoneScreen, StoppedScreen, FailedScreen } from "screens.slint";
 import { WifiSheet, KeyboardSheet, LanguageSheet, ToolsMenu, LogSheet, AppsSheet, GpuSheet, TimezoneSheet } from "sheets.slint";
 import { ChecksSheet, DisksSheet, NameSheet, SummarySheet } from "details.slint";
@@ -67,7 +67,7 @@ component Steps inherits Rectangle {
     }
     for name[i] in root.names: Rectangle {
         property <bool> done: i + 1 < root.current;
-        property <bool> active: self.done && Store.sheet == "";
+        property <bool> active: self.done && Store.sheet == "" && !Store.review-busy;
         x: 56px + i * 180px;
         y: 736px;
         width: label.preferred-width;
@@ -123,6 +123,8 @@ component Entrance inherits Rectangle {
 
 component TopBar inherits Rectangle {
     property <bool> locked: Store.screen == "installing";
+    // Another installer runs: only its network and the details are of use.
+    property <bool> waiting: Store.screen == "stopped" && Store.stop-action == "wait";
     width: 1280px;
     height: 100px;
     Image {
@@ -134,6 +136,25 @@ component TopBar inherits Rectangle {
         image-fit: contain;
         accessible-label: "Cybex OS";
     }
+    // The other checks have their own words on their screen.
+    if Store.review-busy: HorizontalLayout {
+        x: 222px;
+        y: 37px;
+        height: 36px;
+        width: 660px;
+        spacing: 12px;
+        alignment: start;
+        VerticalLayout {
+            alignment: center;
+            Mark { state: 1; tick: Store.tick; }
+        }
+        Text {
+            text: @tr("Checking your choices. Use Back to make changes.");
+            color: Theme.fog;
+            font-size: 18px;
+            vertical-alignment: center;
+        }
+    }
     controls := HorizontalLayout {
         x: parent.width - 50px - self.preferred-width;
         y: 37px;
@@ -141,19 +162,20 @@ component TopBar inherits Rectangle {
         height: 36px;
         spacing: 14px;
         alignment: center;
-        // Said only when it matters: the first screen has its own words.
-        if Store.screen != "welcome" || !Store.net-connected: Chip {
+        // The installation downloads, so its network stays at hand while it runs.
+        if Store.screen != "done" && !Store.restart-required: Chip {
+            enabled: !Store.review-busy;
             text: Store.net-connected ? (Store.net-kind == "wifi" ? Store.net-name : @tr("Ethernet")) : @tr("Offline");
             name: @tr("Network: {}", self.text);
             icon: Store.net-connected ? (Store.net-kind == "wifi" ? Icons.wifi : Icons.ethernet) : Icons.offline;
             warn: !Store.net-connected;
             clicked => { Store.open-sheet("wifi"); }
         }
-        Chip {
+        if Store.screen != "welcome" && Store.screen != "done" && !root.locked && !Store.restart-required && !root.waiting: Chip {
+            enabled: !Store.review-busy;
             text: Store.layout-code;
             name: @tr("Keyboard layout: {}", Store.layout-name);
             icon: Icons.keyboard;
-            enabled: !root.locked;
             clicked => { Store.open-sheet("keyboard"); }
         }
         Chip {
@@ -233,6 +255,10 @@ export component InstallerWindow inherits Window {
             focus-on-tab-navigation: false;
             capture-key-pressed(event) => {
                 Store.keyboard-modality = true;
+                if (event.text == Key.Escape && Store.screen == "account" && Store.sheet == "" && Store.connected && !Store.power-busy) {
+                    if (!event.repeat) { Store.go-back("disk"); }
+                    return accept;
+                }
                 // The key says it, and every letter typed after it confirms it.
                 if (event.text == Key.CapsLock && !event.repeat) {
                     Store.caps-lock = !Store.caps-lock;
@@ -262,6 +288,19 @@ export component InstallerWindow inherits Window {
                     x: 0;
                     y: 0;
                 }
+            }
+            // The progress rule reaches both display edges beyond the canvas.
+            // Extend the sheet's scrim across those margins at the same opacity;
+            // the menu has none.
+            if Store.sheet != "" && Store.sheet != "tools" && canvas.x > 0px: Rectangle {
+                x: -canvas.x;
+                width: canvas.x;
+                background: Theme.scrim;
+            }
+            if Store.sheet != "" && Store.sheet != "tools" && canvas.x > 0px: Rectangle {
+                x: 1280px;
+                width: canvas.x;
+                background: Theme.scrim;
             }
             if Store.sheet == "wifi": WifiSheet { }
             if Store.sheet == "keyboard": KeyboardSheet { }
@@ -293,6 +332,8 @@ export component InstallerWindow inherits Window {
                 }
             }
             if !Store.connected: Rectangle {
+                x: -canvas.x;
+                width: root.width;
                 background: Theme.bg;
                 PressArea { }
                 Image {

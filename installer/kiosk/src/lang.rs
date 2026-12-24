@@ -44,6 +44,22 @@ pub fn t(text: &str) -> String {
     text.to_string()
 }
 
+/// `t` for what the service or the worker says. Its failures come without the
+/// last period, and a disk's reason in the list without the reassurance that
+/// ends it everywhere else.
+pub fn said(text: &str) -> String {
+    const SAFE: &str = "Nothing has been erased.";
+    let known = |whole: &str| Some(t(whole)).filter(|translated| translated != whole);
+    if let Some(translated) = known(text) {
+        return translated;
+    }
+    if let Some(translated) = known(&format!("{text}.")) {
+        return translated.trim_end_matches('.').to_string();
+    }
+    let ending = format!(" {}", t(SAFE));
+    known(&format!("{text} {SAFE}")).map_or_else(|| text.to_string(), |translated| translated.trim_end_matches(&ending).to_string())
+}
+
 /// `t` with each `{}` filled in, in order.
 pub fn tf(text: &str, values: &[&str]) -> String {
     let mut out = String::new();
@@ -87,5 +103,18 @@ mod tests {
         assert_eq!(t("Not in the catalogue"), "Not in the catalogue");
         CURRENT.set("en");
         assert_eq!((for_locale("nl_NL.UTF-8"), for_locale("de_DE.UTF-8")), ("nl", "en"));
+    }
+
+    #[test]
+    fn what_the_service_says_is_found_however_it_ends() {
+        CURRENT.set("en");
+        assert_eq!(said("This disk is smaller than 64 GiB."), "This disk is smaller than 64 GiB.");
+        CURRENT.set("nl");
+        let whole = "Deze schijf is kleiner dan 64 GiB. Er is niets gewist";
+        assert_eq!(said("This disk is smaller than 64 GiB. Nothing has been erased."), format!("{whole}."));
+        assert_eq!(said("This disk is smaller than 64 GiB. Nothing has been erased"), whole);
+        assert_eq!(said("This disk is smaller than 64 GiB."), "Deze schijf is kleiner dan 64 GiB.");
+        assert_eq!(said("Command sgdisk failed (exit 2)"), "Command sgdisk failed (exit 2)");
+        CURRENT.set("en");
     }
 }

@@ -50,7 +50,7 @@ component Beam inherits Rectangle {
     callback clicked;
     // Offline, a group that downloads can't be added; a chosen one stays and can be dropped.
     property <bool> usable: root.data.available || root.data.selected;
-    property <bool> active: root.usable && Store.sheet == "";
+    property <bool> active: root.usable && Store.sheet == "" && !Store.review-busy;
     accessible-role: checkbox;
     accessible-label: root.data.name;
     accessible-description: root.data.summary + ". " + root.data.size;
@@ -193,10 +193,11 @@ export component SoftwareScreen inherits Rectangle {
             x: 1224px - self.preferred-width;
             y: 580px;
             text: @tr("Pick single apps");
+            enabled: !Store.review-busy;
             clicked => { Store.open-sheet("apps"); }
         }
         Next {
-            ready: !Store.offline;
+            to: "review";
             clicked => { Store.continue-software(); }
         }
         Back { clicked => { Store.go-back("account"); } }

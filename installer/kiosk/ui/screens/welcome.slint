@@ -119,9 +119,10 @@ export component WelcomeScreen inherits Rectangle {
         if !Store.needs-network: Rectangle {
             Heading {
                 x: 48px;
-                y: 296px;
-                width: 800px;
-                lines: [@tr("Make it"), @tr("yours.")];
+                y: 194px;
+                width: 608px;
+                size: 116px;
+                lines: [@tr("Install"), @tr("Cybex OS.")];
             }
             HorizontalLayout {
                 x: 56px;
@@ -136,7 +137,7 @@ export component WelcomeScreen inherits Rectangle {
                 }
                 if !Store.development && Store.preflight-error == "": Btn {
                     kind: "primary";
-                    text: @tr("Start");
+                    text: Store.busy ? @tr("Checking…") : @tr("Start");
                     icon: Icons.right;
                     icon-right: true;
                     enabled: Store.can-start;
@@ -148,6 +149,22 @@ export component WelcomeScreen inherits Rectangle {
                     icon: Icons.refresh;
                     clicked => { Store.retry(); }
                 }
+                if !Store.development && Store.preflight-error == "" && Store.hardware-blocker == "": Text {
+                    width: Store.busy ? 320px : 380px;
+                    wrap: word-wrap;
+                    text: Store.busy ? @tr("Checking the installation medium. This can take a few minutes.")
+                        : @tr("You confirm before erasing the disk.");
+                    font-size: 18px;
+                    color: Theme.fog;
+                    vertical-alignment: center;
+                }
+            }
+            HorizontalLayout {
+                x: 56px;
+                y: 444px;
+                height: 48px;
+                spacing: 26px;
+                alignment: start;
                 LinkButton {
                     text: Store.language-name;
                     accessible-label: @tr("Language: {}", Store.language-name);
@@ -162,14 +179,36 @@ export component WelcomeScreen inherits Rectangle {
                     font-size: 19px;
                     clicked => { Store.open-sheet("keyboard"); }
                 }
+                LinkButton {
+                    text: Store.zone-default ? @tr("Choose time zone") : Store.zone-line;
+                    color: Store.zone-default ? Theme.amber : Theme.ink;
+                    max-width: 220px;
+                    overflow: elide;
+                    accessible-label: @tr("Change the time zone");
+                    vertical-alignment: center;
+                    font-size: 19px;
+                    clicked => { Store.open-sheet("timezone"); }
+                }
             }
-            if Store.development || Store.preflight-error != "": Text {
+            if Store.version != "": Text {
                 x: 56px;
                 y: 120px;
-                width: 580px;
-                text: Store.preflight-error != "" ? Store.preflight-error : Store.development-message;
-                color: Theme.amber;
-                font-size: 19px;
+                width: 650px;
+                text: Store.unreleased ? @tr("Test build {}", Store.version) : @tr("Version {}", Store.version);
+                color: Store.unreleased ? Theme.amber : Theme.fog;
+                font-size: 22px;
+                font-weight: 500;
+            }
+            Text {
+                x: 56px;
+                y: 496px;
+                width: 608px;
+                text: Store.preflight-error != "" ? Store.preflight-error : Store.development ? Store.development-message
+                    : Store.hardware-blocker != "" ? Store.hardware-blocker
+                    : Store.network-boot ? @tr("Keep the network cable connected until installation finishes.")
+                    : @tr("Part of your desktop is downloaded while it installs.");
+                color: Store.development || Store.preflight-error != "" || Store.hardware-blocker != "" || Store.network-boot ? Theme.amber : Theme.fog;
+                font-size: 18px;
                 wrap: word-wrap;
             }
             Strip {
@@ -180,20 +219,12 @@ export component WelcomeScreen inherits Rectangle {
                 }
                 LinkButton {
                     text: @tr("System check");
-                    quiet: true;
                     horizontal-stretch: 0;
                     font-size: 17px;
                     vertical-alignment: center;
                     clicked => { Store.open-sheet("checks"); }
                 }
-                Text {
-                    text: Store.version == "" ? @tr("Nothing is erased until you say so") : @tr("Cybex OS {} · Nothing is erased until you say so", Store.version);
-                    font-size: 17px;
-                    color: Theme.faint;
-                    horizontal-stretch: 1;
-                    horizontal-alignment: right;
-                    vertical-alignment: center;
-                }
+                Rectangle { horizontal-stretch: 1; }
             }
         }
         if Store.needs-network: Rectangle {

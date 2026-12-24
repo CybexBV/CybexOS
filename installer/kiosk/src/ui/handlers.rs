@@ -31,15 +31,22 @@ pub(super) fn bind(app: &Shared, window: &InstallerWindow) {
     }
 
     // Back along the steps. From Review it opens one step to change, and that
-    // step's Continue returns straight to Review.
+    // step's Continue returns straight to Review. While a step's choices are
+    // being checked, Back only stops the check: they can be changed again.
     on!(on_go_back, |this, store, screen: SharedString| {
-        let reviewing = store.get_screen() == "review" || store.get_editing();
+        let current = store.get_screen();
+        if store.get_review_busy() && current != "review" {
+            this.leave_review(&store);
+            this.draft(json!({"screen": current.as_str()}));
+            return;
+        }
+        let reviewing = current == "review" || store.get_editing();
         if store.get_editing() && !matches!(screen.as_str(), "system" | "disk" | "account" | "software") {
             // Before the first step a change goes back where it came from.
             this.request_review(&store);
             return;
         }
-        if store.get_screen() == "review" {
+        if current == "review" {
             this.leave_review(&store);
         }
         store.set_editing(reviewing);
@@ -48,7 +55,10 @@ pub(super) fn bind(app: &Shared, window: &InstallerWindow) {
         this.sync_art(&store);
     });
     on!(on_finish_step, |this, store, next: SharedString| {
-        if store.get_editing() {
+        if store.get_review_busy() || store.get_screen() == "disk" && !store.get_disk_chosen() {
+            return;
+        }
+        if store.get_editing() || next == "review" {
             this.request_review(&store);
             return;
         }
@@ -63,17 +73,23 @@ pub(super) fn bind(app: &Shared, window: &InstallerWindow) {
         this.sync_art(&store);
     });
     on!(on_toggle_keep_network, |this, store| {
+        if store.get_review_busy() { return; }
         let keep = !store.get_keep_network();
         store.set_keep_network(keep);
         this.draft(json!({"keepNetwork": keep}));
     });
     on!(on_try_again, |this, store| {
+        if store.get_restart_required() || store.get_stop_action() == "wait" { return; }
         store.set_sheet(s(""));
         this.retrying = true;
         store.set_retrying(true);
         this.send(json!({"action": "try-again"}));
     });
     on!(on_open_sheet, |this, store, sheet: SharedString| {
+        // Nothing is chosen while the plan is checked, or when only a restart helps.
+        if (store.get_review_busy() || store.get_restart_required()) && !matches!(sheet.as_str(), "tools" | "log" | "wifi") {
+            return;
+        }
         match sheet.as_str() {
             "timezone" => this.open_picker(&store),
             "log" => {
@@ -96,6 +112,9 @@ pub(super) fn bind(app: &Shared, window: &InstallerWindow) {
         store.set_sheet(s(""));
     });
     on!(on_start, |this, store| {
+        if !store.get_can_start() {
+            return;
+        }
         store.set_screen(s("system"));
         this.draft(json!({"screen": "system"}));
         this.sync_art(&store);
@@ -105,14 +124,16 @@ pub(super) fn bind(app: &Shared, window: &InstallerWindow) {
         this.send(json!({"action": "development"}));
     });
     on!(on_retry, |this, store| {
-        let _ = &store;
+        if store.get_restart_required() || store.get_stop_action() == "wait" { return; }
         this.send(json!({"action": "retry"}));
     });
     on!(on_choose_language, |this, store, key: SharedString| {
+        if store.get_review_busy() { return; }
         this.draft(json!({"locale": key.as_str()}));
         store.set_sheet(s(""));
     });
     on!(on_choose_layout, |this, store, key: SharedString| {
+        if store.get_review_busy() { return; }
         let current = this.state.as_ref().map(|s| s.draft.layout.clone()).unwrap_or_default();
         store.set_sheet(s(""));
         if key.as_str() != current {
@@ -129,7 +150,7 @@ pub(super) fn bind(app: &Shared, window: &InstallerWindow) {
         }
     });
     on!(on_choose_disk, |this, store, path: SharedString| {
-        let _ = &store;
+        if store.get_restart_required() || store.get_review_busy() || store.get_scanning() { return; }
         let Some(state) = this.state.as_ref() else { return };
         let available: Vec<&str> = state.disks.iter().filter(|d| d.available).map(|d| d.path.as_str()).collect();
         let target = match path.as_str() {
@@ -148,15 +169,19 @@ pub(super) fn bind(app: &Shared, window: &InstallerWindow) {
         this.draft(json!({"disk": target}));
     });
     on!(on_toggle_encrypted, |this, store| {
-        let _ = &store;
+        if store.get_review_busy() { return; }
         let encrypted = this.state.as_ref().map(|s| s.draft.encrypted).unwrap_or(true);
         this.draft(json!({"encrypted": !encrypted}));
     });
     on!(on_rescan, |this, store| {
-        let _ = &store;
+        if store.get_restart_required() || store.get_scanning() || store.get_review_busy() { return; }
+        store.set_sheet(s(""));
+        store.set_scanning(true);
+        store.set_disk_chosen(false);
         this.send(json!({"action": "rescan"}));
     });
     on!(on_full_name_edited, |this, store, text: SharedString| {
+        if store.get_review_busy() { return; }
         let mut values = json!({"fullName": text.as_str()});
         if !this.user_edited {
             let suggestion = names::suggest(&text);
@@ -179,26 +204,31 @@ pub(super) fn bind(app: &Shared, window: &InstallerWindow) {
         Filtered { text: s(result.text), caret: result.caret as i32, note: s(result.note) }
     });
     on!(on_username_edited, |this, store, text: SharedString, note: SharedString| {
+        if store.get_review_busy() { return; }
         // The filtered text, before the field shows it.
         store.set_username(text.clone());
         this.user_edited = !text.is_empty();
         if !this.host_edited {
             store.set_hostname(s(names::hostname_for(&text)));
         }
-        this.draft(json!({"username": text.as_str(), "userEdited": this.user_edited}));
+        let edited = this.user_edited;
+        this.draft(json!({"username": text.as_str(), "userEdited": edited}));
         this.update_account(&store, &note, "");
     });
     on!(on_hostname_edited, |this, store, text: SharedString, note: SharedString| {
+        if store.get_review_busy() { return; }
         store.set_hostname(text.clone());
         this.host_edited = !text.is_empty();
         this.update_account(&store, "", &note);
     });
     // Sent once it is a name: every change of a reviewed plan is reviewed again.
     on!(on_hostname_done, |this, store| {
+        if store.get_review_busy() { return; }
         if store.get_hostname_tone() == 2 || store.get_hostname().is_empty() {
             return;
         }
-        this.draft(json!({"hostname": store.get_hostname().as_str(), "hostEdited": this.host_edited}));
+        let edited = this.host_edited;
+        this.draft(json!({"hostname": store.get_hostname().as_str(), "hostEdited": edited}));
         store.set_sheet(s(""));
     });
     let pressed = Rc::downgrade(app);
@@ -211,9 +241,11 @@ pub(super) fn bind(app: &Shared, window: &InstallerWindow) {
         this.release_erase(&store);
     });
     on!(on_passwords_edited, |this, store| {
+        if store.get_review_busy() { return; }
         this.update_account(&store, "", "");
     });
     on!(on_continue_software, |this, store| {
+        if store.get_review_busy() { return; }
         this.update_account(&store, "", "");
         this.request_review(&store);
     });
@@ -257,6 +289,7 @@ pub(super) fn bind(app: &Shared, window: &InstallerWindow) {
         this.refresh_picker(&store);
     });
     on!(on_tz_detect, |this, store| {
+        if store.get_review_busy() { return; }
         store.set_tz_detecting(true);
         this.send(json!({"action": "detect-region"}));
     });
@@ -286,6 +319,7 @@ pub(super) fn bind(app: &Shared, window: &InstallerWindow) {
     on!(on_tz_key, |this, store, key: SharedString| {
         let Some(zones) = this.zones.as_ref() else { return };
         if key.as_str() == "enter" {
+            if this.tz_hits.is_empty() { return; }
             if !this.tz_hits.iter().any(|h| zones.zones[h.index].id == this.tz_pick) {
                 if let Some(first) = this.tz_hits.first() {
                     this.tz_pick = zones.zones[first.index].id.clone();
@@ -316,6 +350,7 @@ pub(super) fn bind(app: &Shared, window: &InstallerWindow) {
         }
     });
     on!(on_change, |this, store, action: SharedString| {
+        if store.get_restart_required() || store.get_review_busy() { return; }
         match action.as_str() {
             "system" | "account" | "disk" | "software" => {
                 store.set_sheet(s(""));
@@ -408,11 +443,12 @@ pub(super) fn bind(app: &Shared, window: &InstallerWindow) {
         this.send(json!({"action": "usb-save", "device": device.as_str()}));
     });
     on!(on_start_over, |this, store| {
+        if store.get_restart_required() || store.get_stop_action() == "wait" { return; }
         store.set_sheet(s(""));
         this.send(json!({"action": "start-over"}));
     });
     on!(on_power, |this, store, kind: SharedString| {
-        if store.get_power_busy() {
+        if store.get_power_busy() || store.get_screen() == "stopped" && store.get_stop_action() == "wait" {
             return;
         }
         store.set_sheet(s(""));

@@ -471,7 +471,7 @@ fn the_installation_counts_real_packages_and_a_failure_says_what_to_do() {
     use cybexos_installer::protocol::{Failed, Progress};
     let (ui, app, surface) = setup();
     let store = ui.global::<Store>();
-    let mut state = State { phase: "installing".into(), stage: 2, disk_touched: true, ..State::default() };
+    let mut state = State { phase: "installing".into(), stage: 2, disk_touched: Some(true), ..State::default() };
     state.network.connected = true;
     app.borrow_mut().apply_state(state.clone());
     draw(&surface);
@@ -528,8 +528,8 @@ fn wifi_submission_keeps_keyboard_focus_in_the_network_panel() {
     store.invoke_open_sheet("wifi".into());
     draw(&surface);
     for _ in 0..3 { key(&ui, &surface, Key::Tab); }
+    // Choosing a network puts the cursor in its password.
     key(&ui, &surface, Key::Return);
-    key(&ui, &surface, Key::Tab);
     for letter in "testsecret".chars() { key(&ui, &surface, letter.to_string()); }
     key(&ui, &surface, Key::Return);
     assert_eq!(store.get_wifi_selected(), -1);
@@ -563,7 +563,6 @@ fn wifi_refresh_preserves_credentials_but_reordering_clears_selection() {
     } // Close, Refresh, network
     key(&ui, &surface, Key::Return);
     assert_eq!(store.get_wifi_selected(), 0);
-    key(&ui, &surface, Key::Tab); // Password
     for letter in "testsecret".chars() {
         key(&ui, &surface, letter.to_string());
     }
@@ -868,24 +867,23 @@ fn screen_readers_hear_every_control_and_its_state() {
     let (ui, app, surface, sent) = disk_setup();
     let store = ui.global::<Store>();
     // What happens to the disk is said, not only drawn.
-    node(&ui, AccessibleRole::Text, "Cybex OS takes the whole disk. Windows goes.");
-    press(&ui, &surface, "Details");
+    node(&ui, AccessibleRole::Text, "Cybex OS erases all files and partitions on this disk.");
+    assert_eq!(store.get_disk_contents(), "Found on this disk · Windows (NTFS)");
+    press(&ui, &surface, "Details and other disks");
     // Which disk is chosen: radio buttons named by model and size.
     let disks = nodes(&ui, AccessibleRole::RadioButton);
     assert_eq!(disks.iter().map(Node::label).collect::<Vec<_>>(), ["Alpha, 86 GB", "Beta, 500 GB"]);
     assert_eq!(disks.iter().map(Node::checked).collect::<Vec<_>>(), [true, false]);
-    assert_eq!(disks[0].said(Said::Description), "/dev/vda · NVMe · has Windows (NTFS)");
+    assert_eq!(disks[0].said(Said::Description), "/dev/vda · no serial number · 80 GiB · NVMe · has Windows (NTFS)");
     disks[1].activate();
     assert_eq!(sent.take(), [serde_json::json!({"action": "draft", "values": {"disk": "/dev/vdb"}})]);
-    store.invoke_close_sheet();
+    assert_eq!(store.get_sheet(), "", "a chosen disk is shown on the step itself");
     draw(&surface);
     // Whether encryption is on: a named switch.
     let encryption = node(&ui, AccessibleRole::Switch, "Lock it with my password");
     assert!(encryption.checked());
     encryption.activate();
     assert_eq!(sent.take(), [serde_json::json!({"action": "draft", "values": {"encrypted": false}})]);
-    press(&ui, &surface, "Use the 500 GB Beta instead");
-    assert_eq!(sent.take(), [serde_json::json!({"action": "draft", "values": {"disk": "/dev/vdb"}})]);
     // The top bar's chips say what they are, not just "US".
     node(&ui, AccessibleRole::Button, "Network: Ethernet");
     node(&ui, AccessibleRole::Button, "Keyboard layout: US");
@@ -942,7 +940,7 @@ fn focus_rings_show_after_keys_and_hide_after_clicks() {
         p.b > 200 && p.r > 200
     };
     let switch = node(&ui, AccessibleRole::Switch, "Lock it with my password").origin();
-    let second = node(&ui, AccessibleRole::Button, "Use the 500 GB Beta instead").origin();
+    let second = node(&ui, AccessibleRole::Button, "Details and other disks").origin();
     // A click focuses and flips the switch without drawing a ring.
     click(&ui, &surface, switch.0 + 24.0, switch.1 + 14.0);
     assert_eq!(sent.take(), [serde_json::json!({"action": "draft", "values": {"encrypted": false}})]);
@@ -954,7 +952,9 @@ fn focus_rings_show_after_keys_and_hide_after_clicks() {
     assert!(ring(&frame(), switch, 36.0), "a key did not show the focused switch");
     // A click on another control moves focus there, still without a ring.
     click(&ui, &surface, second.0 + 30.0, second.1 + 14.0);
-    assert_eq!(sent.take(), [serde_json::json!({"action": "draft", "values": {"disk": "/dev/vdb"}})]);
+    assert_eq!(store.get_sheet(), "disks");
+    store.invoke_close_sheet();
+    draw(&surface);
     let pixels = frame();
     assert!(!store.get_keyboard_modality());
     assert!(!ring(&pixels, switch, 36.0) && !ring(&pixels, second, 34.0));
@@ -1125,7 +1125,7 @@ fn on_review() -> (InstallerWindow, cybexos_installer::ui::Shared, Rc<MinimalSof
     store.set_password("correct horse battery".into());
     store.set_confirm("correct horse battery".into());
     app.borrow_mut().apply_state(state_from(serde_json::json!({"type": "state", "schema": "cybexos.installer-state.v1",
-        "phase": "review", "review": {"token": "t"}, "network": {"connected": true},
+        "phase": "review", "review": {"disk": "/dev/vda", "username": "ada", "encrypted": true}, "network": {"connected": true},
         "draft": {"screen": "software", "profiles": ["development"], "disk": "/dev/vda", "username": "ada", "fullName": "Ada Lovelace"},
         "disks": [{"path": "/dev/vda", "size": 85899345920u64, "available": true, "model": "QA", "filesystems": ["ntfs"]}],
         "software": {"profiles": ["development"], "online": true}})));
@@ -1157,7 +1157,9 @@ fn erasing_takes_a_full_second_of_holding() {
 fn short_presses_and_enter_erase_nothing() {
     let (ui, _app, surface, sent) = on_review();
     let store = ui.global::<Store>();
-    assert_eq!(store.get_erase_heading().iter().collect::<Vec<_>>(), ["This erases", "Windows."]);
+    assert_eq!(store.get_erase_heading().iter().collect::<Vec<_>>(), ["Erase this disk?"]);
+    assert_eq!(store.get_plan_disk(), "86 GB · QA");
+    assert_eq!(store.get_disk_contents(), "Found on this disk · Windows (NTFS)");
     let red = node(&ui, AccessibleRole::Button, "Hold to erase and install").origin();
     // A click, or letting go halfway, erases nothing.
     click(&ui, &surface, red.0 + 60.0, red.1 + 38.0);
@@ -1174,7 +1176,7 @@ fn short_presses_and_enter_erase_nothing() {
 #[test]
 fn whoever_cannot_hold_a_button_presses_twice() {
     let (ui, _app, surface, sent) = on_review();
-    press(&ui, &surface, "I can't hold a button");
+    press(&ui, &surface, "Confirm without holding");
     assert!(sent.take().is_empty());
     frames_over(&surface, 900); // too soon could be the same double click
     press(&ui, &surface, "Yes, erase the disk and install");
@@ -1185,7 +1187,7 @@ fn whoever_cannot_hold_a_button_presses_twice() {
 fn a_change_from_review_goes_straight_back_to_it() {
     let (ui, app, surface, sent) = on_review();
     let store = ui.global::<Store>();
-    press(&ui, &surface, "Disk: QA. Change");
+    press(&ui, &surface, "Disk: 86 GB · QA. Change");
     assert_eq!(store.get_screen(), "disk");
     assert_eq!(sent.take(), [serde_json::json!({"action": "back"}), serde_json::json!({"action": "draft", "values": {"screen": "disk"}})]);
     app.borrow_mut().apply_state(state_from(serde_json::json!({"type": "state", "schema": "cybexos.installer-state.v1",
@@ -1284,7 +1286,7 @@ fn focus_red(ui: &InstallerWindow, surface: &MinimalSoftwareWindow) {
 }
 fn review_state(extra: serde_json::Value) -> State {
     let mut v = serde_json::json!({"type": "state", "schema": "cybexos.installer-state.v1",
-        "phase": "review", "network": {"connected": true},
+        "phase": "review", "review": {"disk": "/dev/vda", "username": "ada", "encrypted": true}, "network": {"connected": true},
         "draft": {"screen": "software", "profiles": ["development"], "disk": "/dev/vda", "username": "ada", "fullName": "Ada Lovelace"},
         "disks": [{"path": "/dev/vda", "size": 85899345920u64, "available": true, "model": "QA", "filesystems": ["ntfs"]}],
         "software": {"profiles": ["development"], "online": true}});
@@ -1381,7 +1383,7 @@ fn nothing_erases_once_the_button_is_let_go_covered_or_disabled() {
 #[test]
 fn a_double_click_on_the_other_way_erases_nothing() {
     let (ui, _app, surface, sent) = on_review();
-    let (x, y) = node(&ui, AccessibleRole::Button, "I can't hold a button").origin();
+    let (x, y) = node(&ui, AccessibleRole::Button, "Confirm without holding").origin();
     for _ in 0..3 {
         click(&ui, &surface, x + 0.5, y + 8.0);
     }
@@ -1411,21 +1413,25 @@ fn leaving_review_is_not_undone_by_a_snapshot_from_before() {
     // Back on the first step goes back to Review instead of nowhere.
     app.borrow_mut().apply_state(step(serde_json::json!({"phase": "setup"})));
     draw(&surface);
-    key(&ui, &surface, Key::Escape);
-    assert_eq!(sent.take()[0]["action"], "review");
-    assert!(store.get_review_busy());
     // The same refusal twice is still an answer, and Base shows it.
     for _ in 0..2 {
-        app.borrow_mut().apply_state(step(serde_json::json!({"error": "Arch Linux updates are on hold."})));
+        key(&ui, &surface, Key::Escape);
+        let requests = sent.take();
+        assert_eq!((requests.len(), &requests[0]["action"]), (1, &serde_json::json!("review")));
+        assert!(store.get_review_busy());
+        // A snapshot from before the request is no answer.
+        app.borrow_mut().apply_state(step(serde_json::json!({"network": {"connected": true, "busy": true}})));
+        assert!(store.get_review_busy());
+        app.borrow_mut().apply_state(step(serde_json::json!({"error": "Arch Linux updates are on hold.", "reviewRequest": requests[0]["reviewRequest"]})));
         assert!(!store.get_review_busy());
-        store.set_review_busy(true);
+        draw(&surface);
     }
     assert_eq!(store.get_base_error(), "Arch Linux updates are on hold.");
 }
 
 #[test]
 fn a_computer_name_is_sent_once_it_is_one() {
-    let (ui, _app, surface, sent) = on_review();
+    let (ui, app, surface, sent) = on_review();
     let store = ui.global::<Store>();
     store.invoke_change("hostname".into());
     draw(&surface);
@@ -1438,7 +1444,16 @@ fn a_computer_name_is_sent_once_it_is_one() {
     store.invoke_hostname_edited("nixos-pc".into(), "".into());
     store.invoke_hostname_done();
     assert_eq!(store.get_sheet(), "");
-    assert_eq!(sent.take(), [serde_json::json!({"action": "draft", "values": {"hostname": "nixos-pc", "hostEdited": true}})]);
+    let requests = sent.take();
+    assert_eq!((requests.len(), &requests[0]["values"]), (1, &serde_json::json!({"hostname": "nixos-pc", "hostEdited": true})));
+    // A name that would stop the build after the disk is erased.
+    app.borrow_mut().apply_state(review_state(serde_json::json!({"reviewRequest": requests[0]["reviewRequest"]})));
+    store.invoke_change("hostname".into());
+    store.invoke_hostname_edited("ada-".into(), "".into());
+    assert!(store.get_hostname_help().contains("hyphen"));
+    store.invoke_hostname_done();
+    assert_eq!(store.get_sheet(), "hostname");
+    store.invoke_close_sheet();
     // Closed without Done, the name stays what the service has.
     store.invoke_change("hostname".into());
     store.invoke_hostname_edited("half-a-na".into(), "".into());
@@ -1488,4 +1503,274 @@ fn the_start_waits_for_the_first_word_about_the_network_and_a_second_try_says_so
     draw(&surface);
     assert_eq!(store.get_screen(), "failed");
     assert_eq!(node(&ui, AccessibleRole::Button, "Checking again…").said(Said::Enabled), "false");
+}
+
+// ── one plan, one confirmation, and an honest end (2026-12-24) ──────────────
+
+/// Setup on `screen` with everything filled in, and whatever `extra` changes.
+fn setup_state(screen: &str, extra: serde_json::Value) -> State {
+    let mut patch = serde_json::json!({"phase": "setup", "review": null,
+        "draft": {"screen": screen, "profiles": ["development"], "disk": "/dev/vda", "username": "ada", "fullName": "Ada Lovelace"}});
+    for (key, value) in extra.as_object().unwrap() { patch[key] = value.clone(); }
+    review_state(patch)
+}
+
+#[test]
+fn everything_is_locked_while_the_plan_is_checked_and_back_unlocks_it() {
+    let (ui, app, surface, sent) = on_review();
+    let store = ui.global::<Store>();
+    app.borrow_mut().apply_state(setup_state("software", serde_json::json!({})));
+    draw(&surface);
+    sent.take();
+    key(&ui, &surface, Key::Return);
+    let requests = sent.take();
+    assert_eq!(requests[0]["action"], "review");
+    let id = requests[0]["reviewRequest"].clone();
+    // Straight away, on a snapshot from before the request, and once it is on its way.
+    for snapshot in [None, Some(serde_json::json!({})), Some(serde_json::json!({"reviewPending": true, "reviewRequest": id}))] {
+        if let Some(snapshot) = snapshot { app.borrow_mut().apply_state(setup_state("software", snapshot)); }
+        draw(&surface);
+        assert!(store.get_review_busy());
+        for sheet in ["keyboard", "language", "timezone", "hostname", "disks", "apps", "gpu", "summary"] {
+            store.invoke_open_sheet(sheet.into());
+            assert_eq!(store.get_sheet(), "", "{sheet} opened over a plan that is being checked");
+        }
+        store.invoke_choose_layout("de".into());
+        store.invoke_choose_language("de_DE.UTF-8".into());
+        store.invoke_choose_base("arch".into());
+        store.invoke_toggle_encrypted();
+        store.invoke_toggle_profile("office".into());
+        store.invoke_toggle_feature("docker".into());
+        store.invoke_full_name_edited("Eve".into());
+        store.invoke_username_edited("eve".into(), "".into());
+        store.invoke_rescan();
+        store.invoke_continue_software();
+        store.invoke_change("disk".into());
+        store.invoke_install();
+        key(&ui, &surface, Key::Return);
+        assert!(sent.take().is_empty(), "a choice changed under the check");
+        assert_eq!((store.get_screen().as_str(), store.get_password().as_str()), ("software", "correct horse battery"));
+    }
+    // Back stops the check and stays: the choices are open again.
+    key(&ui, &surface, Key::Escape);
+    assert_eq!(sent.take(), [serde_json::json!({"action": "back"}), serde_json::json!({"action": "draft", "values": {"screen": "software"}})]);
+    assert!(!store.get_review_busy());
+    // What was still on its way brings nothing back, however late it comes.
+    app.borrow_mut().apply_state(setup_state("software", serde_json::json!({"reviewPending": true, "reviewRequest": id})));
+    app.borrow_mut().apply_state(review_state(serde_json::json!({"reviewRequest": id})));
+    assert_eq!((store.get_screen().as_str(), store.get_review_busy()), ("software", false));
+    app.borrow_mut().apply_state(setup_state("software", serde_json::json!({"reviewRequest": id})));
+    store.invoke_toggle_profile("office".into());
+    assert_eq!(sent.take().len(), 1);
+}
+
+#[test]
+fn only_the_reviewed_plan_can_be_erased() {
+    let (ui, app, surface, sent) = on_review();
+    let store = ui.global::<Store>();
+    let red = node(&ui, AccessibleRole::Button, "Hold to erase and install").origin();
+    for review in [serde_json::Value::Null, serde_json::json!({"disk": "/dev/vdb", "username": "ada", "encrypted": true}),
+                   serde_json::json!({"disk": "/dev/vda", "username": "ada", "encrypted": false}),
+                   serde_json::json!({"disk": "/dev/vda", "username": "eve", "encrypted": true}),
+                   serde_json::json!({"disk": "/dev/vda", "username": "ada", "encrypted": true, "base": "arch"})] {
+        app.borrow_mut().apply_state(review_state(serde_json::json!({"review": review})));
+        draw(&surface);
+        hold(&ui, &surface, red, 1400);
+        store.invoke_install();
+        assert_eq!(installs(&sent), 0, "erased with another plan than the one shown: {review}");
+    }
+    // A disk that is gone, being read again or being checked again can't be erased either.
+    for extra in [serde_json::json!({"disks": []}), serde_json::json!({"scanning": true}), serde_json::json!({"reviewPending": true}),
+                  serde_json::json!({"restartRequired": true})] {
+        app.borrow_mut().apply_state(review_state(extra.clone()));
+        draw(&surface);
+        hold(&ui, &surface, red, 1400);
+        store.invoke_install();
+        assert_eq!(installs(&sent), 0, "{extra}");
+    }
+    app.borrow_mut().apply_state(review_state(serde_json::json!({})));
+    draw(&surface);
+    hold(&ui, &surface, red, 1400);
+    assert_eq!(installs(&sent), 1);
+}
+
+#[test]
+fn a_changed_disk_is_looked_for_and_chosen_again() {
+    let (ui, app, surface, sent) = on_review();
+    let store = ui.global::<Store>();
+    store.invoke_open_sheet("summary".into());
+    let changed = setup_state("disk", serde_json::json!({"diskChanged": true, "disks": [], "error": "The disk you chose changed.",
+        "draft": {"screen": "disk", "disk": "", "username": "ada"}}));
+    app.borrow_mut().apply_state(changed);
+    draw(&surface);
+    assert_eq!((store.get_screen().as_str(), store.get_sheet().as_str(), store.get_disk_chosen()), ("disk", "", false));
+    assert!(nodes(&ui, AccessibleRole::Button).iter().all(|n| n.label() != "Continue"), "nothing to continue with");
+    store.invoke_finish_step("account".into());
+    assert_eq!(store.get_screen(), "disk");
+    sent.take();
+    press(&ui, &surface, "Search again");
+    store.invoke_rescan();
+    assert_eq!(sent.take(), [serde_json::json!({"action": "rescan"})], "one search at a time");
+    assert!(store.get_scanning());
+    // The arrows choose from a list, and never swap a disk that is chosen.
+    app.borrow_mut().apply_state(setup_state("disk", serde_json::json!({})));
+    draw(&surface);
+    key(&ui, &surface, Key::DownArrow);
+    assert!(sent.take().is_empty());
+}
+
+#[test]
+fn a_lost_service_takes_the_passwords_with_it() {
+    let (ui, app, _surface, _sent) = on_review();
+    let store = ui.global::<Store>();
+    store.set_wifi_secret("private".into());
+    App::handle(&app, cybexos_installer::client::Event::Disconnected);
+    assert!(store.get_password().is_empty() && store.get_confirm().is_empty() && store.get_wifi_secret().is_empty());
+}
+
+#[test]
+fn passwords_are_checked_as_the_new_system_will_use_them() {
+    let (ui, _app, _surface, _sent) = software_setup(serde_json::json!({"screen": "account", "username": "ada"}), true);
+    let store = ui.global::<Store>();
+    let enter = |first: &str, second: &str| {
+        store.set_password(first.into());
+        store.set_confirm(second.into());
+        store.invoke_passwords_edited();
+        (store.get_can_review(), store.get_confirm_help().to_string(), store.get_confirm_tone())
+    };
+    assert_eq!(enter("short", ""), (false, "At least 8 characters.".into(), 0));
+    assert_eq!(enter("correct horse", "correct"), (false, "Finish repeating your password.".into(), 0));
+    assert_eq!(enter("correct horse", "correct house"), (false, "The two passwords differ.".into(), 2));
+    assert_eq!(enter("correct horse", "correct horse"), (true, String::new(), 1));
+    let longest = "é".repeat(128);
+    assert!(enter(&longest, &longest).0);
+    let too_long = format!("{longest}x");
+    assert!(enter(&too_long, &too_long).1.starts_with("Use a shorter password"));
+    assert!(!enter(&too_long, &too_long).0 && !enter("line\nbreak", "line\nbreak").0);
+}
+
+#[test]
+fn how_it_ended_is_said_only_as_far_as_it_is_known() {
+    let (ui, app, surface, sent) = on_review();
+    let store = ui.global::<Store>();
+    let buttons = |app: &cybexos_installer::ui::Shared, extra: serde_json::Value| {
+        let mut patch = serde_json::json!({"phase": "error", "review": null, "firmware": {"uefi": true}, "error": "It stopped."});
+        for (key, value) in extra.as_object().unwrap() { patch[key] = value.clone(); }
+        app.borrow_mut().apply_state(review_state(patch));
+        draw(&surface);
+        nodes(&ui, AccessibleRole::Button).iter().map(Node::label).collect::<Vec<_>>()
+    };
+    // Untouched, as the service is certain of it.
+    buttons(&app, serde_json::json!({"diskTouched": false}));
+    assert_eq!(store.get_screen(), "stopped");
+    assert!(store.get_disk_untouched());
+    assert_eq!((store.get_stop_title().as_str(), store.get_stop_steps().row_count()), ("Setup stopped.", 3));
+    // Touched and released: from here a person can start over.
+    let shown = buttons(&app, serde_json::json!({"diskTouched": true, "failure": {"code": "build", "retry": false, "stage": 4, "elapsed": 95}}));
+    assert_eq!(store.get_screen(), "failed");
+    assert!(["Start over", "Restart", "Power off", "Show details"].iter().all(|label| shown.iter().any(|b| b == label)), "{shown:?}");
+    assert!(store.get_fail_next().starts_with("Files may be lost"));
+    assert!(store.get_report().contains("Error code build"));
+    // Still in use, or nobody knows: only a restart helps.
+    let shown = buttons(&app, serde_json::json!({"diskTouched": true, "restartRequired": true, "failure": {"code": "interrupted", "retry": true}}));
+    assert_eq!(store.get_screen(), "failed");
+    assert!(shown.iter().all(|b| b != "Start over" && b != "Try again"), "{shown:?}");
+    assert!(store.get_fail_next().contains("Restart from the installation medium"));
+    sent.take();
+    store.invoke_start_over();
+    store.invoke_try_again();
+    store.invoke_change("disk".into());
+    assert!(sent.take().is_empty());
+    press(&ui, &surface, "Restart");
+    assert_eq!(sent.take(), [serde_json::json!({"action": "power", "kind": "reboot"})]);
+    // Another installer may be writing: wait, and leave the computer on.
+    let shown = buttons(&app, serde_json::json!({"diskTouched": null, "failure": {"code": "other-installer", "retry": false}}));
+    assert_eq!((store.get_screen().as_str(), store.get_stop_action().as_str(), store.get_stop_title().as_str()), ("stopped", "wait", "Please wait."));
+    assert!(!store.get_disk_untouched());
+    assert!(shown.iter().all(|b| b != "Restart" && b != "Power off" && b != "Try again"), "{shown:?}");
+    store.invoke_open_sheet("tools".into());
+    draw(&surface);
+    assert!(nodes(&ui, AccessibleRole::ListItem).iter().chain(&nodes(&ui, AccessibleRole::Button)).all(|n| n.label() != "Power off"));
+    store.invoke_power("poweroff".into());
+    store.invoke_start_over();
+    assert!(sent.take().is_empty());
+}
+
+#[test]
+fn each_step_after_the_packages_has_a_name() {
+    let (ui, app, surface, _sent) = on_review();
+    let store = ui.global::<Store>();
+    let show = |stage: i64, step: &str, touched: bool| {
+        app.borrow_mut().apply_state(review_state(serde_json::json!({"phase": "installing", "review": null, "stage": stage, "step": step,
+            "diskTouched": touched, "message": "Building and downloading packages"})));
+        draw(&surface);
+        [store.get_stage_step(), store.get_stage_title(), store.get_count_name()].map(|text| text.to_string())
+    };
+    assert_eq!(show(0, "", false), ["Nothing is erased yet", "Checking the disk and your choices", ""]);
+    assert_eq!(show(0, "Downloading Arch Linux's signed bootstrap…", true), ["Getting ready", "Downloading Arch Linux's signed installer", ""]);
+    assert_eq!(show(4, "", true), ["Step 4 of 6", "Building and installing your desktop", ""]);
+    assert_eq!(show(4, "Setting up the boot loader…", true)[1], "Setting up the boot loader");
+    assert_eq!(show(4, "Installing chatgpt from its vendor…", true), ["Step 4 of 6", "Installing apps from their makers", "ChatGPT"]);
+    // A name the screen doesn't know never reaches it.
+    assert_eq!(show(5, "sgdisk --zap-all /dev/vda", true)[1], "Setting up your account and keyboard");
+}
+
+#[test]
+fn the_picker_and_the_country_names_follow_the_language() {
+    use cybexos_installer::protocol::{parse, Message};
+    let (ui, app, surface, sent) = software_setup(serde_json::json!({"screen": "account"}), true);
+    let store = ui.global::<Store>();
+    let statics = r#"{"type":"static","schema":"cybexos.installer-state.v1","layouts":[["us","English (US)","us"]],
+        "languages":[["en_US.UTF-8","English"]],"zones":[["Europe/Amsterdam","NL",52.3,4.9,""]],"countries":{"NL":"Netherlands"}}"#;
+    let Some(Message::Static(statics)) = parse(statics) else { panic!("static fixture") };
+    app.borrow_mut().apply_static(*statics);
+    let show = |timezone: &str, source: &str, locale: &str| {
+        app.borrow_mut().apply_state(state_from(serde_json::json!({"type": "state", "schema": "cybexos.installer-state.v1", "phase": "setup",
+            "network": {"connected": true}, "draft": {"screen": "account", "timezone": timezone, "tzSource": source, "locale": locale}})));
+        draw(&surface);
+        sent.take();
+    };
+    show("UTC", "default", "en_US.UTF-8");
+    assert!(store.get_zone_default());
+    // UTC is a choice too, once somebody makes it.
+    store.invoke_open_sheet("timezone".into());
+    store.invoke_tz_use();
+    assert_eq!(sent.take(), [serde_json::json!({"action": "draft", "values": {"timezone": "UTC", "tzSource": "manual"}})]);
+    show("UTC", "manual", "nl_NL.UTF-8");
+    assert!(!store.get_zone_default());
+    assert_eq!(store.get_layout_name(), "Engels (VS)");
+    store.invoke_open_sheet("timezone".into());
+    for (query, title) in [("nergens", ""), ("Nederland", "Amsterdam, Nederland")] {
+        store.set_tz_query(query.into());
+        store.invoke_tz_query_edited(query.into());
+        if title.is_empty() {
+            store.invoke_tz_key("enter".into());
+            assert!(sent.take().is_empty() && store.get_sheet() == "timezone", "Enter chose a zone that isn't in the list");
+        } else {
+            assert_eq!(store.get_tz_pick_title(), title);
+        }
+    }
+}
+
+/// scripts/qualify-installations --interactive presses these places of the
+/// 1280×800 canvas on a real ISO's screen. What moves here moves there too.
+#[test]
+fn the_install_test_on_a_real_iso_presses_the_right_places() {
+    let (ui, app, surface, _sent) = on_review();
+    let store = ui.global::<Store>();
+    let covers = |role: AccessibleRole, label: &str, (x, y): (f32, f32)| {
+        let control = node(&ui, role, label);
+        let ((left, top), size) = (control.origin(), control.0.geometry().size);
+        assert!((left..left + size.width).contains(&x) && (top..top + size.height).contains(&y),
+                "{label} is at {left},{top} and {}×{} large, not under {x},{y}", size.width, size.height);
+    };
+    covers(AccessibleRole::Button, "Hold to erase and install", (226.0, 644.0));
+    app.borrow_mut().apply_state(setup_state("software", serde_json::json!({})));
+    draw(&surface);
+    covers(AccessibleRole::Button, "Pick single apps", (1160.0, 592.0));
+    covers(AccessibleRole::Button, "Review", (1140.0, 656.0));
+    app.borrow_mut().apply_state(setup_state("disk", serde_json::json!({})));
+    draw(&surface);
+    assert!(store.get_encrypted());
+    covers(AccessibleRole::Switch, "Lock it with my password", (88.0, 572.0));
 }

@@ -6,7 +6,7 @@ use std::time::Instant;
 use serde_json::{json, Value};
 use slint::{Image, Model, ModelRc, VecModel};
 
-use crate::lang::{number, t, tf};
+use crate::lang::{number, said, t, tf};
 use crate::names;
 use crate::protocol::{human_size, Disk, State};
 use crate::software;
@@ -45,6 +45,8 @@ const TIPS: [(&[&str], &str); 6] = [
 impl App {
     pub(super) fn apply_welcome(&self, store: &Store, state: &State) {
         let phase = state.phase.as_str();
+        store.set_unreleased(state.unreleased || phase == "development");
+        store.set_disk_stale(phase == "setup" && state.disk_changed);
         let started = !matches!(phase, "loading" | "development" | "preflight");
         let mut checks = Vec::new();
         let firmware = if !state.firmware.uefi {
@@ -68,7 +70,13 @@ impl App {
             Check {
                 label: s(t("Network")),
                 value: s(t(if net.ethernet_cable { text!("Cable connected, no address yet") } else { text!("Not connected") })),
-                detail: s(if network_issue.is_empty() { t("Needed to download parts of your desktop") } else { network_issue.to_string() }),
+                detail: s(if state.network_boot {
+                    t("Keep the network cable connected until installation finishes.")
+                } else if network_issue.is_empty() {
+                    t("Needed to download parts of your desktop")
+                } else {
+                    network_issue.to_string()
+                }),
                 state: 3,
             }
         });
@@ -86,8 +94,15 @@ impl App {
         let available = state.disks.iter().filter(|d| d.available).count();
         checks.push(if !started {
             Check { label: s(t("Disks")), value: s(t("Checked after the release")), detail: s(""), state: 2 }
+        } else if state.scanning {
+            Check { label: s(t("Disks")), value: s(t("Looking for disks…")), detail: s(""), state: 1 }
+        } else if state.disk_changed {
+            Check { label: s(t("Disks")), value: s(t("The disk you chose changed")), detail: s(t("Search again on the disk step")), state: 3 }
         } else if available == 0 {
-            Check { label: s(t("Disks")), value: s(tf("{} found · none can be used", &[&state.disks.len().to_string()])), detail: s(tf("Needs a disk of at least {} GiB", &[&self.statics.layout.get("minimumDiskGiB").and_then(Value::as_i64).unwrap_or(64).to_string()])), state: 3 }
+            // The first disk's own reason says more than the size every disk needs.
+            let reason = state.disks.first().filter(|d| !d.reason.is_empty()).map(|d| said(&d.reason));
+            let needed = || tf("Needs a disk of at least {} GiB", &[&self.statics.layout.get("minimumDiskGiB").and_then(Value::as_i64).unwrap_or(64).to_string()]);
+            Check { label: s(t("Disks")), value: s(tf("{} found · none can be used", &[&state.disks.len().to_string()])), detail: s(reason.unwrap_or_else(needed)), state: 3 }
         } else {
             Check { label: s(t("Disks")), value: s(tf("{} found · {} can be used", &[&state.disks.len().to_string(), &available.to_string()])), detail: s(""), state: 0 }
         });
@@ -123,18 +138,24 @@ impl App {
                 Some(preflight) => preflight.kind == "network",
                 None => phase == "preflight",
             };
-        let line = checks.iter().find(|c| c.state >= 3 && !(started && c.label == t("Release"))).map_or(String::new(), |c| {
+        let line = if !graphics_blocker.is_empty() {
+            // Its own words stand above Start.
+            t("Check this computer")
+        } else {
+            checks.iter().find(|c| c.state >= 3 && !(started && c.label == t("Release"))).map_or(String::new(), |c| {
             if c.detail.is_empty() || c.state == 4 { c.value.to_string() } else { format!("{} · {}", c.value, c.detail) }
-        });
+            })
+        };
         store.set_check_line(s(line));
         store.set_needs_network(needs_network);
         store.set_checks(model(store.get_checks(), checks));
         store.set_busy(running);
-        store.set_can_start(phase == "setup" && graphics_blocker.is_empty());
+        store.set_hardware_blocker(s(if phase == "setup" { t(graphics_blocker) } else { String::new() }));
+        store.set_can_start(phase == "setup" && !state.scanning && graphics_blocker.is_empty());
         store.set_offline(!net.connected);
         store.set_development(phase == "development");
         store.set_development_message(s(t(if state.message.is_empty() { "This is an unreleased development build." } else { state.message.as_str() })));
-        store.set_preflight_error(s(if phase == "preflight" && !needs_network { t(&state.error) } else { String::new() }));
+        store.set_preflight_error(s(if phase == "preflight" && !needs_network { said(&state.error) } else { String::new() }));
     }
 
     pub(super) fn apply_disks(&self, store: &Store, state: &State) {
@@ -143,7 +164,7 @@ impl App {
             .into_iter()
             .chain(unusable)
             .map(|d| {
-                let labels: Vec<String> = d.filesystems.iter().map(|f| filesystem_label(f)).collect();
+                let labels = disk_labels(d);
                 let contents = if labels.is_empty() { t("empty or unrecognised") } else { tf("has {}", &[&labels.join(", ")]) };
                 DiskRow {
                     path: s(&d.path),
@@ -151,9 +172,9 @@ impl App {
                     size: s(human_size(d.size)),
                     bus: s(&d.bus),
                     contents: s(contents),
-                    serial: s(format!("{} · {} GiB", if d.serial.is_empty() { t("no serial number") } else { d.serial.clone() }, d.size / 1_073_741_824)),
+                    serial: s(format!("{} · {} GiB", serial(d), d.size / 1_073_741_824)),
                     available: d.available,
-                    reason: s(t(&d.reason)),
+                    reason: s(said(&d.reason)),
                     selected: d.path == state.draft.disk,
                     removable: d.bus == "USB",
                 }
@@ -162,33 +183,25 @@ impl App {
         store.set_disks(model(store.get_disks(), rows));
         store.set_hidden_disks(state.disks.iter().filter(|d| !d.available).count() as i32);
         store.set_encrypted(state.draft.encrypted);
-        store.set_disk_chosen(state.disks.iter().any(|d| d.available && d.path == state.draft.disk));
+        store.set_disk_chosen(!state.scanning && state.disks.iter().any(|d| d.available && d.path == state.draft.disk));
         if let Some(disk) = state.disks.iter().find(|d| d.available && d.path == state.draft.disk) {
             store.set_disk_size(s(human_size(disk.size)));
             store.set_disk_name(s(disk_name(disk)));
-            // Only what is certain: an unknown connection says nothing.
-            store.set_disk_bus(s(t(match disk.bus.as_str() {
-                "USB" => text!("connected by USB"),
-                "SD card" => text!("SD card"),
-                "NVMe" | "SATA" | "eMMC" => text!("built in"),
-                _ => "",
-            })));
-            store.set_disk_takes(s(match loss(disk) {
-                Loss::Nothing => t("takes the whole disk."),
-                Loss::Known(systems) if systems.len() == 1 => tf("takes the whole disk. {} goes.", &[&systems[0]]),
-                Loss::Known(systems) => tf("takes the whole disk. {} and {} go.", &[&systems[..systems.len() - 1].join(", "), &systems[systems.len() - 1]]),
-                Loss::Everything => t("takes the whole disk. Everything on it goes."),
+            store.set_disk_bus(s(device(disk)));
+            // What was recognised is there. What wasn't can still be somebody's
+            // files, so an unreadable disk is never called empty.
+            let labels = disk_labels(disk);
+            store.set_disk_contents(s(if labels.is_empty() {
+                t("Nothing on this disk was recognised")
+            } else {
+                tf("Found on this disk · {}", &[&labels.join(", ")])
             }));
+            store.set_disk_takes(s(t("erases all files and partitions on this disk.")));
             store.set_disk_parts(model(store.get_disk_parts(), parts(disk)));
         }
-        let others: Vec<&Disk> = state.disks.iter().filter(|d| d.available && d.path != state.draft.disk).collect();
-        store.set_other_disks(others.len() as i32);
-        if let [other] = others[..] {
-            store.set_other_disk(s(format!("{} {}", human_size(other.size), disk_name(other))));
-            store.set_other_disk_path(s(&other.path));
-        }
-        store.set_base_error(s(if state.phase == "setup" && state.draft.screen == "system" { t(&state.error) } else { String::new() }));
-        store.set_disk_error(s(if state.phase == "setup" && state.draft.screen == "disk" { t(&state.error) } else { String::new() }));
+        store.set_other_disks(state.disks.iter().filter(|d| d.available && d.path != state.draft.disk).count() as i32);
+        store.set_base_error(s(if state.phase == "setup" && state.draft.screen == "system" { said(&state.error) } else { String::new() }));
+        store.set_disk_error(s(if state.phase == "setup" && state.draft.screen == "disk" { said(&state.error) } else { String::new() }));
     }
 
     pub(super) fn apply_account(&mut self, store: &Store, state: &State) {
@@ -209,14 +222,12 @@ impl App {
             self.update_account(store, "", "");
         }
         store.set_unlock_note(s(if draft.encrypted {
-            t("Also opens your disk, so remember it.")
+            t("Use at least 8 characters. You’ll also need this password to unlock the disk.")
         } else {
             t("At least 8 characters.")
         }));
-        let error = if state.phase == "setup" && state.draft.screen == "account" { t(&state.error) } else { String::new() };
+        let error = if state.phase == "setup" && state.draft.screen == "account" { said(&state.error) } else { String::new() };
         store.set_account_error(s(&error));
-        // The daemon marks a review in flight until the worker answers.
-        store.set_review_busy(state.review_pending);
         if state.phase == "installing" || state.phase == "complete" {
             store.set_password(s(""));
             store.set_confirm(s(""));
@@ -240,8 +251,14 @@ impl App {
         };
         store.set_username_help(s(help));
         store.set_username_tone(tone);
-        let host_valid = names::is_valid(&hostname) && hostname != "root" && hostname != "nixos";
-        let (host_help, host_tone) = if !host_note.is_empty() {
+        let trailing_hyphen = hostname.ends_with('-');
+        let host_reserved = matches!(hostname.as_str(), "root" | "nixos");
+        let host_valid = names::is_valid(&hostname) && !trailing_hyphen && !host_reserved;
+        let (host_help, host_tone) = if trailing_hyphen {
+            (t("The computer name can't end with a hyphen."), 2)
+        } else if host_reserved {
+            (tf("“{}” is reserved by the system.", &[&hostname]), 2)
+        } else if !host_note.is_empty() {
             (host_note.to_string(), 3)
         } else if !host_valid {
             (t("Lowercase letters, digits and hyphens. Starts with a letter."), if hostname.is_empty() { 0 } else { 2 })
@@ -255,14 +272,24 @@ impl App {
         let password = store.get_password();
         let confirm = store.get_confirm();
         let length = password.chars().count();
-        let (confirm_help, confirm_tone) = if confirm.is_empty() {
-            (if length > 0 && length < 8 { text!("At least 8 characters.") } else { "" }, 0)
+        // The same limits as the service's (lifecycle/cybexos/credentials.py).
+        let too_long = password.len() > 256;
+        let forbidden = password.as_str().contains(['\0', '\n', '\r']);
+        store.set_password_too_long(too_long);
+        let (confirm_help, confirm_tone) = if too_long {
+            (text!("Use a shorter password: 256 characters at most, fewer with accents or symbols."), 2)
+        } else if forbidden {
+            (text!("Use a password without line breaks."), 2)
+        } else if length < 8 && (length > 0 || !confirm.is_empty()) {
+            (text!("At least 8 characters."), if confirm.is_empty() { 0 } else { 2 })
+        } else if confirm.is_empty() {
+            ("", 0)
         } else if confirm == password {
             ("", 1)
-        } else if confirm.chars().count() >= length {
+        } else if !password.starts_with(confirm.as_str()) {
             (text!("The two passwords differ."), 2)
         } else {
-            ("", 0)
+            (text!("Finish repeating your password."), 0)
         };
         store.set_confirm_help(s(t(confirm_help)));
         store.set_confirm_tone(confirm_tone);
@@ -272,14 +299,17 @@ impl App {
                 && host_valid
                 && names::full_name_problem(&full_name).is_none()
                 && length >= 8
+                && !too_long
+                && !forbidden
                 && confirm == password,
         );
     }
 
-    /// Back from Review, to a step or to Apps.
+    /// Back from Review, to a step or to Apps, or stop a check that is still running.
     pub(super) fn leave_review(&mut self, store: &Store) {
         self.release_erase(store);
-        self.leaving_review = Some(std::time::Instant::now());
+        self.leaving_review = true;
+        store.set_review_busy(false);
         self.send(json!({"action": "back"}));
     }
 
@@ -309,8 +339,7 @@ impl App {
         if store.get_offline() {
             return;
         }
-        store.set_review_busy(true);
-        self.send(json!({
+        self.send_review(store, json!({
             "action": "review",
             "password": store.get_password().as_str(),
             "confirm": store.get_confirm().as_str(),
@@ -378,7 +407,7 @@ impl App {
             .collect();
         store.set_profiles(model(store.get_profiles(), cards));
         store.set_software_note(s(software::note(software, &state.software, arch)));
-        store.set_software_error(s(if state.phase == "setup" && draft.screen == "software" { t(&state.error) } else { String::new() }));
+        store.set_software_error(s(if state.phase == "setup" && draft.screen == "software" { said(&state.error) } else { String::new() }));
 
         // The Customize sheet: each chosen profile's apps, then the switches.
         let row = |kind: i32, id: &str, title: String, detail: String| CustomRow {
@@ -448,17 +477,13 @@ impl App {
         store.set_gpu_names(s(if state.graphics.is_empty() { t("NVIDIA graphics") } else { state.graphics.join(" + ") }));
         let Some(disk) = state.disks.iter().find(|d| d.path == draft.disk) else { return };
         let model_name = if disk.model.is_empty() { tf("Disk {}", &[&disk.path]) } else { disk.model.clone() };
-        let lost = match loss(disk) {
-            Loss::Nothing => t("the disk."),
-            Loss::Known(systems) if systems.len() == 1 => format!("{}.", systems[0]),
-            _ => t("everything."),
-        };
-        store.set_erase_heading(model(store.get_erase_heading(), vec![s(t("This erases")), s(lost)]));
-        store.set_plan_disk(s(disk_name(disk)));
+        store.set_erase_heading(model(store.get_erase_heading(), vec![s(t("Erase this disk?"))]));
+        store.set_plan_disk(s(format!("{} · {}", human_size(disk.size), disk_name(disk))));
+        store.set_plan_device(s(device(disk)));
         store.set_plan_base(s(if draft.arch() { "Arch Linux" } else { "NixOS" }));
         store.set_plan_name(s(names::given_or_user(&draft.full_name, &draft.username)));
         store.set_plan_apps(s(software::plan(&self.statics.software, &state.software)));
-        let labels: Vec<String> = disk.filesystems.iter().map(|f| filesystem_label(f)).collect();
+        let labels = disk_labels(disk);
         let including = if labels.is_empty() { String::new() } else { tf(", including {}", &[&labels.join(", ")]) };
         store.set_erase_detail(s(tf("Every partition and file on {} ({}) will be deleted{}.", &[&model_name, &format!("{}, {}", disk.path, human_size(disk.size)), &including])));
         let now = self.now();
@@ -525,7 +550,7 @@ impl App {
         let right = vec![
             system,
             row(text!("Computer"), hostname, String::new(), "hostname", text!("Change"), false, true),
-            row(text!("Language"), format!("{language} · {}", tf("{} keyboard", &[layout.map_or(draft.layout.as_str(), |l| l.1.as_str())])), format!("{} · {console}", draft.locale), "language", text!("Change"), false, false),
+            row(text!("Language"), format!("{language} · {}", tf("{} keyboard", &[&t(layout.map_or(draft.layout.as_str(), |l| l.1.as_str()))])), format!("{} · {console}", draft.locale), "language", text!("Change"), false, false),
             {
                 let (value, detail) = software::review(&self.statics.software, &state.software, draft.feature("proprietary"), draft.arch());
                 row(text!("Software"), value, detail, "software", text!("Change"), false, false)
@@ -533,15 +558,29 @@ impl App {
         ];
         store.set_summary_left(model(store.get_summary_left(), left));
         store.set_summary_right(model(store.get_summary_right(), right));
-        store.set_review_error(s(if state.phase == "review" { t(&state.error) } else { String::new() }));
+        store.set_review_error(s(if state.phase == "review" { said(&state.error) } else { String::new() }));
     }
 
-    pub(super) fn apply_progress(&mut self, store: &Store, state: &State) {
+    pub(super) fn apply_progress(&mut self, store: &Store, state: &State, other_installer: bool) {
         let stage = state.stage.clamp(0, 6) as i32;
         let stages = if state.draft.arch() { &ARCH_STAGES } else { &STAGES };
-        // What happens now, before and after the packages.
+        // What happens now, before and after the packages: the worker's name
+        // for it when it has one, else the stage's.
         let title = stages[(stage.max(1) as usize - 1).min(stages.len() - 1)];
+        let (title, doing) = match step_name(&state.step) {
+            Some((name, doing)) => (name, doing),
+            None if stage == 0 && state.phase == "installing" => (text!("Checking the disk and your choices"), ""),
+            None => (title, ""),
+        };
         store.set_stage_title(s(t(title)));
+        let step = tf("Step {} of {}", &[&stage.max(1).to_string(), &stages.len().to_string()]);
+        store.set_stage_step(s(if stage > 0 {
+            step.clone()
+        } else if state.disk_touched == Some(false) {
+            t("Nothing is erased yet")
+        } else {
+            t("Getting ready")
+        }));
         let copying = if state.draft.arch() { 3 } else { 4 };
         let counted = state.progress.as_ref().filter(|p| p.total > 0);
         let done = counted.map_or(0.0, |p| p.done.min(p.total) as f32 / p.total as f32);
@@ -572,7 +611,7 @@ impl App {
         store.set_count_what(s(what));
         store.set_count(s(&count));
         store.set_count_of(s(&of));
-        store.set_count_name(s(name));
+        store.set_count_name(s(if name.is_empty() && state.phase == "installing" { doing } else { &name }));
         // A new tip every twenty seconds.
         let (keys, text) = TIPS[(state.elapsed.max(0) as usize / 20) % TIPS.len()];
         store.set_tip_keys(model(store.get_tip_keys(), keys.iter().map(|k| s(*k)).collect()));
@@ -588,13 +627,16 @@ impl App {
             store.set_done_host(s(&result.hostname));
             store.set_done_encrypted(result.encrypted);
         }
-        // Stopped before any disk change, or failed after it.
+        // Stopped before any disk change, or failed after it. An installation
+        // in another worker has no known outcome yet, so it comes first.
         let error = state.error.clone();
-        let (title, body, steps, action): (&str, String, Vec<&str>, &str) = if state.phase == "cancelled" {
-            (text!("Cancelled."), t("Nothing was written to any disk. Start again whenever you are ready."), vec![], "retry")
+        let (title, body, steps, action): (&str, String, Vec<&str>, &str) = if other_installer {
+            (text!("Please wait."), said(&error), vec![], "wait")
+        } else if state.phase == "cancelled" {
+            (text!("Cancelled."), t("Start again when you are ready, and choose the disk once more."), vec![], "retry")
         } else if !state.firmware.uefi {
             (
-                text!("Started the old way."),
+                text!("UEFI required."),
                 t("This computer started in legacy BIOS mode. Cybex OS installs only in UEFI mode."),
                 vec![text!("Restart and open the boot menu (often F12, F11 or Esc)."), text!("Choose the UEFI entry for this USB stick or network."), text!("If there is none, turn UEFI boot on in the firmware settings.")],
                 // A BIOS boot cannot request the firmware settings screen.
@@ -608,7 +650,11 @@ impl App {
                 "firmware",
             )
         } else {
-            (text!("Can't go on."), tf("{}.", &[t(&error).trim_end_matches('.')]), vec![text!("Fix the cause, for example the network connection."), text!("Choose Try again.")], "retry")
+            (text!("Setup stopped."), tf("{}.", &[said(&error).trim_end_matches('.')]), vec![
+                text!("Fix the cause, for example the network connection, and choose Try again."),
+                text!("Compare the model and serial number before you choose a disk."),
+                text!("If it stops again, open Show details and keep the message."),
+            ], "retry")
         };
         store.set_stop_title(s(t(title)));
         store.set_stop_body(s(body));
@@ -619,23 +665,32 @@ impl App {
             "network" => text!("The internet stayed away too long."),
             "download" => text!("One download kept failing."),
             "build" => text!("One part of the system couldn't be built."),
-            "disk" => text!("The disk stopped answering."),
+            "disk" => text!("Something went wrong with the disk."),
             "space" => text!("The disk is too small for these choices."),
             "account" => text!("Your account couldn't be set up."),
             "arch-hold" => text!("Arch Linux is on hold today."),
             "interrupted" => text!("The installation was interrupted."),
             _ => text!("Something went wrong during the installation."),
         })));
-        store.set_fail_next(s(t(if failure.retry {
-            text!("The disk was already erased, so trying again is safe.")
+        store.set_fail_next(s(t(if state.restart_required {
+            text!("Files may be lost and the disk may not boot. Restart from the installation medium before you try again.")
+        } else if failure.retry {
+            text!("Files may be lost and the disk may not boot. Try again keeps your choices and asks once more before it erases.")
         } else {
-            text!("The disk was already erased. Save the log to another USB stick before you start over: it is gone after a restart.")
+            text!("Files may be lost and the disk may not boot. Start over to choose a disk and review it again.")
         })));
-        store.set_fail_retry(failure.retry);
+        store.set_fail_retry(failure.retry && !state.restart_required);
         let after = if failure.elapsed > 0 { failure.elapsed } else { state.elapsed };
-        let stopped = tf("Stopped after {}", &[&format_elapsed(after)]);
-        store.set_fail_where(s(if count.is_empty() { stopped } else { format!("{} · {stopped}", tf("{} of {} packages", &[&count, &of])) }));
-        store.set_fail_message(s(if error.is_empty() { t("The installation worker stopped.") } else { error.clone() }));
+        // An installation this screen didn't follow has no step or time here.
+        let stopped = (after > 0).then(|| tf("Stopped after {}", &[&format_elapsed(after)]));
+        let place = if !count.is_empty() { Some(tf("{} of {} packages", &[&count, &of])) } else { (stage > 0).then(|| step.clone()) };
+        store.set_fail_where(s(place.into_iter().chain(stopped.clone()).collect::<Vec<_>>().join(" · ")));
+        // The facts for whoever helps, beside the log.
+        let version = format!("Cybex OS {}", self.statics.version);
+        let code = (!failure.code.is_empty() && !other_installer).then(|| tf("Error code {}", &[&failure.code]));
+        let facts = [Some(version.trim_end().to_string()), (stage > 0).then_some(step), stopped, code];
+        store.set_report(s(if state.phase == "error" { facts.into_iter().flatten().collect::<Vec<_>>().join(" · ") } else { String::new() }));
+        store.set_fail_message(s(if error.is_empty() { t("The installation worker stopped.") } else { said(&error) }));
     }
 
     pub(super) fn apply_network(&self, store: &Store, state: &State) {
@@ -689,6 +744,64 @@ fn grey(icon: &Image) -> Image {
     Image::from_rgba8(pixels)
 }
 
+/// The worker's steps that have a name of their own (its `step`), and what they are busy with.
+fn step_name(step: &str) -> Option<(&'static str, &str)> {
+    if let Some(app) = step.strip_prefix("Installing ").and_then(|rest| rest.strip_suffix(" from its vendor…")) {
+        // The worker names them by their recipes (arch/vendor).
+        let name = match app {
+            "chrome" => "Google Chrome",
+            "1password" => "1Password",
+            "claude-code" => "Claude Code",
+            "chatgpt" => "ChatGPT",
+            other => other,
+        };
+        return Some((text!("Installing apps from their makers"), name));
+    }
+    let name = match step {
+        "Copying prebuilt packages from the installation medium…" => text!("Copying packages from the installation medium"),
+        "Building and downloading packages" => text!("Building and installing your desktop"),
+        "Setting up the boot loader…" => text!("Setting up the boot loader"),
+        "Building the boot image…" => text!("Building the boot image"),
+        "Writing everything to the disk…" => text!("Writing everything to the disk"),
+        "Downloading Arch Linux's signed bootstrap…" => text!("Downloading Arch Linux's signed installer"),
+        "Refreshing Arch Linux's signing keys…" => text!("Checking Arch Linux's signing keys"),
+        "Downloading and checking 1Password…" => text!("Downloading and checking 1Password"),
+        _ => return None,
+    };
+    Some((name, ""))
+}
+
+fn serial(disk: &Disk) -> String {
+    if disk.serial.is_empty() { t("no serial number") } else { disk.serial.clone() }
+}
+
+/// Which disk this is, beside its name: how it is connected when it isn't the
+/// computer's own, its path and its serial number.
+fn device(disk: &Disk) -> String {
+    let place = match disk.bus.as_str() {
+        "USB" => t("connected by USB"),
+        "SD card" => t("SD card"),
+        _ => String::new(),
+    };
+    [place, disk.path.clone(), serial(disk)].into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" · ")
+}
+
+/// What was found on a disk, each once, the largest part first. A part that
+/// can't be read counts too, unless it is as small as Windows' reserved one.
+fn disk_labels(disk: &Disk) -> Vec<String> {
+    let mut parts: Vec<_> = disk.parts.iter().collect();
+    parts.sort_by_key(|part| std::cmp::Reverse(part.size));
+    let unread = |size: u64| if size > disk.size / 50 { t("something unreadable") } else { String::new() };
+    let named = parts.iter().map(|part| if part.kind.is_empty() { unread(part.size) } else { filesystem_label(&part.kind) });
+    let mut labels: Vec<String> = Vec::new();
+    for label in named.chain(disk.filesystems.iter().map(|kind| filesystem_label(kind))) {
+        if !label.is_empty() && !labels.contains(&label) {
+            labels.push(label);
+        }
+    }
+    labels
+}
+
 /// What a person calls this disk: its model without a trailing size.
 fn disk_name(disk: &Disk) -> String {
     let words: Vec<&str> = disk.model.split_whitespace()
@@ -717,43 +830,6 @@ fn part_name(label: &str, kind: &str) -> String {
     }
 }
 
-/// What erasing a disk costs.
-#[derive(Debug, PartialEq)]
-enum Loss {
-    Nothing,
-    /// One or more operating systems, and nothing else worth a word.
-    Known(Vec<&'static str>),
-    Everything,
-}
-
-fn loss(disk: &Disk) -> Loss {
-    let mut systems = Vec::new();
-    let mut other = false;
-    let mut add = |system: &'static str| if !systems.contains(&system) { systems.push(system) };
-    for part in &disk.parts {
-        let name = part_name(&part.label, &part.kind);
-        // Start-up, recovery and swap space goes along with its system.
-        let small = part.size as f64 / (disk.size.max(1) as f64) < 0.02;
-        match ["Windows", "macOS", "Linux"].into_iter().find(|system| *system == name) {
-            Some(system) => add(system),
-            None if small || part.kind == "swap" || part.kind == "vfat" && part.label.is_empty() => {}
-            None => other = true,
-        }
-    }
-    if disk.parts.is_empty() {
-        // An older service names only the filesystems.
-        disk.filesystems.iter().filter_map(|kind| system_of(kind)).for_each(&mut add);
-        other = systems.is_empty() && !disk.filesystems.is_empty();
-    }
-    if other {
-        Loss::Everything
-    } else if systems.is_empty() {
-        Loss::Nothing
-    } else {
-        Loss::Known(systems)
-    }
-}
-
 /// The disk as the bar shows it: every part's share, and what is free.
 fn parts(disk: &Disk) -> Vec<DiskPart> {
     let whole = disk.size.max(1) as f32;
@@ -764,17 +840,13 @@ fn parts(disk: &Disk) -> Vec<DiskPart> {
         system: p.size as f32 / whole > 0.12,
     }).collect();
     if parts.is_empty() {
-        // An older service names only the filesystems.
-        let label = match loss(disk) {
-            Loss::Nothing => String::new(),
-            Loss::Known(systems) => systems.join(", "),
-            Loss::Everything => t("Files"),
-        };
-        return vec![DiskPart { system: !label.is_empty(), label: s(if label.is_empty() { t("Empty") } else { label }), size: s(human_size(disk.size)), share: 1.0 }];
+        // Without partitions there is nothing to divide.
+        let label = disk_labels(disk).join(", ");
+        return vec![DiskPart { system: !label.is_empty(), label: s(if label.is_empty() { t("Not recognised") } else { label }), size: s(human_size(disk.size)), share: 1.0 }];
     }
     let free = 1.0 - parts.iter().map(|p| p.share).sum::<f32>();
     if free > 0.01 {
-        parts.push(DiskPart { label: s(t("Free")), size: s(human_size((free * whole) as u64)), share: free, system: false });
+        parts.push(DiskPart { label: s(t("Other space")), size: s(human_size((free * whole) as u64)), share: free, system: false });
     }
     parts
 }
@@ -796,20 +868,19 @@ mod tests {
     fn a_disk_is_named_and_shown_as_people_know_it() {
         let windows = disk(&[("", "vfat", 5), ("Windows", "ntfs", 900), ("", "ntfs", 15)]);
         assert_eq!(disk_name(&windows), "Samsung SSD 990 PRO");
-        assert_eq!(loss(&windows), Loss::Known(vec!["Windows"]));
         let shown = parts(&windows);
-        assert_eq!(shown.iter().map(|p| p.label.to_string()).collect::<Vec<_>>(), ["", "Windows", "Files", "Free"]);
+        assert_eq!(shown.iter().map(|p| p.label.to_string()).collect::<Vec<_>>(), ["", "Windows", "Files", "Other space"]);
         assert!((shown.iter().map(|p| p.share).sum::<f32>() - 1.0).abs() < 1e-4);
-        assert_eq!(parts(&disk(&[]))[0].label, "Empty");
-        // Nobody may think that what isn't named stays.
-        assert_eq!(loss(&disk(&[])), Loss::Nothing);
-        assert_eq!(loss(&disk(&[("Windows", "ntfs", 500), ("", "ext4", 400), ("", "swap", 50)])), Loss::Known(vec!["Windows", "Linux"]));
-        assert_eq!(loss(&disk(&[("Windows", "ntfs", 500), ("", "ntfs", 400)])), Loss::Everything, "a second drive letter");
-        assert_eq!(loss(&disk(&[("Windows", "ntfs", 500), ("Photos", "exfat", 400)])), Loss::Everything);
-        assert_eq!(loss(&disk(&[("", "", 900)])), Loss::Everything, "something unreadable");
-        let mut old = disk(&[]);
-        old.filesystems = vec!["ntfs".into(), "ext4".into(), "vfat".into()];
-        assert_eq!(loss(&old), Loss::Known(vec!["Windows", "Linux"]));
+        assert_eq!(parts(&disk(&[]))[0].label, "Not recognised", "nothing found is not the same as empty");
+        assert_eq!(disk_labels(&windows), ["Windows (NTFS)", "FAT/EFI"]);
+        // Nobody may think that what can't be read isn't there.
+        assert_eq!(disk_labels(&disk(&[("", "", 16), ("Windows", "ntfs", 500), ("", "", 400)])), ["Windows (NTFS)", "something unreadable"]);
+        assert!(disk_labels(&disk(&[])).is_empty());
+        let stick = Disk { bus: "USB".into(), serial: "S1".into(), path: "/dev/sda".into(), ..Disk::default() };
+        assert_eq!(device(&stick), "connected by USB · /dev/sda · S1");
+        // A filesystem on the whole disk, which the worker lists without a partition.
+        let whole = Disk { filesystems: vec!["ext4".into()], ..disk(&[]) };
+        assert_eq!(parts(&whole)[0].label, "Linux (ext4)");
         assert_eq!(disk_name(&Disk { path: "/dev/vda".into(), ..Disk::default() }), "Disk /dev/vda");
     }
 }
