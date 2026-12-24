@@ -15,9 +15,9 @@ Each machine follows a release channel. **Stable** takes the newest published
 release that is neither marked as a prerelease nor has a prerelease version;
 **beta** takes the newest published release of either kind, so a beta machine
 is never behind stable. Drafts and tags that are not semantic versions are
-ignored. Each release pins its Nixpkgs revision, so NixOS package updates
-reach a machine with the releases of its channel
-([updates](updates.md#nixpkgs-comes-with-the-release)).
+ignored. NixOS packages don't wait for a release: machines on either channel take
+snapshots tested with the release they run
+([updates](updates.md#nixos-packages-on-their-own-schedule)).
 
 A release reaches beta first. `release/publish` creates it as a GitHub
 prerelease; `release/promote` later clears that flag on the same release, so
@@ -253,30 +253,63 @@ another pin's update needs a person), or with `rehearse` to run every check
 with the current pins without pushing anything.
 `scripts/vendor-pins status` shows the same comparison locally.
 
+### NixOS package snapshots
+
+Machines take NixOS packages between releases from a signed list of tested
+snapshots ([updates](updates.md#nixos-packages-on-their-own-schedule); owner's
+decision, 2026-12-24). The **nixpkgs-snapshots** workflow
+(`.github/workflows/nixpkgs-snapshots.yml`, `release/nixpkgs-snapshot`) keeps it,
+four times a day on GitHub's own runners: it never waits for The Beast.
+
+1. `find` asks NixOS for its newest channel release, and whether the newest
+   stable and beta Cybex OS releases were tested with it. Usually there is
+   nothing to do and the run ends after a minute.
+2. `test` does for each of those releases what a machine would, with that
+   release's own source and the new packages' own Nix: evaluate the systems, check that
+   everything comes prebuilt (Software's apps and every approved laptop profile
+   included), build what a machine builds, and start the desktop in a VM.
+   NVIDIA's driver is judged on its own: when only that fails, the snapshot is
+   listed `without` it and machines that have it wait.
+3. `publish` adds what passed to the list, signs it and uploads it.
+
+`main` is tried too. Its result holds back no machine; it shows early what the
+next release would trip over. Whatever fails is in the `nixpkgs-snapshots`
+issue, which closes by itself. A failure harms no machine: they keep what they
+have. Fix Cybex OS on `main` when it is ours to fix.
+
+After publishing a Cybex OS release its snapshots start again at the next run,
+because a snapshot counts only with the version it was tested with. Start the
+workflow by hand (**Run workflow**) to have them at once.
+
+```sh
+release/nixpkgs-snapshot show                    # the list machines read
+release/nixpkgs-snapshot yank REVISION "reason"  # stop a bad one, today
+release/nixpkgs-snapshot pin                     # flake.lock for the next release
+```
+
+`yank` stops every machine that hasn't installed it yet; machines that have it
+get the next snapshot, or go back themselves. It needs the signing key, on The Dragon in
+`~/.config/cybexos/nixpkgs-snapshots-1.key`; the workflow has the same key as
+the `CYBEXOS_SNAPSHOT_SIGNING_KEY` secret of the `arch-canary` environment, which also
+holds the upload credentials and serves only `main`. The key can sign this list
+and nothing else (`trust.SNAPSHOT_KEY_ID`). To replace it, ship the new public
+key in a release first.
+
 ### Nixpkgs updates
 
-A release pins its Nixpkgs revision, and machines take a newer one only with a
-release ([updates](updates.md#nixpkgs-comes-with-the-release)). The
-**nixpkgs-update** workflow (`.github/workflows/nixpkgs-update.yml`) moves
-`flake.lock`'s Nixpkgs every Monday to the head of the branch `flake.nix`
-follows, on the `nixpkgs-update` branch (replaced each time), starts the full check on it and
-keeps a `nixpkgs-update` issue with the branch and what to do. It never
-pushes `main` or publishes.
+A release pins the Nixpkgs revision its full check builds. `release/nixpkgs-snapshot
+pin` moves `flake.lock` to the newest snapshot that works on every machine, in the
+release's own commit; a snapshot without NVIDIA is skipped.
 
-- When the full check passes, merge the branch with `git merge --no-ff`,
-  push `main` and take it into the next beta release.
-- When it fails, that Nixpkgs doesn't work with Cybex OS yet: a package NixOS
-  hasn't built, an evaluation error, or a Cybex OS package that no longer
-  builds (Voxtype on 2026-11-10). Fix Cybex OS on `main` (or a branch of
-  your own): the next run replaces the `nixpkgs-update` branch.
-  Machines are not affected.
+The **nixpkgs-update** workflow (`.github/workflows/nixpkgs-update.yml`) also
+runs the full check, installations included, on the head of `nixos-26.11` every
+Monday, on the `nixpkgs-update` branch (replaced each time), with a
+`nixpkgs-update` issue. It never pushes `main` or publishes.
 
-This replaced the daily Nixpkgs canary (2026-11-24): with machines following
-the channel head themselves, it could only warn after the fact.
-
-Since the move to NixOS 26.11 ([nixos-26.11-move.md](nixos-26.11-move.md))
-the `nixpkgs-update` branch follows `nixos-26.11`, the branch `flake.nix`
-names. Merge it after its full check as before.
+- When it passes, merge the branch with `git merge --no-ff` when no release is
+  about to move the pin anyway.
+- When it fails, that Nixpkgs doesn't work with Cybex OS yet. Fix Cybex OS on
+  `main` (or a branch of your own): the next run replaces the branch.
 
 Fix forward on `main`: there are no maintenance branches. When stable needs a
 fix while beta carries changes that are not ready, revert those on `main` or

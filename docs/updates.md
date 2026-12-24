@@ -12,22 +12,76 @@ Add personal inputs explicitly and make their Nixpkgs follow the same root.
 The updater rejects duplicate Nixpkgs universes and unrelated lock changes.
 Upstream binaries use `cache.nixos.org`; no extra cache key is implicitly trusted.
 
-## Nixpkgs comes with the release
+## NixOS packages on their own schedule
 
-Each Cybex OS release pins one Nixpkgs revision: the one in its own
+NixOS moves its `nixos-26.11` channel forward almost every day. Machines take
+those packages between Cybex OS releases, on the schedule the person chooses in
+**Settings → Bar & Control Center → Updates → Update system packages**, or with
+`cybex update packages daily|weekly|release` (owner's decision, 2026-12-24):
+
+- **Every day** (default): the newest packages tested with Cybex OS.
+- **Every week**: at most once a week, and only packages tested a week ago or
+  longer.
+- **With Cybex OS releases**: only the packages a release was checked with.
+
+A machine never takes the channel head itself. It takes a **tested snapshot**:
+a channel release that a workflow tried with the Cybex OS releases machines
+run, a few times a day ([how](releasing.md#nixos-package-snapshots)). What
+passed is in one list, `cybexos/snapshots/nixpkgs.json` on
+`download.cybex.net`, signed with a key of its own (`nixpkgs-snapshots-1`)
+that can sign nothing else. `lifecycle/cybexos/snapshots.py` takes a snapshot only when
+
+- the list's signature holds and it is no older than one read before;
+- it was tested with the exact Cybex OS version the machine will run;
+- it is on the machine's own NixOS branch, and newer than what the machine and
+  that release have: packages never move back;
+- NixOS itself names that revision as that channel release
+  (`releases.nixos.org`), so the list's key alone can't bring in other code;
+- it wasn't withdrawn, didn't fail on this machine in the last week, and works
+  with the machine's hardware: a snapshot can be listed as tested without
+  NVIDIA, whose driver often needs weeks for a new kernel series (Linux 7.4,
+  December 2026). Machines with that driver wait for the next one.
+
+When the list can't be read, the machine knows of nothing newer than its
+release's packages and says so; it never guesses.
+
+A snapshot gets fewer checks than a release, so the machine checks more itself:
+
+- Everything must come [prebuilt](#prebuilt-packages-only), as always. Nix's
+  answer to that question must be one the updater fully understands.
+- An update that changes what the next login starts (Hyprland, Quickshell,
+  Mesa, Qt, the login screen, PipeWire, the portal), and not only the kernel or
+  the early-boot image, gets a trial boot. If it fails, the previous version returns.
+- After installing, and after that boot, sound, the desktop portal, the
+  administrator prompt and the keyring of an automatic login must still work
+  if they worked before (`health.PROBES`).
+- When preparing it fails, the packages the release was checked with are tried
+  next, then the release alone. The failed snapshot isn't tried again for a
+  week; the next one is. The same goes for one the person went back from.
+- A snapshot withdrawn after it was prepared can no longer be installed.
+
+Preparing stays automatic and installing stays the person's click. A prepared
+update that still waits after a day is brought up to date.
+
+### What a release pins
+
+Each Cybex OS release also pins one Nixpkgs revision: the one in its own
 `flake.lock`, which its full check built and checked for uncached packages
 (`nixos.yml`, `scripts/check-prebuilt`). `/etc/cybexos/release.json` names it
-(`"nixpkgs"`). An update moves the machine's Nixpkgs only to that revision,
-never to the channel head and never backwards, so a machine builds a
-combination Cybex OS already built; only personal modules are new to it.
+(`"nixpkgs"`). It is what a fresh installation starts with, what a machine
+takes without a newer snapshot, and all it takes with the schedule **With Cybex
+OS releases**.
 
-- A Cybex OS update (`both`) moves Nixpkgs to the new release's revision.
+- A Cybex OS update (`both`) moves Nixpkgs to the newest snapshot tested with
+  the new release, or else to the revision that release pins.
   Prepared alone (`cybexos`, the fallback below), the release keeps the
   machine's Nixpkgs.
-- NixOS packages alone (`upstream`) move to the installed release's revision.
-  That is newer than the machine's only after a release was installed alone.
-- `cybex update check` reports NixOS packages as available only when the
-  release it would install (or the installed one) pins a newer revision. The
+- NixOS packages alone (`upstream`) move to the newest snapshot tested with the
+  installed release, or to that release's revision when that is newer than the
+  machine's (after a release was installed alone).
+- `cybex update check` reports NixOS packages as available only when there is
+  such a snapshot or revision for the release it would install (or the
+  installed one); `snapshot` and `testedAt` name the snapshot. The
   available release's Nixpkgs pin comes directly from the signed channel
   manifest on `download.cybex.net` with no extra requests (falling back to
   reading `flake.lock` from the immutable source archive on `download.cybex.net`
@@ -55,12 +109,8 @@ updater takes only release revisions. A machine that got ahead of the pinned
 revision that way stays on its own Nixpkgs until a release passes it, which
 is why 1.0.32 pins the channel head of the day it was checked.
 
-Cybex OS moves its pinned Nixpkgs once a week on the `nixpkgs-update`
-branch that gets the full check before it is merged and released
-([Nixpkgs updates](releasing.md#nixpkgs-updates)). Security fixes in Nixpkgs
-therefore arrive with a Cybex OS release. Since the 26.11 move the branch
-follows `nixos-26.11`. Machines will later take tested snapshots on their own
-schedule ([plan](package-updates-plan.md)).
+Each release moves its pin to the newest snapshot that works on every machine
+([releasing](releasing.md#nixos-package-snapshots)).
 
 The installer and every installed hardware profile default to
 `linuxPackages_latest` from that same Nixpkgs input (nixos-26.11). Upstream staging
@@ -276,7 +326,7 @@ to install in the background.
 
 Updates arrive together, not one restart each. Discovery offers only the
 channel's newest Cybex OS release, and one preparation combines it with the
-NixOS packages it pins and available device firmware. A machine on 1.0.18
+newest NixOS packages tested with it and available device firmware. A machine on 1.0.18
 with 1.0.19, 1.0.20 and 1.0.21 published installs 1.0.21 once.
 
 Its notes cover every release it includes. `cybex update check` and the
@@ -288,9 +338,9 @@ the whole would exceed 100,000 characters. A single release keeps its notes
 unchanged.
 
 A prepared update waiting for review is prepared again when something newer
-would replace it: at once for a newer Cybex OS release, and for newer NixOS
-packages alone (the installed release's revision, after a release came alone)
-only once it is three days old.
+would replace it: at once for a newer Cybex OS release, for newer NixOS
+packages alone once it is a day old, and for newer apps alone once it is three
+days old.
 A preview background preparation made takes in every available source. One
 the person prepared keeps its sources: an update of NixOS packages alone is
 not given a release they left out. Personal Software, configuration and
@@ -394,9 +444,9 @@ updates only the chosen inputs. Cybex OS-only updates include its source-declare
 vendor dependency graph while preserving root upstream/personal inputs. They
 never select code from a moving branch. A failed combined preview normally
 prepares the release alone at once. NixOS packages alone (`cybex update stage
-upstream`) are only the installed release's revision; packages a newer release
-pins come only with it, so Software Update offers them only together and the
-CLI refuses them alone. `cybex update stage firmware` is the exception: it
+upstream`) are only those tested with the installed release; packages a newer
+release brings come only with it, so Software Update offers them only together
+and the CLI refuses them alone. `cybex update stage firmware` is the exception: it
 prepares device firmware alone from fwupd's cached metadata, changes no
 configuration, builds nothing, and stages the reviewed devices and versions
 for `cybex update apply`, as the Software Update app's firmware-only update

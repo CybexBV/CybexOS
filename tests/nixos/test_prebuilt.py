@@ -14,7 +14,6 @@ from unittest.mock import patch
 import test_lifecycle as lifecycle
 from cybexos import cli, prebuilt
 from cybexos.common import CommandFailure, Failure, atomic, read
-from cybexos.common import Failure
 from cybexos.engine import NotBuilt, NotPrebuilt
 
 

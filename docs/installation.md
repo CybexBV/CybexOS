@@ -434,8 +434,8 @@ The ISO retains its tested flake input sources. A fresh machine's first lock
 starts with that exact Nixpkgs revision and content hash, and its flake
 follows the branch that lock names (nixos-unstable, or a stable NixOS branch
 from 26.11 on). Installation never resolves a newer branch head implicitly.
-Later updates move this machine-owned input only to the revision a Cybex OS
-release pins ([updates](updates.md#nixpkgs-comes-with-the-release)).
+Later updates move this machine-owned input only to a revision tested with the
+Cybex OS version it runs ([updates](updates.md#nixos-packages-on-their-own-schedule)).
 This does not make installation fully offline:
 packages not bundled on the medium require internet.
 
