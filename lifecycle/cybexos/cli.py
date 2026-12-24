@@ -221,6 +221,9 @@ def update_status(state=Path('/var/lib/cybexos'), working=Path('/etc/nixos'), po
             status |= refreshed
     status['request'] = latest
     status['automatic'] = with_tools(_automatic_policy(state), state)
+    from . import tools
+    if rows := tools.status():
+        status['tools'] = rows
     status['channel'] = release_channel(state, policy)
     device_firmware = status.get('firmware') or {}
     if device_firmware.get('needsReboot') and device_firmware.get('bootId'):

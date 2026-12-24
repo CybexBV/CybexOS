@@ -8,8 +8,9 @@ let
   # The makers' own binaries find their loader and libraries through nix-ld.
   accountCopies = config.programs.nix-ld.enable;
   tools = pkgs.callPackage ../packages/agent-tools { inherit accountCopies; };
-  # Codex is part of every installation; Claude Code is unfree.
-  installed = [ tools.codex ] ++ lib.optional cfg.features.proprietary tools.claude-code;
+  # Found by their mark: Claude Code is unfree, and a machine without it must
+  # not evaluate it.
+  installed = builtins.filter (package: package ? agentTool) config.environment.systemPackages;
 in {
   options.cybexos.apps.agentTools = lib.mkOption {
     type = lib.types.attrsOf lib.types.package;
@@ -25,7 +26,7 @@ in {
     environment.etc."cybexos/tools.json".text = builtins.toJSON {
       schema = 1;
       tools = lib.optionalAttrs accountCopies
-        (lib.listToAttrs (map (tool: lib.nameValuePair tool.pname tool.version) installed));
+        (lib.listToAttrs (map (tool: lib.nameValuePair tool.agentTool tool.version) installed));
     };
     # Soon after sign-in, then about every two hours, for each person's
     # account: never the login screen's or root's. The command itself reads

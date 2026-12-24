@@ -158,7 +158,8 @@ var ROWS = [
     { page: "bar", pageLabel: "Bar & Control Center", group: "Notes", label: "AI note titles", key: "", terms: "codex claude model provider effort reasoning generate regenerate privacy" },
     { page: "bar", pageLabel: "Bar & Control Center", group: "Weather", label: "Weather location", key: "", widget: "weather", terms: "clock city place search country region coordinates latitude longitude forecast" },
     { page: "bar", pageLabel: "Bar & Control Center", group: "Updates", label: "Download updates automatically", key: "", widget: "updates", terms: "background download updates automatic schedule timer nix packages metered power check every interval notify software update finish confirm restart" },
-    { page: "bar", pageLabel: "Bar & Control Center", group: "Updates", label: "Update Claude Code and Codex automatically", key: "", widget: "updates", terms: "coding tools automatic install background software updates cli" },
+    { page: "bar", pageLabel: "Bar & Control Center", group: "Updates", label: "Install app updates automatically", key: "", widget: "updates", terms: "apps google chrome 1password brave ardia files automatic install background software updates" },
+    { page: "bar", pageLabel: "Bar & Control Center", group: "Updates", label: "Update Claude Code and Codex automatically", key: "", widget: "updates", terms: "coding tools automatic install background software updates cli account" },
     { page: "bar", pageLabel: "Bar & Control Center", group: "Updates", label: "Get beta releases", key: "", widget: "updates", terms: "beta stable release channel prerelease early testing preview cybex os version software update" },
 
     { page: "bar", pageLabel: "Bar & Control Center", group: "Control Center", label: "Control Center widget", key: "", widget: "control", terms: "cybexos button move drag reorder show hide drawer" },

@@ -28,7 +28,9 @@ let
           --subst-var-by patch ${lib.elemAt version 2} \
           --subst-var-by shipped ${lib.getExe shipped}
         chmod 755 $out/libexec/${command}
-        makeWrapper $out/libexec/${command} $out/bin/${command} ${shipped.environment or ""}
+        ${if shipped ? environment
+          then "makeWrapper $out/libexec/${command} $out/bin/${command} ${shipped.environment}"
+          else "ln -s ../libexec/${command} $out/bin/${command}"}
       '' else ''
         ln -s ${lib.getExe shipped} $out/bin/${command}
       ''}
@@ -37,6 +39,7 @@ let
     '';
     passthru = {
       inherit shipped;
+      agentTool = shipped.pname;
       # The release's copy builds here too (nix/modules/prebuilt.nix).
       cybexosLocalBuilds = [ shipped ];
     };

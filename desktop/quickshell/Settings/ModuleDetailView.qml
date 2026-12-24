@@ -1115,12 +1115,26 @@ SettingsPage {
 
             SwitchRow {
                 width: parent.width
-                label: I18n.tr("Update Claude Code and Codex automatically")
-                description: I18n.tr("Installs verified updates in the background when only these tools change.")
-                checked: Updates.automatic.tools === true
+                visible: !OsBase.arch
+                label: I18n.tr("Install app updates automatically")
+                description: I18n.tr("Installs verified updates of apps such as Google Chrome and 1Password when nothing else changes and no restart is needed.")
+                checked: Updates.automatic.apps === true
                 disabledReason: !Updates.statusLoaded ? I18n.tr("The update status is unavailable")
                     : Updates.choosingAutomatic ? I18n.tr("Waiting for authorisation…")
                     : !Updates.automatic.prepare ? I18n.tr("Turn on automatic downloads first.") : ""
+                dirty: false
+                resetKeys: []
+                onToggled: value => Updates.setAutomatic("apps", value)
+            }
+
+            // This account's own choice: no authorization, no system change.
+            SwitchRow {
+                width: parent.width
+                visible: Updates.automatic.tools !== undefined
+                label: I18n.tr("Update Claude Code and Codex automatically")
+                description: I18n.tr("Keeps both current for your account within hours, without a password or a restart.")
+                checked: Updates.automatic.tools === true
+                disabledReason: !Updates.statusLoaded ? I18n.tr("The update status is unavailable") : ""
                 dirty: false
                 resetKeys: []
                 onToggled: value => Updates.setAutomatic("tools", value)
