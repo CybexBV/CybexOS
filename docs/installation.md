@@ -88,8 +88,8 @@ renderer straight to KMS/DRM, with keyboard, mouse and touch input through
 libinput. It needs no compositor, browser, Qt or GPU userspace, so one image
 draws through amdgpu, i915/xe, nouveau, virtio-gpu or the firmware framebuffer,
 and the medium carries no separate NVIDIA kernel. The 1280×800 design canvas is
-zoomed to the output the screen draws on (1920×1200 → 1.5, 2880×1800 → 2.25)
-and centred; a larger external monitor beside a laptop panel does not change
+zoomed to the output the screen draws on (1920×1200 → 1.5, 2880×1800 → 2.25,
+1024×600 → 0.75) and centred; a larger external monitor beside a laptop panel does not change
 the zoom. It runs as the unprivileged `cybexos-installer` user in a logind session
 on seat0, the same unit shape as NixOS's `services.cage`. If no display device
 works after a few attempts, it switches tty1 to the text installer. A screen
@@ -123,44 +123,53 @@ lost, so a restarted screen or service never interrupts an installation.
 The flow is **Start → Base → Disk → You → Apps → Review → Installing → Done**. One line runs along the bottom of every
 screen: it shows the steps, any finished one can be opened again, and it becomes the progress line of the installation.
 
-- **Start** sets the language and keyboard. The system check (firmware, Secure Boot, network, release, disks, graphics,
-  hardware and memory) speaks in one line, and only names what asks for attention; **System check** shows all of it.
-  Without a network the screen says **Get online first** and lists the Wi-Fi networks right there. That is a step, not an
-  error: the medium itself was checked. Final media never ask about beta or test builds.
+- **Start** says **Install Cybex OS.** and sets the language, keyboard and time zone together. The time zone is detected
+  from the internet connection; until somebody chooses or finds one it says **Choose time zone**, and the clock is UTC.
+  The system check (firmware, Secure Boot, network, release, disks, graphics, hardware and memory) speaks in one line, and
+  only names what asks for attention; **System check** shows all of it. Graphics that no packaged driver supports are said
+  here, and **Start** stays off. Without a network the screen says **Get online first** and lists the Wi-Fi networks right
+  there. That is a step, not an error: the medium itself was checked. Final media never ask about beta or test builds; an
+  unreleased build says **Test build** above the heading.
 - **Base** chooses the Linux under Cybex OS, by its logo. The desktop and apps are the same on both, and changing it
   later means installing again. **NixOS** is selected by default: most of it is on the medium, most apps change twice a
   year with a stable release, and browser, kernel and security fixes keep coming. **[Arch Linux](arch.md)** downloads
   the system during installation and brings new versions every week, each batch after it started in a test machine. When
   [that daily test](arch.md#canary-and-hold) has not passed, Arch Linux says **On hold today** here and can't be chosen.
-- **Disk** shows the chosen disk large, what is on it and that Cybex OS takes all of it; the only usable disk is
-  preselected, unless it is an external one, which could be somebody's backup. How a disk is connected is said only when
-  it is known. One system on it is called by its name; with more on it, all of it is said to go. The service lists what is on each disk: up to twelve partitions with their label, filesystem and size,
-  where a disk's main NTFS or BitLocker partition beside an EFI or Microsoft reserved one is called Windows. **Details**
-  shows every disk with its serial number, the ones that cannot be used with the reason, and the layout. Encryption
-  (LUKS2), **Lock it with my password**, is on by default; the layout (16 GiB ESP, 64 GiB minimum) is the shared module
-  contract.
-- **You** asks for a name, a username and the password twice, and says so when Caps Lock is on. The time zone is
-  detected and the computer name follows the username; both are one line with **Change**. The password stays in the
-  screen until the Apps step's **Continue** asks for the review.
+- **Disk** shows the chosen disk large, with its model, path and serial number, what was found on it, and that Cybex OS
+  erases all files and partitions. The only usable disk is preselected, unless it is an external one, which could be
+  somebody's backup; an external disk says how it is connected. What was found is what the filesystems say. A disk on
+  which nothing is recognised is never called empty. The service lists what is on each disk: up to twelve partitions with
+  their label, filesystem and size, where a disk's main NTFS or BitLocker partition beside an EFI or Microsoft reserved one
+  is called Windows. **Details and other disks** shows every disk, the ones that cannot be used with the reason, and the
+  layout. **Search again** reads the disks again. A choice stands only for the very disk it was made for: when another disk
+  has its name after a search or a restart of the service, it is chosen again. Encryption (LUKS2), **Lock it with my
+  password**, is on by default; the layout (16 GiB ESP, 64 GiB minimum) is the shared module contract.
+- **You** asks for a name, a username and the password twice, and says so when Caps Lock is on. The time zone and the
+  computer name, which follows the username, are one line with **Change**. The password stays in the screen until the
+  Apps step's **Review** asks for the review.
 - **Apps** picks groups of apps by turning on their beam of light (see [Software profiles](#software-profiles)).
   Development starts on. **Pick single apps** turns single apps and system features on or off.
-- **Review** says in one sentence what disappears and what comes instead. Every underlined part opens its own step, and
-  that step's button goes straight back to Review; a changed plan is reviewed again automatically. **Everything** lists
-  every choice, such as the graphics driver and the computer name. Erasing takes **holding the red button for a second**,
-  by mouse, touch or space bar; a click or Enter never does. **I can't hold a button** gives two separate presses
-  instead. The hold is timed by the clock, starts from nothing at every press, and ends when the button is let go,
-  covered or disabled. The worker binds that confirmation to the reviewed plan with a fresh token and rechecks the disk's identity
-  before writing.
+- **Review** asks **Erase this disk?** and says that all files and partitions will be lost. It shows the disk with its
+  size, model, path and serial number and what was found on it, and then what comes instead. Every underlined part opens
+  its own step, and that step's button goes straight back to Review; a changed plan is reviewed again automatically.
+  **Everything** lists every choice, such as the graphics driver and the computer name. On battery it asks for the
+  charger, and when the medium came over the network it asks to keep the cable connected. Erasing takes **holding the red
+  button for a second**, by mouse, touch or space bar; a click or Enter never does, and a button let go too soon says so.
+  **Confirm without holding** gives two separate presses instead. The hold is timed by the clock, starts from nothing at
+  every press, and ends when the button is let go, covered or disabled. See [The review](#the-review) for what it checks.
 - **Installing** shows a [real count of packages](#the-package-count), the one being handled and the elapsed time,
-  without an estimate. The X behind it has fifty rows of light, two percent each; the last one lights only when
-  everything is done. Before and after the packages the screen says which of the worker's six stages runs. When the
+  without an estimate, and **Step n of 6**. The X behind it has fifty rows of light, two percent each; the last one lights only when
+  everything is done. Before the first write it says that nothing is erased yet. Before and after the packages it names what
+  runs: the worker's stage, or the step inside it, such as the boot loader, the boot image, an app from its maker or
+  writing everything to the disk. The keyboard and the power buttons are gone until it ends; the network stays. When the
   connection drops it says **Paused** and goes on by itself. **Show details**
   opens the most recent 256 KiB of the private log `/run/cybexos-installer.log`,
   refreshed every two seconds; it can be saved to another USB stick (the medium
   itself is read-only). Arrow keys, Page Up/Down, Home and End scroll the log.
   Refresh keeps your reading position; End resumes following new output. The
   log belongs to this boot only.
-- **Done** offers restart or power off; installation never reboots by itself.
+- **Done** says **Cybex OS is installed**, how to sign in, and to remove the USB drive, or after a network start to choose
+  this computer's own disk. It offers restart or power off; installation never reboots by itself.
 
 Everything says its state in words, and no character or mascot appears in the installer. Amber means one thing: this
 needs you. Red belongs to the logo and to erasing.
@@ -180,18 +189,44 @@ configuration still build through the normal NixOS installer. The installation
 record at `/var/lib/cybexos/installation.json` records the number of seeded paths
 and transfer time, and the completion status retains the elapsed time.
 
-A stop before any disk change explains the cause and the next steps: Secure Boot
-(with **Restart into firmware settings**; the installer never turns Secure Boot
-off), a legacy BIOS boot, a medium whose bundled source does not match it or a
-missing network. A missing network is not an error of the medium: the service
-says which of the two it is and checks again by itself once NetworkManager
-reports a connection. A
-failure after the disk was changed says what went wrong in plain words, that the disk was already erased, and offers
-**Try again** or **Start over**, with the log to save. The menu (⋯) has
-the installation log, a recovery shell on tty2 (Alt+F1 returns), the text
-installer, restart into firmware settings, **Reduce motion** for this session
-(animations hold still; also on when the boot sets `QS_REDUCED_MOTION=1`), restart
-and power off.
+The menu (⋯) has the installation log, a recovery shell on tty2 (Alt+F1 returns), the text installer, restart into firmware
+settings, **Reduce motion** for this session (animations hold still; also on when the boot sets `QS_REDUCED_MOTION=1`),
+restart and power off. While something is written it has only the log, the shell and Reduce motion.
+
+#### The review
+
+One confirmation belongs to one plan, on one disk, as it was shown:
+
+- While the plan is checked every field, step and choice is locked, from the press itself. **Back** stops the check. The
+  request has a number that the service repeats, so a snapshot from before it neither unlocks the fields nor brings back a
+  review that was left.
+- The worker compares the disk's identity, size and partitions with what the screen listed, at the review, at the
+  confirmation and again right before the first write. If anything differs nothing starts: the choice is dropped, the
+  screen says **Check the disk** and asks to search again, and the only disk is not preselected this time. The very last
+  look comes after the downloads that precede the first write; there it says **Setup stopped** instead.
+- The red button works only while the reviewed plan's disk, base, account and encryption are the ones on the screen. The
+  service compares the whole plan once more, uses the worker's token once, and hands over the password only then.
+- A password submitted twice, a changed keyboard, a lost connection to the service or a handoff that fails drops the
+  password, and it is typed again.
+
+#### How it ends
+
+The screen says only what the service knows (`diskTouched`, `restartRequired`):
+
+| What is known | Screen | Ways on |
+|---|---|---|
+| Nothing was written | **Setup stopped**, with the cause and numbered steps: Secure Boot (with **Restart into firmware settings**; the installer never turns Secure Boot off), a legacy BIOS start or what else stopped it | Try again, Power off |
+| A disk was changed and is free again | **Installation stopped**, what went wrong in plain words, and that files may be lost | Try again or Start over, Restart, Power off |
+| A disk was changed and is still in use, or the worker ended without a word | The same, and to restart from the medium first | Restart, Power off |
+| Another installation is running, such as one from before the service restarted | **Please wait**, and keep the computer on | None; the screen goes on by itself |
+
+The worker writes `/run/cybexos-installer.written` just before the first write and once more when it ends, before it releases
+the installer lock. Without that record it writes nothing. A restarted service reads it, so it never calls a disk untouched
+that was erased earlier in the same session, and it shows the result of an installation that finished meanwhile.
+
+A medium whose bundled source does not match it, or a missing network, is said on **Start**. A missing network is not an
+error of the medium: the service says which of the two it is and checks again by itself once NetworkManager reports a
+connection.
 
 #### The package count
 
@@ -224,7 +259,8 @@ A transfer that stalls is tried three times before that.
 the disk again, and returns to the review with the same choices. The disk must
 be the same one, by its identity; nothing is erased until the person confirms
 it there once more. It needs the password the service still holds in memory,
-and is not offered against a hold on Arch Linux or a full disk.
+and is not offered against a hold on Arch Linux, a full disk or a disk that is
+still in use.
 
 If the installation target cannot be unmounted, the worker retains its workspace
 and reports the target path in Installation details and on stderr. Unmount it
@@ -237,7 +273,7 @@ and the action can be retried. These explicit live-medium actions bypass
 session shutdown inhibitors while retaining normal systemd shutdown and
 filesystem unmounting. They are refused while installation is in progress.
 This also applies after a service restart while the original worker still holds
-the installer lock, even if the replacement screen shows an error.
+the installer lock.
 
 ### Software profiles
 
@@ -265,7 +301,7 @@ them as added by you, and they can be removed there.
 
 The medium carries the default profiles' free apps, so the recommended choice
 needs no download. Installing still needs the internet, so without a network
-the Apps step's **Continue** and the review's red button wait for it, and
+the Apps step's **Review** and the review's red button wait for it, and
 the screen says to connect. Choices are kept when the connection drops (owner's
 decision, 2026-11-29): a chosen profile stays chosen and can be dropped, and a
 profile not on the medium can't be added until the connection returns (it
@@ -284,10 +320,13 @@ group name of the installed product, recorded on the medium in
 optional name becomes the account's description; it may not contain colons,
 commas, backslashes, double quotes, dollar signs, backticks or control
 characters. The computer name follows `USERNAME-cybexos` until edited and has the
-same character rules.
+same character rules, and may not end with a hyphen.
 
 One password of at least eight characters, without character-class rules, sets
-both the login and the LUKS2 key, so it is typed twice. It is held only in the
+both the login and the LUKS2 key, so it is typed twice. It may be 256 bytes long
+(fewer characters with accents): `openssl passwd`, which hashes the login
+password, drops the rest, and such a password would open the disk but never
+sign in. It is held only in the
 screen and service memory until the final click, then passed to the worker over
 its private stdin; it never appears in a snapshot, the draft, a log or an
 argument. The service keeps it until the installation completes, for **Try
