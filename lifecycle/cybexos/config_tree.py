@@ -103,6 +103,12 @@ def boot_path(system):
     themselves do not. Modules count because the running kernel keeps the ones
     it loaded: a new NVIDIA driver's libraries need its new module, which only
     a boot loads.
+
+    The desktop's own stack counts too (the compositor, the shell, graphics,
+    Qt, the login screen, sound; components.json's `stack`). The running
+    session keeps the ones it started with, so activation proves nothing
+    about the new ones: the next login does, and a trial boot can still go
+    back from it.
     """
     system = Path(system)
     modules = system / 'kernel-modules'
@@ -123,6 +129,7 @@ def boot_path(system):
         os.path.realpath(modules) if modules.exists() else None,
         content(system / 'kernel-params'),
         *(content(system / name) for name in LOGIN_SCREEN),
+        (read(system / 'etc/cybexos/components.json', {}) or {}).get('stack'),
         script('cybexos-session'),
         script('cybexos-session-start'),
     ]

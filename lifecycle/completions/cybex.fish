@@ -116,6 +116,7 @@ complete -c cybex -n '__cybex_using_subcommand update; and test (__cybex_arg_cou
 complete -c cybex -n '__cybex_using_subcommand update; and test (__cybex_arg_count) -eq 1' -a confirm -d 'Confirm a trial boot'
 complete -c cybex -n '__cybex_using_subcommand update; and test (__cybex_arg_count) -eq 1' -a log -d 'Show a deployment build log'
 complete -c cybex -n '__cybex_using_subcommand update; and test (__cybex_arg_count) -eq 1' -a channel -d 'Show or set release channel'
+complete -c cybex -n '__cybex_using_subcommand update; and test (__cybex_arg_count) -eq 1' -a packages -d 'Show or set how often NixOS packages update'
 complete -c cybex -n '__cybex_using_subcommand update; and test (__cybex_arg_count) -eq 1' -a automatic -d 'Show or set automatic updates'
 complete -c cybex -n '__cybex_using_subcommand update' -s y -l yes -d 'Apply without asking'
 complete -c cybex -n '__cybex_using_subcommand update' -l scope -xa 'both cybexos upstream apps local firmware' -d 'Update scope'
@@ -126,6 +127,7 @@ complete -c cybex -n '__cybex_using_subcommand update stage' -l etc-conflict -xa
 complete -c cybex -n '__cybex_using_subcommand update stage' -a 'both cybexos upstream apps local firmware'
 complete -c cybex -n '__cybex_using_subcommand update apply' -l etc-conflict -xa 'keep-mine take-new' -d 'Resolve /etc configuration conflicts'
 complete -c cybex -n '__cybex_using_subcommand update channel' -a 'stable beta'
+complete -c cybex -n '__cybex_using_subcommand update packages' -a 'daily weekly release'
 complete -c cybex -n '__cybex_using_subcommand update automatic; and test (__cybex_arg_count) -eq 2' -a 'prepare tools confirm'
 complete -c cybex -n '__cybex_using_subcommand update automatic; and test (__cybex_arg_count) -eq 3' -a 'on off'
 

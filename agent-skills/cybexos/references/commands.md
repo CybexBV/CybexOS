@@ -38,15 +38,15 @@ update source, `--source arch` for apps, `/etc/cybexos/machine.json` for
   - `both`: the newer Cybex OS release together with the Nixpkgs revision it
     pins (the normal update). If it fails, it falls back to the release alone.
   - `cybexos`: the release alone, on the NixOS packages the machine has now.
-  - `upstream`: NixOS packages alone, moved to the installed release's pinned
-    revision. Refused when a newer release brings those packages: prepare it
-    with `both`.
+  - `upstream`: NixOS packages alone, moved to the newest snapshot tested with
+    the installed release, or to that release's pinned revision. Refused when
+    only a newer release brings newer packages: prepare it with `both`.
   - `local`: the personal configuration in `/etc/nixos/local`, with no input
     moved.
   - `firmware`: device firmware updates from fwupd's signed metadata. Firmware
     writes happen outside Nix generations and are not undone by a rollback.
   Nixpkgs never moves to the channel head or backwards; it moves only to a
-  revision a Cybex OS release pins. Never run `nix flake update` on the
+  revision tested with the installed release. Never run `nix flake update` on the
   machine flake.
 - `cybex update status [--json]`: durable progress, actual closure changes, the
   readable `highlights` summary, errors, restart needs, transaction ID, review
@@ -70,9 +70,14 @@ update source, `--source arch` for apps, `/etc/cybexos/machine.json` for
   when only those tools change and preparation is on. Changes require authorization.
 - `cybex update channel [stable|beta] [--json]`: show or choose the Cybex OS release
   channel (machine policy; changing it asks for authorization). Beta gets new
-  Cybex OS releases first, and NixOS packages come with the release. A
+  Cybex OS releases first. A
   `cybexos` source in state `ahead` runs a newer version than its channel's
   newest release and waits for the next one; it is not an error.
+- `cybex update packages [daily|weekly|release] [--json]`: show or choose how
+  often NixOS packages update (NixOS only; machine policy, changing it asks for
+  authorization). `daily` is the default: the newest packages that passed Cybex
+  OS's own tests. `weekly` waits a week longer; `release` takes them only with a
+  Cybex OS release.
 - `cybex update discard [ID] [--json]` *(admin)*: discard an unapplied preview or dismiss a
   finished failure, keeping its files and logs.
 - `cybex update rollback [ID] [--json]` *(admin)*: restore the pending or

@@ -3,7 +3,7 @@ from pathlib import Path
 import re
 import time
 
-from . import app_pins, firmware
+from . import app_pins, firmware, snapshots
 from .common import CommandFailure, Failure, atomic, link, locked, parse, read
 from .config_tree import boot_path, config_digest, configuration_paths, copy_config
 
@@ -52,7 +52,7 @@ class ActivationMixin:
                           + '. Inspect their journals and correct the configuration before retrying.')
 
     def health_baseline(self):
-        """Declared health units the running system and its desktop already lack."""
+        """Declared health units the running system and its desktop already lack, and the probes that work."""
         empty = {'units': [], 'userUnits': []}
         try:
             baseline = parse(self.run('cybexos-health', 'baseline', timeout=120))
@@ -63,7 +63,10 @@ class ActivationMixin:
                 not isinstance(baseline.get(key), list) or not all(isinstance(unit, str) for unit in baseline[key])
                 for key in empty):
             return empty
-        return {key: sorted(baseline[key]) for key in empty}
+        # A system from before the probes names none, so none are asked.
+        probes = baseline.get('probes')
+        return {key: sorted(baseline[key]) for key in empty} | (
+            {'probes': sorted(probes)} if isinstance(probes, list) and all(isinstance(name, str) for name in probes) else {})
 
     def health_report(self, command):
         """Reported (optional) units that are not running; empty when unknown."""
@@ -82,9 +85,12 @@ class ActivationMixin:
         # Like reject_new_failures, declared health judges what a deployment
         # changed. Units recorded as inactive before it neither block the
         # candidate nor the restoration of the generation that already lacked them.
-        preexisting = record.get('preexistingHealth', {}).get('units' if mode == 'system' else 'userUnits', [])
+        known = record.get('preexistingHealth', {})
+        preexisting = known.get('units' if mode == 'system' else 'userUnits', [])
+        probes = [] if mode == 'system' else known.get('probes', [])
         try:
-            self.run(command, mode, *('--preexisting=' + unit for unit in preexisting), timeout=120)
+            self.run(command, mode, *('--preexisting=' + unit for unit in preexisting),
+                     *('--probe=' + name for name in probes), timeout=180)
         except CommandFailure as error:
             # Only the check and deployment are public. The guard's output
             # can include paths, notification content or personal plugins.
@@ -128,6 +134,10 @@ class ActivationMixin:
                 raise Failure(message)
             if not unchanged:
                 message = reason + 'The system or personal configuration changed after preparation. Prepare again to preserve those changes.'
+                self.status(state='stale', phase=message, error=message, reviewToken=None)
+                raise Failure(message)
+            if withdrawn := self.snapshot_withdrawn(record):
+                message = f'These NixOS packages were withdrawn after they were prepared ({withdrawn.rstrip(".")}). Prepare again.'
                 self.status(state='stale', phase=message, error=message, reviewToken=None)
                 raise Failure(message)
             self.git_metadata(self.working)
@@ -228,6 +238,12 @@ class ActivationMixin:
                 self.select_config(tx / 'previous-config', record['id'] + '-rollback', fresh=True)
             atomic(tx / 'failed.json', {'reason': reason, 'at': int(time.time())})
             app_pins.remember_rollback(self.state, record)
+            if record.get('snapshot'):
+                try:
+                    # The next snapshot is offered instead of this one again.
+                    snapshots.remember_failure(self.channel_state, record['snapshot']['rev'])
+                except OSError:
+                    pass
             link(tx / 'previous-config', self.state / 'deployed')
             self.status(state='rolled-back', phase=reason + '; previous generation restored', error=activation_error,
                         recovery='Configuration and generation restored; persistent application data was not rolled back.')

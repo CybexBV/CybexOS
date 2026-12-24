@@ -173,6 +173,13 @@ in {
         firmware = if config.hardware.enableRedistributableFirmware then pkgs.linux-firmware.version else null;
         hyprland = if config.programs.hyprland.enable then config.programs.hyprland.package.version else null;
       };
+      # What the next login starts and a running session never tries: an update
+      # that changes one of these gets a trial boot (config_tree.boot_path).
+      stack = map (package: "${package}") (lib.optional config.hardware.graphics.enable config.hardware.graphics.package
+        ++ lib.optional config.programs.hyprland.enable config.programs.hyprland.package
+        ++ lib.optional config.services.displayManager.sddm.enable config.services.displayManager.sddm.package
+        ++ lib.optionals config.services.pipewire.enable [ config.services.pipewire.package config.services.pipewire.wireplumber.package ]
+        ++ [ pkgs.quickshell pkgs.qt6.qtbase pkgs.xdg-desktop-portal-hyprland ]);
     };
     # Ordinary nix-collect-garbage cannot delete the indirect roots retained by
     # deployments. The Cybex OS maintenance worker owns recovery-aware retention.

@@ -438,6 +438,7 @@ class TrustTests(unittest.TestCase):
                                           'nixpkgs': PIN_NEW})
                     policy = self.base / 'policy.json'; atomic(policy, {'channel': 'stable'})
                     engine = Engine(self.base / 'state', working, FakeRunner(), release_file, policy)
+                    atomic(engine.state / 'update-packages.json', {'packages': 'release'})
                     result = engine.check()
                 self.assertEqual(result['upstream']['state'], 'available')
                 self.assertEqual(result['cybexos']['state'], 'unavailable')
@@ -604,12 +605,15 @@ class FakeRunner:
             return json.dumps(COMPATIBILITY)
         if args[:2] == ('cat', STORE_SOURCE + '/flake.lock'):
             return json.dumps(release_lock(self.pinned))
-        # The prebuilt check: a candidate whose plan holds nothing to build.
+        # The prebuilt check: a candidate whose plan holds only the system itself.
         if args[:3]==('nix','eval','--raw') and any(a.endswith('.toplevel.drvPath') for a in args):
             return '/nix/store/'+'a'*32+'-nixos-system-cybexos.drv'
         if args[:3]==('nix','eval','--json') and any('cybexosDeclaredBuilds' in a for a in args):
             return json.dumps({'root':'/nix/store/'+'a'*32+'-nixos-system-cybexos.drv','expected':[],'vendor':[],'declared':[]})
-        if args[:2]==('nix','build') and '--dry-run' in args:return ''
+        if args[:2]==('nix','build') and '--dry-run' in args:
+            return 'this derivation will be built:\n  /nix/store/'+'a'*32+'-nixos-system-cybexos.drv\n'
+        if args[:3]==('nix','derivation','show'):
+            return json.dumps({path: {'outputs': {'out': {}}, 'inputDrvs': {}, 'env': {'preferLocalBuild': '1'}} for path in args[3:]})
         if args[:2]==('nix','build'):return json.dumps([{'outputs':{'out':NEW_SYSTEM}}])
         if args[:3]==('nix','store','diff-closures'):return 'hello: 1 → 2\n'
         if args[0] == 'cat' and args[1].endswith('/etc/cybexos/software.json'):
@@ -637,6 +641,10 @@ class EngineTests(unittest.TestCase):
         device_firmware = patch('cybexos.engine.firmware.discover', return_value={'state': 'current', 'devices': []})
         device_firmware.start()
         self.addCleanup(device_firmware.stop)
+        # So are NixOS package snapshots, in test_snapshots: no list here.
+        listed = patch('cybexos.engine.snapshots.fetch', side_effect=Failure('no snapshot list in this test'))
+        listed.start()
+        self.addCleanup(listed.stop)
         self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup)
         base=Path(self.temp.name).resolve();self.base=base
         self.config=base/'config';self.config.mkdir()
@@ -833,7 +841,9 @@ class EngineTests(unittest.TestCase):
                 # The packaged command's own argument parsing and checks.
                 original.calls.append(args)
                 if args[1] == 'baseline':
-                    return json.dumps(baseline(systemctl, declaration, [('owner', session)]))
+                    # A running system from before the desktop probes: none are asked.
+                    found = baseline(systemctl, declaration, [('owner', session)])
+                    return json.dumps({key: found[key] for key in ('units', 'userUnits')})
                 if args[1] == 'report':
                     return json.dumps(reported(systemctl, declaration, [('owner', session)]))
                 if args[1] == 'system':

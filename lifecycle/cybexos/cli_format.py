@@ -273,7 +273,8 @@ def format_update_check(data, *, style=None):
     if u_state == 'available':
         any_available = True
         rel = upstream.get('release')
-        detail = f'Available (with Cybex OS {rel})' if rel else 'Available'
+        detail = (f'Available (tested with Cybex OS {rel})' if upstream.get('snapshot') else
+                  f'Available (with Cybex OS {rel})' if rel else 'Available')
         lines.append(f'  Packages   {style.ok(detail)}')
     elif u_state == 'held':
         lines.append(f'  Packages   {style.warn(upstream.get("reason") or "Paused while updates are checked")}')
@@ -368,6 +369,8 @@ def format_update_status(data, *, style=None):
     policy_bits = []
     if channel:
         policy_bits.append(f'channel: {channel}')
+    if data.get('packages'):
+        policy_bits.append(f'packages: {data["packages"]}')
     if auto:
         policy_bits.append(f'auto-prepare: {"on" if auto.get("prepare") else "off"}')
         policy_bits.append(f'auto-tools: {"on" if auto.get("tools") else "off"}')
@@ -436,6 +439,17 @@ def format_channel(data, *, style=None):
     if data.get('override') and declared:
         return f'Release channel: {style.ok(selected)} {style.dim(f"(overrides declared {declared})")}'
     return f'Release channel: {style.ok(selected)}'
+
+
+PACKAGE_SCHEDULES = {'daily': 'every day, once tested with Cybex OS',
+                     'weekly': 'once a week, a week after testing',
+                     'release': 'only with a new Cybex OS release'}
+
+
+def format_packages(data, *, style=None):
+    style = style or Style()
+    chosen = data.get('packages')
+    return f'NixOS packages: {style.ok(chosen)} {style.dim("(" + PACKAGE_SCHEDULES.get(chosen, "") + ")")}'
 
 
 def format_automatic(data, *, style=None):

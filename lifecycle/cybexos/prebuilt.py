@@ -78,22 +78,34 @@ def name(path):
 
 
 def parse_dry_run(text):
-    """Parse `nix build --dry-run` diagnostics (singular and plural forms)."""
+    """Parse `nix build --dry-run` diagnostics (singular and plural forms).
+
+    The guard judges only what this returns, so it fails on a plan it can't
+    account for: a heading in words it doesn't know, paths under none, or
+    fewer builds than the heading counts. Reading on would let an update
+    compile packages here unseen, as with 1.0.16.
+    """
     result = {'build': [], 'fetch': [], 'downloadBytes': 0}
+    announced = 0
     section = None
     for line in text.splitlines():
         stripped = line.strip()
-        if re.match(r'(these \d+ derivations|this derivation) will be built', stripped):
-            section = 'build'
-        elif re.match(r'(these \d+ paths|this path) will be fetched', stripped):
-            section = 'fetch'
+        heading = re.match(r'(?:these (\d+) (?:derivations|paths)|this (?:derivation|path)) will be (built|fetched)\b', stripped)
+        if heading:
+            section = 'build' if heading[2] == 'built' else 'fetch'
+            announced += int(heading[1] or 1) if section == 'build' else 0
+        elif re.search(r"\bwill be (built|fetched|substituted|copied|downloaded)\b|don't know how to build", stripped):
+            raise Failure("Nix's plan for this update could not be read: " + stripped[:200])
+        if section == 'fetch' and heading:
             size = SIZE.search(stripped)
             if size:
                 result['downloadBytes'] = int(float(size[1]) * UNITS[size[2]])
         elif line.startswith('  ') and section and STORE.fullmatch(stripped):
             result[section].append(stripped)
-        elif stripped and not line.startswith('  '):
+        elif stripped and not heading and not line.startswith('  '):
             section = None
+    if len(result['build']) != announced:
+        raise Failure("Nix's plan for this update could not be read: it lists other builds than it counts.")
     return result
 
 
@@ -300,7 +312,12 @@ FAILED = (re.compile(r"builder for '(/nix/store/[a-z0-9]{32}-[^'\s]+\.drv)' fail
 ANSI = re.compile(r'\x1b\[[0-9;]*[A-Za-z]')
 
 
-def failed_builds(output):
+def mismatched(output):
+    """The downloads that arrived with other content than their recipe names."""
+    return failed_builds(output, FAILED[2:])
+
+
+def failed_builds(output, patterns=FAILED):
     """The derivations whose builds failed, from Nix's (internal-json) output."""
     text = []
     for line in (output or '').splitlines():
@@ -314,4 +331,4 @@ def failed_builds(output):
         else:
             text.append(line)
     plain = ANSI.sub('', '\n'.join(text))
-    return sorted({match for pattern in FAILED for match in pattern.findall(plain)})
+    return sorted({match for pattern in patterns for match in pattern.findall(plain)})

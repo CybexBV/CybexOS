@@ -162,6 +162,12 @@ def release_channel(state=Path('/var/lib/cybexos'), policy=channels.DECLARED):
         return {'selected': '', 'declared': '', 'override': False}
 
 
+def package_schedule(state=Path('/var/lib/cybexos')):
+    """How this machine takes NixOS packages: daily, weekly or with releases (schedule.py)."""
+    from . import schedule
+    return schedule.schedule(state)
+
+
 _AUTOMATIC_POLICY = 'update-automatic.json'
 _AUTOMATIC_DEFAULTS = {'prepare': True, 'tools': False, 'confirm': True}
 
@@ -211,6 +217,7 @@ def update_status(state=Path('/var/lib/cybexos'), working=Path('/etc/nixos'), po
     status['request'] = latest
     status['automatic'] = _automatic_policy(state)
     status['channel'] = release_channel(state, policy)
+    status['packages'] = package_schedule(state)
     device_firmware = status.get('firmware') or {}
     if device_firmware.get('needsReboot') and device_firmware.get('bootId'):
         boot_id = Path('/proc/sys/kernel/random/boot_id').read_text().strip()
@@ -280,9 +287,18 @@ def stage_update(engine, scope, identifier):
     Whatever stopped the combined update, the release is prepared on the
     packages this computer runs now, so its updater's fixes always arrive;
     the newer packages follow on their own (automatic.prepare).
+
+    A tested NixOS package snapshot (snapshots.py) had fewer checks than the
+    packages a release was checked with, so those are tried before the
+    release alone.
     """
     try:
-        staged = engine.stage(scope, request_id=identifier)
+        try:
+            staged = engine.stage(scope, request_id=identifier)
+        except Failure:
+            if not (engine.snapshot_used and (scope == 'both' or engine.release_pin_newer())):
+                raise
+            staged = engine.stage(scope, request_id=identifier, channel_max_age=RETRY_MAX_AGE, snapshot=False)
     except Failure:
         if not release_alone(engine, scope):
             raise
@@ -402,7 +418,7 @@ def _build_parser():
     update.add_argument('--no-apply', action='store_true', help='Prepare and review without applying')
     sub = update.add_subparsers(
         dest='action',
-        metavar='{check,status,history,log,stage,apply,rollback,confirm,discard,automatic,channel}',
+        metavar='{check,status,history,log,stage,apply,rollback,confirm,discard,automatic,channel,packages}',
     )
     update_check = sub.add_parser('check', parents=[json_parent], help='Check for available updates')
     update_check.add_argument('--cached', action='store_true',
@@ -439,6 +455,9 @@ def _build_parser():
     release_choice = sub.add_parser('channel', parents=[json_parent],
                                     help='Show or choose the release channel (stable or beta)')
     release_choice.add_argument('name', nargs='?', choices=channels.CHANNELS)
+    package_choice = sub.add_parser('packages', parents=[json_parent],
+                                    help='Show or choose how often NixOS packages update (daily, weekly or release)')
+    package_choice.add_argument('name', nargs='?', choices=('daily', 'weekly', 'release'))
 
     # ---- cybex apps ---------------------------------------------------------
     apps = commands.add_parser('apps', parents=[json_parent],
@@ -658,6 +677,13 @@ def _handle_update(args, *, json_mode):
         data = release_channel()
         print(json.dumps(data) if json_mode else cli_format.format_channel(data))
         return
+    if action == 'packages':
+        if paths.is_arch():
+            raise Failure('Arch Linux packages update together, once a week by default. This choice is for NixOS.')
+        if not args.name:
+            data = {'packages': package_schedule()}
+            print(json.dumps(data) if json_mode else cli_format.format_packages(data))
+            return
     if action == 'automatic' and not args.name:
         data = automatic.policy(Path('/var/lib/cybexos'))
         print(json.dumps(data) if json_mode else cli_format.format_automatic(data))
@@ -694,7 +720,7 @@ def _handle_update(args, *, json_mode):
             raise Failure('Discarding with --json requires TRANSACTION.')
         extra = ([args.scope, *([etc_conflict] if etc_conflict else [])] if action == 'stage' else
                  [args.name, args.enabled] if action == 'automatic' else
-                 [args.name] if action == 'channel' else
+                 [args.name] if action in ('channel', 'packages') else
                  [args.transaction, args.review_token, *([etc_conflict] if etc_conflict else [])] if action == 'apply' else
                  [args.transaction] if action in ('rollback', 'retry-failed', 'discard') and args.transaction else [])
         pkexec = _pkexec()
@@ -705,6 +731,9 @@ def _handle_update(args, *, json_mode):
     if action == 'channel':
         data = cli_flows.run_privileged('channel', args.name)
         print(cli_format.format_channel(data.get('channel') or data, style=style))
+        return
+    if action == 'packages':
+        print(cli_format.format_packages(cli_flows.run_privileged('packages', args.name), style=style))
         return
     if action == 'automatic':
         data = cli_flows.run_privileged('automatic', args.name, args.enabled)
@@ -1071,6 +1100,9 @@ def request():
         print(json.dumps({'accepted': True})); return
     if action == 'automatic' and len(values) == 2 and values[1] in ('on', 'off'):
         print(json.dumps({'automatic': automatic.choose(state, values[0], values[1] == 'on')})); return
+    if action == 'packages' and len(values) == 1 and not paths.is_arch():
+        from . import schedule
+        print(json.dumps({'packages': schedule.choose(state, values[0])})); return
     if action == 'channel' and len(values) == 1:
         print(json.dumps({'channel': choose_channel(state, values[0])})); return
     if action == 'retry-failed' and len(values) == 1:

@@ -1,12 +1,13 @@
 """Staging, prebuilt guards and Nixpkgs compatibility checks for Engine."""
 import hashlib
 import json
+from pathlib import Path
 import re
 import shutil
 import time
 import uuid
 
-from . import app_pins, compatibility, firmware, inputs, prebuilt, review
+from . import app_pins, compatibility, firmware, inputs, prebuilt, review, snapshots
 from .common import CommandFailure, Failure, atomic, locked, parse, read
 from .config_tree import config_digest, copy_config
 from .trust import FORMER_REPOS, REPO
@@ -82,7 +83,7 @@ class IncompatibleNixpkgs(Failure):
 class StagingMixin:
     """Staging a candidate deployment, checking prebuilt status and compatibility."""
 
-    def stage(self, scope, region=None, software=None, maintenance=None, request_id=None, channel_max_age=0):
+    def stage(self, scope, region=None, software=None, maintenance=None, request_id=None, channel_max_age=0, snapshot=True):
         if scope not in SCOPES:
             raise Failure('Select upstream, cybexos, both, apps, firmware, or local')
         with locked(self.state / 'operation.lock'):
@@ -102,6 +103,9 @@ class StagingMixin:
                 # Its preview can no longer be applied: the status names this one.
                 self.conclude(previous.get('transaction'), 'superseded')
             candidate = None
+            # Whether this attempt moves to a tested NixOS package snapshot,
+            # for the caller's fallback (cli.stage_update).
+            self.snapshot_used = False
             # The prepared update this one replaces: if the worker dies before
             # either is concluded, recovery still knows it ended (recover).
             self.status(transaction=identifier, state='discovering', scope=scope, error='', progress=None,
@@ -126,7 +130,7 @@ class StagingMixin:
                     # inputs. Pin its content and check its declarations first.
                     candidate = self.release_source(candidate)
                 config, baseline, old, new, selections, app_state = self._prepare_staged_config(
-                    tx, scope, candidate, region, software, maintenance, request_id)
+                    tx, scope, candidate, region, software, maintenance, request_id, snapshot)
                 system = self._build_with_app_fallback(kind, scope, config, tx, old, new, candidate, request_id, region, app_state)
                 return self._validate_and_publish_stage(
                     identifier, tx, scope, kind, request_id, baseline, config, new,
@@ -141,6 +145,7 @@ class StagingMixin:
                 return None
             except IncompatibleNixpkgs as error:
                 self.conclude(identifier, 'failed')
+                self.skip_snapshot(tx)
                 if replacing:
                     self.keep_prepared(previous, scope, request_id, candidate, error,
                                        incompatible=error.details, waiting=error.held)
@@ -153,6 +158,7 @@ class StagingMixin:
                 raise
             except NotPrebuilt as error:
                 self.conclude(identifier, 'failed')
+                self.skip_snapshot(tx)
                 if replacing:
                     self.keep_prepared(previous, scope, request_id, candidate, error, error.names)
                     raise
@@ -187,7 +193,13 @@ class StagingMixin:
                     packageChanges=[], changes='', reviewToken=record['reviewToken'])
         return record
 
-    def _prepare_staged_config(self, tx, scope, candidate, region, software, maintenance, request_id=None):
+    def skip_snapshot(self, tx):
+        """A snapshot that failed here isn't tried again: the next one is (snapshots.FAILED)."""
+        entry = read(tx / 'snapshot.json', None)
+        if entry:
+            snapshots.remember_failure(self.channel_state, entry['rev'])
+
+    def _prepare_staged_config(self, tx, scope, candidate, region, software, maintenance, request_id=None, snapshot=True):
         config = tx / 'config'
         baseline = config_digest(self.working)
         copy_config(self.working, config)
@@ -211,11 +223,17 @@ class StagingMixin:
         old = read(config / 'flake.lock')
         inputs.validate_machine(old)
         if scope in ('upstream', 'both'):
-            # Never the channel head: the Nixpkgs revision the release
-            # was checked with (the candidate's, else the installed
-            # one's), and only forwards. Without a newer one the
-            # machine's Nixpkgs stays.
+            # Never the channel head: the newest snapshot tested with the
+            # release (the candidate, else the installed one) that this
+            # machine takes (snapshots.py), else the Nixpkgs revision the
+            # release was checked with. Only forwards. Without a newer one
+            # the machine's Nixpkgs stays.
             pinned = candidate['nixpkgs'] if candidate else self.installed_pin()
+            entry = self.snapshot(old, pinned, candidate['version'] if candidate else read(self.release)['version']) if snapshot else None
+            if entry:
+                pinned = inputs.pin(entry)
+                atomic(tx / 'snapshot.json', entry)
+                self.snapshot_used = True
             if pinned and inputs.newer(pinned, old):
                 self.move_nixpkgs(config, old, pinned)
             elif scope == 'upstream' and (bringing := self.release_brings_nixpkgs(old)):
@@ -483,7 +501,8 @@ class StagingMixin:
                   'firmware': device_firmware, 'appUpdates': app_updates, 'skippedApps': skipped_apps,
                   'sessionRestarts': session,
                   'channel': candidate.get('channel') if candidate else None,
-                  'stateVersion': read(tx / 'state-version.json', None)}
+                  'stateVersion': read(tx / 'state-version.json', None),
+                  'snapshot': read(tx / 'snapshot.json', None)}
         record['reviewToken'] = hashlib.sha256((record['configDigest'] + changes + review.identity(package_changes)
                                                 + review.identity(highlights) + review.identity(device_firmware)
                                                 + review.identity(session)).encode()).hexdigest()
@@ -599,6 +618,11 @@ class StagingMixin:
                 raise Failure('The candidate system has no valid build plan.')
         target = f'{root}^out' if root else build + '.toplevel'
         plan = prebuilt.dry_run(self.run, target, options=('--no-update-lock-file',))
+        # A system no cache holds is always in its own plan. One that is not,
+        # and isn't here yet either, means Nix's answer was not understood.
+        if root and root not in plan['build'] and not self.built(root):
+            raise Failure("Nix's plan for this update could not be read. Nothing was changed; "
+                          'a newer Cybex OS may be needed first.')
         if not kernel_only and remembered:
             known = self.failed_before()
             again = sorted(prebuilt.name(path) for path in plan['build'] if path in known)
@@ -609,6 +633,11 @@ class StagingMixin:
         if found:
             raise NotPrebuilt(found, kernel=kernel_only)
         return root
+
+    def built(self, root):
+        """Whether this computer already has the system a derivation builds."""
+        outputs = prebuilt.show(self.run, [root])[root]['outputs'].values()
+        return all(output.get('path') and Path(output['path']).exists() for output in outputs)
 
     def background(self, request_id):
         """Whether automatic preparation made this request (automatic.submitted)."""
@@ -634,16 +663,19 @@ class StagingMixin:
         Remembers them for a week, for background preparation only (a person
         who prepares again builds them again), except downloads: a
         fixed-output derivation fails when the network does, so a failure of
-        downloads alone stays an ordinary failure and is tried again.
+        downloads alone stays an ordinary failure and is tried again. A
+        download that arrived with other content than Nixpkgs names is no
+        network failure: it waits like a failed build.
         """
-        paths = prebuilt.failed_builds(getattr(error, 'output', ''))
+        output = getattr(error, 'output', '')
+        paths, changed = prebuilt.failed_builds(output), prebuilt.mismatched(output)
         if not paths:
             return None
         try:
             graph = prebuilt.show(self.run, paths)
         except Failure:
             graph = {}
-        remembered = [path for path in paths if path in graph and prebuilt.kind(graph[path]) != 'fetch']
+        remembered = [path for path in paths if path in graph and (path in changed or prebuilt.kind(graph[path]) != 'fetch')]
         if not remembered:
             return None
         atomic(self.state / 'failed-builds.json', self.failed_before() | {path: time.time() for path in remembered})

@@ -27,11 +27,13 @@ NIXOS_CADENCE_SECONDS = 6 * 3600
 ARCH_CADENCE_SECONDS = 7 * 24 * 3600
 # Tolerance subtracted from >=24h cadences so RandomizedDelaySec=2h does not skip runs.
 CADENCE_JITTER_SECONDS = 3 * 3600
-# A prepared update is prepared again for newer NixOS packages alone (the
-# Nixpkgs revision a release was checked with, left out of a preview) only
-# once it is this old, so a review doesn't keep being rebuilt. A new Cybex OS
-# release replaces it straight away.
+# A prepared update is prepared again for newer apps alone, and on Arch for
+# newer packages alone, only once it is this old, so a review doesn't keep
+# being rebuilt. A new Cybex OS release replaces it straight away.
 OUTDATED_SECONDS = 3 * 24 * 3600
+# NixOS packages come almost daily (snapshots.py): one that waits for its
+# review is brought up to date once a day.
+OUTDATED_PACKAGES_SECONDS = 24 * 3600
 # The requests background preparation submitted, newest last; their previews
 # may take in every available source, the person's own keep their sources.
 REMEMBERED = 8
@@ -134,7 +136,7 @@ def refresh(current, discovery, automatic, now):
     """The discovery a prepared update is prepared again for, or None.
 
     A newer Cybex OS release replaces the prepared update; newer NixOS
-    packages alone do once it is OUTDATED_SECONDS old. A preview the person
+    packages alone do once it is a day old (OUTDATED_PACKAGES_SECONDS). A preview the person
     prepared keeps its sources (they may have left one out); one background
     preparation made takes in every available source.
     """
@@ -156,7 +158,7 @@ def refresh(current, discovery, automatic, now):
         staged_upstream = ((current.get('inputs') or {}).get('nixpkgs') or {}).get('rev')
     packages = ('upstream' in wanted and upstream.get('state') == 'available'
                 and upstream.get('available') != staged_upstream
-                and now - prepared_at >= OUTDATED_SECONDS)
+                and now - prepared_at >= (OUTDATED_SECONDS if is_arch_target else OUTDATED_PACKAGES_SECONDS))
     app_updates = ('apps' in wanted and apps.get('state') == 'available'
                    and apps.get('available') != (current.get('appUpdates') or '')
                    and now - prepared_at >= OUTDATED_SECONDS)

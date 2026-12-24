@@ -1,0 +1,268 @@
+"""Tested NixOS package snapshots: the signed list, the choice of one, and staging it."""
+import json
+from pathlib import Path
+import sys
+import tempfile
+import time
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import test_lifecycle as lifecycle
+from cybexos import cli, inputs, schedule, snapshots, trust
+from cybexos.common import Failure, atomic, read
+from cybexos.staging import NotBuilt
+
+DAY = 24 * 3600
+NOW = 1800000000
+RELEASE = '1.1.0'
+
+
+def rev(number):
+    return f'{number:02x}' * 20
+
+
+def stamp(seconds):
+    return time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(seconds))
+
+
+def entry(number, modified, *, tested=None, releases=(RELEASE,), ref='nixos-26.11', **extra):
+    """A list entry for a revision named by its number."""
+    return {'rev': rev(number), 'narHash': 'sha256-' + 'A' * 43 + '=', 'lastModified': modified, 'ref': ref,
+            'release': f'{ref}.{number}.{rev(number)[:12]}', 'testedAt': stamp(modified if tested is None else tested),
+            'releases': list(releases)} | extra
+
+
+def record(*entries, serial=1):
+    return {'schema': 1, 'kind': snapshots.KIND, 'serial': serial, 'publishedAt': stamp(NOW), 'snapshots': list(entries)}
+
+
+def machine(modified=NOW - 20 * DAY, ref='nixos-26.11'):
+    value = lifecycle.lock()
+    node = value['nodes']['nixpkgs']
+    node['locked']['lastModified'] = modified
+    node['original']['ref'] = ref
+    return value
+
+
+class SignedList(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.base = Path(temp.name)
+        self.key, public = lifecycle.make_ed25519_keypair(self.base)
+        self.keys = {trust.SNAPSHOT_KEY_ID: public, trust.ARCH_CANARY_KEY_ID: public, 'test-1': public}
+
+    def signed(self, value, key_id=trust.SNAPSHOT_KEY_ID):
+        # sign_manifest checks an Arch hold's own shape; the envelope is what matters here.
+        with patch('cybexos.trust._validate_arch_hold'):
+            return trust.sign_manifest(value, key_id, self.key)
+
+    def test_only_its_own_signer_may_publish_the_list(self):
+        value = record(entry(1, NOW))
+        self.assertEqual(snapshots.verify(self.signed(value), self.keys), value)
+        for other in ('test-1', trust.ARCH_CANARY_KEY_ID):
+            with self.subTest(other=other), self.assertRaisesRegex(Failure, 'not authorized'):
+                snapshots.verify(self.signed(value, other), self.keys)
+
+    def test_the_signer_can_sign_no_release_and_no_hold(self):
+        channel = {'schema': 1, 'channel': 'stable', 'releases': []}
+        with self.assertRaisesRegex(Failure, 'not authorized'):
+            trust.verify_manifest(self.signed(channel), 'stable', self.keys)
+        with self.assertRaisesRegex(Failure, 'not authorized'):
+            trust.verify_arch_hold(self.signed({}), channel='stable', keys=self.keys)
+
+    def test_a_changed_list_and_an_unprovisioned_key_are_refused(self):
+        data = json.loads(self.signed(record(entry(1, NOW))))
+        data['payload'] = data['payload'].replace(rev(1), rev(2))
+        with self.assertRaisesRegex(Failure, 'signature is invalid'):
+            snapshots.verify(json.dumps(data), self.keys)
+        with patch.dict(trust.SNAPSHOT_KEYS, clear=True), self.assertRaisesRegex(Failure, 'not been provisioned'):
+            snapshots.fetch(self.base)
+
+    def test_the_updater_ships_the_public_key(self):
+        self.assertIn('BEGIN PUBLIC KEY', trust.SNAPSHOT_KEYS[trust.SNAPSHOT_KEY_ID])
+        self.assertNotIn(trust.SNAPSHOT_KEY_ID, trust.TRUSTED_KEYS)
+
+    def test_malformed_entries_refuse_the_whole_list(self):
+        good = entry(1, NOW)
+        for change in ({'rev': 'main'}, {'rev': rev(2)}, {'ref': 'nixos-unstable'}, {'ref': 'nixos-27.05'}, {'releases': []},
+                       {'releases': ['latest']}, {'yanked': ''}, {'yanked': True}, {'without': []}, {'without': ['amd']},
+                       {'without': 'nvidia'}, {'testedAt': 'today'}, {'narHash': 'sha256-x'}, {'extra': 1},
+                       {'release': '../../nixos-26.11.1.' + rev(1)[:12]}):
+            with self.subTest(change=change), self.assertRaises(Failure):
+                snapshots.validate(record(good | change))
+        for value in (record(good, good), record(good) | {'kind': 'arch-hold'}, record(good, serial=0), {}, None):
+            with self.subTest(value=value), self.assertRaises(Failure):
+                snapshots.validate(value)
+
+    def test_an_older_list_is_refused_once_a_newer_was_read(self):
+        served = []
+        def get(fetcher, url, **options):
+            self.assertEqual(url, 'https://download.cybex.net/cybexos/snapshots/nixpkgs.json')
+            return served[-1]
+        with patch('cybexos.trust.Fetcher.get', get):
+            served.append(self.signed(record(entry(1, NOW), serial=5)))
+            self.assertEqual(snapshots.fetch(self.base, keys=self.keys)['serial'], 5)
+            served.append(self.signed(record(entry(1, NOW), serial=4)))
+            with self.assertRaisesRegex(Failure, 'older than one'):
+                snapshots.fetch(self.base, keys=self.keys)
+
+
+class Choice(unittest.TestCase):
+    def pick(self, *entries, chosen='daily', lock=None, **options):
+        found = snapshots.pick(record(*entries), chosen=chosen, lock=lock or machine(), release=RELEASE, now=NOW, **options)
+        return found and int(found['rev'][:2], 16)
+
+    def test_daily_takes_the_newest_tested_with_the_release(self):
+        old, new = entry(1, NOW - 2 * DAY), entry(2, NOW - DAY)
+        self.assertEqual(self.pick(old, new), 2)
+        self.assertEqual(self.pick(old, entry(2, NOW - DAY, releases=['1.0.0'])), 1)
+        self.assertIsNone(self.pick(entry(2, NOW - DAY, releases=['1.0.0'])))
+
+    def test_weekly_waits_a_week_and_moves_once_a_week(self):
+        old, new = entry(1, NOW - 8 * DAY), entry(2, NOW - DAY)
+        self.assertEqual(self.pick(old, new, chosen='weekly'), 1)
+        self.assertIsNone(self.pick(old, new, chosen='weekly', lock=machine(NOW - 10 * DAY)))
+        self.assertIsNone(self.pick(new, chosen='weekly'))
+
+    def test_a_machine_can_wait_for_releases(self):
+        self.assertIsNone(self.pick(entry(1, NOW), chosen='release'))
+
+    def test_never_back_and_never_to_another_branch(self):
+        self.assertIsNone(self.pick(entry(1, NOW - 3 * DAY), lock=machine(NOW - 2 * DAY)))
+        self.assertIsNone(self.pick(entry(1, NOW), lock=machine(ref='nixos-unstable')))
+        self.assertIsNone(self.pick(entry(1, NOW, ref='nixos-27.05')))
+
+    def test_the_release_keeps_its_own_newer_packages_and_its_own_branch_move(self):
+        pinned = {'rev': rev(9), 'narHash': 'sha256-' + 'A' * 43 + '=', 'lastModified': NOW - DAY, 'ref': 'nixos-26.11'}
+        self.assertIsNone(self.pick(entry(1, NOW - 2 * DAY), pinned=pinned))
+        self.assertEqual(self.pick(entry(1, NOW), pinned=pinned), 1)
+        self.assertIsNone(self.pick(entry(1, NOW), pinned=pinned | {'ref': 'nixos-27.05'}))
+
+    def test_withdrawn_failed_and_unfit_snapshots_are_passed_over(self):
+        old = entry(1, NOW - 2 * DAY)
+        self.assertEqual(self.pick(old, entry(2, NOW, yanked='Sound stops after suspend')), 1)
+        self.assertEqual(self.pick(old, entry(2, NOW), skip={rev(2): NOW}), 1)
+        unfit = entry(2, NOW, without=['nvidia'])
+        self.assertEqual(self.pick(old, unfit, nvidia=True), 1)
+        self.assertEqual(self.pick(old, unfit), 2)
+
+    def test_nixos_itself_must_have_published_the_revision(self):
+        asked = []
+        class Site:
+            def __init__(self, answer):
+                self.answer = answer
+            def get(self, url, **options):
+                asked.append(url)
+                return self.answer
+        found = entry(1, NOW)
+        self.assertEqual(snapshots.published(found, Site(rev(1).encode() + b'\n')), found)
+        self.assertEqual(asked, [f'https://releases.nixos.org/nixos/26.11/nixos-26.11.1.{rev(1)[:12]}/git-revision'])
+        with self.assertRaisesRegex(Failure, 'did not publish'):
+            snapshots.published(found, Site(rev(2).encode()))
+
+    def test_the_schedule_defaults_to_daily_and_fails_to_releases(self):
+        with tempfile.TemporaryDirectory() as directory:
+            state = Path(directory)
+            self.assertEqual(schedule.schedule(state), 'daily')
+            self.assertEqual(schedule.choose(state, 'weekly'), 'weekly')
+            self.assertEqual(schedule.schedule(state), 'weekly')
+            with self.assertRaises(Failure):
+                schedule.choose(state, 'hourly')
+            for broken in ('{', '[]', '{"packages": "hourly"}'):
+                (state / schedule.POLICY).write_text(broken)
+                self.assertEqual(schedule.schedule(state), 'release', broken)
+
+
+class Staging(unittest.TestCase):
+    def setUp(self):
+        lifecycle.EngineTests.setUp(self)
+        # A machine on the stable branch, whose installed release pins what it has.
+        old = machine()
+        locked = old['nodes']['nixpkgs']['locked']
+        self.pinned = {'rev': locked['rev'], 'narHash': locked['narHash'], 'lastModified': locked['lastModified'], 'ref': 'nixos-26.11'}
+        atomic(self.config / 'flake.lock', old)
+        atomic(self.release, {'version': '1.0.0', 'architecture': 'x86_64-linux', 'nixos': '26.11', 'nixpkgs': self.pinned})
+        self.list = record(entry(1, NOW, releases=['1.0.0', RELEASE]))
+        self.published = True
+        def fetch(state, max_age=0):
+            if self.list is None:
+                raise Failure('unreachable')
+            return self.list
+        def published(found, fetcher):
+            if not self.published:
+                raise Failure('NixOS did not publish this')
+            return found
+        for name, value in (('fetch', fetch), ('published', published)):
+            patched = patch(f'cybexos.engine.snapshots.{name}', value)
+            patched.start()
+            self.addCleanup(patched.stop)
+
+    def nixpkgs(self, stage):
+        return inputs.identity(read(self.engine.tx(stage['id']) / 'config/flake.lock'), 'nixpkgs')['rev']
+
+    def test_discovery_offers_the_snapshot_without_a_release(self):
+        current = {'state': 'current', 'available': '1.0.0'}
+        found = self.engine.upstream(read(self.config / 'flake.lock'), current)
+        self.assertEqual((found['state'], found['available'], found['release']), ('available', rev(1), '1.0.0'))
+        for change in ('list', 'published'):
+            with self.subTest(change=change):
+                setattr(self, change, None)
+                self.assertEqual(self.engine.upstream(read(self.config / 'flake.lock'), current)['state'], 'current')
+                self.list, self.published = record(entry(1, NOW, releases=['1.0.0', RELEASE])), True
+
+    def test_packages_alone_move_to_the_snapshot_and_keep_everything_else(self):
+        stage = self.engine.stage('upstream')
+        self.assertEqual(self.nixpkgs(stage), rev(1))
+        self.assertEqual(stage['snapshot']['rev'], rev(1))
+        after = read(self.engine.tx(stage['id']) / 'config/flake.lock')
+        self.assertTrue(inputs.unchanged_graph(read(self.config / 'flake.lock'), after, 'cybexos'))
+        self.assertEqual((self.config / 'local/personal.nix').read_text(), '# packages, VPN, services sentinel\n{}')
+
+    def test_a_broken_snapshot_falls_back_and_is_not_tried_again(self):
+        original = self.engine._build_candidate_system
+        def build(kind, scope, config, old, new, root=None):
+            if inputs.identity(new, 'nixpkgs')['rev'] == rev(1):
+                raise NotBuilt(['voxtype-1'])
+            return original(kind, scope, config, old, new, root=root)
+        with patch.object(self.engine, '_build_candidate_system', build):
+            with self.assertRaises(NotBuilt):
+                cli.stage_update(self.engine, 'upstream', 'a' * 32)
+        self.assertEqual(list(snapshots.failed(self.engine.channel_state)), [rev(1)])
+        self.assertEqual(self.engine.upstream(read(self.config / 'flake.lock'), {'state': 'current'})['state'], 'current')
+
+    def test_a_withdrawn_snapshot_is_not_installed(self):
+        stage = self.engine.stage('upstream')
+        self.list = record(entry(1, NOW, releases=['1.0.0'], yanked='Sound stops after suspend.'))
+        with self.assertRaisesRegex(Failure, 'withdrawn after they were prepared'):
+            self.engine.apply(stage['id'], stage['reviewToken'])
+        self.assertEqual(read(self.engine.status_path)['state'], 'stale')
+
+    def test_going_back_offers_the_next_snapshot_instead(self):
+        stage = self.engine.stage('upstream')
+        with patch.object(self.engine, 'select_config'):
+            self.engine.restore(stage, 'Explicit rollback requested')
+        self.assertIn(rev(1), snapshots.failed(self.engine.channel_state))
+
+
+class TrialBoot(unittest.TestCase):
+    def test_a_new_desktop_stack_needs_a_trial_boot(self):
+        from cybexos.config_tree import boot_path
+        with tempfile.TemporaryDirectory() as directory:
+            paths = []
+            for name, stack in (('old', ['mesa-1']), ('same', ['mesa-1']), ('new', ['mesa-2']), ('before', None)):
+                system = Path(directory, name)
+                atomic_target = system / 'etc/cybexos/components.json'
+                atomic_target.parent.mkdir(parents=True)
+                atomic(atomic_target, {'schema': 1, 'components': {}} | ({'stack': stack} if stack else {}))
+                for item in ('kernel', 'initrd'):
+                    (system / item).symlink_to('/nix/store/' + item)
+                paths.append(boot_path(system))
+        self.assertEqual(paths[0], paths[1])
+        self.assertNotEqual(paths[0], paths[2])
+        self.assertNotEqual(paths[0], paths[3])
+
+
+if __name__ == '__main__':
+    unittest.main()
