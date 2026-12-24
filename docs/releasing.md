@@ -222,8 +222,10 @@ daily on a GitHub-hosted runner:
     `initialize`, and every Claude Code option the assistant passes.
 
   One run updates every pin that is behind (`scripts/vendor-pins update
-  NAME...`, all or none), builds the packages, runs `nix flake check
-  --no-build`, `tests/run` and each updated pin's checks, then
+  NAME...`, all or none). Then two jobs work side by side, each on a runner of
+  its own with the new pins: one runs `nix flake check --no-build` and
+  `tests/run`, the other builds the packages and runs each updated pin's
+  checks. When both passed, a last job runs
   `release/vendor-branch`: it commits each pin as `Update TITLE to VERSION`,
   with its release-notes paragraph in the message, on a
   `vendor-update` branch (replacing the one before), pushes it, starts the full check on
@@ -241,6 +243,11 @@ daily on a GitHub-hosted runner:
   runners lost api.snapcraft.io for days from 2026-11-11). A cached file
   enters the Nix store only through its pinned hash. The cache keeps one set,
   the newest.
+
+  Voxtype, mdview, Folio and the other packages Cybex OS compiles itself take a
+  quarter of an hour on these runners and hardly ever change from one day to
+  the next. `scripts/built-packages` keeps them in a second Actions cache that
+  Nix substitutes from; one that did change is compiled as before.
 - **T3 Code, Omawrite and Folio** are reported, not updated: each needs a
   review beyond its checksum (a new T3 Code nightly needs a desktop run, and a
   new Folio a look at its Cybex OS patches and Open and Save dialogs, for
