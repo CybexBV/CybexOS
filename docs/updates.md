@@ -138,8 +138,9 @@ no compatibility overlay. They advance with the release's Nixpkgs.
 ## Machine-managed app updates
 
 Some applications come from upstream releases outside Nixpkgs: **Files**
-(Folio), **Omasnap**, **Omawrite**, **Codex**, **Claude Code**, **Brave
-Origin** and **Ardia** (Stable or Nightly). Each installed computer can check those upstream releases itself
+(Folio), **Omasnap**, **Omawrite**, **Brave Origin** and **Ardia** (Stable or
+Nightly). **Google Chrome** and **1Password** are Nixpkgs' own packages, which
+follow their makers days or weeks later. Each installed computer can check those upstream releases itself
 (`lifecycle/cybexos/app_pins.py`) and record newer verified versions in
 `/etc/nixos/app-pins.json` (`cybexos.apps.pins`) without waiting for a Cybex OS
 release:
@@ -149,13 +150,25 @@ release:
 - GitHub-hosted apps use `github.com`'s `/releases/latest` redirect, `git
   ls-remote` and direct release checksum files rather than `api.github.com`,
   so they never consume the shared anonymous GitHub API rate limit.
-- Codex, Brave Origin and Ardia verify their release archive against the
+- Brave Origin and Ardia verify their release archive against the
   vendor's published SHA-256 checksum file over HTTPS. Ardia Nightly finds its
   versions in the feed Ardia's own updater reads, and takes a stable release
-  when that is newer than the last nightly. Claude Code requires valid
-  OpenPGP signatures from Anthropic's pinned release key on both manifests;
+  when that is newer than the last nightly.
   Folio, Omasnap and Omawrite resolve their release tag to an immutable commit
   tarball prefetched into the Nix store.
+- Google Chrome (stable) and 1Password (stable) come from their makers' own
+  APT repositories: the pinned [signing key](#signing-keys) signs the
+  `InRelease` list, which names the package index by SHA-256, which names the
+  `.deb` by SHA-256. Neither list says how long it is valid, so a replay is
+  recognised by its date: one older than a list this computer has already
+  seen is refused, and so is one older than 30 days (Google signs again about
+  daily) or 180 days (1Password signs only with a release).
+- The pin replaces only the download inside Nixpkgs' `google-chrome` and
+  `_1password-gui` (`nix/packages/vendor-apps.nix`). Cybex OS's wrappers,
+  policies and native messaging stay around them, and nothing compiles. When a
+  new version no longer fits Nixpkgs' package, that app alone stays where it
+  is. Only the copy Cybex OS installs follows its pin: `software.json` marks it
+  (`pin`), and a personal module's own `pkgs.google-chrome` stays Nixpkgs'.
 - Background preparation (`cybexos-update-auto.service`) prepares app updates
   automatically (combined with any Cybex OS or NixOS update, or on their own as
   scope `apps`). An apps-only preparation leaves device firmware for a
@@ -165,6 +178,80 @@ release:
   breaks a patch or build, only that app stays at its previous working version
   and is skipped until a newer upstream version or Cybex OS release arrives. A
   pin never downgrades an app below the Cybex OS release's built-in version.
+- Claude Code and Codex are no longer among them
+  ([below](#claude-code-and-codex-for-each-account)). Pins a machine still
+  declares for them do nothing, and the next prepared update drops them.
+
+### Signing keys
+
+Each key is read from its maker's site and must have the pinned primary
+fingerprint; signing subkeys may change under it. Read and compared on
+2026-12-24. That day each key also verified its maker's current list or manifest.
+
+| App | Key | Primary fingerprint | Compared with |
+| --- | --- | --- | --- |
+| Google Chrome | `dl.google.com/linux/linux_signing_key.pub` | `EB4C 1BFD 4F04 2F6D DDCC EC91 7721 F63B D38B 4796` | `arch/vendor/google-chrome.json` and the Fedora prototype's saved key (same file) |
+| 1Password | `downloads.1password.com/linux/keys/1password.asc` | `3FEF 9748 469A DBE1 5DA7 CA80 AC2D 6274 2012 EA22` | `arch/vendor/1password.json` and the Fedora prototype's saved key (same file) |
+| Claude Code | `downloads.claude.ai/keys/claude-code.asc` | `31DD DE24 DDFA B679 F42D 7BD2 BAA9 29FF 1A7E CACE` | `arch/vendor/claude-code.json` |
+
+## Claude Code and Codex for each account
+
+John decided on 2026-12-24 that these two tools update beside the staged system
+update, on the NixOS base, because their makers release almost daily and an
+update must not cost a rebuild, a password, a boot entry or a restart. It is
+the only such path; everything else in the system still goes through staging.
+
+Every release ships a pinned copy of both, so they work offline and in a new
+account. `claude` and `codex` are small launchers
+(`nix/packages/agent-tools`). They start this account's own copy when it is
+complete, belongs to this account and is newer than the release's, and
+otherwise the release's. Terminals, Ask Cybex, dictation, notes, Claude in
+Chrome and T3 Code all start these commands. Root always gets the release's
+copy. Both copies run in the same environment, with the makers' own updaters
+off.
+
+`cybex update tools` (`lifecycle/cybexos/tools.py`) keeps the account's copies
+in `${XDG_DATA_HOME:-~/.local/share}/cybexos/tools/NAME/`:
+
+1. Look up the latest release: Anthropic's `latest`, or GitHub's
+   `/releases/latest` redirect for Codex. No GitHub API.
+2. Verify it: Anthropic's key on both manifests, with the size and SHA-256 of
+   the download and of the unpacked program; for Codex OpenAI's published
+   SHA-256 list.
+3. Download at most the published size. A redirect outside the trusted hosts
+   is refused before it is followed.
+4. Unpack plain files into a new folder. Codex's package stays whole.
+5. Run `--version` in an empty home and environment. The makers' programs start through
+   [nix-ld](software-and-defaults.md), as from any user service.
+6. Switch in one step, by replacing the file `current`.
+
+An older release never replaces a newer one. The version before is kept, and
+older ones go once no process runs them. That is up to about 1.7 GB for an
+account with both tools, which home backups leave out. Files the updater did not make are
+never touched: it stops and says so. A failure leaves the working version in
+place. It is recorded, shown by `cybex update tools --check`, `cybex doctor --json` and
+`cybex report`, and never notified. The timer tries a release that failed its
+check again after a day, and an interrupted download at its next run.
+
+```sh
+cybex update tools                      # update now
+cybex update tools --check              # only look
+cybex update tools --rollback codex     # back one version; that one is never taken again
+cybex update automatic tools on|off     # this account's choice, on by default
+```
+
+`cybexos-tools-update.timer` runs in each person's user manager: a few minutes after
+sign-in and then about every two hours. It skips metered connections. `cybex
+update` updates the tools too, and `cybex update check` lists them. Sessions
+that are open keep their version. The choice lives in
+`~/.config/cybexos/tools.json` and needs no password. The machine-wide choice
+from before (`"tools"` in `update-automatic.json`) no longer counts: its "off"
+was the default, written along with every other choice there.
+
+Without nix-ld (`programs.nix-ld.enable = false`) there are no account copies.
+On Arch Linux both tools still come with the system updates.
+
+What was tried: [measurements](measurements/app-and-tool-updates-2026-12-24.md).
 
 `cybex update check` checks NixOS packages, Cybex OS and managed apps
 separately. An
@@ -284,28 +371,29 @@ shell restart nor a new login repeats it.
 ## Automatic preparation and confirmation
 
 The machine stores three choices in `/var/lib/cybexos/update-automatic.json`.
-Preparation and restart confirmation default to on. Installing coding tools
+Preparation and restart confirmation default to on. Installing app updates
 automatically requires a separate opt-in. An unreadable file turns all three off.
 
 ```sh
 cybex update automatic prepare on|off   # download and prepare in the background
-cybex update automatic tools on|off     # install verified Claude Code and Codex updates
+cybex update automatic apps on|off      # install verified app updates that need no restart
 cybex update automatic confirm on|off   # keep a trial boot that passes its checks
 cybex update channel stable|beta        # which Cybex OS releases to follow
 ```
 
 Each change asks for administrator authorization. Software Update's up-to-date
-page offers preparation and tool installs. **Settings → Bar & Control Center →
-Updates** offers all three. `cybex update status` reports them as `automatic`.
+page offers preparation and app installs. **Settings → Bar & Control Center →
+Updates** offers all three. `cybex update status` reports them as `automatic`,
+with this account's own choice for Claude Code and Codex as `tools`.
 
-**Update Claude Code and Codex automatically** works while background
+**Install app updates automatically** works while background
 preparation is on. The supervised worker checks the built package changes
-against the verified pins. Only upgrades of one or both tools qualify.
+against the verified [pins](#machine-managed-app-updates). Only upgrades of pinned apps qualify.
 Other packages, pending personal edits, changes outside the pins, session
 restarts, boot changes, replacements of existing previews and authorized
 retries all wait for review. A manual preparation always waits too.
 The worker uses the same activation, health checks and recovery as a manual
-install. Open sessions keep running. Start the tool again to use the update.
+install. Open apps keep running. Open them again to use the update.
 
 After a rollback, discovery pauses the same set of app versions on the same
 system and configuration, even after the message is dismissed. A changed
@@ -326,7 +414,7 @@ discarded or installed targets are not prepared again, and a failure of its own
 is retried for a new target or after a day. A prepared update that a newer
 set would supersede is prepared again ([combined updates](#combined-updates)).
 Other ready, stale, restarting, recovering and failed changes belong to the
-person, so it leaves them alone. The tool policy above is the only permission
+person, so it leaves them alone. The app policy above is the only permission
 to install in the background.
 
 ### Combined updates
@@ -632,8 +720,8 @@ it finished on; `cybex update status` drops it once the computer has started
 again. Software Update says so on its up-to-date page with a **Restart now**
 button, the completion toast and What's New toast say so, and Settings' Home
 shows **Restart recommended**. Unlike a required restart it blocks no other
-change. A Software change that only alters packages and a verified coding
-tool update on its own do not recommend a restart.
+change. A Software change that only alters packages and a verified app
+update on its own do not recommend a restart.
 
 ### Desktop services during activation
 
@@ -682,10 +770,11 @@ computer by design:
 - Cybex OS's own packages and hardware stacks, including the ones no
   package list reaches (Voxtype with its dictation patch, the automatic-login
   encryption check: the internal `cybexos.updates.ownBuilds`). These include
-  Codex and Claude Code, the agent CLIs
-  Ask Cybex drives: Cybex OS packages the vendors' own release builds and keeps
-  them current itself ([vendor updates](releasing.md#vendor-updates)),
-  so they do not wait for NixOS's build farm and do not update themselves;
+  the release's copies of Codex and Claude Code, the agent CLIs
+  Ask Cybex drives: Cybex OS packages the vendors' own release builds
+  ([vendor updates](releasing.md#vendor-updates)), so they do not wait for
+  NixOS's build farm. Accounts keep newer ones themselves
+  ([above](#claude-code-and-codex-for-each-account));
 - unfree vendor downloads, which NixOS never caches: Google Chrome,
   1Password, Spotify, ChatGPT, Steam, Brave Origin from Software and NVIDIA's
   userspace. A wrapper without a source of its own (a Wayland launcher,

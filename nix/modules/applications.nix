@@ -7,9 +7,10 @@ let
   chatgpt = pkgs.chatgpt;
   assistant = pkgs.callPackage ../packages/assistant.nix {};
   libreswanPlugin = pkgs.callPackage ../packages/networkmanager-libreswan.nix {};
-  waylandApps = import ../packages/wayland-apps.nix { inherit pkgs; };
+  waylandApps = import ../packages/wayland-apps.nix { inherit pkgs; pins = cfg.apps.pins; };
   # The browser with proprietary applications: Nixpkgs' Google Chrome, an
-  # unfree vendor download unpacked on the computer. Its wrapper selects
+  # unfree vendor download unpacked on the computer, at the machine's own pin
+  # when that is newer (nix/packages/vendor-apps.nix). Its wrapper selects
   # Wayland from the session's NIXOS_OZONE_WL (desktop.nix). Chrome does not
   # recognise Hyprland as a desktop with a keyring, so saved passwords would
   # stay unencrypted on disk; keep them in the GNOME keyring instead. Chrome
@@ -23,7 +24,7 @@ let
   # reads only the last --enable-features, so this one repeats the
   # wrapper's WaylandWindowDecorations.
   chromeFeatures = [ "WaylandWindowDecorations" "AcceleratedVideoDecodeLinuxGL" "AcceleratedVideoEncoder" ];
-  chrome = pkgs.google-chrome.override {
+  chrome = waylandApps.google-chrome.override {
     commandLineArgs = "--password-store=gnome-libsecret --no-first-run --enable-features=${lib.concatStringsSep "," chromeFeatures}";
   };
   browser = if cfg.features.proprietary then "google-chrome.desktop" else "firefox.desktop";
@@ -49,16 +50,16 @@ let
       ];
     };
   };
-  # The agent CLIs and vendor apps, from their makers' own releases (default
-  # pins in nix/packages, overridden by newer machine-managed pins in
-  # cybexos.apps.pins when present).
-  codexCli = pkgs.callPackage ../packages/codex { pin = cfg.apps.pins.codex or null; };
+  # The agent CLIs, from their makers' own releases: this release's copy, or
+  # the account's own newer one (nix/modules/agent-tools.nix).
+  inherit (cfg.apps.agentTools) codex claude-code;
+  # Vendor apps from their makers' own releases (default pins in nix/packages,
+  # overridden by newer machine-managed pins in cybexos.apps.pins).
   # The file manager, every app's Open and Save dialog through
   # xdg-desktop-portal, and "Show in folder" (nix/packages/folio.nix).
   folio = pkgs.callPackage ../packages/folio.nix { pin = cfg.apps.pins.folio or null; };
   omasnap = pkgs.callPackage ../packages/omasnap.nix { pin = cfg.apps.pins.omasnap or null; };
   omawrite = pkgs.callPackage ../packages/omawrite.nix { pin = cfg.apps.pins.omawrite or null; };
-  claudeCode = pkgs.callPackage ../packages/claude-code { pin = cfg.apps.pins.claude-code or null; };
   inherit (cfg.software.optionalPackages) ardia ardia-nightly;
   braveOrigin = cfg.software.optionalPackages.brave-origin;
   # Claude in Chrome reaches Claude Code through a native messaging host.
@@ -70,7 +71,7 @@ let
     text = builtins.toJSON {
       name = "com.anthropic.claude_code_browser_extension";
       description = "Claude Code Browser Extension Native Host";
-      path = "${pkgs.writeShellScript "claude-code-chrome-native-host" "exec ${claudeCode}/bin/claude --chrome-native-host"}";
+      path = "${pkgs.writeShellScript "claude-code-chrome-native-host" "exec ${claude-code}/bin/claude --chrome-native-host"}";
       type = "stdio";
       allowed_origins = [ "chrome-extension://fcoeoabgfenejglbffodgkkbkcdhcgfn/" ];
     };
@@ -88,8 +89,11 @@ in {
     default = {};
     description = ''
       Machine-managed upstream release pins for Cybex OS vendor applications
-      (Folio, Omasnap, Omawrite, Codex, Claude Code, Brave Origin, Ardia and
-      Ardia Nightly). A pin takes effect only when its version is newer than the release's built-in pin.
+      (Folio, Omasnap, Omawrite, Brave Origin, Google Chrome, 1Password, Ardia
+      and Ardia Nightly). A pin takes effect only when its version is newer
+      than the release's or Nixpkgs' own. Machines may still declare pins for
+      Codex and Claude Code, which do nothing since every account updates its
+      own (nix/modules/agent-tools.nix); the next prepared update drops them.
     '';
   };
   options.cybexos.browser.policies = lib.mkOption {
@@ -134,8 +138,8 @@ in {
       # Qt's side of the shell's appearance (QT_QPA_PLATFORMTHEME, desktop.nix).
       libsForQt5.qt5ct qt6Packages.qt6ct
       # The agent CLIs are part of every installation. Claude Code is unfree.
-      codexCli
-    ] ++ lib.optionals cfg.features.proprietary [ chrome waylandApps.chatgpt claudeCode ]
+      codex
+    ] ++ lib.optionals cfg.features.proprietary [ chrome waylandApps.chatgpt claude-code ]
       ++ lib.optionals (cfg.features.proprietary && cfg.applications.spotify) [ waylandApps.spotify ]
       ++ lib.optionals cfg.features.assistant [ assistant ]
       ++ lib.optionals cfg.features.developer [ git-lfs gcc cmake gnumake mold sccache rustup nodejs bun jdk25 tree-sitter python3 ruff shellcheck lazygit lazydocker android-tools balena-cli (pkgs.callPackage ../packages/mdview.nix {}) (pkgs.callPackage ../packages/t3-code.nix {}) ]
@@ -344,8 +348,8 @@ in {
         folio = folio.defaultVersion;
         omasnap = omasnap.defaultVersion;
         omawrite = omawrite.defaultVersion;
-        codex = codexCli.defaultVersion;
-        claude-code = claudeCode.defaultVersion;
+        google-chrome = waylandApps.google-chrome.defaultVersion;
+        "1password" = waylandApps._1password-gui.defaultVersion;
         brave-origin = braveOrigin.defaultVersion;
         ardia = ardia.defaultVersion;
         ardia-nightly = ardia-nightly.defaultVersion;

@@ -1,10 +1,12 @@
 """Machine-managed upstream release pins for Cybex OS vendor applications.
 
 Cybex OS bundles vendor applications whose upstream releases live outside
-Nixpkgs (Folio, Omasnap, Omawrite, Codex, Claude Code, Brave Origin and
-Ardia, Stable or Nightly). Each
-machine discovers, verifies and pins newer releases locally in
-/etc/nixos/app-pins.json without waiting for a Cybex OS release.
+Nixpkgs (Folio, Omasnap, Omawrite, Brave Origin and Ardia, Stable or
+Nightly), or reach Nixpkgs later than their makers' own users (Google Chrome
+and 1Password). Each machine discovers, verifies and pins newer releases
+locally in /etc/nixos/app-pins.json without waiting for a Cybex OS release.
+Claude Code and Codex are not pinned: each account keeps its own newer copy
+(tools.py), verified with the classes here.
 
 GitHub-hosted apps use github.com's /releases/latest redirect, git ls-remote
 and direct release checksum files rather than api.github.com so they consume
@@ -15,6 +17,10 @@ Cybex OS releases) and avoid multi-megabyte release-list JSON responses.
   published SHA-256 checksum file over HTTPS; Nix checks the downloaded bytes.
 - Claude Code is accepted only when Anthropic's pinned OpenPGP release key has
   signed both release manifests (packed download and unpacked executable).
+- Google Chrome and 1Password come from their makers' APT repositories: the
+  pinned OpenPGP key signs the Release file, which names the package index,
+  which names the package's SHA-256. An older Release than one already seen,
+  or one past its age limit, is refused as a replay.
 - Folio, Omasnap and Omawrite resolve their latest release tag to an immutable
   commit tarball URL via git ls-remote and prefetch it into the Nix store.
 
@@ -22,6 +28,7 @@ Staging builds candidate pins with per-app fallback: if an upstream release
 breaks a patch or build, only that app stays at its previous working version.
 """
 import base64
+from email.utils import parsedate_to_datetime
 import hashlib
 from pathlib import Path
 import re
@@ -37,12 +44,23 @@ HOSTS = {
     'release-assets.githubusercontent.com',
     'codeload.github.com',
     'downloads.claude.ai',
+    'dl.google.com',
+    'downloads.1password.com',
 }
 SRI = re.compile(r'^sha256-[A-Za-z0-9+/]{43}=$')
 HEX64 = re.compile(r'^[0-9a-f]{64}$')
 HEX40 = re.compile(r'^[0-9a-f]{40}$')
 SEMVER = re.compile(r'^\d+\.\d+\.\d+$')
 NIGHTLY = re.compile(r'^\d+\.\d+\.\d+(-nightly\.\d+)?$')
+# Versions that are not X.Y.Z.
+VERSIONS = {'ardia-nightly': NIGHTLY, 'google-chrome': re.compile(r'^\d+\.\d+\.\d+\.\d+$')}
+# Nixpkgs' own packages: a machine's pin reaches only the copy Cybex OS
+# installs, which software.json marks (nix/packages/vendor-apps.nix). A
+# personal module's own pkgs.google-chrome stays with Nixpkgs.
+FROM_NIXPKGS = {'google-chrome', '1password'}
+# Cybex OS's own packages around one, which take its version along
+# (nix/packages/native-wayland.nix).
+WRAPPERS = {'1password': {'1password-wayland'}}
 # A pin whose build failed on this machine is skipped by automatic discovery
 # for a week unless upstream ships a newer version or Cybex OS itself updates.
 FAILED_PINS_TTL = 7 * 24 * 3600
@@ -66,6 +84,21 @@ def _no_redirect_handler():
             return None
 
     return _NoRedirect
+
+
+def open_trusted(request, timeout=30):
+    """Open an HTTPS request; every redirect must stay on the trusted hosts."""
+    import urllib.request
+
+    class _Trusted(urllib.request.HTTPRedirectHandler):
+        max_redirections = 4
+
+        def redirect_request(self, req, fp, code, msg, headers, newurl):
+            https(newurl)
+            return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+    https(request.full_url)
+    return urllib.request.build_opener(_Trusted()).open(request, timeout=timeout)
 
 
 def https(url):
@@ -94,30 +127,57 @@ def newer(candidate, current):
     return bool(left) and (not right or left > right)
 
 
-def signed(data, signature, key, fingerprint):
-    """Verify a detached OpenPGP signature against one pinned primary key."""
+def _verified(arguments, key, fingerprint, files):
+    """Whether gpg reports one good signature by the pinned primary key.
+
+    The key file comes from its owner's site and may hold newer signing
+    subkeys; the pinned primary fingerprint decides. An expired or revoked key
+    or signature is never good.
+    """
     import subprocess
-    import tempfile
-    with tempfile.TemporaryDirectory(prefix='cybexos-app-pins-gpg.') as home:
-        files = {name: Path(home, name) for name in ('data', 'data.sig', 'key.gpg')}
-        files['data'].write_bytes(data)
-        files['data.sig'].write_bytes(signature)
-        gpg = ['gpg', '--homedir', home, '--batch', '--no-tty', '--no-autostart']
-        try:
-            dearmored = subprocess.run(gpg + ['--dearmor'], input=key, capture_output=True, timeout=30)
-            files['key.gpg'].write_bytes(dearmored.stdout)
-            verified = subprocess.run(
-                gpg + ['--no-default-keyring', '--keyring', str(files['key.gpg']),
-                       '--trust-model', 'always', '--status-fd', '1',
-                       '--verify', str(files['data.sig']), str(files['data'])],
-                capture_output=True, text=True, timeout=30,
-            )
-        except (FileNotFoundError, subprocess.SubprocessError) as error:
-            raise Failure('gpg is required to verify signed release manifests') from error
+    home = files['key'].parent
+    gpg = ['gpg', '--homedir', str(home), '--batch', '--no-tty', '--no-autostart']
+    try:
+        dearmored = subprocess.run(gpg + ['--dearmor'], input=key, capture_output=True, timeout=30)
+        files['key'].write_bytes(dearmored.stdout)
+        verified = subprocess.run(
+            gpg + ['--no-default-keyring', '--keyring', str(files['key']),
+                   '--trust-model', 'always', '--status-fd', '1', *arguments],
+            capture_output=True, text=True, timeout=30,
+        )
+    except (FileNotFoundError, subprocess.SubprocessError) as error:
+        raise Failure('gpg is required to verify signed release manifests') from error
     if dearmored.returncode or verified.returncode:
         return False
-    return any(fields[:2] == ['[GNUPG:]', 'VALIDSIG'] and fields[-1] == fingerprint
-               for fields in (line.split() for line in verified.stdout.splitlines()))
+    status = [line.split() for line in verified.stdout.splitlines() if line.startswith('[GNUPG:] ')]
+    results = [fields[1] for fields in status if len(fields) > 1]
+    if results.count('GOODSIG') != 1 or {'BADSIG', 'ERRSIG', 'EXPSIG', 'EXPKEYSIG', 'REVKEYSIG'} & set(results):
+        return False
+    return any(fields[1] == 'VALIDSIG' and fields[-1] == fingerprint for fields in status if len(fields) > 1)
+
+
+def signed(data, signature, key, fingerprint):
+    """Verify a detached OpenPGP signature against one pinned primary key."""
+    import tempfile
+    with tempfile.TemporaryDirectory(prefix='cybexos-app-pins-gpg.') as home:
+        files = {name: Path(home, name) for name in ('data', 'data.sig', 'key')}
+        files['data'].write_bytes(data)
+        files['data.sig'].write_bytes(signature)
+        return _verified(['--verify', str(files['data.sig']), str(files['data'])], key, fingerprint, files)
+
+
+def clearsigned(message, key, fingerprint):
+    """The text a pinned primary key signed inside a clear-signed message, or None.
+
+    Only gpg's own output counts: what stands around the signed part of the
+    file is not covered by the signature.
+    """
+    import tempfile
+    with tempfile.TemporaryDirectory(prefix='cybexos-app-pins-gpg.') as home:
+        files = {name: Path(home, name) for name in ('message', 'text', 'key')}
+        files['message'].write_bytes(message)
+        good = _verified(['--output', str(files['text']), '--decrypt', str(files['message'])], key, fingerprint, files)
+        return files['text'].read_bytes() if good and files['text'].is_file() else None
 
 
 class PinFetcher:
@@ -146,8 +206,7 @@ class PinFetcher:
         import urllib.error
         import urllib.request
         try:
-            with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=30) as response:
-                https(response.url)
+            with open_trusted(urllib.request.Request(url, headers=headers)) as response:
                 data = response.read(limit + 1)
                 if len(data) > limit:
                     raise Failure('App release metadata exceeds its size limit')
@@ -280,7 +339,7 @@ class Codex:
         if not HEX64.fullmatch(digest):
             raise Failure(f'Codex {ver} checksum list has no valid entry for {self.asset}')
         url = f'https://github.com/{self.repository}/releases/download/{tag}/{self.asset}'
-        return {'version': ver, 'url': url, 'hash': sri(digest)}
+        return {'version': ver, 'url': url, 'sha256': digest}
 
 
 class ClaudeCode:
@@ -309,9 +368,8 @@ class ClaudeCode:
             raise Failure(f'Claude Code {ver} {name} has no valid {self.platform} checksum')
         return entry
 
-    def resolve(self, info, fetcher, run):
-        del run
-        ver = info['version']
+    def signed_entries(self, ver, fetcher):
+        """The unpacked program's and the packed download's signed entries."""
         key = fetcher.get(self.key, max_age=CHECK_MAX_AGE)
         # The signed manifests are independent. Verify both before using
         # either digest, without waiting for one network round trip to start the other.
@@ -322,13 +380,7 @@ class ClaudeCode:
             binary = unpacked.result()
         if binary.get('binary') != 'claude' or packed.get('binary') != 'claude.zst':
             raise Failure(f'Unexpected Claude Code {ver} manifest entries')
-        url = f'{self.base}/{ver}/{self.platform}/claude.zst'
-        return {
-            'version': ver,
-            'url': url,
-            'hash': sri(packed['checksum'].lower()),
-            'binarySha256': binary['checksum'].lower(),
-        }
+        return binary, packed
 
 
 class BraveOrigin:
@@ -407,15 +459,135 @@ class Ardia:
         return {'version': ver, 'url': self.download(ver), 'hash': sri(digest)}
 
 
+class AptPackage:
+    """A vendor's package from its own signed APT repository.
+
+    Trust runs from the pinned OpenPGP primary key to the clear-signed Release
+    file, from there to the package index and from there to the package, each
+    by SHA-256. Neither vendor's Release says how long it is valid, so a
+    replayed one is recognised by its date: it may not be older than one this
+    computer has already seen, nor older than `max_age`.
+    """
+    index = 'main/binary-amd64/Packages'
+
+    def __init__(self, name, title, *, base, package, key, fingerprint, filename, revision, max_age):
+        self.name, self.title, self.base, self.package = name, title, base, package
+        self.key, self.fingerprint, self.max_age = key, fingerprint, max_age
+        # The package's file name in the pool, and what follows the program's
+        # own version in the package's version.
+        self.filename, self.revision = filename, revision
+
+    def _release(self, fetcher, max_age):
+        """The signed Release file's fields, checked for a replay."""
+        key = fetcher.get(self.key, max_age=CHECK_MAX_AGE)
+        text = clearsigned(fetcher.get(f'{self.base}/dists/stable/InRelease', max_age=max_age), key, self.fingerprint)
+        if text is None:
+            raise Failure(f'The {self.title} package list is not signed by its pinned release key')
+        fields, name = {}, ''
+        for line in text.decode(errors='replace').splitlines():
+            if line[:1] in (' ', '\t'):
+                fields.setdefault(name, []).append(line.split())
+            elif ':' in line:
+                name, _, value = line.partition(':')
+                if name in fields:
+                    raise Failure(f'The {self.title} package list repeats {name}')
+                fields[name] = [value.split()] if value.strip() else []
+        dates = {}
+        for name in ('Date', 'Valid-Until'):
+            if name in fields:
+                try:
+                    dates[name] = parsedate_to_datetime(' '.join(fields[name][0])).timestamp()
+                except (IndexError, TypeError, ValueError) as error:
+                    raise Failure(f'The {self.title} package list has no valid {name}') from error
+        now, dated = time.time(), dates.get('Date')
+        if dated is None or dated > now + 24 * 3600:
+            raise Failure(f'The {self.title} package list has no valid date')
+        if now - dated > self.max_age or dates.get('Valid-Until', now) < now:
+            raise Failure(f'The {self.title} package list is out of date')
+        seen = fetcher.cache / f'apt-{self.name}.json'
+        try:
+            newest = (read(seen, {}) or {}).get('date', 0)
+        except (Failure, AttributeError):
+            newest = 0
+        if isinstance(newest, (int, float)) and not isinstance(newest, bool):
+            if dated < newest:
+                raise Failure(f'The {self.title} package list is older than one already seen')
+            if dated > newest:
+                atomic(seen, {'date': dated})
+        return fields
+
+    def _entry(self, fetcher, max_age):
+        """The package's newest entry in the signed index."""
+        listed = [row for row in self._release(fetcher, max_age).get('SHA256', []) if row[-1:] == [self.index]]
+        if len(listed) != 1 or len(listed[0]) != 3 or not HEX64.fullmatch(listed[0][0]) or not listed[0][1].isdecimal():
+            raise Failure(f'The {self.title} package list names no package index')
+        body = fetcher.get(f'{self.base}/dists/stable/{self.index}', max_age=max_age)
+        if len(body) != int(listed[0][1]) or hashlib.sha256(body).hexdigest() != listed[0][0]:
+            raise _IndexChanged(f'The {self.title} package index differs from its signed list')
+        found = []
+        for paragraph in body.decode(errors='replace').split('\n\n'):
+            fields = dict(line.split(': ', 1) for line in paragraph.splitlines() if ': ' in line and line[:1] not in ' \t')
+            if fields.get('Package') == self.package and fields.get('Architecture') == 'amd64':
+                found.append(fields)
+        for fields in sorted(found, key=lambda item: version_key(item.get('Version', '')), reverse=True):
+            ver, revision = re.fullmatch(r'(.*?)(-\d+)?', fields.get('Version', ''), re.DOTALL).groups()
+            if not VERSIONS.get(self.name, SEMVER).fullmatch(ver) or bool(revision) != self.revision:
+                raise Failure(f'Unexpected {self.title} version {fields.get("Version", "")[:40]!r}')
+            if fields.get('Filename') != self.filename.format(ver + (revision or '')):
+                raise Failure(f'Unexpected {self.title} {ver} package file')
+            return ver, fields
+        raise Failure(f'The {self.title} package index does not list {self.package}')
+
+    def _current(self, fetcher, max_age=None):
+        try:
+            return self._entry(fetcher, max_age)
+        except _IndexChanged:
+            # Published between the two downloads, or one came from a cache.
+            return self._entry(fetcher, 0)
+
+    def latest(self, fetcher):
+        return {'version': self._current(fetcher)[0]}
+
+    def resolve(self, info, fetcher, run):
+        del run
+        ver, fields = self._current(fetcher, 0)
+        if ver != info['version']:
+            raise Failure(f'{self.title} {info["version"]} is no longer the published version')
+        return {'version': ver, 'url': f'{self.base}/{fields["Filename"]}', 'hash': sri(fields.get('SHA256', '').lower())}
+
+
+class _IndexChanged(Failure):
+    """The package index and the signed list that names it don't belong together."""
+
+
+# Where each key was read, and what it was compared with, on 2026-12-24:
+# docs/updates.md, "Signing keys".
+CHROME = AptPackage(
+    'google-chrome', 'Google Chrome', base='https://dl.google.com/linux/chrome/deb', package='google-chrome-stable',
+    key='https://dl.google.com/linux/linux_signing_key.pub', fingerprint='EB4C1BFD4F042F6DDDCCEC917721F63BD38B4796',
+    filename='pool/main/g/google-chrome-stable/google-chrome-stable_{}_amd64.deb', revision=True,
+    # The same list names Canary, which Google publishes about daily.
+    max_age=30 * 24 * 3600)
+ONEPASSWORD = AptPackage(
+    '1password', '1Password', base='https://downloads.1password.com/linux/debian/amd64', package='1password',
+    key='https://downloads.1password.com/linux/keys/1password.asc', fingerprint='3FEF9748469ADBE15DA7CA80AC2D62742012EA22',
+    filename='pool/main/1/1password/1password-{}.amd64.deb', revision=False,
+    # Signed again only with a release, which can be weeks apart.
+    max_age=180 * 24 * 3600)
+
+# Claude Code and Codex, which every account updates for itself (tools.py).
+# Machines had pins for them until this moved out of the system; read_pins
+# leaves those out and the next prepared update drops them.
+TOOLS = {tool.name: tool for tool in (Codex(), ClaudeCode())}
 APPS = {
     app.name: app
     for app in (
         GitHubSource('folio', 'Files', 'omacom/folio'),
         GitHubSource('omasnap', 'Omasnap', 'omacom/omasnap'),
         GitHubSource('omawrite', 'Omawrite', 'omacom/omawrite'),
-        Codex(),
-        ClaudeCode(),
         BraveOrigin(),
+        CHROME,
+        ONEPASSWORD,
         Ardia('ardia', 'Ardia', nightly=False),
         Ardia('ardia-nightly', 'Ardia Nightly', nightly=True),
     )
@@ -435,6 +607,8 @@ def installed_apps(software_path=Path('/etc/cybexos/software.json')):
         if not isinstance(entry, dict):
             continue
         name, ver = entry.get('name'), entry.get('version')
+        if name in FROM_NIXPKGS and entry.get('pin') != name:
+            continue
         if name in APPS and isinstance(ver, str) and ver:
             if name not in found or newer(ver, found[name]):
                 found[name] = ver
@@ -544,27 +718,21 @@ def validate_pin(name, record):
     if not isinstance(record, dict):
         raise Failure(f'Invalid pin record for {name}')
     ver, url, digest = record.get('version'), record.get('url'), record.get('hash')
-    if not isinstance(ver, str) or not (NIGHTLY if name == 'ardia-nightly' else SEMVER).fullmatch(ver):
+    if not isinstance(ver, str) or not VERSIONS.get(name, SEMVER).fullmatch(ver):
         raise Failure(f'Invalid version for {name}: {ver!r}')
     if not isinstance(url, str):
         raise Failure(f'Missing URL for {name}')
     https(url)
     if not isinstance(digest, str) or not SRI.fullmatch(digest):
         raise Failure(f'Invalid hash for {name}: {digest!r}')
-    allowed = {'version', 'url', 'hash'}
-    if name == 'claude-code':
-        binary = record.get('binarySha256')
-        if not isinstance(binary, str) or not HEX64.fullmatch(binary):
-            raise Failure(f'Invalid binary checksum for {name}')
-        allowed.add('binarySha256')
-    extra = set(record) - allowed
+    extra = set(record) - {'version', 'url', 'hash'}
     if extra:
         raise Failure(f'Unexpected fields in {name} pin: {", ".join(sorted(extra))}')
     return {key: record[key] for key in sorted(record)}
 
 
-def read_pins(config):
-    """Read /etc/nixos/app-pins.json; returns {} when absent."""
+def declared(config):
+    """Every entry in /etc/nixos/app-pins.json, unchecked; {} when it is absent."""
     path = Path(config) / 'app-pins.json'
     if not path.exists():
         return {}
@@ -573,7 +741,17 @@ def read_pins(config):
     data = read(path)
     if not isinstance(data, dict) or set(data) != {'schema', 'pins'} or data['schema'] != 1 or not isinstance(data['pins'], dict):
         raise Failure('The machine-owned app-pins.json declaration is invalid. Preserve personal modules.')
-    return {name: validate_pin(name, value) for name, value in data['pins'].items()}
+    return data['pins']
+
+
+def read_pins(config):
+    """The machine's valid pins, without the retired ones for Claude Code and Codex."""
+    return {name: validate_pin(name, value) for name, value in declared(config).items() if name not in TOOLS}
+
+
+def retired(config):
+    """Whether the machine still declares pins that no longer do anything."""
+    return any(name in TOOLS for name in declared(config))
 
 
 def ensure_config(config):

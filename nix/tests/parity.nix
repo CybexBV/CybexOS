@@ -155,8 +155,18 @@ let
     modules = [ module ./machine.nix ({ lib, ... }: {
       cybexos.apps.pins.omasnap = { version = "999.0.0"; url = "https://example.com/omasnap-999.0.0.tar.gz";
                                     hash = lib.fakeHash; };
+      # Pins from before every account updated these two itself: they do
+      # nothing, and a machine that still has them must keep evaluating.
+      cybexos.apps.pins.codex = { version = "999.0.0"; url = "https://example.com/codex.tar.gz"; hash = lib.fakeHash; };
+      cybexos.apps.pins.claude-code = { version = "999.0.0"; url = "https://example.com/claude.zst"; hash = lib.fakeHash;
+                                        binarySha256 = lib.fakeSha256; };
     }) ];
   }).config;
+  # Google Chrome pinned past Nixpkgs' own and 1Password behind it.
+  vendorPinned = (proprietary.extendModules { modules = [ ({ lib, ... }: {
+    cybexos.apps.pins.google-chrome = { version = "999.0.0.0"; url = "https://example.com/chrome.deb"; hash = lib.fakeHash; };
+    cybexos.apps.pins."1password" = { version = "1.0.0"; url = "https://example.com/1password.deb"; hash = lib.fakeHash; };
+  }) ]; }).config;
   # The same machine at a later release that changes the desktop and the
   # updater but not how the computer starts or logs in.
   nextRelease = (nixpkgs.lib.nixosSystem {
@@ -518,6 +528,20 @@ assert let drv = package: builtins.unsafeDiscardStringContext package.drvPath;
     (package: (package.pname or "") == "omasnap") null omasnapPinned.environment.systemPackages)
   && builtins.elem (drv omasnapPinned.cybexos.desktopPackage.omasnap) expected
   && builtins.any (lib.hasSuffix "-omasnap-999.0.0.drv") expected;
+# Retired pins change nothing; a newer pin moves Nixpkgs' own package and keeps
+# Cybex OS's flags around it, an older one does not, and software.json marks
+# the copies a pin reaches.
+assert let packaged = c: name: lib.findFirst (package: (package.pname or "") == name) null c.environment.systemPackages;
+    software = c: builtins.fromJSON (builtins.unsafeDiscardStringContext c.environment.etc."cybexos/software.json".text);
+    row = c: name: lib.findFirst (package: package.name == name) null (software c).packages;
+    chrome = packaged vendorPinned "google-chrome"; in
+  (packaged omasnapPinned "codex").drvPath == (packaged proprietary.config "codex").drvPath
+  && chrome.version == "999.0.0.0" && chrome.src.url == "https://example.com/chrome.deb"
+  && lib.hasInfix "gnome-libsecret" chrome.installPhase
+  && (packaged vendorPinned "1password").drvPath == (packaged proprietary.config "1password").drvPath
+  && (row vendorPinned "google-chrome").pin == "google-chrome" && (row proprietary.config "1password").pin == "1password"
+  && !((row vendorPinned "codex") ? pin)
+  && builtins.attrNames (builtins.fromJSON proprietary.config.environment.etc."cybexos/tools.json".text).tools == [ "claude-code" "codex" ];
 # A release that changes the desktop and the updater, but not the boot splash,
 # the encryption check or the session script, starts and logs in exactly as
 # before, so the updater installs it without a test boot.

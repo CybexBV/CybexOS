@@ -114,7 +114,7 @@ Singleton {
             ? I18n.tr("Restart to finish installing the update.")
             : I18n.tr("Restart when ready to finish this update.")) : ""
     readonly property string runPhaseLabel: deployment.phase || ""
-    readonly property var automatic: deployment.automatic || ({prepare: false, tools: false, confirm: false})
+    readonly property var automatic: deployment.automatic || ({prepare: false, apps: false, confirm: false})
     readonly property bool choosingAutomatic: chooser.busy
     // The Cybex OS release channel this machine follows ("stable" or
     // "beta"; "" when it declares none), another machine policy.
@@ -280,9 +280,10 @@ Singleton {
     function openRecoveryPoints() {
         AppEnvironment.run(["cybexos-apps", "terminal", "--hold", "--", "cybex", "update", "history"]);
     }
-    // A machine policy, so changing it asks for administrator authorization.
+    // Machine policies, so changing one asks for administrator authorization.
+    // Only `tools` (Claude Code and Codex) is this account's own choice.
     function setAutomatic(name, enabled) {
-        if (chooser.busy || !["prepare", "tools", "confirm"].includes(name)) return;
+        if (chooser.busy || !["prepare", "apps", "tools", "confirm"].includes(name)) return;
         requestError = "";
         chooser.run(["cybex", "update", "automatic", name, enabled ? "on" : "off", "--json"]);
     }

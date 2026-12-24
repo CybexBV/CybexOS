@@ -341,7 +341,7 @@ class StagingMixin:
             app_pins.remember_failure(self.state, name, ver, err, release_version=installed_release)
             skipped.append({'name': name, 'version': ver, 'error': err[:256]})
         merged = app_pins.prune_pins(previous_pins | resolved, defaults)
-        if resolved or merged != previous_pins:
+        if resolved or merged != previous_pins or app_pins.retired(config):
             app_pins.write_pins(config, merged)
         if scope == 'apps' and not resolved:
             if skipped:
@@ -468,17 +468,20 @@ class StagingMixin:
         return system
 
     @staticmethod
-    def _tools_only(record, tx, candidates):
-        """Require both the verified pins and the built diff to be tool upgrades."""
-        if (not candidates or not candidates.keys() <= {'codex', 'claude-code'}
-                or record['restartRequired'] or record['sessionRestarts']
-                or record['highlights']['components'] or record['highlights']['background'] or record['firmware']
+    def _apps_only(record, tx, candidates):
+        """Require both the verified pins and the built diff to be app upgrades."""
+        if (not candidates or record['restartRequired'] or record['sessionRestarts']
+                or record['highlights']['components'] or record['firmware']
                 or len(record['packageChanges']) != len(candidates)):
             return False
         changes = record['packageChanges']
         if ({item['name'] for item in changes} != candidates.keys()
                 or any(item['kind'] != 'updated' or item['after'] != candidates[item['name']]['version']
                        or not app_pins.newer(item['after'], item['before']) for item in changes)):
+            return False
+        # Nothing else may change below them either.
+        names, _ = review.closure((tx / 'changes.txt').read_text())
+        if names - candidates.keys() - {part for name in candidates for part in app_pins.WRAPPERS.get(name, ())}:
             return False
         # The working tree must already be deployed. Even the first addition
         # of the app-pins module, or pruning a different pin, needs review.
@@ -536,8 +539,8 @@ class StagingMixin:
                                                 + review.identity(session)).encode()).hexdigest()
         restart_required = not (self.packages_only(record, tx) or self.boot_unchanged(record))
         record['restartRequired'] = restart_required
-        record['toolsOnly'] = (scope == 'apps' and not replacing and not retry_authorizations
-                               and self._tools_only(record, tx, app_state['candidates']))
+        record['appsOnly'] = (scope == 'apps' and not replacing and not retry_authorizations
+                               and self._apps_only(record, tx, app_state['candidates']))
         atomic(tx / 'deployment.json', record)
         self.status(state='ready', phase='Built and checked; review changes before applying',
                     changes=changes, packageChanges=package_changes, highlights=highlights, firmware=device_firmware,

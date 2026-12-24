@@ -323,6 +323,63 @@ def _apply_ready_status(
     return result
 
 
+# ---- Claude Code and Codex, for this account --------------------------------
+
+def choose_tools(enabled):
+    """Record this account's choice; turning it on also looks for updates now."""
+    from . import tools
+    if not tools.shipped():
+        raise Failure('Claude Code and Codex come with the system updates on this computer.')
+    tools.choose(enabled)
+    if enabled:
+        try:
+            subprocess.run(['systemctl', '--user', 'start', '--no-block', 'cybexos-tools-update.service'],
+                           capture_output=True, timeout=10)
+        except (OSError, subprocess.SubprocessError):
+            pass  # The timer looks within hours.
+    return enabled
+
+
+def _tool_progress(style):
+    return lambda title, before, after: print(style.dim(f'Updating {title} {before} → {after}…'), flush=True)
+
+
+def handle_tools(args, *, json_mode=False, style=None):
+    from . import tools
+    style = style or fmt.Style()
+    if args.rollback:
+        data = tools.rollback(args.rollback)
+        print(json.dumps(data) if json_mode else
+              style.ok(f"✓ {data['title']} went back from {data['before']} to {data['installed']}.")
+              + ' ' + style.dim(f"{data['before']} won't be installed again."))
+        return
+    if args.check:
+        data = tools.discover()
+        print(json.dumps(data) if json_mode else fmt.format_tools(data, style=style))
+        return
+    data = tools.update(background=args.background, progress=None if json_mode else _tool_progress(style))
+    print(json.dumps(data) if json_mode else fmt.format_tools(data, style=style))
+    # The timer's failures are kept with the tool, and it tries again.
+    if not args.background and any(row['state'] in ('failed', 'unreachable', 'foreign') for row in data['tools']):
+        raise SystemExit(1)
+
+
+def update_tools_first(style=None):
+    """The tools' part of `cybex update`: its failure never stops the system's."""
+    from . import tools
+    style = style or fmt.Style()
+    if not tools.shipped() or tools.is_root():
+        return
+    print(style.dim('Checking Claude Code and Codex…'))
+    try:
+        data = tools.update(progress=_tool_progress(style))
+    except (Failure, OSError) as error:
+        print(style.warn(str(error)))
+    else:
+        print(fmt.format_tools(data, style=style))
+    print()
+
+
 def interactive_update(
     *, scope=None, assume_yes=False, stage_only=False, etc_conflict=None, style=None,
 ):

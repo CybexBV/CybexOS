@@ -73,6 +73,10 @@ def inventory(path='/etc/cybexos/software.json', config='/etc/nixos'):
     if not isinstance(result, dict) or result.get('schema') != 1:
         raise Failure('The installed software inventory is unavailable.')
     desired = document(config)['packages']
+    # Claude Code and Codex at the versions this account really runs.
+    from . import tools
+    if isinstance(result.get('packages'), list):
+        result = result | {'packages': tools.overlay(result['packages'])}
     return result | {'desired': desired, 'configurationChanged': desired != result['selected']}
 
 

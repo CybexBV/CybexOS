@@ -270,6 +270,13 @@ worktree of it, not a workflow sub-agent or delegated task):
   `scripts/check-prebuilt`. Cybex OS follows the machine Nixpkgs and is pinned
   to a published GitHub release's exact revision and NAR identity. Do not change
   `system.stateVersion` during routine updates.
+- Claude Code and Codex update for each account beside the staged update, on
+  the NixOS base (owner's decision, 2026-12-24): verified copies in the
+  account's own data folder, no rebuild, password, boot entry or restart. The
+  release still ships its pinned copies, and root only ever runs those. It is
+  the only update path of its kind; add no other tool or app to it without
+  John's word ([docs/updates.md](docs/updates.md#claude-code-and-codex-for-each-account)).
+  Google Chrome and 1Password are machine-managed pins like the other apps.
 - Preserve password fallback, encryption-gated automatic login after disk
   unlock (once per boot, keyring unlocked from the disk passphrase), firewall
   protections and supported hardware. Hardware stack
