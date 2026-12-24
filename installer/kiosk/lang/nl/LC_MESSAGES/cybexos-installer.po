@@ -215,8 +215,8 @@ msgid "Paused."
 msgstr "Pauze."
 
 #: installing.slint
-msgid "The internet dropped. The installation goes on by itself once it is back."
-msgstr "Het internet viel weg. De installatie gaat vanzelf verder zodra het terug is."
+msgid "The internet dropped. Installing goes on once it is back."
+msgstr "Het internet viel weg. Zodra het terug is, gaat het verder."
 
 #: installing.slint
 msgid "Choose Wi-Fi"
