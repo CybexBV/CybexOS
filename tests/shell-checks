@@ -20,20 +20,22 @@ if [[ -z ${CYBEXOS_TEST_FONTS_ETC:-} ]]; then
 fi
 
 check tests/qml-lint tests/qml-lint
-check tests/user-plugins.py python3 -B tests/user-plugins.py
-check tests/media-player.py python3 -B tests/media-player.py
-# Production components (Polkit prompt, command requests, Settings drafts
-# through the real page Loader, themes, overview, process list) driven
-# through their lifecycles by tests/qml-lifecycle/shell.qml, offscreen.
-check tests/qml-lifecycle.py python3 -B tests/qml-lifecycle.py
-# The pieces the shell's movements are made of, with movement on, offscreen.
-check tests/shell-motion.py python3 -B tests/shell-motion.py
+# The longest first, so a few of them run together from the start and the short
+# ones fill the places that come free: with four places, the Welcome guide (three
+# minutes, one long session) started last and the step waited for it alone.
+#
 # The real Settings, Software, Software Update and Welcome windows, the
 # shortcut editor, the wallpaper picker (two live Wallhaven API requests) and
 # their models, each in a private headless Sway with scripted helpers.
 # app-windows.py opens the three apps' windows across two outputs.
-for script in app-windows.py display-settings.py keybindings-model.py settings-guide.py settings-pages.py \
-    shortcut-editor.py software-app.py update-flow.py wallpaper-picker.py welcome-guide.py; do
+# qml-lifecycle.py drives production components (Polkit prompt, command
+# requests, Settings drafts through the real page Loader, themes, overview,
+# process list) through their lifecycles by tests/qml-lifecycle/shell.qml,
+# offscreen; shell-motion.py the pieces the shell's movements are made of, with
+# movement on, offscreen.
+for script in welcome-guide.py settings-guide.py settings-pages.py update-flow.py shortcut-editor.py software-app.py \
+    media-player.py app-windows.py wallpaper-picker.py user-plugins.py shell-motion.py qml-lifecycle.py \
+    keybindings-model.py display-settings.py; do
   check "tests/$script" python3 -B "tests/$script"
 done
 run_checks tests/shell-checks
