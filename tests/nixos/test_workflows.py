@@ -104,10 +104,11 @@ class NixpkgsUpdateTests(unittest.TestCase):
 class VendorReportTests(unittest.TestCase):
     def test_the_branch_report_lists_each_update(self):
         script = step_script('vendor-updates.yml', 'Push the update branch')
-        start = script.index('python3 -I - "$RUNNER_TEMP/changes.json" <<')
+        start = script.index('python3 -I - "$RUNNER_TEMP/pins/changes.json" <<')
         snippet = script[start:script.index('\nEOF\n', start) + len('\nEOF\n')]
         with tempfile.TemporaryDirectory(prefix='cybexos-workflow-') as temporary:
-            (Path(temporary) / 'changes.json').write_text(json.dumps([
+            (Path(temporary) / 'pins').mkdir()
+            (Path(temporary) / 'pins/changes.json').write_text(json.dumps([
                 {'title': 'Codex', 'from': '0.167.0', 'to': '0.167.2'},
                 {'title': 'Brave Origin', 'from': '1.99.55', 'to': '1.99.57'}]))
             result = subprocess.run(['bash', '-e', '-c', snippet], env=os.environ | {'RUNNER_TEMP': temporary},
