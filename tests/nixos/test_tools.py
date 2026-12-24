@@ -516,8 +516,9 @@ class LauncherTests(ToolsCase):
         shipped.write_bytes(program('shipped'))
         shipped.chmod(0o755)
         text = (ROOT / 'nix/packages/agent-tools/launch.sh').read_text()
-        for name, value in {'shell': os.path.realpath(shutil.which('bash')), 'title': 'Claude Code', 'name': 'claude-code', 'program': 'claude',
-                            'major': '2', 'minor': '1', 'patch': '400', 'shipped': str(shipped)}.items():
+        text = text.replace('#!/bin/bash', '#!' + os.path.realpath(shutil.which('bash')), 1)
+        for name, value in {'title': 'Claude Code', 'name': 'claude-code', 'program': 'claude',
+                            'version': '2.1.400', 'shipped': str(shipped)}.items():
             text = text.replace(f'@{name}@', value)
         self.launcher.write_text(text)
         self.launcher.chmod(0o755)

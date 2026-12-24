@@ -7,7 +7,6 @@
 let
   launcher = { shipped, title, program }: let
     command = shipped.meta.mainProgram;
-    version = lib.splitVersion shipped.version;
   in stdenvNoCC.mkDerivation {
     # Software, the update review and `cybex apps` know it by these.
     inherit (shipped) pname version;
@@ -19,13 +18,11 @@ let
       mkdir -p $out/bin $out/libexec
       ${if accountCopies then ''
         substitute ${./launch.sh} $out/libexec/${command} \
-          --subst-var-by shell ${runtimeShell} \
+          --replace-fail '#!/bin/bash' '#!${runtimeShell}' \
           --subst-var-by title ${lib.escapeShellArg title} \
           --subst-var-by name ${shipped.pname} \
           --subst-var-by program ${program} \
-          --subst-var-by major ${lib.elemAt version 0} \
-          --subst-var-by minor ${lib.elemAt version 1} \
-          --subst-var-by patch ${lib.elemAt version 2} \
+          --subst-var-by version ${shipped.version} \
           --subst-var-by shipped ${lib.getExe shipped}
         chmod 755 $out/libexec/${command}
         ${if shipped ? environment

@@ -18,7 +18,6 @@ is replaced or removed.
 """
 import contextlib
 import hashlib
-import json
 import os
 from pathlib import Path
 import re
@@ -30,7 +29,7 @@ import time
 # The desktop asks for the choice with every status poll (cli.with_tools), so
 # what only an update needs (app_pins, tarfile) is imported there.
 from . import paths
-from .common import Failure, atomic, locked, parse, read, syncdir
+from .common import Failure, atomic, locked, read, syncdir
 
 # The tools this system ships and their versions (nix/modules/agent-tools.nix).
 SHIPPED = Path('/etc/cybexos/tools.json')
