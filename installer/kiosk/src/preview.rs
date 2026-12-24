@@ -106,6 +106,7 @@ fn state(patch: Value) -> Message {
         let draft = value["draft"].clone();
         value["review"] = json!({"base": draft["base"].as_str().unwrap_or("nixos"), "disk": draft["disk"],
                                  "username": draft["username"], "encrypted": draft["encrypted"]});
+        value["reviewId"] = json!("preview");
     }
     parse(&value.to_string()).expect("fixture state")
 }

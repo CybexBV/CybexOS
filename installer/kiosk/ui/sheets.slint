@@ -305,7 +305,7 @@ export component WifiSheet inherits Panel {
                 }
             }
         }
-        HorizontalLayout {
+        if Store.keep-network-open: HorizontalLayout {
             height: 32px;
             spacing: 14px;
             alignment: start;

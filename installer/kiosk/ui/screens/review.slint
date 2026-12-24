@@ -110,7 +110,6 @@ component HoldToErase inherits Rectangle {
 export component ReviewScreen inherits Rectangle {
     width: 1280px;
     height: 800px;
-    property <bool> two-step;
     property <bool> released-early;
     Timer {
         interval: 4000ms;
@@ -126,7 +125,6 @@ export component ReviewScreen inherits Rectangle {
         triggered => { root.settled = true; }
     }
     property <bool> ready: !Store.review-busy && !Store.offline && Store.disk-chosen && !Store.scanning && !Store.restart-required;
-    changed ready => { if (!self.ready) { self.two-step = false; } }
     keys := FocusScope {
         enabled: Store.sheet == "";
         focus-on-tab-navigation: false;
@@ -266,11 +264,11 @@ export component ReviewScreen inherits Rectangle {
             height: 76px;
             spacing: 26px;
             alignment: start;
-            if !root.two-step: HoldToErase {
+            if !Store.two-step: HoldToErase {
                 enabled: root.ready;
                 hint => { root.released-early = true; }
             }
-            if root.two-step: VerticalLayout {
+            if Store.two-step: VerticalLayout {
                 alignment: center;
                 Btn {
                     kind: "danger";
@@ -288,7 +286,7 @@ export component ReviewScreen inherits Rectangle {
                     text: Store.review-error != "" ? Store.review-error
                         : Store.offline ? @tr("Connect to the internet to install. Your choices are kept.")
                         : Store.review-busy ? @tr("Checking your choices…")
-                        : root.two-step ? @tr("This can't be undone.")
+                        : Store.two-step ? @tr("This can't be undone.")
                         : Store.erase-held ? @tr("Keep holding to erase the disk…")
                         : root.released-early ? @tr("Hold until the button fills to confirm.")
                         : Store.keyboard-modality ? @tr("Focus the red button and hold Space to confirm.")
@@ -297,12 +295,12 @@ export component ReviewScreen inherits Rectangle {
                     color: Store.review-error != "" || Store.offline || root.released-early ? Theme.amber : Theme.fog;
                 }
                 LinkButton {
-                    text: root.two-step ? @tr("Hold the button instead") : @tr("Confirm without holding");
+                    text: Store.two-step ? @tr("Hold the button instead") : @tr("Confirm without holding");
                     enabled: root.ready;
                     font-size: 18px;
                     height: 34px;
                     vertical-alignment: center;
-                    clicked => { root.settled = false; root.two-step = !root.two-step; }
+                    clicked => { root.settled = false; Store.confirm-by-presses(!Store.two-step); }
                 }
             }
         }
@@ -310,7 +308,6 @@ export component ReviewScreen inherits Rectangle {
     }
     property <string> open-sheet: Store.sheet;
     changed open-sheet => {
-        root.two-step = false;
         if (self.open-sheet == "") { keys.focus(); }
     }
     init => { keys.focus(); }

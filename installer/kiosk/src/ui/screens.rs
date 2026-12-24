@@ -228,10 +228,6 @@ impl App {
         }));
         let error = if state.phase == "setup" && state.draft.screen == "account" { said(&state.error) } else { String::new() };
         store.set_account_error(s(&error));
-        if state.phase == "installing" || state.phase == "complete" {
-            store.set_password(s(""));
-            store.set_confirm(s(""));
-        }
     }
 
     pub(super) fn update_account(&self, store: &Store, user_note: &str, host_note: &str) {
@@ -307,7 +303,7 @@ impl App {
 
     /// Back from Review, to a step or to Apps, or stop a check that is still running.
     pub(super) fn leave_review(&mut self, store: &Store) {
-        self.release_erase(store);
+        self.drop_confirmation(store);
         self.leaving_review = true;
         store.set_review_busy(false);
         self.send(json!({"action": "back"}));
@@ -327,6 +323,13 @@ impl App {
 
     /// Ask the worker for a review of the plan. The passwords stay here until then.
     pub(super) fn request_review(&mut self, store: &Store) {
+        if !store.get_disk_chosen() {
+            // The chosen disk is gone or was replaced: there is nothing to review without another choice.
+            store.set_screen(s("disk"));
+            self.draft(json!({"screen": "disk"}));
+            self.sync_art(store);
+            return;
+        }
         self.update_account(store, "", "");
         if !store.get_can_review() {
             // A restarted screen (a keyboard change) has no password yet.

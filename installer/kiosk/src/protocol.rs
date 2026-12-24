@@ -336,6 +336,9 @@ pub struct State {
     pub memory: u64,
     pub graphics: Vec<String>,
     pub review: Option<HashMap<String, Value>>,
+    /// Names the finished review that may be confirmed; empty while there is none.
+    #[serde(rename = "reviewId")]
+    pub review_id: String,
     pub result: Option<InstallResult>,
     /// Whether a disk was written to since this computer started; None when
     /// another installer may be doing it right now.
@@ -360,7 +363,10 @@ pub struct State {
     pub review_pending: bool,
     /// The last review request the service has seen (App::send_review).
     #[serde(rename = "reviewRequest")]
-    pub review_request: u64,
+    pub review_request: Option<u64>,
+    /// Goes up when the service dropped the password and this screen must too.
+    #[serde(rename = "passwordReset")]
+    pub password_reset: u64,
     pub preflight: Option<Preflight>,
     pub progress: Option<Progress>,
     pub arch: Arch,

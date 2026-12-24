@@ -73,7 +73,7 @@ pub(super) fn bind(app: &Shared, window: &InstallerWindow) {
         this.sync_art(&store);
     });
     on!(on_toggle_keep_network, |this, store| {
-        if store.get_review_busy() { return; }
+        if store.get_review_busy() || !store.get_keep_network_open() { return; }
         let keep = !store.get_keep_network();
         store.set_keep_network(keep);
         this.draft(json!({"keepNetwork": keep}));
@@ -101,7 +101,7 @@ pub(super) fn bind(app: &Shared, window: &InstallerWindow) {
             "wifi" => this.send(json!({"action": "network-refresh"})),
             _ => {}
         }
-        this.release_erase(&store);
+        this.confirm_by_presses(&store, false);
         store.set_sheet(sheet);
     });
     on!(on_close_sheet, |this, store| {
@@ -344,10 +344,11 @@ pub(super) fn bind(app: &Shared, window: &InstallerWindow) {
         this.leave_review(&store);
     });
     // The two presses of whoever can't hold a button.
+    on!(on_confirm_by_presses, |this, store, presses: bool| {
+        this.confirm_by_presses(&store, presses);
+    });
     on!(on_install, |this, store| {
-        if this.may_erase(&store) {
-            this.send(json!({"action": "install"}));
-        }
+        this.install_by_presses(&store);
     });
     on!(on_change, |this, store, action: SharedString| {
         if store.get_restart_required() || store.get_review_busy() { return; }

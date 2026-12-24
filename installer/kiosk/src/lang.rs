@@ -45,10 +45,9 @@ pub fn t(text: &str) -> String {
 }
 
 /// `t` for what the service or the worker says. Its failures come without the
-/// last period, and a disk's reason in the list without the reassurance that
-/// ends it everywhere else.
+/// last period, and without the reassurance that ends them in the catalogue
+/// once a disk may have been written to.
 pub fn said(text: &str) -> String {
-    const SAFE: &str = "Nothing has been erased.";
     let known = |whole: &str| Some(t(whole)).filter(|translated| translated != whole);
     if let Some(translated) = known(text) {
         return translated;
@@ -56,8 +55,16 @@ pub fn said(text: &str) -> String {
     if let Some(translated) = known(&format!("{text}.")) {
         return translated.trim_end_matches('.').to_string();
     }
-    let ending = format!(" {}", t(SAFE));
-    known(&format!("{text} {SAFE}")).map_or_else(|| text.to_string(), |translated| translated.trim_end_matches(&ending).to_string())
+    let ending = format!(" {}", t("Nothing has been erased."));
+    for safe in ["Nothing has been erased.", "No disk has been erased."] {
+        if let Some(translated) = known(&format!("{text} {safe}")) {
+            return translated.trim_end_matches(&ending).to_string();
+        }
+        if let Some(translated) = known(&format!("{text}. {safe}")) {
+            return translated.trim_end_matches(&ending).trim_end_matches('.').to_string();
+        }
+    }
+    text.to_string()
 }
 
 /// `t` with each `{}` filled in, in order.
@@ -114,6 +121,11 @@ mod tests {
         assert_eq!(said("This disk is smaller than 64 GiB. Nothing has been erased."), format!("{whole}."));
         assert_eq!(said("This disk is smaller than 64 GiB. Nothing has been erased"), whole);
         assert_eq!(said("This disk is smaller than 64 GiB."), "Deze schijf is kleiner dan 64 GiB.");
+        assert_eq!(said("This disk is smaller than 64 GiB"), "Deze schijf is kleiner dan 64 GiB");
+        let dns = "DNS could not resolve cache.nixos.org. Open the network menu and check the DNS provider and any VPN DNS settings, then retry";
+        for (ending, translated) in [(". No disk has been erased.", "opnieuw. Er is niets gewist."), (".", "opnieuw."), ("", "opnieuw")] {
+            assert!(said(&format!("{dns}{ending}")).ends_with(translated), "{ending:?}: {}", said(&format!("{dns}{ending}")));
+        }
         assert_eq!(said("Command sgdisk failed (exit 2)"), "Command sgdisk failed (exit 2)");
         CURRENT.set("en");
     }

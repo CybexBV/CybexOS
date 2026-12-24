@@ -617,7 +617,8 @@ fn software_setup(
     let Some(Message::Static(statics)) = parse(SOFTWARE) else { panic!("static fixture") };
     app.borrow_mut().apply_static(*statics);
     let mut state = serde_json::json!({"type": "state", "schema": "cybexos.installer-state.v1", "phase": "setup",
-        "network": {"connected": online}, "draft": {"screen": "software", "profiles": ["development"]},
+        "network": {"connected": online}, "draft": {"screen": "software", "profiles": ["development"], "disk": "/dev/vda"},
+        "disks": [{"path": "/dev/vda", "size": 85899345920u64, "available": true, "model": "QA"}],
         "software": {"profiles": ["development"], "online": online}});
     for (key, value) in draft.as_object().unwrap() {
         state["draft"][key] = value.clone();
@@ -1125,7 +1126,8 @@ fn on_review() -> (InstallerWindow, cybexos_installer::ui::Shared, Rc<MinimalSof
     store.set_password("correct horse battery".into());
     store.set_confirm("correct horse battery".into());
     app.borrow_mut().apply_state(state_from(serde_json::json!({"type": "state", "schema": "cybexos.installer-state.v1",
-        "phase": "review", "review": {"disk": "/dev/vda", "username": "ada", "encrypted": true}, "network": {"connected": true},
+        "phase": "review", "reviewId": "review-1", "reviewRequest": 0,
+        "review": {"disk": "/dev/vda", "username": "ada", "encrypted": true}, "network": {"connected": true},
         "draft": {"screen": "software", "profiles": ["development"], "disk": "/dev/vda", "username": "ada", "fullName": "Ada Lovelace"},
         "disks": [{"path": "/dev/vda", "size": 85899345920u64, "available": true, "model": "QA", "filesystems": ["ntfs"]}],
         "software": {"profiles": ["development"], "online": true}})));
@@ -1149,8 +1151,8 @@ fn erasing_takes_a_full_second_of_holding() {
     let (ui, _app, surface, sent) = on_review();
     let red = node(&ui, AccessibleRole::Button, "Hold to erase and install").origin();
     hold(&ui, &surface, red, 1400);
-    let requests = sent.take();
-    assert_eq!(requests.iter().filter(|r| r["action"] == "install").count(), 1, "{requests:?}");
+    // The confirmation says which review it was given to.
+    assert_eq!(sent.take(), [serde_json::json!({"action": "install", "review": "review-1"})]);
 }
 
 #[test]
@@ -1180,7 +1182,7 @@ fn whoever_cannot_hold_a_button_presses_twice() {
     assert!(sent.take().is_empty());
     frames_over(&surface, 900); // too soon could be the same double click
     press(&ui, &surface, "Yes, erase the disk and install");
-    assert_eq!(sent.take().iter().filter(|r| r["action"] == "install").count(), 1);
+    assert_eq!(sent.take(), [serde_json::json!({"action": "install", "review": "review-1"})]);
 }
 
 #[test]
@@ -1286,7 +1288,8 @@ fn focus_red(ui: &InstallerWindow, surface: &MinimalSoftwareWindow) {
 }
 fn review_state(extra: serde_json::Value) -> State {
     let mut v = serde_json::json!({"type": "state", "schema": "cybexos.installer-state.v1",
-        "phase": "review", "review": {"disk": "/dev/vda", "username": "ada", "encrypted": true}, "network": {"connected": true},
+        "phase": "review", "reviewId": "review-1", "reviewRequest": 0,
+        "review": {"disk": "/dev/vda", "username": "ada", "encrypted": true}, "network": {"connected": true},
         "draft": {"screen": "software", "profiles": ["development"], "disk": "/dev/vda", "username": "ada", "fullName": "Ada Lovelace"},
         "disks": [{"path": "/dev/vda", "size": 85899345920u64, "available": true, "model": "QA", "filesystems": ["ntfs"]}],
         "software": {"profiles": ["development"], "online": true}});
@@ -1592,6 +1595,174 @@ fn only_the_reviewed_plan_can_be_erased() {
     draw(&surface);
     hold(&ui, &surface, red, 1400);
     assert_eq!(installs(&sent), 1);
+}
+
+#[test]
+fn a_confirmation_never_reaches_another_review() {
+    let (ui, app, surface, sent) = on_review();
+    let store = ui.global::<Store>();
+    // The plan was reviewed again while the button was held. It looks the same, and may be another disk's.
+    let red = node(&ui, AccessibleRole::Button, "Hold to erase and install").origin();
+    let (position, button) = (slint::LogicalPosition::new(red.0 + 60.0, red.1 + 38.0), slint::platform::PointerEventButton::Left);
+    ui.window().dispatch_event(WindowEvent::PointerPressed { position, button });
+    frames_over(&surface, 700);
+    assert!(store.get_erase_held());
+    app.borrow_mut().apply_state(review_state(serde_json::json!({"reviewId": "review-2"})));
+    assert!(!store.get_erase_held(), "the hold went on over another review");
+    frames_over(&surface, 2500);
+    ui.window().dispatch_event(WindowEvent::PointerReleased { position, button });
+    assert_eq!(installs(&sent), 0);
+    // So does the first of two presses.
+    press(&ui, &surface, "Confirm without holding");
+    frames_over(&surface, 900);
+    app.borrow_mut().apply_state(review_state(serde_json::json!({"reviewId": "review-3"})));
+    store.invoke_install();
+    draw(&surface);
+    assert_eq!(installs(&sent), 0);
+    assert!(nodes(&ui, AccessibleRole::Button).iter().all(|n| n.label() != "Yes, erase the disk and install"));
+    // Without an identifier there is no finished review to confirm.
+    app.borrow_mut().apply_state(review_state(serde_json::json!({"reviewId": ""})));
+    draw(&surface);
+    hold(&ui, &surface, red, 1400);
+    assert_eq!(installs(&sent), 0);
+    app.borrow_mut().apply_state(review_state(serde_json::json!({"reviewId": "review-4"})));
+    draw(&surface);
+    hold(&ui, &surface, red, 1400);
+    assert_eq!(sent.take(), [serde_json::json!({"action": "install", "review": "review-4"})]);
+}
+
+#[test]
+fn switching_the_way_to_confirm_ends_a_hold() {
+    let (ui, _app, surface, sent) = on_review();
+    let store = ui.global::<Store>();
+    let red = node(&ui, AccessibleRole::Button, "Hold to erase and install").origin();
+    for _ in 0..40 {
+        if focused_label(&ui) == "Confirm without holding" { break; }
+        key(&ui, &surface, Key::Tab);
+    }
+    assert_eq!(focused_label(&ui), "Confirm without holding");
+    // The mouse holds the red button while Enter, on the link beside it, takes the button away.
+    let (position, button) = (slint::LogicalPosition::new(red.0 + 60.0, red.1 + 38.0), slint::platform::PointerEventButton::Left);
+    ui.window().dispatch_event(WindowEvent::PointerPressed { position, button });
+    frames_over(&surface, 300);
+    assert!(store.get_erase_held());
+    down(&ui, Key::Return);
+    assert!(!store.get_erase_held(), "the hold went on without its button");
+    up(&ui, Key::Return);
+    frames_over(&surface, 2500);
+    ui.window().dispatch_event(WindowEvent::PointerReleased { position, button });
+    frames_over(&surface, 900);
+    assert_eq!(installs(&sent), 0, "erased by a button that was no longer there");
+    // Neither does the hold work while the other way is open, whatever asks for it.
+    store.invoke_erase_press();
+    frames_over(&surface, 2500);
+    store.invoke_erase_release();
+    assert_eq!(installs(&sent), 0);
+    press(&ui, &surface, "Yes, erase the disk and install");
+    assert_eq!(installs(&sent), 1);
+    // Back to holding: two presses are over, and a full hold counts again.
+    press(&ui, &surface, "Hold the button instead");
+    store.invoke_install();
+    assert_eq!(installs(&sent), 0);
+    hold(&ui, &surface, red, 1400);
+    assert_eq!(installs(&sent), 1);
+}
+
+#[test]
+fn a_disk_lost_while_changing_a_step_leads_to_the_disk_step() {
+    for button in [false, true] {
+        alone(move || {
+            let (ui, app, surface, sent) = on_review();
+            let store = ui.global::<Store>();
+            store.invoke_change("system".into());
+            let lost = |screen: &str, disk: &str| setup_state(screen, serde_json::json!({
+                "draft": {"screen": screen, "profiles": ["development"], "disk": disk, "username": "ada", "fullName": "Ada Lovelace"}}));
+            app.borrow_mut().apply_state(lost("system", ""));
+            draw(&surface);
+            sent.take();
+            // Back and Continue would both ask for a review that can't be.
+            if button { press(&ui, &surface, "Back to Review"); } else { key(&ui, &surface, Key::Escape); }
+            assert_eq!(sent.take(), [serde_json::json!({"action": "draft", "values": {"screen": "disk"}})]);
+            assert_eq!((store.get_screen().as_str(), store.get_editing()), ("disk", true));
+            // With another disk chosen, Continue is back at the review.
+            app.borrow_mut().apply_state(lost("disk", "/dev/vda"));
+            draw(&surface);
+            press(&ui, &surface, "Back to Review");
+            assert_eq!(sent.take()[0]["action"], "review");
+        });
+    }
+}
+
+#[test]
+fn keeping_the_wifi_is_fixed_once_the_installation_has_the_plan() {
+    let (ui, app, surface, sent) = on_review();
+    let store = ui.global::<Store>();
+    const SWITCH: &str = "Keep this network after installing";
+    app.borrow_mut().apply_state(setup_state("software", serde_json::json!({})));
+    store.invoke_open_sheet("wifi".into());
+    draw(&surface);
+    assert_eq!(node(&ui, AccessibleRole::Switch, SWITCH).said(Said::Enabled), "true");
+    store.invoke_toggle_keep_network();
+    assert_eq!(sent.take().last().unwrap()["values"], serde_json::json!({"keepNetwork": false}));
+    for phase in ["installing", "complete", "error"] {
+        app.borrow_mut().apply_state(review_state(serde_json::json!({"phase": phase, "review": null, "reviewId": "", "diskTouched": true})));
+        store.invoke_open_sheet("wifi".into());
+        draw(&surface);
+        let kept = store.get_keep_network();
+        assert!(nodes(&ui, AccessibleRole::Switch).iter().all(|n| n.label() != SWITCH), "{phase}");
+        store.invoke_toggle_keep_network();
+        assert_eq!(store.get_keep_network(), kept, "{phase}: the switch says what the installation doesn't do");
+        assert!(sent.take().iter().all(|request| request["action"] != "draft"), "{phase}");
+    }
+}
+
+#[test]
+fn a_password_the_service_dropped_is_gone_here_too() {
+    let (ui, app, _surface, _sent) = on_review();
+    let store = ui.global::<Store>();
+    let typed = |text: &str| { store.set_password(text.into()); store.set_confirm(text.into()); };
+    // The installation got it, or nobody knows.
+    for phase in ["installing", "error", "complete"] {
+        typed("correct horse battery");
+        app.borrow_mut().apply_state(review_state(serde_json::json!({"phase": phase, "review": null, "reviewId": ""})));
+        assert!(store.get_password().is_empty() && store.get_confirm().is_empty(), "{phase} kept the password");
+    }
+    // The service asks for it again, once.
+    app.borrow_mut().apply_state(setup_state("account", serde_json::json!({})));
+    typed("correct horse battery");
+    let again = |extra: serde_json::Value| setup_state("account", {
+        let mut state = serde_json::json!({"passwordReset": 1, "error": "Type your password again to continue."});
+        for (key, value) in extra.as_object().unwrap() { state[key] = value.clone(); }
+        state
+    });
+    app.borrow_mut().apply_state(again(serde_json::json!({})));
+    assert!(store.get_password().is_empty() && store.get_confirm().is_empty() && !store.get_can_review());
+    typed("another battery");
+    app.borrow_mut().apply_state(again(serde_json::json!({"onBattery": true})));
+    assert_eq!(store.get_password(), "another battery");
+}
+
+#[test]
+fn a_service_that_never_repeats_the_request_number_is_no_dead_end() {
+    let (_ui, app, _surface, sent) = on_review();
+    let store = _ui.global::<Store>();
+    app.borrow_mut().apply_state(setup_state("software", serde_json::json!({})));
+    store.invoke_continue_software();
+    assert_eq!(sent.take().last().unwrap()["action"], "review");
+    assert!(store.get_review_busy());
+    app.borrow_mut().apply_state(setup_state("software", serde_json::json!({"reviewRequest": null, "error": "No."})));
+    assert!(!store.get_review_busy(), "the check never ends");
+}
+
+#[test]
+fn a_dropped_connection_promises_nothing_about_the_disk() {
+    let (ui, app, surface) = setup();
+    app.borrow_mut().apply_state(State { phase: "installing".into(), stage: 4, disk_touched: Some(true),
+        message: "Connection interrupted. Reconnect Ethernet or Wi-Fi; installation will resume automatically.".into(), ..State::default() });
+    draw(&surface);
+    let said: Vec<String> = nodes(&ui, AccessibleRole::Text).iter().map(Node::label).collect();
+    assert!(said.iter().any(|text| text.starts_with("The internet dropped.")), "{said:?}");
+    assert!(said.iter().all(|text| !text.contains("Nothing is lost") && !text.contains("erased")), "{said:?}");
 }
 
 #[test]

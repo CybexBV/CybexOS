@@ -141,8 +141,8 @@ screen: it shows the steps, any finished one can be opened again, and it becomes
   which nothing is recognised is never called empty. The service lists what is on each disk: up to twelve partitions with
   their label, filesystem and size, where a disk's main NTFS or BitLocker partition beside an EFI or Microsoft reserved one
   is called Windows. **Details and other disks** shows every disk, the ones that cannot be used with the reason, and the
-  layout. **Search again** reads the disks again. A choice stands only for the very disk it was made for: when another disk
-  has its name after a search or a restart of the service, it is chosen again. Encryption (LUKS2), **Lock it with my
+  layout. **Search again** reads the disks again. A choice stands only for the very disk it was made for: a disk that was
+  plugged in again or replaced, even by one with the same serial number, is chosen again. Encryption (LUKS2), **Lock it with my
   password**, is on by default; the layout (16 GiB ESP, 64 GiB minimum) is the shared module contract.
 - **You** asks for a name, a username and the password twice, and says so when Caps Lock is on. The time zone and the
   computer name, which follows the username, are one line with **Change**. The password stays in the screen until the
@@ -162,7 +162,8 @@ screen: it shows the steps, any finished one can be opened again, and it becomes
   everything is done. Before the first write it says that nothing is erased yet. Before and after the packages it names what
   runs: the worker's stage, or the step inside it, such as the boot loader, the boot image, an app from its maker or
   writing everything to the disk. The keyboard and the power buttons are gone until it ends; the network stays. When the
-  connection drops it says **Paused** and goes on by itself. **Show details**
+  connection drops it says **Paused** and goes on by itself. Whether the new system keeps the Wi-Fi network is chosen
+  before Review; the network panel no longer asks. **Show details**
   opens the most recent 256 KiB of the private log `/run/cybexos-installer.log`,
   refreshed every two seconds; it can be saved to another USB stick (the medium
   itself is read-only). Arrow keys, Page Up/Down, Home and End scroll the log.
@@ -200,14 +201,23 @@ One confirmation belongs to one plan, on one disk, as it was shown:
 - While the plan is checked every field, step and choice is locked, from the press itself. **Back** stops the check. The
   request has a number that the service repeats, so a snapshot from before it neither unlocks the fields nor brings back a
   review that was left.
-- The worker compares the disk's identity, size and partitions with what the screen listed, at the review, at the
-  confirmation and again right before the first write. If anything differs nothing starts: the choice is dropped, the
+- Every finished review has its own identifier (`reviewId`), and a confirmation names the one it was given to. The service
+  installs no other, and uses each once. When the review changes, a hold or the first of two presses is over.
+- The worker compares the disk with what the screen listed, at the review, at the confirmation and again right before the
+  first write: serial number, WWN, model, size, the kernel's sequence number of the attached disk, and every partition with
+  its table's, its own and its filesystem's identifiers. If anything differs nothing starts: the choice is dropped, the
   screen says **Check the disk** and asks to search again, and the only disk is not preselected this time. The very last
   look comes after the downloads that precede the first write; there it says **Setup stopped** instead.
+- From that last look on the worker keeps the disk open, so the kernel gives its number to no other disk. Right before
+  every command that writes to it, or mounts or unlocks something on it, the worker checks that the path still leads to
+  that disk, that it is still attached with the same medium, and that the partition or mapping lies on it. A disk that was
+  pulled out or replaced ends the installation, and the other one is not touched.
 - The red button works only while the reviewed plan's disk, base, account and encryption are the ones on the screen. The
   service compares the whole plan once more, uses the worker's token once, and hands over the password only then.
+- When the chosen disk is lost while a step is changed, that step leads to **Disk**, not back to Review.
 - A password submitted twice, a changed keyboard, a lost connection to the service or a handoff that fails drops the
-  password, and it is typed again.
+  password, on the screen and in the service, and it is typed again. A screen that goes away during Review takes the
+  review and the password along; an installation that has started goes on.
 
 #### How it ends
 
@@ -222,7 +232,9 @@ The screen says only what the service knows (`diskTouched`, `restartRequired`):
 
 The worker writes `/run/cybexos-installer.written` just before the first write and once more when it ends, before it releases
 the installer lock. Without that record it writes nothing. A restarted service reads it, so it never calls a disk untouched
-that was erased earlier in the same session, and it shows the result of an installation that finished meanwhile.
+that was erased earlier in the same session, and it shows the result of an installation that finished meanwhile. It reads
+the record only while it holds that lock itself, and always before it starts another worker. Once the record is there, no
+message of the worker says any more that nothing was erased.
 
 A medium whose bundled source does not match it, or a missing network, is said on **Start**. A missing network is not an
 error of the medium: the service says which of the two it is and checks again by itself once NetworkManager reports a
@@ -256,8 +268,8 @@ stage and the time it took. The technical message and the log stay available.
 A transfer that stalls is tried three times before that.
 
 **Try again** starts a new worker, which checks the medium, the network and
-the disk again, and returns to the review with the same choices. The disk must
-be the same one, by its identity; nothing is erased until the person confirms
+the disk again, and returns to the review with the same choices. It must be the
+same disk, attached since; nothing is erased until the person confirms
 it there once more. It needs the password the service still holds in memory,
 and is not offered against a hold on Arch Linux, a full disk or a disk that is
 still in use.

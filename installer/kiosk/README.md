@@ -111,6 +111,11 @@ and rewrites `ui/icons.slint` and `assets/tabler/LICENSE`.
 - Socket: `CYBEXOS_INSTALLER_SOCKET`, default `/run/cybexos-installer/control.sock`.
   On every connection the screen sends `{"action":"hello","client":"screen"}`;
   snapshots count the attached screens in `screens`, which automation waits for.
+- Confirming: `{"action":"install","review":ID}` repeats the snapshot's `reviewId`, taken when the hold or the first of
+  two presses began. `ui/mod.rs` owns both ways (`press_erase`, `confirm_by_presses`); a changed identifier, a sheet, a
+  lost service or switching between them ends what was under way. The service refuses any other identifier.
+- Passwords: the fields are emptied when the service's `passwordReset` goes up, when an installation starts or ends, and
+  when the connection is lost.
 - Zoom: `CYBEXOS_INSTALLER_ZOOM` (a number, or `auto`). `auto` fits the canvas
   to the output the screen opened, from 0.625 (800×600) to 3, never to another connected monitor;
   `CYBEXOS_INSTALLER_RESOLUTION` (`WIDTHxHEIGHT`) overrides that size for
