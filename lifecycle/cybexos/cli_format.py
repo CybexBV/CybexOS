@@ -406,7 +406,8 @@ def format_update_status(data, *, style=None):
         policy_bits.append(f'channel: {channel}')
     if auto:
         policy_bits.append(f'auto-prepare: {"on" if auto.get("prepare") else "off"}')
-        policy_bits.append(f'auto-apps: {"on" if auto.get("apps") else "off"}')
+        if 'apps' in auto:
+            policy_bits.append(f'auto-apps: {"on" if auto["apps"] else "off"}')
         if 'tools' in auto:
             policy_bits.append(f'auto-tools: {"on" if auto["tools"] else "off"}')
         policy_bits.append(f'auto-confirm: {"on" if auto.get("confirm") else "off"}')
@@ -477,6 +478,7 @@ def format_channel(data, *, style=None):
 
 
 def format_automatic(data, *, style=None):
+    from . import paths
     style = style or Style()
     prep = style.ok('on') if data.get('prepare') else style.dim('off')
     apps = style.ok('on') if data.get('apps') else style.dim('off')
@@ -484,7 +486,7 @@ def format_automatic(data, *, style=None):
     lines = [
         style.bold('Automatic updates'),
         f'  Background preparation   {prep}',
-        f'  Install app updates      {apps}',
+        *([] if paths.is_arch() else [f'  Install app updates      {apps}']),
         f'  Restart confirmation     {conf}',
     ]
     if 'tools' in data:

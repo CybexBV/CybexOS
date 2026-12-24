@@ -704,6 +704,8 @@ def _handle_update(args, *, json_mode):
         return
     if action == 'automatic' and (not args.name or not args.enabled):
         raise Failure('Specify both prepare|apps|tools|confirm and on|off (for example: cybex update automatic prepare on).')
+    if action == 'automatic' and args.name == 'apps' and paths.is_arch():
+        raise Failure('On Arch Linux, apps come with the system updates.')
     if action == 'automatic' and args.name == 'tools':
         # This account's own choice: no administrator, no password.
         data = with_tools(automatic.policy(Path('/var/lib/cybexos'))) | {'tools': cli_flows.choose_tools(args.enabled == 'on')}

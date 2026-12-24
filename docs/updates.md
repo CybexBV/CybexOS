@@ -168,7 +168,8 @@ in `${XDG_DATA_HOME:-~/.local/share}/cybexos/tools/NAME/`:
 6. Switch in one step, by replacing the file `current`.
 
 An older release never replaces a newer one. The version before is kept, and
-older ones go once no process runs them. Files the updater did not make are
+older ones go once no process runs them. That is up to about 1.7 GB for an
+account with both tools, which home backups leave out. Files the updater did not make are
 never touched: it stops and says so. A failure leaves the working version in
 place. It is recorded, shown by `cybex update tools --check`, `cybex doctor --json` and
 `cybex report`, and never notified. The timer tries a release that failed its

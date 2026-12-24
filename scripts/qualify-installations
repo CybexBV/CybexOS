@@ -1929,9 +1929,11 @@ def qualify(iso, encrypted, base, lifecycle=True, evidence=None, *, interactive=
         # boot timer. Keep the run deterministic; the lifecycle scenario
         # exercises it explicitly.
         policy = json.loads(vm.command('cybex update status --json').strip())['automatic']
-        if policy != {'prepare': True, 'tools': False, 'confirm': True}:
+        # Root has no Claude Code or Codex of its own, so `tools` is off for it.
+        if policy != {'prepare': True, 'apps': False, 'confirm': True, 'tools': False}:
             raise RuntimeError('Fresh installation has an unexpected automatic update policy: ' + json.dumps(policy))
         vm.command('cybex update automatic prepare off --json')
+        vm.command('runuser -u cybexqa -- cybex update automatic tools off --json')
         milestones['automaticUpdatePolicy'] = {'result': 'passed', 'default': policy, 'preparationDuringRun': False}
         milestones['quietBoot'] = vm.quiet_boot()
         vm.command('''grep -q "^submenu 'Earlier versions  ›' --class history --class submenu --id cybexos-generations {$" /boot/grub/grub.cfg
