@@ -135,7 +135,10 @@ shared paths and filesystem compression can make reclaimed disk space differ.
 
 Retention keeps at least five confirmed deployments and 30 days of history,
 plus pins, the running system and its fallback, selected personal configurations,
-the current preview or result, and unresolved transactions. A failed build
+the current preview or result, and unresolved transactions. Updates of NixOS
+packages alone come almost daily
+([updates](updates.md#nixos-packages-on-their-own-schedule)), so by age they
+stay a week; the newest five confirmed deployments stay whatever they are. A failed build
 without pending activation can still be cleaned up, while its input roots and
 diagnostics are retained. Cleanup also runs while a prepared update
 waits for review, keeping that preview whole; an interrupted cleanup must be

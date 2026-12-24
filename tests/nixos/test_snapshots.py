@@ -87,8 +87,8 @@ class SignedList(unittest.TestCase):
     def test_malformed_entries_refuse_the_whole_list(self):
         good = entry(1, NOW)
         for change in ({'rev': 'main'}, {'rev': rev(2)}, {'ref': 'nixos-unstable'}, {'ref': 'nixos-27.05'}, {'releases': []},
-                       {'releases': ['latest']}, {'yanked': ''}, {'yanked': True}, {'without': []}, {'without': ['amd']},
-                       {'without': 'nvidia'}, {'testedAt': 'today'}, {'narHash': 'sha256-x'}, {'extra': 1},
+                       {'releases': ['latest']}, {'yanked': ''}, {'yanked': True}, {'without': []}, {'without': [1]},
+                       {'without': 'nvidia'}, {'testedAt': 'today'}, {'narHash': 'sha256-x'},
                        {'release': '../../nixos-26.11.1.' + rev(1)[:12]}):
             with self.subTest(change=change), self.assertRaises(Failure):
                 snapshots.validate(record(good | change))
@@ -147,6 +147,13 @@ class Choice(unittest.TestCase):
         unfit = entry(2, NOW, without=['nvidia'])
         self.assertEqual(self.pick(old, unfit, nvidia=True), 1)
         self.assertEqual(self.pick(old, unfit), 2)
+
+    def test_a_later_kind_of_entry_is_passed_over_not_the_list(self):
+        old = entry(1, NOW - 2 * DAY)
+        for later in ({'without': ['ipu7']}, {'needs': 'something new'}):
+            with self.subTest(later=later):
+                snapshots.validate(record(old, entry(2, NOW, **later)))
+                self.assertEqual(self.pick(old, entry(2, NOW, **later)), 1)
 
     def test_nixos_itself_must_have_published_the_revision(self):
         asked = []

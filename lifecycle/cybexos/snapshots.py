@@ -41,8 +41,17 @@ ENTRY = {'rev', 'narHash', 'lastModified', 'ref', 'release', 'testedAt', 'releas
 WITHOUT = {'nvidia'}
 
 
+def understood(entry):
+    """Whether this updater knows everything an entry says about itself.
+
+    A later list may say more, such as other hardware a snapshot doesn't fit.
+    An older updater then passes that snapshot over, never the whole list.
+    """
+    return not set(entry) - ENTRY - {'yanked', 'without'} and set(entry.get('without', ())) <= WITHOUT
+
+
 def validate(record):
-    """The signed list's own shape. Newest first; every entry complete."""
+    """The signed list's own shape: every entry complete, whatever else it says."""
     if (not isinstance(record, dict) or set(record) != {'schema', 'kind', 'serial', 'publishedAt', 'snapshots'}
             or type(record['schema']) is not int or record['schema'] != 1 or record['kind'] != KIND
             or type(record['serial']) is not int or record['serial'] <= 0
@@ -51,7 +60,7 @@ def validate(record):
     _arch_timestamp(record['publishedAt'])
     seen = set()
     for entry in record['snapshots']:
-        if not isinstance(entry, dict) or set(entry) - {'yanked', 'without'} != ENTRY:
+        if not isinstance(entry, dict) or not ENTRY <= set(entry):
             raise Failure('Invalid NixOS package snapshot')
         inputs.pin(entry)
         channel = re.fullmatch(r'nixos-([0-9]{2}\.(?:05|11))\.[0-9]+\.([0-9a-f]{12})', entry['release']
@@ -61,7 +70,7 @@ def validate(record):
         if (not isinstance(entry['releases'], list) or not entry['releases']
                 or 'yanked' in entry and (not isinstance(entry['yanked'], str) or not entry['yanked'].strip())
                 or 'without' in entry and (not isinstance(entry['without'], list) or not entry['without']
-                                           or not set(map(str, entry['without'])) <= WITHOUT)
+                                           or not all(isinstance(name, str) for name in entry['without']))
                 or entry['rev'] in seen):
             raise Failure('Invalid NixOS package snapshot')
         for item in entry['releases']:
@@ -125,7 +134,7 @@ def pick(record, *, chosen, lock, release, pinned=None, nvidia=False, skip=(), n
     if pinned is not None and pinned['ref'] != branch:
         return None
     for entry in sorted(record['snapshots'], key=lambda item: item['lastModified'], reverse=True):
-        if (entry['ref'] != branch or 'yanked' in entry or nvidia and 'nvidia' in entry.get('without', ())
+        if (not understood(entry) or entry['ref'] != branch or 'yanked' in entry or nvidia and 'nvidia' in entry.get('without', ())
                 or release not in entry['releases'] or entry['rev'] in skip
                 or not inputs.newer(inputs.pin(entry), lock)
                 or pinned is not None and entry['lastModified'] <= pinned['lastModified']):
