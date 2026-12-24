@@ -29,6 +29,9 @@ loader = importlib.machinery.SourceFileLoader('cybexos_installer_arch', str(ROOT
 spec = importlib.util.spec_from_loader(loader.name, loader)
 installer = importlib.util.module_from_spec(spec)
 loader.exec_module(installer)
+# The record of what was written to a disk, beside /run on the medium.
+RUN = tempfile.TemporaryDirectory(prefix='cybexos-installer-run-')
+installer.WRITTEN = Path(RUN.name) / 'written'
 
 from cybexos.common import CommandFailure, Failure  # noqa: E402
 from cybexos.backends.arch import boot, machine as arch_machine  # noqa: E402

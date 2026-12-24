@@ -21,6 +21,9 @@ loader = importlib.machinery.SourceFileLoader('cybexos_installer', str(ROOT / 'i
 spec = importlib.util.spec_from_loader(loader.name, loader)
 installer = importlib.util.module_from_spec(spec)
 loader.exec_module(installer)
+# The record of what was written to a disk, beside /run on the medium.
+RUN = tempfile.TemporaryDirectory(prefix='cybexos-installer-run-')
+installer.WRITTEN = Path(RUN.name) / 'written'
 
 
 # The vendor checkout's own lock is the tested-Nixpkgs fixture.
@@ -68,6 +71,9 @@ class PlanTests(unittest.TestCase):
                 installer.validate(choice)
         with self.assertRaises(installer.Failure):
             installer.validate([])
+        # NixOS and Linux refuse such a name only after the disk is erased.
+        with self.assertRaisesRegex(installer.Failure, 'hyphen'):
+            installer.validate(plan() | {'hostname': 'ada-'})
         choice = plan() | {'keyboard': 'us-acentos', 'desktopKeyboard': 'us', 'desktopKeyboardVariant': 'intl', 'keepNetwork': True}
         self.assertEqual(installer.validate(choice), choice)
         with self.assertRaises(installer.Failure):
@@ -329,14 +335,14 @@ class InteractiveTests(unittest.TestCase):
 
 
 class GraphicalProtocolTests(unittest.TestCase):
-    def run_protocol(self, requests, **source):
+    def run_protocol(self, requests, guard=None, **source):
         directory = tempfile.TemporaryDirectory(prefix='cybexos-ui-protocol-')
         self.addCleanup(directory.cleanup)
         etc = Path(directory.name)
         (etc / 'installer-defaults.json').write_text(json.dumps({key: True for key in installer.FEATURES}))
         (etc / 'installer-layout.json').write_text(json.dumps({'minimumDiskGiB': 64, 'espGiB': 16}))
         disk = {'path': '/dev/vda', 'serial': 'QA-DISK', 'type': 'disk', 'model': 'QA', 'size': 80 * 1024**3}
-        def guard(candidate):
+        def same_disk(candidate):
             if candidate.get('serial') != disk['serial']:
                 raise installer.Failure('Disk identity changed')
         self.installs = []
@@ -345,7 +351,7 @@ class GraphicalProtocolTests(unittest.TestCase):
         fixtures = [patch.object(installer, 'ETC', etc), patch.object(installer, 'JSON_UI', True),
                     patch.object(installer, 'known_timezone', return_value=True),
                     patch.object(installer, 'check_platform'), patch.object(installer, 'detect', return_value={}),
-                    patch.object(installer, 'disks', return_value=[disk]), patch.object(installer, 'disk_guard', side_effect=guard),
+                    patch.object(installer, 'disks', return_value=[disk]), patch.object(installer, 'disk_guard', side_effect=guard or same_disk),
                     patch.object(installer, 'resolve_source', return_value=('path:/source', 'revision', 'nar', 'beta', 'TEST BUILD')),
                     patch.object(installer.random_secrets, 'token_urlsafe', return_value='review-token'),
                     patch.object(installer, 'install', side_effect=install),
@@ -369,6 +375,14 @@ class GraphicalProtocolTests(unittest.TestCase):
         self.assertIs(ready()['unreleased'], True)
         self.assertNotIn('development', ready())
         self.assertIs(ready(bundled_source=True)['unreleased'], False)
+
+    def test_a_disk_in_the_list_only_gives_its_reason(self):
+        def guard(_plan):
+            raise installer.coded('disk', 'This disk contains active swap. Nothing has been erased.')
+        with self.assertRaises(installer.Cancelled):
+            self.run_protocol([], guard)
+        ready = next(e for e in map(json.loads, self.output.getvalue().splitlines()) if e['event'] == 'ready')
+        self.assertEqual([(disk['available'], disk['reason']) for disk in ready['disks']], [(False, 'This disk contains active swap.')])
 
     def test_preflight_tells_a_missing_network_from_a_medium_problem(self):
         for target, kind in (('ensure_network', 'network'), ('resolve_source', 'medium')):
@@ -406,6 +420,87 @@ class GraphicalProtocolTests(unittest.TestCase):
                 self.run_protocol([{'action': 'review', 'plan': candidate}, {'action': 'cancel'}])
             self.assertIn('validation-error', self.output.getvalue())
             self.assertEqual(self.installs, [])
+
+
+    def test_a_disk_that_changed_after_the_review_starts_nothing(self):
+        candidate = plan(); candidate['autoLogin'] = False
+        install = {'action': 'install', 'confirmed': True, 'token': 'review-token', 'secrets': {'password': 'Cybexos8!'}}
+        # The list, the review, and then the last look before anything starts.
+        looks = iter((None, None, installer.coded('disk', 'What is on the disk changed.')))
+        def guard(_plan):
+            error = next(looks)
+            if error:
+                raise error
+        with patch.object(installer, 'end_writing') as ended, self.assertRaises(installer.Failure):
+            # The old confirmation is used up: the same request again is refused.
+            self.run_protocol([{'action': 'review', 'plan': candidate}, install, install], guard)
+        ended.assert_not_called()
+        events = [json.loads(line) for line in self.output.getvalue().splitlines()]
+        self.assertEqual([event['event'] for event in events if event['event'] != 'network'], ['ready', 'review', 'validation-error'])
+        self.assertIs(events[-1]['diskChanged'], True)
+        self.assertEqual(self.installs, [])
+        self.assertNotIn('Cybexos8!', self.output.getvalue())
+
+
+class WrittenRecordTests(unittest.TestCase):
+    """What the screen's service reads when it was restarted (installerd's written_record)."""
+
+    def setUp(self):
+        for fixture in (patch.object(installer, 'JSON_UI', True), patch.dict(installer.WRITING, {'disk': ''})):
+            fixture.start(); self.addCleanup(fixture.stop)
+        installer.WRITTEN.unlink(missing_ok=True)
+        self.addCleanup(installer.WRITTEN.unlink, missing_ok=True)
+
+    def record(self):
+        return json.loads(installer.WRITTEN.read_text())
+
+    def test_nothing_is_on_record_until_the_disk_is_about_to_change(self):
+        installer.end_writing('failed', code='network', message='No connection')
+        self.assertFalse(installer.WRITTEN.exists(), 'a failure before the first write wrote nothing')
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            installer.begin_writing(plan())
+        self.assertEqual(self.record(), {'disk': '/dev/vda', 'outcome': 'writing'})
+        self.assertEqual(json.loads(output.getvalue()), {'event': 'disk-writing'})
+        self.assertEqual(installer.WRITTEN.stat().st_mode & 0o777, 0o600)
+        installer.end_writing('failed', code='build', message='nixos-install failed')
+        self.assertEqual(self.record(), {'disk': '/dev/vda', 'outcome': 'failed', 'code': 'build', 'message': 'nixos-install failed'})
+
+    def test_without_a_record_nothing_is_written(self):
+        output = io.StringIO()
+        with patch.object(installer, 'atomic', side_effect=OSError(28, 'No space left on device')), \
+                contextlib.redirect_stdout(output), self.assertRaisesRegex(installer.Failure, 'Nothing has been erased') as refused:
+            installer.begin_writing(plan())
+        self.assertEqual((output.getvalue(), refused.exception.code, installer.WRITING['disk']), ('', 'space', ''))
+
+    def test_the_end_is_on_record_before_the_lock_is_free(self):
+        with tempfile.TemporaryDirectory(prefix='cybexos-lock-') as directory:
+            etc, lock = Path(directory), Path(directory) / 'lock'
+            (etc / 'installer').touch()
+            free = []
+            def ended(outcome, **values):
+                with lock.open() as other:
+                    try:
+                        installer.fcntl.flock(other, installer.fcntl.LOCK_EX | installer.fcntl.LOCK_NB)
+                        free.append(True)
+                    except BlockingIOError:
+                        free.append(False)
+                self.assertEqual((outcome, values), ('failed', {'code': 'disk', 'message': 'sgdisk failed (exit 2)'}))
+            failure = installer.CommandFailure('sgdisk', 2, 'private output')
+            with patch.object(installer, 'ETC', etc), patch.object(installer, 'LOCK', lock), \
+                    patch.object(installer.os, 'geteuid', return_value=0), patch.object(installer.os, 'umask'), \
+                    patch.object(sys, 'argv', ['cybexos-install', '--json-ui']), \
+                    patch.object(installer, 'graphical_session', side_effect=failure), \
+                    patch.object(installer, 'end_writing', side_effect=ended), self.assertRaises(installer.CommandFailure):
+                installer.main()
+            self.assertEqual(free, [False])
+
+    def test_the_boot_loader_step_comes_from_nixos_install_itself(self):
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            installer.boot_loader_step(b'copying path /nix/store/x\n')
+            installer.boot_loader_step(b'installing the boot loader...\n')
+        self.assertEqual(json.loads(output.getvalue()), {'event': 'activity', 'message': 'Setting up the boot loader…', 'step': True})
 
 
 class DiskPartsTests(unittest.TestCase):
@@ -622,6 +717,23 @@ class DiskSafetyTests(unittest.TestCase):
     def disk(self):
         return {'path':'/dev/vda','type':'disk','ro':False,'serial':'QA-DISK',
                 'size':80 * 1024**3,'mountpoints':[None], 'children':[]}
+
+    def test_a_disk_must_still_look_as_it_was_shown(self):
+        disk = self.disk() | {'children': [{'path': '/dev/vda1', 'type': 'part', 'start': 2048, 'size': 10**10, 'fstype': 'ntfs',
+                                            'label': 'Windows', 'mountpoints': [None]}]}
+        with patch.object(installer, 'disks', return_value=[disk]), patch.dict(installer.SHOWN, clear=True), \
+                patch.object(installer.subprocess, 'check_output', return_value='/dev/vda\n/dev/vda1\n'):
+            installer.disk_guard(plan())  # The text installer has no list that could be out of date.
+            installer.SHOWN['/dev/vda'] = installer.disk_contents(disk)
+            installer.disk_guard(plan())
+            for change in ({'fstype': 'ext4'}, {'label': 'Photos'}, {'size': 5}, {'start': 4096}):
+                original = dict(disk['children'][0])
+                disk['children'][0].update(change)
+                with self.subTest(change=change), self.assertRaisesRegex(installer.Failure, 'changed since it was shown') as refused:
+                    installer.disk_guard(plan())
+                self.assertEqual(refused.exception.code, 'disk')
+                disk['children'][0] = original
+            installer.disk_guard(plan())
 
     def test_mounted_readonly_wrong_identity_and_small_disks_rejected(self):
         invalid = [{'serial':'OTHER'}, {'ro':True}, {'size':1024}, {'size':63 * 1024**3},
