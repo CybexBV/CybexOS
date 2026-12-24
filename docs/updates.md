@@ -195,6 +195,8 @@ of its choices, so those machines start off too.
 Without nix-ld (`programs.nix-ld.enable = false`) there are no account copies.
 On Arch Linux both tools still come with the system updates.
 
+What was tried: [measurements](measurements/app-and-tool-updates-2026-12-24.md).
+
 `cybex update check` checks NixOS packages, Cybex OS and managed apps
 separately. An
 unreachable source is unknown/unavailable, never reported current. Nixpkgs

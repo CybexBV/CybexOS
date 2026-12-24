@@ -36,6 +36,8 @@ pkgs.testers.runNixOSTest {
     environment.systemPackages = [ config.cybexos.apps.agentTools.claude-code ];
     users.users.tester = { initialPassword = "qualification-only"; linger = true; };
     networking.hostName = "machine";
+    # The makers' hosts are out of reach, also where the test VM has a network.
+    networking.hosts."127.0.0.1" = [ "downloads.claude.ai" "github.com" ];
     system.stateVersion = "26.05";
     virtualisation = { memorySize = 4096; cores = 4; diskSize = 8192; qemu.options = [ "-no-user-config" ]; };
   };
@@ -45,6 +47,8 @@ pkgs.testers.runNixOSTest {
     CODEX, CLAUDE = "${shipped.codex.version}", "${shipped.claude-code.version}"
     machine.start()
     machine.wait_for_unit("multi-user.target")
+    # The person's own app choices, which Software's list reads.
+    machine.succeed("install -d /etc/nixos/local && echo '{\"schema\": 1, \"packages\": []}' > /etc/nixos/local/software.json")
     uid = machine.succeed("id -u tester").strip()
     machine.wait_for_unit(f"user@{uid}.service")
 
@@ -86,7 +90,8 @@ pkgs.testers.runNixOSTest {
         started = f"{mine}/{tool}/versions/999.0.0/{program} --version"
         assert started in service(f"/run/current-system/sw/bin/bash -x {launcher} --version"), tool
         # Root never runs an account's copy, not even in that account's home.
-        trace = machine.succeed(f"HOME=/home/tester bash -x {launcher} --version 2>&1")
+        # The tools' own state goes elsewhere, so no file of root's stays behind there.
+        trace = machine.succeed(f"mkdir -p /root/state && HOME=/home/tester CODEX_HOME=/root/state CLAUDE_CONFIG_DIR=/root/state bash -x {launcher} --version 2>&1")
         assert mine not in trace and version in trace, trace
         # Neither does another account.
         trace = machine.succeed(f"runuser -u nobody -- env HOME=/home/tester XDG_DATA_HOME= bash -x {launcher} --version 2>&1")
@@ -104,7 +109,7 @@ pkgs.testers.runNixOSTest {
     desktop = next(check for check in cybex("doctor")["checks"] if check["id"] == "desktop")
     assert {row["installed"] for row in desktop["facts"]["codingTools"]} == {"999.0.0"}, desktop
 
-    # The timer's service: no network here, which it records and leaves at that.
+    # The timer's service: nobody answers here, which it records and leaves at that.
     service(path + "systemctl --user start cybexos-tools-update.service")
     journal = machine.succeed("journalctl -b --no-pager -o cat _SYSTEMD_USER_UNIT=cybexos-tools-update.service")
     assert '"state": "unreachable"' in journal, journal
@@ -118,7 +123,8 @@ pkgs.testers.runNixOSTest {
 
     # Back to the system's copy, which that version never replaces again.
     assert cybex("update tools --rollback codex") == {"name": "codex", "title": "Codex", "before": "999.0.0", "installed": CODEX, "source": "system"}
-    assert service(path + "codex --version").strip() == f"codex-cli {CODEX}"
+    answer = service(path + "codex --version")
+    assert answer.strip() == f"codex-cli {CODEX}", answer
     assert versions() == {"codex": CODEX, "claude-code": "999.0.0"}
     machine.succeed(f"grep -F 999.0.0 {mine}/codex/record.json", f"test ! -e {mine}/codex/versions/999.0.0")
   '';
