@@ -51,7 +51,7 @@ in {
       description = "Update this account's Claude Code and Codex";
       wantedBy = [ "timers.target" ];
       unitConfig.ConditionUser = "!@system";
-      timerConfig = { OnStartupSec = "3min"; OnUnitInactiveSec = "2h"; RandomizedDelaySec = "15min"; };
+      timerConfig = { OnStartupSec = "1min"; OnUnitInactiveSec = "2h"; RandomizedDelaySec = "5min"; };
     };
   };
 }

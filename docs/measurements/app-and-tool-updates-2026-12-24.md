@@ -32,10 +32,27 @@ printed its version. 1Password's `.deb` holds the same files as the `.tar.gz`
 Nixpkgs takes, apart from the two install scripts and `install.sh`. The
 new 1Password was not started; `browser-1password` ran with Nixpkgs' version.
 
+## Two systems that differ in an app
+
+The same machine built twice, with 1Password at 8.12.46 and at 8.12.50: 2,466 store
+paths each, 26 of them different, among them the polkit, D-Bus, AppArmor and
+mandb units. `closure.py` found the two equal apart from 1Password in 1.2 s.
+The same with Google Chrome 158 to 159, Brave Origin 1.101.67 to 1.101.68 and
+Ardia 0.2.52 to 0.2.53 at once.
+
+## Codex's signature
+
+OpenAI signed the archive of all seven stable releases looked at, from 0.165.0
+to 0.180.0, each time naming its release workflow and that release's tag. The
+0.180.0 file is the test's fixture. `cosign` would have added 141 MB to every
+installation, `openssl` adds nothing.
+
 ## Screens
 
 Before and after, in English and Dutch: `app-and-tool-updates-software-update-*`
-and `app-and-tool-updates-settings-*` in this folder.
+and `app-and-tool-updates-settings-*` in this folder. The Settings "after"
+pictures show the whole Updates group; on a computer that dialog is at most
+660 px high and scrolls.
 
 ## Not tried
 

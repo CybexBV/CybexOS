@@ -139,8 +139,9 @@ def only_apps(run, before, after, apps, *, store=STORE):
     old, new = paths(run, before), paths(run, after)
     identities = []
     for system, changed, when in ((before, old - new, 'before'), (after, new - old, 'after')):
-        side = Side(store, changed, {app: {'version': moved[when], 'names': {f'{name}-{moved[when]}' for name in moved['names']}}
-                                     for app, moved in apps.items()})
+        # Beside each package, the completions NixOS makes from its own manual.
+        side = Side(store, changed, {app: {'version': moved[when], 'names': {
+            f'{name}-{moved[when]}{part}' for name in moved['names'] for part in ('', '_fish-completions')}} for app, moved in apps.items()})
         if set(side.own.values()) != set(apps):
             raise Unlike('An updated app is not in the system under its own name')
         key = system.removeprefix(STORE + '/')[:32]
