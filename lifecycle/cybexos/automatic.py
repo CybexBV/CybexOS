@@ -3,8 +3,8 @@
 Both run as root from fixed system units the signed-in desktop may start.
 They take no input: each reads the machine policy and the updater's own state,
 then submits an ordinary supervised request or does nothing. Preparation
-downloads and builds. Only verified coding tool updates may also install,
-with prior administrator consent.
+downloads and builds. Only verified app updates that need no restart may also
+install, with prior administrator consent.
 """
 import hashlib
 import json
@@ -19,7 +19,7 @@ from .trust import version
 
 POLICY = 'update-automatic.json'
 LAST_RUN = 'update-automatic-run.json'
-DEFAULTS = {'prepare': True, 'tools': False, 'confirm': True}
+DEFAULTS = {'prepare': True, 'apps': False, 'confirm': True}
 # A failed automatic preparation of the same target is retried at most daily.
 RETRY_SECONDS = 24 * 3600
 # Default background update cadence per OS base.
@@ -53,7 +53,13 @@ def choose(state, name, enabled):
     if name not in DEFAULTS or not isinstance(enabled, bool):
         raise Failure('Invalid automatic update choice')
     value = policy(state) | {name: enabled}
-    atomic(Path(state) / POLICY, value, 0o644)
+    try:
+        # Claude Code and Codex were a machine policy once. An administrator's
+        # "off" still counts for accounts that haven't chosen (tools.automatic).
+        earlier = read(Path(state) / POLICY, {}).get('tools') is False
+    except (Failure, OSError, AttributeError):
+        earlier = False
+    atomic(Path(state) / POLICY, value | ({'tools': False} if earlier else {}), 0o644)
     return value
 
 

@@ -107,6 +107,7 @@ complete -c cybex -n '__cybex_using_subcommand' -a version -d 'Print the install
 
 # cybex update
 complete -c cybex -n '__cybex_using_subcommand update; and test (__cybex_arg_count) -eq 1' -a check -d 'Check for available updates'
+complete -c cybex -n '__cybex_using_subcommand update; and test (__cybex_arg_count) -eq 1' -a tools -d 'Update Claude Code and Codex for your account'
 complete -c cybex -n '__cybex_using_subcommand update; and test (__cybex_arg_count) -eq 1' -a status -d 'Show current update status'
 complete -c cybex -n '__cybex_using_subcommand update; and test (__cybex_arg_count) -eq 1' -a history -d 'List past deployments'
 complete -c cybex -n '__cybex_using_subcommand update; and test (__cybex_arg_count) -eq 1' -a stage -d 'Prepare an update without applying'
@@ -121,12 +122,14 @@ complete -c cybex -n '__cybex_using_subcommand update' -s y -l yes -d 'Apply wit
 complete -c cybex -n '__cybex_using_subcommand update' -l scope -xa 'both cybexos upstream apps local firmware' -d 'Update scope'
 complete -c cybex -n '__cybex_using_subcommand update; and test (__cybex_arg_count) -eq 1' -l no-apply -d 'Prepare and review without applying'
 complete -c cybex -n '__cybex_using_subcommand update check' -l cached -d 'Reuse recent GitHub answers'
+complete -c cybex -n '__cybex_using_subcommand update tools' -l check -d 'Show versions without installing'
+complete -c cybex -n '__cybex_using_subcommand update tools' -l rollback -xa 'claude-code codex' -d 'Go back to the previous version'
 complete -c cybex -n '__cybex_using_subcommand update stage' -l no-wait -d 'Start preparing in the background'
 complete -c cybex -n '__cybex_using_subcommand update stage' -l etc-conflict -xa 'keep-mine take-new' -d 'Resolve /etc configuration conflicts'
 complete -c cybex -n '__cybex_using_subcommand update stage' -a 'both cybexos upstream apps local firmware'
 complete -c cybex -n '__cybex_using_subcommand update apply' -l etc-conflict -xa 'keep-mine take-new' -d 'Resolve /etc configuration conflicts'
 complete -c cybex -n '__cybex_using_subcommand update channel' -a 'stable beta'
-complete -c cybex -n '__cybex_using_subcommand update automatic; and test (__cybex_arg_count) -eq 2' -a 'prepare tools confirm'
+complete -c cybex -n '__cybex_using_subcommand update automatic; and test (__cybex_arg_count) -eq 2' -a 'prepare apps tools confirm'
 complete -c cybex -n '__cybex_using_subcommand update automatic; and test (__cybex_arg_count) -eq 3' -a 'on off'
 
 # cybex apps

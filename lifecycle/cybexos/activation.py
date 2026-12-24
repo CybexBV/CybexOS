@@ -165,8 +165,8 @@ class ActivationMixin:
                     atomic(self.pending_path, record | {'phase': 'boot', 'bootId': self.boot_id()})
                     self.run('cybexos-boot-trial', '--commit', record['system'])
                     atomic(tx / 'good.json', {'at': int(time.time())})
-                    if record.get('toolsOnly'):
-                        self.finish_confirmation(record, 'Installed. New terminal sessions use the updated tools.')
+                    if record.get('appsOnly'):
+                        self.finish_confirmation(record, 'Installed. Apps that are open use the new version the next time you open them.')
                     elif software:
                         self.finish_confirmation(record, 'Installed. System services and the desktop passed health checks.')
                     else:

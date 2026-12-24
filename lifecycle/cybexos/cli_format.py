@@ -302,6 +302,10 @@ def format_update_check(data, *, style=None):
     elif a_state:
         lines.append(f'  Apps       {style.warn(apps.get("error") or a_state)}')
 
+    tools = (data.get('tools') or {}).get('tools') or []
+    if tools:
+        lines.append(f'  Tools      {_tool_summary(tools, style)}')
+
     fw_state = fw.get('state')
     fw_devices = fw.get('devices') or []
     if fw_state == 'available':
@@ -319,10 +323,42 @@ def format_update_check(data, *, style=None):
     lines.append('')
     if any_available:
         lines.append(style.dim("Run 'cybex update' to prepare, review and apply."))
+    elif any(row.get('state') == 'available' for row in tools):
+        lines.append(style.dim("Run 'cybex update tools' to update them now. It needs no password or restart."))
     elif a_state == 'rolled-back':
         lines.append(style.dim('Waiting for a different app or system update.'))
     else:
         lines.append(style.ok('Your system is up to date.'))
+    return '\n'.join(lines)
+
+
+def _tool_summary(rows, style):
+    parts = []
+    for row in rows:
+        if row.get('state') == 'available':
+            parts.append(style.ok(f"{row['title']} {row['installed']} → {row['available']}"))
+        elif row.get('state') in ('unreachable', 'foreign', 'failed'):
+            parts.append(style.warn(f"{row['title']}: {row['error']}"))
+    return ', '.join(parts) or style.ok('Up to date')
+
+
+def format_tools(data, *, style=None):
+    """Claude Code and Codex as this account runs them."""
+    style = style or Style()
+    if not data.get('tools'):
+        return style.dim('Claude Code and Codex come with the system updates on this computer.')
+    rows = []
+    for row in data['tools']:
+        state = row['state']
+        text = (style.ok(f"Updated from {row.get('before', '')}") if state == 'updated'
+                else style.ok(f"{row['available']} is available") if state == 'available'
+                else style.dim(f"{row['available']} was rolled back; waiting for a newer version") if state == 'refused'
+                else style.warn(row['error'] or state) if state in ('failed', 'unreachable', 'foreign')
+                else style.dim('Up to date'))
+        rows.append([row['title'], row['installed'], 'your account' if row['source'] == 'account' else 'Cybex OS', text])
+    lines = format_table(['TOOL', 'VERSION', 'FROM', 'STATUS'], rows, style=style)
+    if data.get('automatic') is False:
+        lines.append(style.dim("  Automatic updates are off. Turn them on with 'cybex update automatic tools on'."))
     return '\n'.join(lines)
 
 
@@ -370,7 +406,9 @@ def format_update_status(data, *, style=None):
         policy_bits.append(f'channel: {channel}')
     if auto:
         policy_bits.append(f'auto-prepare: {"on" if auto.get("prepare") else "off"}')
-        policy_bits.append(f'auto-tools: {"on" if auto.get("tools") else "off"}')
+        policy_bits.append(f'auto-apps: {"on" if auto.get("apps") else "off"}')
+        if 'tools' in auto:
+            policy_bits.append(f'auto-tools: {"on" if auto["tools"] else "off"}')
         policy_bits.append(f'auto-confirm: {"on" if auto.get("confirm") else "off"}')
     if policy_bits:
         lines.append(f'  Policy     {style.dim(" · ".join(policy_bits))}')
@@ -441,14 +479,17 @@ def format_channel(data, *, style=None):
 def format_automatic(data, *, style=None):
     style = style or Style()
     prep = style.ok('on') if data.get('prepare') else style.dim('off')
-    tools = style.ok('on') if data.get('tools') else style.dim('off')
+    apps = style.ok('on') if data.get('apps') else style.dim('off')
     conf = style.ok('on') if data.get('confirm') else style.dim('off')
-    return '\n'.join([
+    lines = [
         style.bold('Automatic updates'),
         f'  Background preparation   {prep}',
-        f'  Claude Code and Codex    {tools}',
+        f'  Install app updates      {apps}',
         f'  Restart confirmation     {conf}',
-    ])
+    ]
+    if 'tools' in data:
+        lines.append(f'  Claude Code and Codex    {style.ok("on") if data["tools"] else style.dim("off")} {style.dim("(your account)")}')
+    return '\n'.join(lines)
 
 
 def format_hardware(data, *, style=None):
