@@ -83,7 +83,7 @@ STUBS = {
     'cybex': f'''
         printf '%s\\n' "$*" >>"$FIXTURE/cybex-calls"
         case $1 in
-          update) printf '%s\\n' '{{"state":"awaiting-boot"}}' ;;
+          update) printf '%s\\n' '{{"state":"awaiting-boot","tools":[{{"title":"Codex","installed":"0.181.0","shipped":"0.180.0","error":"offline"}}]}}' ;;
           version) echo '1.0.0-beta.1' ;;
           shell) printf '%s\\n' '{{"safe":false,"path":"/home/{USER}/.local/state/cybexos/shell.json"}}' ;;
           report) exec "$CYBEXOS_REPORT" "${{@:2}}" ;;
@@ -238,6 +238,7 @@ class Bundle(unittest.TestCase):
             self.assertEqual(summary['cybexos'], '1.0.0-beta.1')
             self.assertIn('NVIDIA Corporation AD102 [10de:2684] (nvidia)', summary['gpus'])
             self.assertGreater(summary['redactions']['token'], 0)
+            self.assertIn('Codex 0.181.0 (Cybex OS ships 0.180.0); last update failed: offline', content['versions.txt'])
             json.loads(content['health.json'])
             self.assertIn('/home/[user]', content['shell-health.json'])
             for unit in ('cybexos-update@0123456789abcdef0123456789abcdef.service', 'cybexos-software@0123456789abcdef0123456789abcdef.service',

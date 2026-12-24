@@ -32,6 +32,11 @@ update source, `--source arch` for apps, `/etc/cybexos/machine.json` for
 - `cybex update check [--cached] [--json]`: Cybex OS release status and the
   NixOS packages (Nixpkgs revision) that release was checked with.
   `--cached` reuses GitHub answers from the last 3 hours.
+- `cybex update tools [--check | --rollback claude-code|codex] [--json]`: update
+  Claude Code and Codex for this account, without a password, a system update
+  or a restart. Never with sudo. `--rollback` goes back one version and never
+  takes that one again. A timer does this every two hours; new sessions use
+  the new version. Not on Arch Linux, where both come with the system update.
 - `cybex update stage SCOPE [--no-wait] [--json]` *(admin)*: build and validate
   a staged complete configuration, preserving the working configuration.
   Scopes:
@@ -64,10 +69,12 @@ update source, `--source arch` for apps, `/etc/cybexos/machine.json` for
   authenticated desktop login, check boot/services/Hyprland/Quickshell and
   retain the known-good system. The signed-in desktop normally requests this
   itself.
-- `cybex update automatic [prepare|tools|confirm on|off] [--json]`: configure
+- `cybex update automatic [prepare|apps|tools|confirm on|off] [--json]`: configure
   background preparation and trial-boot confirmation (both on by default).
-  The optional tools policy installs verified Claude Code and Codex updates
-  when only those tools change and preparation is on. Changes require authorization.
+  The optional `apps` policy installs verified updates of apps such as Google
+  Chrome and 1Password when nothing else changes, no restart is needed and
+  preparation is on. These require authorization. `tools` is this account's
+  own choice for Claude Code and Codex (on by default) and requires none.
 - `cybex update channel [stable|beta] [--json]`: show or choose the Cybex OS release
   channel (machine policy; changing it asks for authorization). Beta gets new
   Cybex OS releases first, and NixOS packages come with the release. A

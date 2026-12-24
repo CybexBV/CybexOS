@@ -214,7 +214,9 @@ daily on a GitHub-hosted runner:
     documentation publishes it) has signed both release manifests. The
     package build checks the unpacked executable against the signed
     `manifest.json` as well.
-  - Codex and Claude Code are the agent CLIs Ask Cybex drives. Both are Cybex OS
+  - Codex and Claude Code are the agent CLIs Ask Cybex drives. These pins are the
+    copies a release ships; every account then keeps a newer one itself
+    ([updates](updates.md#claude-code-and-codex-for-each-account)). Both are Cybex OS
     packages built from those prebuilt downloads, never compiled on the
     computer, so an update does not wait for NixOS's build farm. Their check,
     `checks.x86_64-linux.agent-clis`, runs both offline: their versions,
