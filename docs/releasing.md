@@ -317,13 +317,16 @@ The Beast (since 2026-12-22; two jobs before that, which took about 40 minutes):
   assistant's, Omasnap's and Folio's own suites, which time themselves and so
   want a quiet runner, and what machines would compile
   (`scripts/check-prebuilt`).
-- **checks**: **every** other flake check (`checks.x86_64-linux.*`).
-  `scripts/ci-check-groups` sorts the flake's own list, so a new check is part
-  of the gate the moment it is added: `shell-startup` alone, because it measures
-  a startup time; then the systems, the matched XPS and NVIDIA stacks, the
-  source checks and the machines and disk images the VM tests run; then the VM
-  tests (`scripts/run-vm-checks`), three at a time, as they take up to 8 GiB
-  each, the longest first. Each VM test has a time limit of its own (`globalTimeout`, about three
+- **checks**: **every** other flake check (`checks.x86_64-linux.*`), by one
+  script, `scripts/ci-checks`, that starts whatever can run already. It takes
+  the flake's own list, so a new check is part of the gate the moment it is
+  added. The checks are evaluated in several processes beside `nix flake check
+  --no-build`. Then the systems, the matched XPS and NVIDIA stacks, the source
+  checks and the machines and disk images of the VM tests build, and each VM
+  test starts as soon as its own machine is there, the longest first, as many
+  as fit in the runner's memory. What was built goes into the runner's Nix
+  cache meanwhile. `shell-startup` comes last and alone, because it measures a
+  startup time. Each VM test has a time limit of its own (`globalTimeout`, about three
   times its usual run, 10 to 30 minutes), so a hung test fails in minutes
   rather than after the driver's hour and its retry. The Settings audit is two
   tests with half of the pages each: whole, it took eight minutes, twice as
@@ -338,7 +341,7 @@ The Beast (since 2026-12-22; two jobs before that, which took about 40 minutes):
 
 Every step runs after a failed one too, so one run reports every failure. A
 failing test step or check runs once more before it counts, as with `fast-test`
-(`scripts/once-more`, `scripts/build-checks`, `scripts/run-vm-checks`), and a warning on the run names it
+(`scripts/once-more`, `scripts/build-checks`, `scripts/ci-checks`), and a warning on the run names it
 so a flaky test stays visible. Follow a run with
 `scripts/watch-full-check <run id>`, as `release/beta` does: it stops at the
 first failed step and shows the end of its log when GitHub has it already

@@ -1,5 +1,5 @@
 """The full check's own parts: which results a new round keeps (release/product.json,
-scripts/image-reuse), the checks job's builds (scripts/ci-check-groups), the
+scripts/image-reuse), the checks job (scripts/ci-checks), the
 follower (scripts/watch-full-check) and the background check (scripts/idle-check).
 No network."""
 import contextlib
@@ -26,8 +26,7 @@ def load(name, path):
 
 
 reuse = load('image_reuse', 'scripts/image-reuse')
-groups = load('ci_check_groups', 'scripts/ci-check-groups')
-run_vms = load('run_vm_checks', 'scripts/run-vm-checks')
+ci = load('ci_checks', 'scripts/ci-checks')
 vm_test = load('vm_test', 'scripts/vm-test')
 watch = load('watch_full_check', 'scripts/watch-full-check')
 idle = load('idle_check', 'scripts/idle-check')
@@ -143,56 +142,109 @@ class ImageReuseTests(unittest.TestCase):
         self.assertIn('the job does its work', out.getvalue())
 
 
-class CheckGroupTests(unittest.TestCase):
+class ChecksJobTests(unittest.TestCase):
     @staticmethod
     def checks(*extra, without=()):
         vms = {name for names in vm_test.vm_tests().values() for name in names}
         names = sorted((vms | {'omasnap', 'folio', 'system', *extra}) - set(without))
-        return {name: {'drv': f'/nix/store/{name}.drv', 'driver': f'/nix/store/{name}-driver.drv' if name in vms else None}
+        return {name: {'drv': f'/nix/store/{name}.drv', 'driver': f'/nix/store/{name}-driver.drv' if name in vms else None,
+                       'machines': f'/nix/store/{name}-driver' if name in vms else '', 'memory': 4096 if name in vms else 0}
                 for name in names}, vms
 
     def test_every_check_is_built_and_every_vm_test_runs(self):
         checks, vms = self.checks('a-new-check')
-        chosen = groups.groups(checks)
-        built = {path for part in chosen.values() for path in part}
-        self.assertEqual({name for name, check in checks.items() if check['drv'] not in built}, groups.SOURCE_JOB)
-        self.assertEqual(chosen['ALONE'], ['/nix/store/shell-startup.drv'])
-        # The machines are built before the tests that run them.
-        self.assertEqual({path for path in chosen['PACKAGES'] if path.endswith('-driver.drv')},
-                         {f'/nix/store/{name}-driver.drv' for name in vms - groups.ALONE})
-        self.assertEqual(sorted(chosen['VMS']), sorted(f'/nix/store/{name}.drv' for name in vms - groups.ALONE))
-        self.assertEqual(chosen['VMS'][:2], ['/nix/store/settings-audit.drv', '/nix/store/settings-audit-2.drv'])
+        parts = ci.plan(checks)
+        run = {checks[name]['drv'] for name in [*parts['tests'], *parts['alone']]}
+        self.assertEqual({name for name, check in checks.items() if check['drv'] not in run | set(parts['build'])}, ci.SOURCE_JOB)
+        self.assertEqual(sorted([*parts['tests'], *parts['alone']]), sorted(vms))
+        self.assertEqual(parts['alone'], ['shell-startup'])
+        # The machines are built with the packages, those of the test that runs alone too.
+        self.assertEqual({path for path in parts['build'] if path.endswith('-driver.drv')},
+                         {f'/nix/store/{name}-driver.drv' for name in vms})
+        self.assertEqual(parts['tests'][:2], ['boot', 'tiling-motion'])
 
     def test_a_check_the_flake_lost_is_an_error(self):
         for name in ('folio', 'boot'):
             with self.subTest(name), self.assertRaisesRegex(ValueError, name):
-                groups.groups(self.checks(without=[name])[0])
+                ci.plan(self.checks(without=[name])[0])
 
-    def run_vms(self, outcomes):
-        """Runs the script's main with a nix that gives each test its next outcome; the order it saw and the exit code."""
-        order = []
+    def test_every_check_is_evaluated_once(self):
+        names = [*self.checks('a-new-check')[0], 'another']
+        parts = ci.shares(names, 6)
+        self.assertEqual(sorted(name for part in parts for name in part), sorted(names))
+        self.assertLessEqual(max(map(len, parts)) - min(map(len, parts)), 1)
 
-        def start(command, **_):
-            name = command[-1]
-            order.append(name)
-            return mock.Mock(stdout=[f'{name}> output\n'], wait=mock.Mock(return_value=outcomes[name].pop(0)))
-        with mock.patch.object(run_vms.subprocess, 'Popen', side_effect=start), \
-                mock.patch.object(run_vms.sys, 'argv', ['run-vm-checks', '--jobs', '1', *outcomes]), \
+    def scheduler(self, memory, sizes, built, places=9):
+        checks = {name: {'drv': name, 'machines': name, 'memory': size} for name, size in sizes.items()}
+        return ci.Tests(checks, sizes, memory, places, start=lambda drv: drv != 'fails', exists=lambda path: path in built)
+
+    def test_a_test_starts_once_its_machine_is_built_and_fits(self):
+        built = {'small', 'large'}
+        tests = self.scheduler(12, {'unbuilt': 4, 'large': 8, 'small': 4, 'other': 4}, built)
+        self.assertEqual(tests.next(), 'large')
+        tests.waiting.remove('large')
+        tests.running['large'] = None
+        self.assertEqual(tests.next(), 'small')
+        tests.waiting.remove('small')
+        tests.running['small'] = None
+        built.add('unbuilt')
+        self.assertIsNone(tests.next())  # no memory left
+        del tests.running['small']
+        self.assertEqual(tests.next(), 'unbuilt')
+        tests.places = 1
+        self.assertIsNone(tests.next())
+
+    def test_a_test_larger_than_the_memory_still_runs_by_itself(self):
+        self.assertEqual(self.scheduler(4, {'huge': 64}, {'huge'}).next(), 'huge')
+
+    def test_failed_tests_and_those_without_a_machine_are_reported(self):
+        with contextlib.redirect_stdout(io.StringIO()):
+            left = self.scheduler(8, {'fails': 4, 'passes': 4, 'unbuilt': 4}, {'fails', 'passes'}).run(lambda: True, every=0.01)
+        self.assertEqual(left, ['fails', 'unbuilt'])
+
+    def main(self, failures, flake=True):
+        """Runs the whole job with a nix whose builds fail as often as `failures` says; its exit code, log and builds."""
+        checks, built = self.checks()[0], []
+
+        def run(command, **_):
+            if command[:3] == ['nix', 'flake', 'check']:
+                return flake
+            if command[0] != 'nix':
+                return True
+            wanted = [item for item in command if item.endswith('^*')]
+            name = 'everything' if len(wanted) > 1 else Path(wanted[0].removesuffix('.drv^*')).name
+            built.append(name)
+            failures[name] = failures.get(name, 0) - 1
+            return failures[name] < 0
+        with mock.patch.object(ci, 'run', run), mock.patch.object(ci, 'check_names', lambda: list(checks)), \
+                mock.patch.object(ci, 'evaluate', lambda names: {name: checks[name] for name in names}), \
+                mock.patch.object(ci.os.path, 'exists', lambda path: True), mock.patch.object(ci.sys, 'argv', ['ci-checks']), \
                 contextlib.redirect_stdout(io.StringIO()) as out:
-            return run_vms.main(), order, out.getvalue()
+            return ci.main(), out.getvalue(), built
 
-    def test_vm_tests_run_in_order_and_a_failed_one_once_more_at_the_end(self):
-        code, order, out = self.run_vms({'long': [1, 0], 'short': [0]})
-        self.assertEqual((code, order), (0, ['long', 'short', 'long']))
-        self.assertIn('::warning title=Checks retried::These failed and run once more: long', out)
-        code, order, out = self.run_vms({'long': [1, 1], 'short': [0]})
-        self.assertEqual(code, 1)
-        self.assertIn('run-vm-checks: failed: long', out)
+    def test_the_job_passes_when_everything_did_and_measures_the_startup_last(self):
+        code, _, built = self.main({})
+        self.assertEqual((code, built[-1]), (0, 'shell-startup'))
+        self.assertEqual(len(built), len(set(built)))
+
+    def test_a_failure_runs_once_more_before_it_counts(self):
+        for name in ('everything', 'boot', 'shell-startup'):
+            with self.subTest(name):
+                code, out, built = self.main({name: 1})
+                self.assertEqual((code, built.count(name)), (0, 2))
+                self.assertIn('::warning title=Checks retried::', out)
+                self.assertEqual(self.main({name: 2})[0], 1)
+
+    def test_a_failed_flake_check_ends_the_job_at_once(self):
+        with mock.patch.object(ci, 'stop') as stop:
+            self.main({}, flake=False)
+        stop.assert_called_once()
 
     def test_the_source_job_builds_what_the_checks_job_leaves_out(self):
         source = WORKFLOW.split('\n  source:\n', 1)[1].split('\n  checks:\n', 1)[0]
         built = set(re.findall(r'\.#checks\.x86_64-linux\.([\w-]+)', source))
-        self.assertEqual(built, groups.SOURCE_JOB)
+        self.assertEqual(built, ci.SOURCE_JOB)
+        self.assertIn('run: scripts/ci-checks', WORKFLOW)
 
 
 class FollowerTests(unittest.TestCase):
