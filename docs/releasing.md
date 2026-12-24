@@ -330,11 +330,12 @@ The Beast (since 2026-12-22; two jobs before that, which took about 40 minutes):
   long as any other.
 - **image** (`scripts/full-check-image`): builds this commit's ISO, and
   meanwhile takes the path people take, from the previous release's ISO
-  ([below](#the-upgrade)). It checks this ISO against the source (`fast-test`
+  ([below](#the-upgrade)). Then it checks this ISO against the source (`fast-test`
   compares the packages alone when how they are built changes:
-  `scripts/check-image-parity --packages`) and installs it twice, plain and
+  `scripts/check-image-parity --packages`) and meanwhile installs it twice, plain and
   encrypted, in two VMs at once; a failed installation runs once more in fresh
-  VMs before it counts.
+  VMs before it counts. The log says when each step of an installation and of
+  the upgrade ended.
 
 Every step runs after a failed one too, so one run reports every failure. A
 failing test step or check runs once more before it counts, as with `fast-test`
@@ -361,7 +362,8 @@ run). `release/product.json` lists which files are the product:
   image job did the work itself and passed, at most two days ago, on a commit
   with the same product files and the same image job, and since when no other
   release came out (`scripts/image-reuse`). It then keeps that result; a notice
-  on the run links to it.
+  on the run links to it. The job still builds this commit's ISO, without
+  testing it: the next release upgrades from it, and finds it in the lane's cache.
 
 Measured on 2026-12-22: a round that changed eight VM tests took 14.5 minutes,
 12 seconds of it for the image job. The round before it, with a new `VERSION`,

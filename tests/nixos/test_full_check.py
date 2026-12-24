@@ -88,6 +88,15 @@ class ProductFilesTests(unittest.TestCase):
                                                  '\nwait "$upgrade" ||', '\nqualify_installation encrypted ||')]
         self.assertEqual(order, sorted(order))
 
+    def test_every_part_of_the_image_job_counts(self):
+        # Each runs in the background, so each needs its own `wait` that sets the result.
+        script = (ROOT / 'scripts/full-check-image').read_text()
+        for part in ('upgrade', 'plain', 'parity'):
+            with self.subTest(part):
+                self.assertIn(f'\n{part}=$!\n', script)
+                self.assertRegex(script, rf'\nwait "\${part}" \|\| .*failed=1')
+        self.assertTrue(script.rstrip().endswith('exit "$failed"'))
+
     def test_what_the_image_job_runs_counts(self):
         script = (ROOT / 'scripts/full-check-image').read_text()
         for path in re.findall(r'nix develop -c (scripts/[\w-]+)', script) + ['scripts/full-check-image']:
