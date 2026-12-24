@@ -1137,6 +1137,25 @@ SettingsPage {
                 onToggled: value => Updates.setAutomatic("confirm", value)
             }
 
+            // NixOS packages between Cybex OS releases; Arch Linux has no such choice.
+            SelectRow {
+                width: parent.width
+                objectName: "updatePackages"
+                visible: Updates.packages !== ""
+                label: I18n.tr("Update system packages")
+                hint: I18n.tr("Apps, drivers and the Linux kernel, once they pass Cybex OS's tests.")
+                current: Updates.packages
+                model: [
+                    { value: "daily", label: I18n.tr("Every day") },
+                    { value: "weekly", label: I18n.tr("Every week") },
+                    { value: "release", label: I18n.tr("With Cybex OS releases") }
+                ]
+                disabledReason: !Updates.statusLoaded ? I18n.tr("The update status is unavailable") : Updates.choosingChannel ? I18n.tr("Waiting for authorisation…") : ""
+                dirty: false
+                resetKeys: []
+                onPicked: value => Updates.setPackages(value)
+            }
+
             // Only Cybex OS releases follow the channel; NixOS packages do not.
             SwitchRow {
                 width: parent.width
