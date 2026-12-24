@@ -25,6 +25,7 @@ that fails, machines with it wait and the others don't.
 the packages the next Cybex OS release is checked with.
 """
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import datetime
 import json
 import os
@@ -180,9 +181,11 @@ def test(options):
 
     def profiles():
         catalogue = json.loads((directory / 'lifecycle/cybexos/hardware-profiles.json').read_text())
-        for item in catalogue['profiles']:
-            if item.get('approved'):
-                prebuilt('--profile', item['id'])
+        names = [item['id'] for item in catalogue['profiles'] if item.get('approved')]
+        # Independent evaluations of a few GiB each: three fit a hosted runner.
+        with ThreadPoolExecutor(3) as pool:
+            for _ in pool.map(lambda name: prebuilt('--profile', name), names):
+                pass
 
     def build(name):
         run(*NIX, 'build', '--no-link', '--keep-going', '-L', f'path:{directory}#checks.x86_64-linux.{name}')
