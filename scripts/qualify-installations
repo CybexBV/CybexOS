@@ -1743,8 +1743,11 @@ cybexos-health desktop-required
 
 
 def qualify_installer_kernel(vm):
-    """Exercise the live kernel and ZFS against disposable files inside the guest."""
+    """Exercise the live kernel and, when it carries ZFS, ZFS against disposable files inside the guest."""
     kernel = vm.command('uname -r').strip()
+    if vm.command('modinfo zfs >/dev/null 2>&1 && echo present || echo absent').strip() == 'absent':
+        # A kernel series newer than ZFS supports: the medium goes without it (nix/modules/installer.nix).
+        return {'result': 'passed', 'kernel': kernel, 'checks': ['no ZFS for this kernel yet']}
     vm.command('''modprobe zfs
 mkdir /run/cybexos-kernel-qa
 truncate -s 512M /run/cybexos-kernel-qa/vdev

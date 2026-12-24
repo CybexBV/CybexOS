@@ -69,7 +69,8 @@ a hardware-specific series pin. Personal `boot.kernelPackages` declarations
 remain machine-owned. The narrow Linux 7.3 ZFS backport in
 `nix/kernel-packages.nix` keeps the installation medium's filesystem support
 enabled until Nixpkgs supplies a compatible ZFS release; unsupported future
-kernel/module combinations still fail their normal compatibility checks.
+kernel/module combinations still fail their normal compatibility checks. The
+medium goes without ZFS while no release supports its kernel (Linux 7.4 with ZFS 2.4.5).
 NVIDIA drivers come from that kernel package set's own Nixpkgs driver
 packages: the open modules follow NVIDIA's `stable` driver branch (595 for
 Linux 7.3), and the supported 580 closed branch remains independently selected.

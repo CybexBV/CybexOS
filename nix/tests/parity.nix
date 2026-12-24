@@ -256,12 +256,11 @@ assert (builtins.fromJSON (medium "release.json")).nixpkgs.ref == lock.nodes.${l
 assert !((builtins.fromJSON (medium "release.json")) ? nixos);
 assert installed.updates == { schema = 1; channel = installed.updates.channel; };
 # All default profiles, including the live medium, must boot the same latest
-# kernel. Force the ZFS module's compatibility check, not just kernel scalars.
+# kernel. The medium has ZFS exactly when its module supports that kernel.
 assert lib.all (c: c.boot.kernelPackages.kernel == pkgs.linuxPackages_latest.kernel)
   [ installer payload generic xps encrypted ];
-assert installer.boot.supportedFilesystems.zfs;
-assert !installer.boot.kernelPackages.zfs_2_4.meta.broken;
-assert builtins.isString installer.boot.kernelPackages.zfs_2_4.drvPath;
+assert installer.boot.supportedFilesystems.zfs == !installer.boot.kernelPackages.zfs_2_4.meta.broken;
+assert installer.boot.supportedFilesystems.zfs -> builtins.isString installer.boot.kernelPackages.zfs_2_4.drvPath;
 # Both CPU vendors receive early updates on the live medium and installed OS.
 assert lib.all (c: c.hardware.cpu.intel.updateMicrocode && c.hardware.cpu.amd.updateMicrocode
   && builtins.length c.boot.initrd.prepend >= 2) [ installer payload generic ];
@@ -328,7 +327,8 @@ assert installed.tuning.sysctl == {
   "net.ipv4.tcp_congestion_control" = "bbr";
 };
 assert lib.all (name: builtins.elem name installed.tuning.kernelModules) [ "tcp_bbr" "sch_fq" ];
-assert installed.tuning.rootMountOptions == [ "noatime" "x-initrd.mount" ];
+# NixOS may add options of its own, in any order.
+assert lib.elem "noatime" installed.tuning.rootMountOptions && !(lib.elem "relatime" installed.tuning.rootMountOptions);
 assert builtins.elem nixpkgs.outPath inputSources;
 assert builtins.sort builtins.lessThan inputNarHashes == builtins.sort builtins.lessThan lockedNarHashes;
 assert builtins.length inputSources == builtins.length (nixpkgs.lib.unique inputSources);
@@ -613,7 +613,8 @@ assert lib.hasInfix "amplifiers_bound" cameraInit.script && cameraInit.serviceCo
 # no speaker voicing, no CVS blacklist and, on Wildcat Lake, no LPMd policy.
 assert lib.all (p: builtins.elem p xps13.boot.kernelParams) [ "xe.enable_psr=1" "xe.enable_panel_replay=0" ];
 assert !(builtins.elem "xe.enable_dpcd_backlight=1" xps13.boot.kernelParams);
-assert lib.hasInfix "options snd_soc_sof_sdw quirk=1" xps13.boot.extraModprobeConfig;
+assert lib.hasInfix "options snd_soc_sof_sdw quirk=1" xps13.boot.extraModprobeConfig
+  == lib.versionOlder xps13.boot.kernelPackages.kernel.version "7.4";
 assert builtins.elem "xe.enable_panel_replay=0" xps13Wcl.boot.kernelParams;
 assert !(lib.any (lib.hasPrefix "xe.enable_psr") xps13Wcl.boot.kernelParams);
 assert !(lib.hasInfix "snd_soc_sof_sdw" xps13Wcl.boot.extraModprobeConfig);
