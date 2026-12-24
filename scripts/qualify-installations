@@ -344,6 +344,16 @@ def diagnostic_script():
             + DIAGNOSTIC_DRIVER)
 
 
+class Steps(dict):
+    """Evidence that says on stderr when each of its steps ended, so a run's log shows where the time goes."""
+    started = time.monotonic()
+
+    def __setitem__(self, name, value):
+        super().__setitem__(name, value)
+        result = value.get('result') if isinstance(value, dict) else None
+        print(f'{(time.monotonic() - self.started) / 60:5.1f} min  {name}: {result or "done"}', file=sys.stderr, flush=True)
+
+
 class VM:
     # The target disk: QEMU device arguments and the guest's device name.
     TARGETS = {'virtio': (['virtio-blk-pci,drive=systemdisk,serial=CYBEXOS-QA-DISK'], '/dev/vda'),
@@ -382,7 +392,9 @@ class VM:
                 '-cpu','host' if os.access('/dev/kvm',os.R_OK|os.W_OK) else 'max', '-m',str(self.memory_mib),'-smp',str(self.cpus),
                 '-drive',f'if=pflash,format=raw,readonly=on,file={self.firmware / "OVMF_CODE.fd"}',
                 '-drive',f'if=pflash,format=raw,file={self.vars}',
-                '-drive',f'file={self.disk},if=none,id=systemdisk,format=qcow2',
+                # The disk is thrown away with the VM. Without waiting for the host's own disk on every flush,
+                # what the guest wrote still survives QEMU itself, so a stopped or killed VM boots from the same state.
+                '-drive',f'file={self.disk},if=none,id=systemdisk,format=qcow2,cache=unsafe',
                 *[argument for device in self.TARGETS[self.target][0] for argument in ('-device', device)],
                 '-netdev','user,id=net','-device','virtio-net-pci,netdev=net',
                 '-device',f'virtio-vga,xres={self.display[0]},yres={self.display[1]}',
@@ -1831,7 +1843,7 @@ def qualify_arch(iso, encrypted, base_dir, lifecycle=True, evidence=None, *, app
     """Install Arch Linux from the shared live ISO in a disposable UEFI VM and run Arch gates."""
     del applications, target
     evidence = {} if evidence is None else evidence
-    milestones = evidence.setdefault('milestones', {})
+    milestones = evidence.setdefault('milestones', Steps())
     harness = _load_arch_module('cybexos_arch_vm_harness', ROOT / 'arch/tests/vm_harness.py')
     transactional = _load_arch_module(
         'cybexos_arch_transactional', ROOT / 'arch/tests/test_transactional_vm.py',
@@ -1877,7 +1889,7 @@ def qualify_arch(iso, encrypted, base_dir, lifecycle=True, evidence=None, *, app
 def qualify(iso, encrypted, base, lifecycle=True, evidence=None, *, interactive=False, applications='minimal', screenshots=None,
             display=(1280, 800), target='virtio'):
     evidence = {} if evidence is None else evidence
-    milestones = evidence.setdefault('milestones', {})
+    milestones = evidence.setdefault('milestones', Steps())
     case=base/('encrypted' if encrypted else 'plain');case.mkdir()
     disk=case/'disk.qcow2'
     subprocess.run(['qemu-img','create','-f','qcow2',str(disk),'80G'],check=True,capture_output=True)
@@ -2035,7 +2047,7 @@ QA_SOURCE''').strip())
         if milestones['quietBoot']['result'] != 'passed':
             raise RuntimeError('The installed boot printed console text: ' + json.dumps(milestones['quietBoot']))
         if lifecycle:
-            qualify_lifecycle(vm, encrypted, evidence.setdefault('lifecycle', {}))
+            qualify_lifecycle(vm, encrypted, evidence.setdefault('lifecycle', Steps()))
         if milestones['welcomeFirstLogin']['result'] != 'passed':
             raise RuntimeError('The welcome guide could not summarize the installer choices: '
                                + json.dumps(milestones['welcomeFirstLogin']['helloSummaryServices']))

@@ -1033,7 +1033,7 @@ def run(args):
     evidence = {'kind': 'release-upgrade-evidence', 'base': base_choice, 'result': 'running',
                 'from': {**source, 'isoSha256': iso_sha256},
                 'to': {key: target[key] for key in ('reference', 'version', 'revision')},
-                'steps': {}}
+                'steps': harness.Steps()}
     with tempfile.TemporaryDirectory(prefix='cybexos-upgrade-', dir=args.work_dir) as temporary:
         base = Path(temporary)
         (base / 'stand-in').mkdir()

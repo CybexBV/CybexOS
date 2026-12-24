@@ -186,9 +186,9 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           FROM: ${{ inputs.from }}
         run: python3 -I -B scripts/image-reuse find
-      - if: ${{ steps.reuse.outputs.run == '' }}
+      - if: ${{ steps.reuse.outputs.run == '' || !inputs.idle }}
         run: python3 -B scripts/ci-nix-cache prepare
-      - if: ${{ steps.reuse.outputs.run == '' }}
+      - if: ${{ steps.reuse.outputs.run == '' || !inputs.idle }}
         uses: cachix/install-nix-action@75c75c31ebece974e48ebc36b4ad125bd97bd97b
         with:
           extra_nix_config: |
@@ -213,8 +213,16 @@ jobs:
           CYBEXOS_UPGRADE_PROXY_TOKEN: ${{ github.token }}
           FROM: ${{ inputs.from }}
         run: scripts/full-check-image
+      # The last round of a release often changed only a test and gets here.
+      # The next release upgrades from this commit's image, and without it that
+      # upgrade starts minutes later and keeps the second installation waiting.
+      # The other jobs take longer than this, so nobody waits for it.
+      - name: Build the image the next release upgrades from
+        if: ${{ steps.reuse.outputs.run != '' && !inputs.idle }}
+        continue-on-error: true
+        run: nix build .#iso -L --no-link
       - name: Keep what this runner built
-        if: ${{ !cancelled() && steps.reuse.outputs.run == '' }}
+        if: ${{ !cancelled() && (steps.reuse.outputs.run == '' || !inputs.idle) }}
         continue-on-error: true
         timeout-minutes: 20
         run: python3 -B scripts/ci-nix-cache save

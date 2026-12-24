@@ -9,8 +9,9 @@
 #    release, and a stand-in on the runner answers with this commit). It needs
 #    nothing from this commit's ISO, so it runs while that builds; until
 #    2026-12-22 it came last and took six minutes more.
-# 2. Build this commit's ISO and check it against the source.
-# 3. Install it twice, plain and encrypted, in two VMs of 12 GiB at once
+# 2. Build this commit's ISO.
+# 3. Check it against the source (scripts/check-image-parity) and install it
+#    twice, plain and encrypted, in two VMs of 12 GiB at once
 #    (scripts/qualify-installations). The second one waits for the upgrade to
 #    end, so the runner's 32 GiB never hold more than 28 GiB of VMs. A failed
 #    installation runs once more, in fresh VMs, before it counts; a warning on
@@ -65,7 +66,9 @@ fi
 image=$(echo "$staging"/result/iso/*.iso)
 test -f "$image" || { wait "$upgrade" || true; exit 1; }
 
-nix develop -c scripts/check-image-parity "$image" . --output "$staging/image-parity.json" || failed=1
+# Reads the image for a minute or two, beside the installations.
+nix develop -c scripts/check-image-parity "$image" . --output "$staging/image-parity.json" 2>&1 | sed -u 's/^/[parity] /' &
+parity=$!
 
 # Each line of output names its installation or the upgrade.
 qualify_installation() { # plain|encrypted
@@ -84,4 +87,5 @@ plain=$!
 wait "$upgrade" || { echo "The upgrade from $from failed" >&2; failed=1; }
 qualify_installation encrypted || failed=1
 wait "$plain" || failed=1
+wait "$parity" || { echo "The image differs from the source" >&2; failed=1; }
 exit "$failed"
