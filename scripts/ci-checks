@@ -29,7 +29,6 @@ import json
 import os
 from pathlib import Path
 import re
-import signal
 import subprocess
 import sys
 import threading
@@ -83,8 +82,7 @@ def run(command, **options):
 def stop(reason):
     """End this process and everything it started, now."""
     note(reason)
-    signal.signal(signal.SIGTERM, signal.SIG_IGN)
-    os.killpg(0, signal.SIGTERM)  # a group of its own, made below
+    subprocess.run(['pkill', '-P', str(os.getpid())])  # Nix's daemon stops a build whose client is gone
     os._exit(1)
 
 
@@ -231,6 +229,4 @@ def main():
 
 
 if __name__ == '__main__':
-    if os.getpgrp() != os.getpid():
-        os.setpgrp()
     sys.exit(main())
