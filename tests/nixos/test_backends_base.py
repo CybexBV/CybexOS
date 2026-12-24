@@ -138,9 +138,14 @@ class PathsResolverTests(unittest.TestCase):
         self.assertFalse(paths.is_trusted_system_binary('/usr/bin/visudo', base='nixos'))
         self.assertFalse(paths.is_trusted_system_binary('/nix/store/../tmp/visudo', base='nixos'))
 
-        self.assertTrue(paths.is_trusted_system_binary('/usr/bin/visudo', base='arch'))
-        self.assertTrue(paths.is_trusted_system_binary('/usr/lib/cybexos/helper', base='arch'))
-        self.assertTrue(paths.is_trusted_system_binary('/usr/sbin/visudo', base='arch'))
+        # Arch's links, not those of the machine the tests run on: Ubuntu's
+        # visudo is a link to one outside the trusted directories.
+        with patch('os.path.realpath', lambda path: path.replace('/usr/sbin/', '/usr/bin/')):
+            self.assertTrue(paths.is_trusted_system_binary('/usr/bin/visudo', base='arch'))
+            self.assertTrue(paths.is_trusted_system_binary('/usr/lib/cybexos/helper', base='arch'))
+            self.assertTrue(paths.is_trusted_system_binary('/usr/sbin/visudo', base='arch'))
+        with patch('os.path.realpath', lambda path: '/tmp/visudo'):
+            self.assertFalse(paths.is_trusted_system_binary('/usr/bin/visudo', base='arch'))
         self.assertFalse(
             paths.is_trusted_system_binary('/nix/store/0000-sudo/bin/visudo', base='arch')
         )

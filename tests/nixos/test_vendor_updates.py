@@ -17,6 +17,7 @@ loader = importlib.machinery.SourceFileLoader('vendor_pins', str(ROOT / 'scripts
 spec = importlib.util.spec_from_loader(loader.name, loader)
 pins = importlib.util.module_from_spec(spec)
 loader.exec_module(pins)
+from cybexos import sigstore  # noqa: E402  (vendor-pins puts the updater on sys.path)
 
 CODEX_DIGEST = 'ab' * 32
 CLAUDE_BINARY = 'cd' * 32
@@ -65,6 +66,10 @@ class VendorPinTests(unittest.TestCase):
         self.pages = {}
         self.files = {}
         self.signatures = {}
+        # The signature itself is test_sigstore.py's part.
+        patch = mock.patch('cybexos.sigstore.verify', self.sigstore)
+        patch.start()
+        self.addCleanup(patch.stop)
         for target, function in (('github', self.github), ('fetch', self.fetch), ('signed', self.signed)):
             patch = mock.patch.object(pins, target, function)
             patch.start()
@@ -75,6 +80,12 @@ class VendorPinTests(unittest.TestCase):
 
     def github(self, path):
         return self.pages[path]
+
+    def sigstore(self, bundle, digest, identity):
+        tag = identity.rsplit('/', 1)[-1]
+        self.assertEqual(identity, f'https://github.com/openai/codex/.github/workflows/rust-release.yml@refs/tags/{tag}')
+        if bundle != b'signed ' + tag.encode() or digest != CODEX_DIGEST:
+            raise sigstore.Unsigned('The archive was signed by somebody else')
 
     def fetch(self, url, limit=1 << 20):
         if url not in self.files:
@@ -90,6 +101,7 @@ class VendorPinTests(unittest.TestCase):
         self.pages = {'/repos/openai/codex/releases?per_page=20&page=1': releases}
         for release in releases:
             sums = release['assets'][1]['browser_download_url']
+            self.files[release['assets'][0]['browser_download_url'] + '.sigstore'] = b'signed ' + release['tag_name'].encode()
             self.files[sums] = (f'{digest}  codex-package-x86_64-unknown-linux-musl.tar.gz\n'
                                 f'{"9" * 64}  codex-package-aarch64-apple-darwin.tar.gz\n').encode()
 
@@ -193,6 +205,9 @@ class VendorPinTests(unittest.TestCase):
                    'codex-package-x86_64-unknown-linux-musl.tar.gz'})
         self.assertIn('Codex', change['notes'])
         self.assertIn('0.167.0', change['notes'])
+        self.files[change['record']['url'] + '.sigstore'] = b'signed rust-v0.166.0'
+        with self.assertRaisesRegex(SystemExit, "not signed by OpenAI's release workflow"):
+            pin.update(pin.latest())
         self.serve_codex([codex_release('0.167.0')], digest='12' * 32)
         with self.assertRaisesRegex(SystemExit, 'checksums disagree'):
             pin.update(pin.latest())
