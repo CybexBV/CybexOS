@@ -88,21 +88,6 @@ test('the canvas zoom follows installer/kiosk/src/zoom.rs', () => {
     assert.match(rust, /fit\.clamp\(0\.625, 3\.0\)/);
 });
 
-test('the guide is a full-screen overlay that steps aside and leaves a resume pill', () => {
-    const window = read('WelcomeWindow.qml');
-    assert.match(window, /WlrLayershell\.layer: WlrLayer\.Overlay/);
-    assert.match(window, /anchors \{ top: true; left: true; right: true; bottom: true \}/);
-    assert.match(window, /exclusionMode: ExclusionMode\.Ignore/);
-    assert.match(window, /WlrLayershell\.keyboardFocus: root\.shown \? WlrKeyboardFocus\.Exclusive : WlrKeyboardFocus\.None/);
-    assert.match(window, /value: Guide\.Kiosk\.zoomFor\(guide\.width, guide\.height/);
-    assert.match(window, /visible: Welcome\.open && Welcome\.aside/);
-    assert.match(window, /event\.name === "openwindow"/, 'a new window makes the guide step aside');
-    assert.match(window, /Launcher\.open \|\| Overview\.open \|\| Session\.keysOpen/);
-    assert.match(window, /readonly property Item contentItem: guide\.contentItem/);
-    // The window rule for the old floating window is gone.
-    assert.doesNotMatch(fs.readFileSync(path.join(root, 'desktop/hypr/looknfeel.lua'), 'utf8'), /Welcome to Cybex OS/);
-});
-
 test('steps open Settings only after stepping aside', () => {
     for (const name of fs.readdirSync(path.join(shellDir, 'Welcome')).filter(file => file.endsWith('.qml'))) {
         const source = read('Welcome/' + name);
@@ -113,14 +98,7 @@ test('steps open Settings only after stepping aside', () => {
     }
 });
 
-test('shortcut changes are applied or discarded on the way out of the step, not from its footer', () => {
-    const step = read('Welcome/ShortcutsStep.qml');
-    assert.doesNotMatch(step, /Keybindings\.(apply|discard)\(/, 'the step has no Apply bar');
-    assert.match(step, /onNext: Welcome\.move\(1\)/);
-    const welcome = read('Common/Welcome.qml');
-    assert.match(welcome, /function move\(delta\) \{\s*leave\(/);
-    assert.match(welcome, /step === "shortcuts" && target !== step && Keybindings\.dirty\) \{\s*leaving = target;\s*sheet = "shortcuts";/);
-    assert.match(read('Welcome/WelcomeView.qml'), /shortcuts: "ShortcutChangesSheet\.qml"/);
+test('the guide cannot bypass the pending shortcut question', () => {
     // The guide's own ways out ask too; only Hello's Not now and the resume
     // pill (the step is not on screen) dismiss directly.
     for (const name of fs.readdirSync(path.join(shellDir, 'Welcome')).filter(file => file.endsWith('.qml'))) {

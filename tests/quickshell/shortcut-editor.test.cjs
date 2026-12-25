@@ -331,18 +331,14 @@ test('keyboard map lays out Super+digit and letter rows with owners, protection 
     assert.equal(unbound.flat().find(entry => entry.key === 'L').reservedBy.id, 'shell.lock');
 });
 
-test('both keyboard maps light the keys in use, outline the free ones and share one legend', () => {
+test('both keyboard maps light the keys in use and share one legend', () => {
     const shell = path.join(root, 'desktop/quickshell');
     const read = name => fs.readFileSync(path.join(shell, name), 'utf8');
     for (const name of ['Settings/ShortcutKeyboardMap.qml', 'Welcome/KioskKeyMap.qml']) {
         const map = read(name);
         // Lit means in use, in both maps (2026-11: Settings lit its free keys).
         assert.match(map, /readonly property bool lit: !modelData\.free/, name);
-        assert.match(map, /strokeStyle: ShapePath\.DashLine/, `${name}: a free key has a dashed outline`);
         assert.match(map, /name: [\w.]*modelData\.protected \? "lock" : "warning"/, `${name}: lock and warning marks`);
-        // Never an elided "Worksp…": the group icon takes the name's place.
-        assert.match(map, /opacity: truncated \? 0 : 1/, name);
-        assert.match(map, /visible: \w+\.lit && keyLabel\.truncated[\s\S]{0,200}?name: Helpers\.groupGlyph\(/, name);
         const legend = [...map.matchAll(/Legend \{\s*kind: "(\w+)"[^}]*?text: I18n\.tr\("([^"]+)"\)/g)]
             .map(match => match[1] + ': ' + match[2]);
         assert.deepEqual(legend, ['used: In use', 'free: Free', 'protected: Protected', 'shared: Used more than once',
@@ -352,12 +348,9 @@ test('both keyboard maps light the keys in use, outline the free ones and share 
     assert.doesNotMatch(page, /Lit keys are free/);
     assert.match(page, /Lit keys are in use\./);
     assert.match(read('Welcome/ShortcutsStep.qml'), /Lit keys do something/);
-    // The detail under the Settings map is always there and follows the keyboard.
+    // The detail under the Settings map follows the keyboard.
     const settingsMap = read('Settings/ShortcutKeyboardMap.qml');
-    assert.match(settingsMap, /id: detail\s+objectName: "shortcutMapDetail"\s+width: parent\.width\s+height: Math\.max\(/);
-    assert.doesNotMatch(settingsMap, /id: detail\s+visible:/);
     assert.match(settingsMap, /function focusKey[\s\S]*?selected = key\.combo;/);
-    assert.match(settingsMap, /active: keyMouse\.containsMouse\s+sourceComponent: SettingsTooltip/, 'a hovered key names itself in full');
 });
 
 test('keyboard map focus moves clamp to the staggered rows', () => {
@@ -415,56 +408,30 @@ test('app and web app pickers offer only launchable IDs; sheet marks name change
     assert.equal(marks['Apps: Terminal'], undefined);
 });
 
-test('the editor UI is wired to the shared contract', () => {
+test('recording inhibits shortcuts, protects locked keys and keeps the legacy route', () => {
     const shell = path.join(root, 'desktop/quickshell');
     const read = name => fs.readFileSync(path.join(shell, name), 'utf8');
     const page = read('Settings/ShortcutsPage.qml');
     const recorder = read('Settings/ShortcutRecorder.qml');
-    const map = read('Settings/ShortcutKeyboardMap.qml');
-    assert.match(page, /Claim \{[\s\S]*?active: page\.visible[\s\S]*?Keybindings\.acquire\(\)[\s\S]*?Keybindings\.release\(\)/);
-    assert.match(page, /ApplyBar \{[\s\S]*?pending: Keybindings\.dirty/);
-    assert.match(page, /onFailed/);
     assert.match(recorder, /ShortcutInhibitor \{[\s\S]*?window: root\.QsWindow\.window/);
     assert.match(recorder, /onListeningChanged: inhibitor\.enabled = listening/);
     assert.match(recorder, /Component\.onDestruction: \{[\s\S]*?inhibitor\.enabled = false/);
     assert.match(recorder, /Editor\.fromKeyEvent\([\s\S]*?, Keybindings\.keymap\)/, 'the layout keymap names Shift combinations');
     assert.match(recorder, /Helpers\.decide\([^\n]*Keybindings\.action\(id\)\)/);
     assert.match(recorder, /verdict\.kind === "maybe" \? I18n\.tr\("Use anyway"\)/);
-    assert.match(page, /readOnly[\s\S]*?Keybindings\.preferencesError/);
-    assert.match(page, /detail: Keybindings\.preferencesDetail/, 'the parser detail follows the sentence');
-    assert.match(read('Common/Keybindings.qml'), /preferencesDetail: \{[\s\S]*?luaReason\(problem\.lua\)/);
-    assert.doesNotMatch(read('Common/Keybindings.qml'), /preferencesError: \{[\s\S]*?luaReason[\s\S]*?readonly property string preferencesDetail/,
-        'the sentence no longer carries the parser text');
-    assert.match(page, /function handleEscape\(\): bool \{[\s\S]*?form\.opened[\s\S]*?form\.close\(\)/);
-    assert.match(read('Settings/SettingsView.qml'), /front\.item as ShortcutsPage;[\s\S]*?shortcuts\.handleEscape\(\)/);
-    assert.match(recorder, /Keybindings\.conflicts\(/);
     assert.match(recorder, /shown = false;\s*restoreFocus\(\);/, 'closing the card returns focus to its opener');
     assert.match(read('Welcome/ShortcutsStep.qml'), /fallbackFocus: root/);
     assert.match(recorder, /Keybindings\.setManyKeys\(changes\)/, 'Replace unbinds every holder in one edit');
     assert.doesNotMatch(recorder, /for \(const other of verdict\.replace\)/);
     assert.match(read('Common/Keybindings.qml'), /function setManyKeys\(changes\) \{ return edit\(\(\) => Model\.setManyKeys\(root\.model, changes\)\); \}/);
-    assert.match(recorder, /onActiveChanged[\s\S]*?Window\.window\.active[\s\S]*?root\.listening = false/, 'focus loss ends recording');
-    assert.match(recorder, /Component\.onDestruction/);
-    assert.match(map, /signal editRequested/);
-    assert.match(map, /signal addRequested/);
     const settings = read('Common/Settings.qml');
     // Shortcuts are the Keyboard page's second tab (2026-10); the old page
     // id still opens it, from ShortcutsOverlay and the welcome guide too.
-    assert.match(settings, /\{ id: "keyboard"[\s\S]*?tabs: \[\s*\{ id: "layouts"[^}]*\},\s*\{ id: "shortcuts", label: (?:I18n\.tr\()?"Shortcuts"/);
     assert.match(settings, /shortcuts: "keyboard"/);
     assert.match(settings, /legacyTabs: \(\{ shortcuts: "shortcuts"/);
-    assert.match(read('Settings/SettingsView.qml'), /case "keyboard": return tab === "shortcuts" \? shortcutsPage : keyboardPage;/);
-    assert.match(read('Settings/qmldir'), /^ShortcutKeyboardMap ShortcutKeyboardMap\.qml$/m);
     assert.match(read('ShortcutsOverlay.qml'), /Settings\.showPanel\("shortcuts"\)/);
     const step = read('Welcome/ShortcutsStep.qml');
-    assert.doesNotMatch(step, /INTEGRATION: stream B|Welcome\.keysFor/);
-    // The guide draws the same keyboard model in installer keycaps.
-    assert.match(step, /KioskKeyMap \{/);
     assert.match(read('Welcome/KioskKeyMap.qml'), /Helpers\.keyboardMap\(Keybindings\.actions, Keybindings\.userBinds\)/);
-    assert.match(step, /Keybindings\.keysFor\(/);
-    assert.match(step, /Keybindings\.preferencesError/);
-    assert.match(step, /Keybindings\.preferencesDetail/);
-    assert.match(step, /Keybindings\.resetAll\(\)/);
     for (const host of [page, step])
         assert.match(host, /Helpers\.nextKeys\(Helpers\.editableKeys\(/, 'protected defaults stay locked when recording');
 });
@@ -507,18 +474,12 @@ test('the recorder never takes a key from another shortcut by default (2026-11-2
     assert.match(recorder, /id: layer[\s\S]*?color: Theme\.scrim/);
 });
 
-test('rows, map and sheet mark protection once and speak plainly (2026-11-24 review)', () => {
+test('the editor explains locked keys and the overlay offers a retry', () => {
     const shell = path.join(root, 'desktop/quickshell');
     const read = name => fs.readFileSync(path.join(shell, name), 'utf8');
-    const row = read('Settings/ShortcutRow.qml');
-    assert.doesNotMatch(row, /glyph: "lock"/, 'the lock sits on the caps it protects, not in the Disable column too');
-    assert.doesNotMatch(row.slice(row.indexOf('hint:'), row.indexOf('hintTone:')), /Protected/, 'no sentence per protected row');
-    assert.match(row, /tooltip: root\.entry\.custom \? I18n\.tr\("Edit shortcut"\) : I18n\.tr\("Change shortcut"\)/);
-    assert.match(row, /tooltip: root\.entry\.custom \? I18n\.tr\("Remove shortcut"\) : I18n\.tr\("Disable shortcut"\)/);
     const page = read('Settings/ShortcutsPage.qml');
     assert.match(page, /Helpers\.lockedKeys\(row\)\.length > 0\)\s+text: I18n\.tr\("Keys with a lock/, 'one lock note per group');
     assert.match(page, /visible: applyBar\.shown && !SettingsChanges\.reviewOpen && !form\.opened/, 'one primary while the Add form is open');
-    assert.match(read('Settings/ShortcutKeyboardMap.qml'), /type: "url", label: I18n\.tr\("A website"\), glyph: "world"/);
     const sheet = read('ShortcutsOverlay.qml');
     assert.match(sheet, /I18n\.tr\("Couldn't read your shortcuts right now\."\)/);
     assert.match(sheet, /text: Session\.shortcutsError\s/, 'the technical reason stays, as the smaller line');

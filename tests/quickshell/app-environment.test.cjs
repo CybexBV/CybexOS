@@ -7,7 +7,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
-const { shellDir, load, isVendored } = require("./shell.cjs");
+const { shellDir, load } = require("./shell.cjs");
 
 const A = load("AppEnvironmentHelpers.js");
 const P = load("PointerHelpers.js");
@@ -99,7 +99,6 @@ test("every place the shell starts an app or a terminal passes the session's var
     const starters = ["xdg-open", "gio", "flatpak", "cybexos-apps", "cybexos-password", "gnome-calendar"];
     const files = spawnSync("git", ["-C", repo, "ls-files", "desktop/quickshell"], { encoding: "utf8" }).stdout
         .split("\n").filter(file => /\.(qml|js)$/.test(file))
-        .filter(file => !isVendored(path.relative("desktop/quickshell", file)))
         // The recovery shell is kept minimal: its one terminal is kitty.
         .filter(file => !file.startsWith("desktop/quickshell/safe-mode/"));
     const direct = [];

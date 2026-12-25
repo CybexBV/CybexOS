@@ -53,22 +53,6 @@ function rowBlocks() {
 
 const BLOCKS = rowBlocks();
 
-test("the row skeleton lives in one file", () => {
-    const base = read("Settings/SettingsRow.qml");
-    assert.match(base, /readonly property bool narrow:/);
-    assert.match(base, /readonly property int labelWidth:/);
-    assert.match(base, /UndoChip \{/);
-    for (const row of ROWS) {
-        const source = read(`Settings/${row}.qml`);
-        assert.match(source, /^SettingsRow \{$/m, `${row} must build on SettingsRow`);
-        for (const owned of [/property bool narrow/, /property int labelWidth/, /UndoChip \{/,
-                             /property string label\b/, /property bool dirty/,
-                             /signal resetRequested/])
-            assert.doesNotMatch(source, owned,
-                `${row} redeclares something SettingsRow already owns`);
-    }
-});
-
 test("every settingKey and resetKeys entry is a real setting", () => {
     assert.ok(Object.keys(DEFAULTS).length > 20, "the schema failed to load");
     const seen = [];

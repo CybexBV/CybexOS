@@ -17,21 +17,6 @@ function load(name) {
     return loadQmlJs(path.join(shellDir, "Common", name), loaded);
 }
 
-// Directories vendored from upstream projects (see each README for reviewed
-// integration patches). Repo style rules cannot be applied to these sources,
-// so the tree-wide scans skip them; the tests
-// for how the shell hosts them live elsewhere. None at the moment: Model
-// Usage, the last one, became a plugin again (2026-11-24).
-const VENDORED_DIRS = [];
-
-// Whether `rel`, a path relative to shellDir (or an absolute one inside it),
-// lies in a vendored directory.
-function isVendored(rel) {
-    const relative = path.isAbsolute(rel) ? path.relative(shellDir, rel) : rel;
-    const top = path.normalize(relative).split(path.sep)[0];
-    return VENDORED_DIRS.includes(top);
-}
-
 // QML source as its English text reads: I18n.tr("Text") becomes "Text".
 // Structure tests assert the copy a view shows in English; whether that copy
 // is translated is i18n.test.cjs's concern (docs/shell-translations.md).
@@ -39,4 +24,4 @@ function untranslated(source) {
     return String(source).replace(/I18n\.tr\(("(?:[^"\\]|\\.)*")\)/g, "$1");
 }
 
-module.exports = { shellDir, load, VENDORED_DIRS, isVendored, untranslated, executable };
+module.exports = { shellDir, load, untranslated, executable };

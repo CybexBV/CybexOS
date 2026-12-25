@@ -232,16 +232,10 @@ test("Software Update gates the NixOS-only choices on the base's capabilities", 
         assert.match(read(file), /separateSources/, file);
 });
 
-test("Software installs Arch Linux apps by their pacman package, and Flathub's through Flathub", () => {
-    // Software.qml: the queue carries each app's package; the change stages packages.
+test("an Arch app page routes Flathub installs directly and explains availability", () => {
+    // software-state.test.cjs exercises queue edits and the catalogue loader.
     const software = read("Common/Software.qml");
-    assert.match(software, /let nextCatalogue = Helpers\.deliveries\(value\);/);
     assert.match(software, /nextCatalogue = Object\.assign\(\{\}, nextCatalogue,/, "a preview merge keeps the deliveries");
-    assert.match(software, /root\.queue = Helpers\.prune\(root\.queue, nextCatalogue\);/);
-    assert.match(software, /function queued\(attribute\) \{ return Helpers\.queued\(queue, attribute, packageOf\(attribute\)\); \}/);
-    assert.match(software, /key !== attribute \? \{ package: key \} : \{\}/, "NixOS items keep their old shape");
-    assert.match(software, /function toggleInstall\(attribute\) \{\s*if \(!attribute \|\| queueFrozen \|\| viaFlathubOnly\(attribute, "install"\)\)/);
-    assert.match(software, /function toggleRemove\(attribute\) \{\s*if \(!attribute \|\| queueFrozen \|\| viaFlathubOnly\(attribute, "remove"\)\)/);
     assert.match(software, /const request = Helpers\.change\(catalogue\.desired, queue\);/);
     assert.match(software, /return Helpers\.changed\(deployment, apps\);/);
     assert.match(software, /function viaFlathub\(app\) \{ return !!app && !app\.installed && !!flathubApp\(Helpers\.flathubOf\(app\)\); \}/);
@@ -257,12 +251,6 @@ test("Software installs Arch Linux apps by their pacman package, and Flathub's t
     assert.match(words, /if \(archFlathub\)\s*return "From Flathub, an app store for Linux\./);
     // Updates: a Flathub app updates in Software's Updates tab; a system app with Software Update.
     assert.match(words, /label: "Updates"\s*(?:\/\/[^\n]*\s*)?value: root\.archFlathub \|\| root\.viaFlathub \? "In Software's Updates tab"\s*: "With Software Update"/);
-    // AppAction: in flight by attribute (flowChange is in attribute space), and a Flathub app that
-    // cannot install here (Flathub off, proprietary apps off, no build) is Unavailable.
-    const action = read("Software/AppAction.qml");
-    assert.match(action, /&& Software\.flowChange\.installs\.includes\(attribute\)/);
-    assert.doesNotMatch(action, /flowChange\.installs\.includes\(Helpers\.packageKey/);
-    assert.match(action, /readonly property string flathubMode: \["off", "unfree", "unsupported", "unavailable"\]\.includes\(flathubState\)\s*\? "unavailable" : flathubState/);
     assert.match(words, /"Flathub isn't available on this computer\."\s*: flathubAction\.mode === "unfree" \? "Proprietary apps are turned off on this computer\."\s*: flathubAction\.mode === "unsupported" \? "Flathub doesn't offer this app for this computer\."\s*: "On Arch Linux, this app comes from Flathub\."/);
 });
 

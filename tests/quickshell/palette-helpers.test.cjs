@@ -154,12 +154,12 @@ test("representative Matugen copy roles retain AA contrast", () => {
 test("no QML property is named after a sibling as on<Name>", () => {
     const fs = require("node:fs");
     const path = require("node:path");
-    const { shellDir, isVendored } = require("./shell.cjs");
+    const { shellDir } = require("./shell.cjs");
     const files = [];
     (function walk(dir) {
         for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
             const full = path.join(dir, entry.name);
-            if (entry.isDirectory() && !isVendored(full))
+            if (entry.isDirectory())
                 walk(full);
             else if (entry.isFile() && entry.name.endsWith(".qml"))
                 files.push(full);
