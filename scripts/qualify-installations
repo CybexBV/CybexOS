@@ -1561,7 +1561,12 @@ def qualify_lifecycle(vm, encrypted, checks=None):
     """
     checks = {} if checks is None else checks
     discovery = json.loads(vm.command('cybex update check --json', timeout=240).strip())
-    if discovery['upstream']['state'] not in ('current', 'available'):
+    # A machine that can't read the list of tested NixOS packages says that it
+    # can't tell, as it should; whether that list is up is not this source's
+    # doing. The upgrade test takes a real snapshot (scripts/qualify-upgrade).
+    unknown = (discovery['upstream']['state'] == 'unreachable'
+               and discovery['upstream'].get('error', '').startswith('NixOS package status is unknown: '))
+    if discovery['upstream']['state'] not in ('current', 'available') and not unknown:
         raise RuntimeError('Cannot qualify independent upstream discovery: ' + json.dumps(discovery))
     vendor = discovery['cybexos']
     # Nothing from the release channel to install: no release yet, or this
@@ -1764,7 +1769,8 @@ dd if=/run/cybexos-kernel-qa/reference of=/dev/zvol/cybexos-kernel-qa/block bs=1
 dd if=/dev/zvol/cybexos-kernel-qa/block of=/run/cybexos-kernel-qa/readback bs=128K count=64 status=none
 cmp /run/cybexos-kernel-qa/reference /run/cybexos-kernel-qa/readback
 zpool scrub -w cybexos-kernel-qa
-zpool export cybexos-kernel-qa
+udevadm settle
+zpool export cybexos-kernel-qa || { sleep 5; zpool export cybexos-kernel-qa; }
 zpool import -d /run/cybexos-kernel-qa cybexos-kernel-qa
 cmp /run/cybexos-kernel-qa/reference /run/cybexos-kernel-qa/data/probe
 zpool status -x cybexos-kernel-qa | grep -q 'is healthy'
