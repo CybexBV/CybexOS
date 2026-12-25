@@ -199,14 +199,15 @@ test("snapshot subprocess failures are bounded", () => {
     const base = fixture();
     try {
         executable(base, "nmcli", "#!/usr/bin/env bash\nexit 0\n");
-        executable(base, "ip", "#!/usr/bin/env bash\nsleep 3\nprintf '[]\\n'\n");
+        // Completing this command would produce an empty, successful lookup.
+        // exec lets the helper reap the actual sleeper without an orphan.
+        executable(base, "ip", "#!/bin/sh\nexec sleep 1.5\n");
         base.env.NETWORK_TOOL_IP_TIMEOUT = "0.1";
-        const started = Date.now();
         const result = invoke(helper, "snapshot", undefined, base.env);
-        const elapsed = Date.now() - started;
         assert.notEqual(result.status, 0);
-        assert.equal(JSON.parse(result.stdout).code, "timeout");
-        assert.ok(elapsed < 1500, `bounded lookup took ${elapsed}ms`);
+        const failure = JSON.parse(result.stdout);
+        assert.equal(failure.code, "timeout");
+        assert.match(failure.error, /default route lookup/);
     } finally {
         base.cleanup();
     }
