@@ -109,6 +109,7 @@ TEST_IPC = '''
         function setValue(key: string, json: string): void { Settings.set(key, JSON.parse(json)); }
         function toggle(key: string): void { Settings.set(key, !Settings[key]); }
         function showPage(id: string): void { Settings.page = id; }
+        function showTab(id: string, tab: string): void { Settings.setTab(id, tab); }
         function close(): void { Settings.closePanel(); }
         function highlight(key: string): void { Settings.highlightKey = ""; Settings.highlightKey = key; }
         function timeout(ms: int): void { Settings.guideTimeout = ms; }
@@ -408,6 +409,12 @@ def main():
 
             # Leaving the page ends it.
             ipc('guide-test', 'showPage', 'wallpaper')
+            ended('page')
+
+            # Leaving the tab on the same page also ends the guide.
+            assert show('shortcuts-add')['ok']
+            pointing('shortcuts-add', 'before switching tabs')
+            ipc('guide-test', 'showTab', 'keyboard', 'layouts')
             ended('page')
 
             # Another jump (the palette, a Home link) ends it too.

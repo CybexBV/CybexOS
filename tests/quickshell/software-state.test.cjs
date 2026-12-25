@@ -182,6 +182,16 @@ test('on NixOS Software queues exactly as before: the attribute is the package',
     assert.deepEqual(JSON.parse(JSON.stringify(software.Helpers.change(software.catalogue.desired, software.queue))),
         {packages: ['gimp'], previous: ['git']});
     assert.deepEqual(software.flathub, []);
+    // Once checked, neither another click nor a direct request may
+    // change what will be installed or removed.
+    software.queueFrozen = true;
+    software.toggleInstall('gimp');
+    software.toggleRemove('git');
+    assert.deepEqual(Array.from(software.queue, row => row.action), ['install', 'remove']);
+    for (const queued of [() => '', () => 'install']) {
+        assert.equal(appAction(gimp, {queued}).enabled, true);
+        assert.equal(appAction(gimp, {queued, queueFrozen: true}).enabled, false);
+    }
 });
 
 // AppAction.qml's own bindings (its readonly properties, text and enabled),

@@ -12,6 +12,11 @@ export PYTHONDONTWRITEBYTECODE=1
 
 source tests/checks.bash
 
+# Without these the signed package and tool update suites silently skip.
+for tool in gpg gpgconf zstd openssl; do
+  command -v "$tool" >/dev/null || { echo "tests/run: missing $tool, use nix develop" >&2; exit 2; }
+done
+
 # Native subprocess timeout checks need a bounded workload, including on CI:
 # a quarter of the slots, eight files at most, and one after the other on a
 # small machine.
@@ -47,7 +52,8 @@ for script in plugin-packages.py theme-packs.py settings-ownership.py \
 done
 
 for path in tests/nixos/test*.py tests/arch/test_*.py tests/test_*.py; do
-  [[ -f $path && " ${long[*]} " != *" $path "* ]] || continue
+  [[ -f $path ]] || { echo "tests/run: no tests matched $path" >&2; exit 2; }
+  [[ " ${long[*]} " != *" $path "* ]] || continue
   python_check "$path"
 done
 

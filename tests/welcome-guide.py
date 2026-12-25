@@ -244,7 +244,11 @@ TEST_IPC = '''
             if (name === "openwindow") Welcome.windowOpened(data);
             else Welcome.windowClosed(data);
         }
-        function launcher(open: bool): void { Launcher.open = open; }
+        function surface(name: string, open: bool): void {
+            if (name === "launcher") Launcher.open = open;
+            if (name === "overview") Overview.open = open;
+            if (name === "shortcuts") Session.keysOpen = open;
+        }
         function frames(on: bool): int {
             const seen = shell.testFrames;
             shell.testFrames = 0;
@@ -888,12 +892,13 @@ def main():
 
             # A shell surface over the guide is transient: the guide steps
             # aside while it is open and comes back when it closes.
-            session.call('welcome-test', 'launcher', 'true')
-            session.wait(lambda: session.state().get('aside'), 'launcher makes the guide step aside')
-            assert session.probe()['watchers'] == 0, 'a guide out of the way holds no claim'
-            session.call('welcome-test', 'launcher', 'false')
-            session.wait(lambda: not session.state().get('aside'), 'the guide resumes after the launcher')
-            assert session.state()['step'] == 'shortcuts'
+            for surface in ('launcher', 'overview', 'shortcuts'):
+                session.call('welcome-test', 'surface', surface, 'true')
+                session.wait(lambda: session.state().get('aside'), f'{surface} makes the guide step aside')
+                assert session.probe()['watchers'] == 0, 'a guide out of the way holds no claim'
+                session.call('welcome-test', 'surface', surface, 'false')
+                session.wait(lambda: not session.state().get('aside'), f'the guide resumes after {surface}')
+                assert session.state()['step'] == 'shortcuts'
             # So is the Ask Cybex box that Super+I opens.
             session.call('assistant', 'compose')
             session.wait(lambda: session.state().get('aside') and not session.state()['coversAssistant'],
@@ -1107,6 +1112,10 @@ def main():
                 session.env['CYBEXOS_LANG'] = language
                 session.start_shell(f'qs-tour-{language}.log')
                 for size, (width, height) in (('normal', (1440, 900)), ('small', (1024, 600))):
+                    # Run each language and each size. Only a layout review
+                    # needs the full cross product of screenshots.
+                    if not shots and (language, size) not in (('en', 'normal'), ('nl', 'small')):
+                        continue
                     session.output(width, height)
                     for step in ('hello', 'apps', 'connect', 'wallpaper', 'style', 'shortcuts', 'finish'):
                         assert session.ipc('open', step) == 'ok'

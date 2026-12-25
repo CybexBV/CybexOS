@@ -144,3 +144,16 @@ test('switches and single choices have a 3:1 edge when off, and focus rings foll
     assert.match(style, /visible: option\.activeFocus && FocusModality\.keyboard/);
     assert.match(read('WelcomeWindow.qml'), /FocusModalityObserver \{\}/);
 });
+
+test('Hyprland forwards window events to the guide', () => {
+    // The headless compositor only exercises the receivers.
+    const window = read('WelcomeWindow.qml');
+    assert.match(window, /event\.name === "openwindow"[^}]*Welcome\.windowOpened\(event\.data\)/);
+    assert.match(window, /event\.name === "closewindow"[^}]*Welcome\.windowClosed\(event\.data\)/);
+});
+
+test('the wallpaper step retries automatic loading when metering becomes known', () => {
+    const step = read('Welcome/WallpaperStep.qml');
+    assert.match(step, /onClaimed:[^}]*OnlineWallpapers\.watchMetering\(\)[^}]*OnlineWallpapers\.ensureLoaded\(true\)/);
+    assert.match(step, /onMeteredKnownChanged[^}]*autoLoadAllowed\(\)[^}]*OnlineWallpapers\.ensureLoaded\(true\)/);
+});

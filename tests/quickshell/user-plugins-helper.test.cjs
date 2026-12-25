@@ -58,8 +58,14 @@ test("a rescan reuses the remembered fingerprint while stat metadata is unchange
     const f = fixture(path.join(__dirname, "../fixtures/settled-plugins.py"));
     try {
         f.plugin("example.cached");
-        const first = f.revisionOf(f.list(), "example.cached");
         const cachePath = path.join(f.runtime, ".revisions.json");
+        const widget = path.join(f.packages, "example.cached", "Widget.qml");
+        // Even the advanced test clock must not cache a still-fresh file.
+        fs.utimesSync(widget, new Date(), new Date(Date.now() + 60000));
+        f.list();
+        assert.equal(JSON.parse(fs.readFileSync(cachePath, "utf8")).plugins["example.cached"], undefined);
+        fs.utimesSync(widget, new Date(), new Date());
+        const first = f.revisionOf(f.list(), "example.cached");
         const cache = JSON.parse(fs.readFileSync(cachePath, "utf8"));
         assert.equal(cache.plugins["example.cached"].revision, first);
         // Point the remembered signature at a different snapshot. If the

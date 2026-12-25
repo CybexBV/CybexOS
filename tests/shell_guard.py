@@ -35,11 +35,13 @@ def process_guard(owned_runtime=None):
                 except PermissionError:
                     # In a PID namespace /proc can deny access once the
                     # process is a zombie. A live, unreadable shell must fail.
+                    raw = b''
+                if not raw:
                     if exited(pid):
                         continue
-                    raise
-                if not raw and exited(pid):
-                    continue
+                    # A live process may have been in exec. Check its current
+                    # environment and fail closed if it is still unreadable.
+                    raw = (proc / 'environ').read_bytes()
             except (FileNotFoundError, ProcessLookupError):
                 continue
             env = dict(part.split(b'=', 1) for part in raw.split(b'\0') if b'=' in part)
