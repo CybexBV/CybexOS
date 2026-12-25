@@ -24,7 +24,7 @@ sys.path.insert(0, str(ROOT / "desktop" / "assistant"))
 from cybexos_assistant import auth, policy, prompt  # noqa: E402
 from cybexos_assistant.codex import review_decision  # noqa: E402
 from cybexos_assistant.protocol import encode, iter_lines, parse_json  # noqa: E402
-from cybexos_assistant.server import RESTARTED, Server  # noqa: E402
+from cybexos_assistant.server import RENEW_QUIET, RESTARTED, Server  # noqa: E402
 from cybexos_assistant.turn import Turn  # noqa: E402
 
 
@@ -1891,11 +1891,6 @@ class RenewalTest(unittest.IsolatedAsyncioTestCase):
     """After an update changed its unit, the service restarts itself only once
     nothing is running and the last answer has had time to be read."""
 
-    # The quiet time after an answer. Long enough that a busy machine (a
-    # full check runs many suites at once) can't stretch the 0.4 s the test
-    # reads the answer in past it.
-    QUIET = 3.0
-
     async def asyncSetUp(self):
         self.harness = Harness()
         self.units = self.harness.root / "units"
@@ -1905,10 +1900,11 @@ class RenewalTest(unittest.IsolatedAsyncioTestCase):
         self.link = self.units / "cybexos-assistant.service"
         self.link.symlink_to(self.units / "old")
         self.harness.env["CYBEXOS_ASSISTANT_UNIT"] = str(self.link)
-        for name, value in (("RENEW_TICK", 0.05), ("RENEW_QUIET", self.QUIET)):
-            patcher = patch(f"cybexos_assistant.server.{name}", value)
-            patcher.start()
-            self.addCleanup(patcher.stop)
+        # Only the service sees virtual time. Real sockets, subprocesses,
+        # asyncio scheduling and the watchdog keep their normal clocks.
+        self.clock = self.enterContext(patch("cybexos_assistant.server.time"))
+        self.clock.monotonic.return_value = 1000.0
+        self.enterContext(patch("cybexos_assistant.server.RENEW_TICK", 0.01))
         self.server = Server(self.harness.socket, self.harness.state, home=self.harness.home, env=self.harness.env)
         self.serving = asyncio.create_task(self.server.serve())
         for _ in range(500):
@@ -1929,19 +1925,33 @@ class RenewalTest(unittest.IsolatedAsyncioTestCase):
         self.link.unlink()
         self.link.symlink_to(self.units / "new")
 
+    async def still_running_after(self, seconds):
+        self.clock.monotonic.return_value += seconds
+        checked = asyncio.Event()
+        outdated = self.server.outdated
+
+        def observe_tick():
+            checked.set()
+            return outdated()
+
+        with patch.object(self.server, "outdated", observe_tick):
+            await asyncio.wait_for(checked.wait(), 5)
+        self.assertFalse(self.server.renewing)
+        self.assertFalse(self.serving.done())
+
     async def test_an_update_waits_for_the_running_answer_then_restarts_into_the_new_unit(self):
-        await asyncio.sleep(self.QUIET + 0.3)
+        await self.still_running_after(RENEW_QUIET + 1)
         self.assertFalse(self.serving.done(), "an unchanged unit never restarts")
         started = await self.client.result("turn.start", {"text": "hang", "agent": "claude"})
         self.update()
-        await asyncio.sleep(self.QUIET + 0.3)
+        await self.still_running_after(RENEW_QUIET + 1)
         self.assertFalse(self.serving.done(), "a running answer is never ended")
         self.assertTrue(self.server.outdated())
         await self.client.result("turn.stop")
         await self.client.finished()
-        await asyncio.sleep(0.4)
-        self.assertFalse(self.serving.done(), "the answer stays readable for a while")
-        self.assertEqual(await asyncio.wait_for(self.serving, self.QUIET + 5), 75)
+        await self.still_running_after(RENEW_QUIET - 1)
+        self.clock.monotonic.return_value += 1
+        self.assertEqual(await asyncio.wait_for(self.serving, 5), 75)
         self.assertFalse(self.harness.socket.exists())
         # The last answer is kept for the box after the restart.
         state = json.loads((self.harness.state / "state.json").read_text())
@@ -1952,11 +1962,11 @@ class RenewalTest(unittest.IsolatedAsyncioTestCase):
         path = self.harness.home / ".config/cybexos/shell.json"
         path.write_text(json.dumps({"assistantHistory": "session"}))
         self.update()
-        await asyncio.sleep(self.QUIET + 0.5)
+        await self.still_running_after(RENEW_QUIET + 1)
         self.assertFalse(self.serving.done())
         self.assertTrue(self.server.outdated() and not self.server.renewable())
         path.write_text(json.dumps({"assistantHistory": "month"}))
-        self.assertEqual(await asyncio.wait_for(self.serving, self.QUIET + 5), 75)
+        self.assertEqual(await asyncio.wait_for(self.serving, 5), 75)
 
 class SpeechTest(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):

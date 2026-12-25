@@ -104,10 +104,20 @@ shadowing and missing typelibs before installation qualification.
 
 ## Qualification procedure
 
-Run `nix develop -c tests/run`, `nix develop -c tests/qml-lint` and
-`nix develop -c python3 -B tests/user-plugins.py` in an isolated environment,
-then evaluate/build the relevant flake checks and ISO. Run desktop engines
-sequentially and obey [the Quickshell safeguards](../AGENTS.md).
+Run `nix develop -c tests/run` and `nix develop -c tests/shell-checks` in
+an isolated environment, then evaluate/build the relevant flake checks and
+ISO. The first command includes Python discovery, the display and system
+helpers, and the Node tests. The second includes QML lint, native tests and
+the headless desktop sessions, including user plugins. These sessions share
+only build outputs. Each has a private home, compositor and runtime directory.
+Keep live desktop checks separate and obey
+[the Quickshell safeguards](../AGENTS.md).
+
+For comparable timings, use the elapsed times in the two runners' final
+summaries with the same worker count. Include the shared native build and
+report any retries and skips. The desktop tests still check the contents
+of required frames. Use `--screenshots` with `tests/welcome-guide.py` or
+`tests/software-app.py` and an output directory for the full layout review.
 
 `scripts/qualify-installations` boots the built ISO and exercises the actual
 fresh installer, installed boot/login and local staged updater in disposable

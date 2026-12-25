@@ -3,10 +3,13 @@
 
 Run in nix develop with grim on PATH. Only screenshots are retained in the
 requested output directory; every process, copied runtime and HOME is private
-and removed in finally. Two live API requests (listing/details) are allowed.
+and removed in finally. By default Qt fetches a local listing, details and
+thumbnail. CYBEXOS_WALLHAVEN_LIVE=1 exercises the public service instead.
 """
 from __future__ import annotations
 import atexit
+from contextlib import ExitStack
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
@@ -14,8 +17,12 @@ import re
 import shutil
 import signal
 import subprocess
+import shell_native
+from shell_guard import process_guard
 import tempfile
+import threading
 import time
+from urllib.parse import parse_qs, urlsplit
 
 import shell_fonts
 from PIL import Image
@@ -31,52 +38,53 @@ QML_ERRORS = re.compile(r'TypeError|ReferenceError|Binding loop|is not a type|Ty
                         r'|Cannot assign|Unable to assign|Illegal method name|Failed to load configuration')
 
 
-def process_guard(owned_runtime=None):
-    main = subprocess.run(['systemctl', '--user', 'show', 'quickshell.service', '-p', 'MainPID', '--value'],
-                          capture_output=True, text=True).stdout.strip()
-    pids = set()
-    for name in ('qs', '.quickshell-wra'):
-        result = subprocess.run(['pgrep', '-u', str(os.getuid()), '-x', name], capture_output=True, text=True)
-        pids.update(result.stdout.split())
-    environments = {}
-    for pid in sorted(pids):
-        proc = Path('/proc') / pid
-        try:
-            print(f'qs PID {pid}, MainPID={main or "absent"}: '
-                  + (proc / 'cmdline').read_bytes().replace(b'\0', b' ').decode(errors='replace')
-                  + '\n' + (proc / 'cgroup').read_text())
-            environments[pid] = (proc / 'environ').read_bytes().split(b'\0')
-        except OSError:
-            pass  # another test's shell that exited meanwhile
-    if owned_runtime:
-        for pid, environment in environments.items():
-            assert ('XDG_RUNTIME_DIR=' + str(owned_runtime)).encode() not in environment, pid
-        print('process guard: no task-owned Quickshell processes remain')
-    else:
-        assert main in ('', '0'), 'A managed desktop shell is active'
-        for environment in environments.values():
-            environment = dict(part.split(b'=', 1) for part in environment if b'=' in part)
-            other_runtime = environment.get(b'XDG_RUNTIME_DIR', b'').decode()
-            # A desktop's shell has the login session's runtime directory. Any
-            # other one a test made for itself, wherever TMPDIR points
-            # (another run's, say), and its shell can't see this test's.
-            assert other_runtime.rstrip('/') not in ('', f'/run/user/{os.getuid()}'), \
-                'An unrelated real desktop session is active'
-        print('process guard: no managed desktop; unrelated private tests are preserved')
+def wallhaven(shell, thumbnail, stack):
+    """Serve the real Qt HTTP client. Keep URL validation and both parsers intact."""
+    item = {'id': 'ab1234', 'purity': 'sfw', 'category': 'general', 'file_type': 'image/png',
+            'dimension_x': 1920, 'dimension_y': 1080, 'file_size': 12345,
+            'path': 'https://w.wallhaven.cc/full/ab/wallhaven-ab1234.png',
+            'thumbs': {'large': 'https://th.wallhaven.cc/lg/ab/ab1234.jpg'}}
+    listing = {'data': [item, dict(item, purity='nsfw', id='cd5678',
+                path='https://w.wallhaven.cc/full/cd/wallhaven-cd5678.png',
+                thumbs={'large': 'https://th.wallhaven.cc/lg/cd/cd5678.jpg'})],
+               'meta': {'current_page': 1, 'last_page': 1}}
+    detail = {'data': dict(item, uploader={'username': 'fixture'})}
+    requests = []
 
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            url = urlsplit(self.path)
+            if url.path == '/thumbnail.png':
+                content, kind = thumbnail.read_bytes(), 'image/png'
+            else:
+                requests.append(url)
+                if url.path == '/api/v1/search':
+                    body = listing
+                elif url.path == '/api/v1/w/ab1234':
+                    body = detail
+                else:
+                    self.send_error(404)
+                    return
+                content, kind = json.dumps(body).encode(), 'application/json'
+            self.send_response(200)
+            self.send_header('Content-Type', kind)
+            self.send_header('Content-Length', str(len(content)))
+            self.end_headers()
+            self.wfile.write(content)
 
-def owned_shells(runtime):
-    """Whether a Quickshell of this test's own session is still alive."""
-    own = ('XDG_RUNTIME_DIR=' + str(runtime)).encode()
-    for name in ('qs', '.quickshell-wra'):
-        result = subprocess.run(['pgrep', '-u', str(os.getuid()), '-x', name], capture_output=True, text=True)
-        for pid in result.stdout.split():
-            try:
-                if own in (Path('/proc') / pid / 'environ').read_bytes().split(b'\0'):
-                    return True
-            except OSError:
-                pass  # exited meanwhile
-    return False
+    server = stack.enter_context(ThreadingHTTPServer(('127.0.0.1', 0), Handler))
+    thread = threading.Thread(target=server.serve_forever, args=(.05,), daemon=True)
+    thread.start()
+    stack.callback(thread.join)
+    stack.callback(server.shutdown)
+    origin = f'http://127.0.0.1:{server.server_port}'
+    helper = shell / 'Common/WallhavenHelpers.js'
+    source = helper.read_text()
+    assert source.count('https://wallhaven.cc/api/v1/') == 2 and source.count('thumb: thumb,') == 1
+    # Redirect the thumbnail only after the provider URL passed parseItem.
+    helper.write_text(source.replace('https://wallhaven.cc/api/v1/', origin + '/api/v1/')
+                      .replace('thumb: thumb,', f'thumb: "{origin}/thumbnail.png",'))
+    return requests
 
 
 def main():
@@ -84,7 +92,7 @@ def main():
     OUTPUT.mkdir(parents=True, exist_ok=True)
     processes = []
     with tempfile.TemporaryDirectory(prefix='private-', dir=OUTPUT) as temporary, \
-            tempfile.TemporaryDirectory(prefix='cxp-', dir='/tmp') as runtime_directory:
+            tempfile.TemporaryDirectory(prefix='cxp-', dir='/tmp') as runtime_directory, ExitStack() as stack:
         base = Path(temporary)
         # Sway and Quickshell put their sockets below this path. Nix's TMPDIR
         # plus the screenshot directory can exceed AF_UNIX's limit.
@@ -97,12 +105,10 @@ def main():
         pictures.mkdir(parents=True)
         Image.new('RGB', (640, 360), '#304c70').save(pictures / 'first.png')
         Image.new('RGB', (640, 360), '#487c65').save(pictures / 'second.png')
-        native = base / 'native'
-        with (base / 'native.log').open('w') as build_log:
-            subprocess.run(['cmake', '-S', str(ROOT / 'desktop/notification-images'), '-B', str(native),
-                            '-DBUILD_TESTING=OFF'], stdout=build_log, stderr=subprocess.STDOUT, check=True)
-            subprocess.run(['cmake', '--build', str(native), '--parallel', '2'],
-                           stdout=build_log, stderr=subprocess.STDOUT, check=True)
+        requests = None
+        if os.environ.get('CYBEXOS_WALLHAVEN_LIVE') != '1':
+            requests = wallhaven(shell, pictures / 'first.png', stack)
+        imports = shell_native.imports(base)
         entry = shell / 'shell.qml'
         source = entry.read_text().replace('import "Common"', 'import "Common"\nimport "Common" as TestCommon\nimport "Popovers/Drawer" as TestDrawer').replace('SettingsWindow {}', 'SettingsWindow { id: wallpaperSettings }')
         source = source.replace('    id: shell', '''    id: shell
@@ -193,7 +199,7 @@ def main():
                'CYBEXOS_CONNECTED_WIDGETS': '0', 'CYBEXOS_DEVELOPER_TOOLS': '0', 'CYBEXOS_WELCOME': '0',
                'QT_PLUGIN_PATH': subprocess.check_output(['qtpaths', '--query', 'QT_INSTALL_PLUGINS'], text=True).strip(),
                'SSL_CERT_FILE': '/etc/ssl/certs/ca-certificates.crt', 'CYBEXOS_LANG': os.environ.get('CYBEXOS_LANG', 'en'),
-               'QML_IMPORT_PATH': str(native / 'qml') + ':' + os.environ.get('CYBEXOS_QML_IMPORT_PATH', ''),
+               'QML_IMPORT_PATH': str(imports) + ':' + os.environ.get('CYBEXOS_QML_IMPORT_PATH', ''),
                **shell_fonts.fontconfig(base)}
         for name in ('DISPLAY', 'WAYLAND_DISPLAY', 'HYPRLAND_INSTANCE_SIGNATURE', 'SWAYSOCK'):
             env.pop(name, None)
@@ -226,6 +232,8 @@ def main():
                 return {}
 
         def screenshot(name):
+            if not KEEP:
+                return
             time.sleep(0.7)
             target = OUTPUT / name
             subprocess.run(['grim', str(target)], env=env, check=True, timeout=10)
@@ -289,9 +297,13 @@ def main():
             ipc('wallpaper-test', 'selectFirst')
             detail = wait(lambda: not state().get('detailsBusy') and state().get('details') and state(), 'Wallhaven details')
             assert detail['wall'] == previous, 'Preview unexpectedly applied the online image'
-            requests = detail['requests']
+            count = detail['requests']
             ipc('wallpaper-test', 'selectFirst')
-            assert state()['requests'] == requests, 'Cached selection made another API request'
+            assert state()['requests'] == count, 'Cached selection made another API request'
+            if requests is not None:
+                assert online['results'] == 1 and detail['details']['uploader'] == 'fixture', detail
+                assert [url.path for url in requests] == ['/api/v1/search', '/api/v1/w/ab1234'], requests
+                assert parse_qs(requests[0].query)['purity'] == ['100'], requests
             screenshot('wallhaven.png')
             print(json.dumps({'initial': initial, 'selectedOnline': detail}, indent=2))
             # Selection and thumbnail loading must never save the original.
@@ -318,13 +330,6 @@ def main():
                 except subprocess.TimeoutExpired:
                     os.killpg(proc.pid, signal.SIGKILL)
                     proc.wait()
-            # dbus-run-session owns qs; allow its just-exited descendant to
-            # be reaped before the final comparison, with no blanket signals.
-            # Only this test's own: another test's shell may stay alive.
-            for _ in range(50):
-                if not owned_shells(runtime):
-                    break
-                time.sleep(0.1)
             process_guard(runtime)
 
 

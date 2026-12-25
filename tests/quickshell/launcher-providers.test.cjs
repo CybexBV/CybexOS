@@ -322,6 +322,7 @@ test("a query nothing matches is offered to Ask Cybex while the assistant can ta
     assert.equal(row.question, "connect my printer", "the question is the trimmed query");
     assert.equal(row.subtitle, "connect my printer");
     assert.equal(row.highlight, false);
+    assert.equal(P.askRows("<b>printer</b>", ready)[0].highlight, false);
 
     // Whitespace alone is no question.
     for (const query of ["", "   ", "\t \n", undefined, null])

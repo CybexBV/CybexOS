@@ -163,18 +163,21 @@ exit 9
 test("a timed-out CLI process is killed and reported", () => {
     const base = fixture();
     try {
+        // A surviving grandchild keeps the pipe open and writes the marker.
+        // Bound the command itself, excluding interpreter and runner startup.
+        const late = path.join(base.directory, "late");
+        base.env.STUB_LATE = late;
         executable(base, "claude", `#!/bin/sh
-sleep 2
-printf '%s\n' 'Too late'
+(sleep 1.5 && echo survived > "$STUB_LATE") &
+wait
 `);
         base.env.CYBEXOS_NOTE_TITLE_TEST_TIMEOUT = "0.1";
-        const started = Date.now();
         const result = invoke({
             provider: "claude", model: "fable", effort: "low", body: "Body"
         }, base.env);
         assert.notEqual(result.status, 0);
         assert.equal(response(result).code, "timeout");
-        assert.ok(Date.now() - started < 1500, "the process-group timeout must be prompt");
+        assert.ok(!fs.existsSync(late), "a timed-out descendant ran to completion");
     } finally {
         base.cleanup();
     }

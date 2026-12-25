@@ -13,6 +13,8 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import shell_native
+from shell_guard import process_guard
 import tempfile
 import time
 
@@ -58,7 +60,13 @@ fixture = json.loads((root / 'fixture.json').read_text())
 if args[1:2] == ['check'] and set(args[2:]) <= {'--cached'}:
     with (root / 'checks.jsonl').open('a') as stream:
         stream.write(json.dumps(args[2:]) + '\n')
-    time.sleep(fixture.get('checkDelay', 0))
+    if fixture.get('holdCheck'):
+        (root / 'checking').touch()
+        deadline = time.monotonic() + 30
+        while not (root / 'release-check').exists():
+            if time.monotonic() >= deadline:
+                sys.exit('test never released the update check')
+            time.sleep(.02)
     print(json.dumps(fixture['sources']))
 elif args[1:] == ['status']:
     print((root / 'status.json').read_text())
@@ -278,15 +286,21 @@ class Session(welcome.Session):
     def probe(self):
         return self.state()
 
+    def write_json(self, path, value):
+        # The shell can launch a status read during a fixture change.
+        temp = path.with_suffix('.tmp')
+        temp.write_text(json.dumps(value))
+        temp.replace(path)
+
     def fixture(self, **values):
         path = self.runtime / 'fixture.json'
         value = json.loads(path.read_text()) if path.exists() else {}
-        path.write_text(json.dumps(value | values))
+        self.write_json(path, value | values)
 
     def status(self, **values):
         values.setdefault('automatic', {'prepare': False, 'apps': False, 'confirm': True, 'tools': True})
         values.setdefault('channel', {'selected': 'stable', 'declared': 'stable', 'override': False})
-        (self.runtime / 'status.json').write_text(json.dumps({'installedIdentity':'installed-lock', **values}))
+        self.write_json(self.runtime / 'status.json', {'installedIdentity':'installed-lock', **values})
         self.call('update-test', 'refresh')
 
     def trigger(self, name):
@@ -313,30 +327,6 @@ class Session(welcome.Session):
         return icon.get('glyph'), icon.get('tone')
 
 
-def process_guard(runtime=None):
-    main = subprocess.run(['systemctl','--user','show','quickshell.service','-p','MainPID','--value'], capture_output=True, text=True).stdout.strip()
-    pids = set()
-    for name in ('qs', '.quickshell-wra'):
-        pids.update(subprocess.run(['pgrep','-u',str(os.getuid()),'-x',name],capture_output=True,text=True).stdout.split())
-    for pid in pids:
-        path = Path('/proc') / pid
-        try:
-            print('Quickshell', pid, 'MainPID', main, (path/'cmdline').read_bytes(), (path/'cgroup').read_text())
-            env = (path/'environ').read_bytes().split(b'\0')
-        except OSError:
-            continue  # another test's shell that exited meanwhile
-        if runtime is None:
-            # A desktop's shell has the login session's runtime directory. Any
-            # other one a test made for itself (another run's, say), and its
-            # shell can't see this test's: it stays, and this test runs.
-            other = next((part[16:].decode() for part in env if part.startswith(b'XDG_RUNTIME_DIR=')), '')
-            assert other.rstrip('/') not in ('', f'/run/user/{os.getuid()}'), \
-                'A desktop Quickshell is active; preserve it and run this test on a host without one'
-        else:
-            assert ('XDG_RUNTIME_DIR='+str(runtime)).encode() not in env
-    assert main in ('', '0'), 'Run private shell tests on a host without an active managed desktop'
-
-
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--screenshots', type=Path)
@@ -346,10 +336,8 @@ def main():
     process_guard()
     with tempfile.TemporaryDirectory(prefix='cxu-') as temporary:
         base = Path(temporary)
-        native = base/'native'
-        subprocess.run(['cmake','-S',str(ROOT/'desktop/notification-images'),'-B',str(native),'-DBUILD_TESTING=OFF'],check=True,capture_output=True)
-        subprocess.run(['cmake','--build',str(native),'--parallel','2'],check=True,capture_output=True)
-        session = Session(base, native/'qml')
+        imports = shell_native.imports(base)
+        session = Session(base, imports)
         session.env.update(CYBEXOS_WELCOME='0', CYBEXOS_ASSISTANT='1')
         session.patch_settings(drawerOverview={'updates':True,'processes':False,'media':False})
         for name, body in (('cybex', FAKE), ('systemctl', SYSTEMCTL.replace('REAL', repr(shutil.which('systemctl')))),
@@ -398,12 +386,14 @@ def main():
             assert session.icon()==('circle-arrow-up','accent') and not session.state()['primary']['amber'], session.state()
 
             # Checking: a still icon while the sources are checked; the bar moves.
-            session.fixture(checkDelay=8)
+            session.fixture(holdCheck=True)
             session.status(state='idle', installedIdentity='moved-lock')
             session.wait(lambda:session.state().get('page')=='checking','checking for updates')
+            session.wait(lambda: (session.runtime / 'checking').exists(), 'checker waiting')
             assert session.icon()==('refresh','neutral'), session.state()
             shot('software-update-checking.png')
-            session.fixture(checkDelay=0)
+            session.fixture(holdCheck=False)
+            (session.runtime / 'release-check').touch()
             session.status(state='idle')
             session.wait(lambda:session.state().get('page')=='available' and session.state().get('loaded'),'checked again')
 

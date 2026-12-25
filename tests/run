@@ -12,12 +12,9 @@ export PYTHONDONTWRITEBYTECODE=1
 
 source tests/checks.bash
 
-# Checks that wait on real clocks (timeouts, a busy shell, restic) come first,
-# so they are already under way when only a few checks fit at a time.
-long=(test_runtime_ipc.py test_backup.py)
-for module in "${long[@]}"; do
-  [[ -f tests/nixos/$module ]] || { echo "tests/run: tests/nixos/$module is gone, update the list" >&2; exit 2; }
-  check "tests/nixos/$module" python3 -B -m unittest discover -s tests/nixos -p "$module" -v
+# Without these the signed package and tool update suites silently skip.
+for tool in gpg gpgconf zstd openssl; do
+  command -v "$tool" >/dev/null || { echo "tests/run: missing $tool, use nix develop" >&2; exit 2; }
 done
 
 # Native subprocess timeout checks need a bounded workload, including on CI:
@@ -26,32 +23,38 @@ done
 node_jobs=$((jobs / 4))
 ((node_jobs < 1)) && node_jobs=1
 ((node_jobs > 8)) && node_jobs=8
+# Start the longest independent jobs first. In alphabetical order the
+# staging and relay fixtures used to run alone at the end on four CPUs.
+check tests/quickshell node --test "--test-concurrency=$node_jobs" tests/quickshell/*.test.cjs
+long=(tests/nixos/test_lifecycle.py tests/arch/test_arch_staging.py tests/nixos/test_assistant.py
+      tests/nixos/test_backup.py tests/arch/test_arch_vm_harness.py tests/nixos/test_release.py)
+python_check() {
+  check "$1" python3 -B -m unittest discover -s "${1%/*}" -p "${1##*/}" -v
+}
+for path in "${long[@]}"; do
+  [[ -f $path ]] || { echo "tests/run: $path is gone, update the list" >&2; exit 2; }
+  python_check "$path"
+done
+
 check tests/lint tests/lint
 # The retired product name, only where its allowlist gives a reason.
 check scripts/check_leftovers.py python3 -B scripts/check_leftovers.py --repo . --allowlist scripts/rename-leftovers-allowlist.txt
 
-check tests/quickshell node --test "--test-concurrency=$node_jobs" tests/quickshell/*.test.cjs
 check tests/qml-tests tests/qml-tests
 
-for script in plugin-packages.py theme-packs.py system-settings.py settings-ownership.py \
+# Keep the command deadlines the old Node wrappers enforced.
+check tests/system-settings.py timeout -k 5s 30s python3 -B tests/system-settings.py
+check tests/display-settings.py timeout -k 5s 60s python3 -B tests/display-settings.py
+
+for script in plugin-packages.py theme-packs.py settings-ownership.py \
     nixos/default-agent.py nixos/camera-frame.py; do
   check "tests/$script" python3 -B "tests/$script"
 done
 
-# What `unittest discover -s tests/nixos` finds: every test*.py there.
-for path in tests/nixos/test*.py; do
-  module=${path##*/}
-  [[ " ${long[*]} " == *" $module "* ]] && continue
-  check "$path" python3 -B -m unittest discover -s tests/nixos -p "$module" -v
+for path in tests/nixos/test*.py tests/arch/test_*.py tests/test_*.py; do
+  [[ -f $path ]] || { echo "tests/run: no tests matched $path" >&2; exit 2; }
+  [[ " ${long[*]} " != *" $path "* ]] || continue
+  python_check "$path"
 done
-
-# What `unittest discover -s tests/arch` finds: every test_*.py there.
-if [[ -d tests/arch ]]; then
-  for path in tests/arch/test_*.py; do
-    [[ -f $path ]] || continue
-    module=${path##*/}
-    check "$path" python3 -B -m unittest discover -s tests/arch -p "$module" -v
-  done
-fi
 
 run_checks tests/run

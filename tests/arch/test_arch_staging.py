@@ -135,6 +135,18 @@ class ArchStagingTests(unittest.TestCase):
                 self.assertEqual(arch_software.vendor_group_upgrades(root), expected)
                 shutil.rmtree(desc.parent)
 
+    @classmethod
+    def setUpClass(cls):
+        # Signers are disposable and read-only. Keep mutable trust maps and
+        # all staged files local to each test, including any alternate keys.
+        directory = Path(cls.enterClassContext(tempfile.TemporaryDirectory()))
+        cls.priv_key, cls.pub_pem = make_ed25519_keypair(directory)
+        canary = directory / 'canary'
+        canary.mkdir()
+        cls.canary_priv, cls.canary_pub = make_ed25519_keypair(canary)
+        cls.priv_key.chmod(0o400)
+        cls.canary_priv.chmod(0o400)
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix='cybexos-arch-stage-')
         self.addCleanup(self.temp.cleanup)
@@ -147,11 +159,7 @@ class ArchStagingTests(unittest.TestCase):
         self.live_root = self.roots_dir / self.active_id
         self._populate_root(self.live_root, build_id='a1b2c3d4e5f60718293a4b5c6d7e8f90')
 
-        self.priv_key, self.pub_pem = make_ed25519_keypair(self.root)
         self.keys = {'test-arch-1': self.pub_pem}
-        canary_dir = self.root / 'default-canary'
-        canary_dir.mkdir()
-        self.canary_priv, self.canary_pub = make_ed25519_keypair(canary_dir)
         self.hold_keys = {trust.ARCH_CANARY_KEY_ID: self.canary_pub}
 
     def _populate_root(

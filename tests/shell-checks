@@ -19,13 +19,20 @@ if [[ -z ${CYBEXOS_TEST_FONTS_ETC:-} ]]; then
   export CYBEXOS_TEST_FONTS_ETC
 fi
 
+# Only the compiled import is shared. Each process keeps its own shell,
+# config, compositor and runtime, including when two suites run together.
+prepare_native() {
+  export CYBEXOS_TEST_NATIVE_BUILD="$1/notification-images"
+  python3 -B tests/shell_native.py "$CYBEXOS_TEST_NATIVE_BUILD" "$jobs"
+}
+
 check tests/qml-lint tests/qml-lint
 # The longest first, so a few of them run together from the start and the short
 # ones fill the places that come free: with four places, the Welcome guide (three
 # minutes, one long session) started last and the step waited for it alone.
 #
 # The real Settings, Software, Software Update and Welcome windows, the
-# shortcut editor, the wallpaper picker (two live Wallhaven API requests) and
+# shortcut editor, the wallpaper picker (local Wallhaven fixture) and
 # their models, each in a private headless Sway with scripted helpers.
 # app-windows.py opens the three apps' windows across two outputs.
 # qml-lifecycle.py drives production components (Polkit prompt, command
@@ -35,7 +42,12 @@ check tests/qml-lint tests/qml-lint
 # movement on, offscreen.
 for script in welcome-guide.py settings-guide.py settings-pages.py update-flow.py shortcut-editor.py software-app.py \
     media-player.py app-windows.py wallpaper-picker.py user-plugins.py shell-motion.py qml-lifecycle.py \
-    keybindings-model.py display-settings.py; do
+    keybindings-model.py; do
   check "tests/$script" python3 -B "tests/$script"
 done
-run_checks tests/shell-checks
+# The display helper runs with system-settings in tests/run. Arch qualification
+# runs that step in Nix and this one in Arch, so cover both interpreters there.
+if [[ -f /etc/arch-release ]]; then
+  check tests/display-settings.py python3 -B tests/display-settings.py
+fi
+run_checks tests/shell-checks prepare_native

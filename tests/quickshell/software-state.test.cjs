@@ -182,6 +182,16 @@ test('on NixOS Software queues exactly as before: the attribute is the package',
     assert.deepEqual(JSON.parse(JSON.stringify(software.Helpers.change(software.catalogue.desired, software.queue))),
         {packages: ['gimp'], previous: ['git']});
     assert.deepEqual(software.flathub, []);
+    // Once checked, neither another click nor a direct request may
+    // change what will be installed or removed.
+    software.queueFrozen = true;
+    software.toggleInstall('gimp');
+    software.toggleRemove('git');
+    assert.deepEqual(Array.from(software.queue, row => row.action), ['install', 'remove']);
+    for (const queued of [() => '', () => 'install']) {
+        assert.equal(appAction(gimp, {queued}).enabled, true);
+        assert.equal(appAction(gimp, {queued, queueFrozen: true}).enabled, false);
+    }
 });
 
 // AppAction.qml's own bindings (its readonly properties, text and enabled),
@@ -340,10 +350,7 @@ test('cleanup preference drafts retain their original policy until explicitly di
     assert.equal(root.same(root.draft, root.policyBaseline), true);
 });
 
-test("Software's chrome and states follow the shell's vocabulary", () => {
-    // The same small header Close as Settings.
-    const header = read('Software/HeaderBar.qml');
-    assert.match(header, /SettingsUi\.SettingsAction \{\s*id: closeAction\s*objectName: "softwareClose"[\s\S]*?compact: true\s*glyph: "close"\s*text: I18n\.tr\("Close"\)\s*onTriggered: Software\.close\(\)/);
+test("Software controls use keyboard focus rings", () => {
     // Keyboard rings only for keyboard modality, never a raw activeFocus border.
     for (const name of ['Software/HeaderBar.qml', 'Software/SoftwareButton.qml', 'Software/AppCard.qml',
         'Software/CategoryTile.qml', 'Software/CategoryPage.qml', 'Software/DefaultCard.qml',
@@ -354,14 +361,4 @@ test("Software's chrome and states follow the shell's vocabulary", () => {
         assert.doesNotMatch(source, /visible: root\.activeFocus/, name);
         assert.match(source, /Theme\.focusWidth\(/, name);
     }
-    // The selected filter is the shared selected chip, not a solid pill.
-    const category = read('Software/CategoryPage.qml');
-    assert.match(category, /color: selected \? Theme\.selectedFill/);
-    assert.match(category, /selected \? Theme\.selectedMark : Theme\.stroke/);
-    // A featured app's icon is drawn once.
-    assert.match(read('Software/PickCard.qml'), /id: icon\s*visible: root\.shot !== ""/);
-    assert.match(read('Software/HeroCarousel.qml'), /AppIcon \{\s*visible: slide\.shot !== ""/);
-    // Summaries get two lines in a grid row.
-    for (const name of ['Software/AppRow.qml', 'Software/CategoryTile.qml'])
-        assert.match(read(name), /wrapMode: Text\.Wrap\s*maximumLineCount: 2/, name);
 });

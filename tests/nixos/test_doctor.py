@@ -416,7 +416,11 @@ class Checks(unittest.TestCase):
         self.directory.cleanup()
 
     def check(self, identifier, session=True):
-        return by_id(self.fixture.report(session))[identifier]
+        # Exercise the real collector and scrubber for the requested probe.
+        # Contract exercises the whole report, including cross-probe failures.
+        rows = [row for row in doctor.CHECKS if row[0] == identifier]
+        with patch.object(doctor, 'CHECKS', rows):
+            return by_id(self.fixture.report(session))[identifier]
 
     def test_nvidia_without_its_driver_is_a_suggestion(self):
         self.fixture.pci('0000:01:00.0', '0x030200', '0x10de', '0x28e0', 'nouveau')

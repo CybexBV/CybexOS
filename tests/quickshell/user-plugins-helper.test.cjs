@@ -13,8 +13,11 @@ const { shellDir } = require("./shell.cjs");
 
 const helper = path.join(shellDir, "scripts", "user-plugins.py");
 
-function fixture() {
-    const base = fs.mkdtempSync(path.join(os.tmpdir(), "qs-user-plugins-test-"));
+function fixture(script = helper, { ordinaryUser = false } = {}) {
+    // Root can read mode 000. Give only this disposable fixture to an
+    // ordinary account outside nix develop's private TMPDIR.
+    const dropPrivileges = ordinaryUser && process.getuid() === 0;
+    const base = fs.mkdtempSync(path.join(dropPrivileges ? "/tmp" : os.tmpdir(), "qs-user-plugins-test-"));
     const packages = path.join(base, "plugins");
     const config = path.join(base, "config");
     const runtime = path.join(base, "runtime");
@@ -25,7 +28,13 @@ function fixture() {
         XDG_RUNTIME_DIR: base, PYTHONDONTWRITEBYTECODE: "1"
     };
     function cli(...args) {
-        const result = spawnSync("python3", [helper, ...args], { env, encoding: "utf8", timeout: 30000 });
+        const options = { env, encoding: "utf8", timeout: 30000 };
+        if (dropPrivileges) {
+            const owner = spawnSync("chown", ["-hR", "65534:65534", base]);
+            assert.equal(owner.status, 0, String(owner.stderr));
+            Object.assign(options, { uid: 65534, gid: 65534 });
+        }
+        const result = spawnSync("python3", [script, ...args], options);
         assert.equal(result.error, undefined, "helper did not finish");
         assert.equal(result.status, 0, result.stderr);
         return result.stdout;
@@ -54,19 +63,18 @@ function fixture() {
         } };
 }
 
-function settle() {
-    // The helper refuses to remember a fingerprint for a tree changed within
-    // the last two seconds (timestamp granularity), so let it age.
-    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2200);
-}
-
 test("a rescan reuses the remembered fingerprint while stat metadata is unchanged", () => {
-    const f = fixture();
+    const f = fixture(path.join(__dirname, "../fixtures/settled-plugins.py"));
     try {
         f.plugin("example.cached");
-        settle();
-        const first = f.revisionOf(f.list(), "example.cached");
         const cachePath = path.join(f.runtime, ".revisions.json");
+        const widget = path.join(f.packages, "example.cached", "Widget.qml");
+        // Even the advanced test clock must not cache a still-fresh file.
+        fs.utimesSync(widget, new Date(), new Date(Date.now() + 60000));
+        f.list();
+        assert.equal(JSON.parse(fs.readFileSync(cachePath, "utf8")).plugins["example.cached"], undefined);
+        fs.utimesSync(widget, new Date(), new Date());
+        const first = f.revisionOf(f.list(), "example.cached");
         const cache = JSON.parse(fs.readFileSync(cachePath, "utf8"));
         assert.equal(cache.plugins["example.cached"].revision, first);
         // Point the remembered signature at a different snapshot. If the
@@ -123,10 +131,8 @@ test("a FIFO in a package neither blocks discovery nor enters the snapshot", () 
     }
 });
 
-test("one plugin that cannot be snapshotted does not fail the whole listing", {
-    skip: process.getuid && process.getuid() === 0 ? "root reads unreadable files" : false
-}, () => {
-    const f = fixture();
+test("one plugin that cannot be snapshotted does not fail the whole listing", () => {
+    const f = fixture(helper, { ordinaryUser: true });
     try {
         f.plugin("example.good");
         const broken = f.plugin("example.unreadable");
@@ -208,32 +214,8 @@ test("a held registry lock expires before mutation, preserves bytes, then permit
         f.cli("set", "example.locked", "preserved", '"original"');
         const registry = path.join(f.config, "plugins.json");
         const before = fs.readFileSync(registry, "utf8");
-        // A separate process holds the same real flock used by discovery and
-        // writers. The production CLI must return by itself; no writer is killed.
-        const result = spawnSync("python3", ["-c", `
-import fcntl, pathlib, subprocess, sys, time
-helper, registry = sys.argv[1:]
-before = pathlib.Path(registry).read_bytes()
-with open(registry + ".lock", "a") as holder:
-    fcntl.flock(holder, fcntl.LOCK_EX)
-    started = time.monotonic()
-    result = subprocess.run([sys.executable, helper, "merge", "example.locked",
-                             '{"preserved":"lost","partial":true}'],
-                            capture_output=True, text=True, timeout=10)
-    elapsed = time.monotonic() - started
-    assert result.returncode == 2, result
-    assert "preferences are busy" in result.stderr and "retry" in result.stderr, result.stderr
-    assert 4.5 <= elapsed < 9, elapsed
-    assert pathlib.Path(registry).read_bytes() == before
-    # A waiter expiring must not remove/replace the holder's lock inode.
-    with open(registry + ".lock", "a") as contender:
-        try:
-            fcntl.flock(contender, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            pass
-        else:
-            raise AssertionError("lock holder was bypassed")
-`, helper, registry], { env: f.env, encoding: "utf8", timeout: 15000 });
+        const holder = path.join(__dirname, "../fixtures/contended-plugins.py");
+        const result = spawnSync("python3", [holder, registry], { env: f.env, encoding: "utf8", timeout: 15000 });
         assert.equal(result.error, undefined);
         assert.equal(result.status, 0, result.stderr);
         assert.equal(fs.readFileSync(registry, "utf8"), before);

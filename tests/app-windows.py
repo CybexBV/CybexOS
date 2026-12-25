@@ -23,6 +23,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import shell_native
 import tempfile
 import time
 
@@ -200,11 +201,8 @@ def main():
     updates.process_guard()
     with tempfile.TemporaryDirectory(prefix='cxa-') as temporary:
         base = Path(temporary)
-        native = base / 'native'
-        subprocess.run(['cmake', '-S', str(ROOT / 'desktop/notification-images'), '-B', str(native),
-                        '-DBUILD_TESTING=OFF'], check=True, capture_output=True)
-        subprocess.run(['cmake', '--build', str(native), '--parallel', '2'], check=True, capture_output=True)
-        session = Session(base, native / 'qml')
+        imports = shell_native.imports(base)
+        session = Session(base, imports)
         session.env.update(CYBEXOS_WELCOME='0')
         for name, body in (('cybex', updates.FAKE),
                            ('systemctl', updates.SYSTEMCTL.replace('REAL', repr(shutil.which('systemctl')))),

@@ -31,6 +31,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import shell_native
 import tempfile
 import time
 
@@ -89,7 +90,7 @@ TEST_IPC = '''
             const row = guide && guide.row ? guide.row : null;
             const control = guide ? guide.focusedControl : null;
             return JSON.stringify({
-                key: Settings.guideKey, state: Settings.guideState, ended: Settings.guideEnded,
+                timeout: Settings.guideTimeout, key: Settings.guideKey, state: Settings.guideState, ended: Settings.guideEnded,
                 page: Settings.page, tab: Settings.tab, open: Settings.panelOpen,
                 shown: guide ? guide.shown : false, leaving: guide ? guide.leaving : false,
                 inView: guide ? guide.inView : false, inOverlay: guide ? guide.parent === guide.overlay : false,
@@ -108,6 +109,7 @@ TEST_IPC = '''
         function setValue(key: string, json: string): void { Settings.set(key, JSON.parse(json)); }
         function toggle(key: string): void { Settings.set(key, !Settings[key]); }
         function showPage(id: string): void { Settings.page = id; }
+        function showTab(id: string, tab: string): void { Settings.setTab(id, tab); }
         function close(): void { Settings.closePanel(); }
         function highlight(key: string): void { Settings.highlightKey = ""; Settings.highlightKey = key; }
         function timeout(ms: int): void { Settings.guideTimeout = ms; }
@@ -150,12 +152,7 @@ def main():
         (home / 'maintenance.json').write_text(json.dumps(PAGES.MAINTENANCE))
         shell = base / 'runtime/quickshell'
         shutil.copytree(ROOT / 'desktop/quickshell', shell)
-        native = base / 'native'
-        with (base / 'native.log').open('w') as build_log:
-            subprocess.run(['cmake', '-S', str(ROOT / 'desktop/notification-images'), '-B', str(native),
-                            '-DBUILD_TESTING=OFF'], stdout=build_log, stderr=subprocess.STDOUT, check=True)
-            subprocess.run(['cmake', '--build', str(native), '--parallel', '2'],
-                           stdout=build_log, stderr=subprocess.STDOUT, check=True)
+        imports = shell_native.imports(base)
         entry = shell / 'shell.qml'
         source = entry.read_text().replace('SettingsWindow {}', 'SettingsWindow { id: guideSettings }')
         assert 'guideSettings' in source
@@ -200,7 +197,7 @@ def main():
                'CYBEXOS_LANG': 'en', 'CYBEXOS_TEST_LUA': shutil.which(lua), 'CYBEXOS_TEST_RESOLVER': str(resolver),
                'PATH': str(base / 'bin') + os.pathsep + os.environ['PATH'],
                'QT_PLUGIN_PATH': subprocess.check_output(['qtpaths', '--query', 'QT_INSTALL_PLUGINS'], text=True).strip(),
-               'QML_IMPORT_PATH': str(native / 'qml') + ':' + os.environ.get('CYBEXOS_QML_IMPORT_PATH', ''),
+               'QML_IMPORT_PATH': str(imports) + ':' + os.environ.get('CYBEXOS_QML_IMPORT_PATH', ''),
                'PYTHONDONTWRITEBYTECODE': '1', 'GSETTINGS_BACKEND': 'memory',
                **shell_fonts.fontconfig(base)}
         for name in ('DISPLAY', 'WAYLAND_DISPLAY', 'HYPRLAND_INSTANCE_SIGNATURE', 'SWAYSOCK', 'DBUS_SESSION_BUS_ADDRESS',
@@ -251,6 +248,8 @@ def main():
 
         def screenshot(name):
             ipc('guide-test', 'mark', name)
+            if not KEEP:
+                return
             time.sleep(0.6)
             target = OUTPUT / name
             subprocess.run(['grim', str(target)], env=env, check=True, timeout=10)
@@ -316,6 +315,7 @@ def main():
             assert failed == {'ok': False, 'error': 'There is no setting called assistantShown. '
                                                     'Use settings_search to find one.'}, failed
             assert state()['open'] is False, 'nothing opened for them'
+            assert state()['timeout'] == 30000, 'default guide timeout'
 
             # A row on a tabbed page opens on its own tab, not the page's first:
             # an anchor on Keyboard's second tab and a switch on Backup's
@@ -409,6 +409,12 @@ def main():
 
             # Leaving the page ends it.
             ipc('guide-test', 'showPage', 'wallpaper')
+            ended('page')
+
+            # Leaving the tab on the same page also ends the guide.
+            assert show('shortcuts-add')['ok']
+            pointing('shortcuts-add', 'before switching tabs')
+            ipc('guide-test', 'showTab', 'keyboard', 'layouts')
             ended('page')
 
             # Another jump (the palette, a Home link) ends it too.

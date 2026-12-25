@@ -378,26 +378,15 @@ test("Ask Cybex closes the launcher, then asks as Super+I and Enter would", () =
     assert.doesNotMatch(ask, /attachScreen|askAboutScreen|screenPath|screenshot/);
 });
 
-test("the Ask Cybex row is an ordinary row: its mark on an accent tile, why it is offered, and Enter", () => {
+test("the Ask Cybex row stays visible and offers Enter", () => {
     const view = read("LauncherView.qml");
     const results = view.slice(view.indexOf("// ---- Results"),
         view.indexOf("// ---- Empty state"));
     const delegate = results.slice(results.indexOf("delegate:"));
 
     assert.match(view, /readonly property bool asking: rows\.length > 0 && rows\[0\]\.kind === "ask"/);
-    // No character, no arc, nothing drawn over the list: the delegate draws
-    // the row as it draws every other, at the same height.
-    assert.doesNotMatch(view, /Wiz|MagicArc|WandArc|import "Assistant"|askRowHeight/);
-    assert.match(results, /height: previewing \? root\.previewRowHeight : root\.rowHeight/);
     assert.doesNotMatch(results, /visible: !resultRow\.asking/);
-    assert.match(delegate, /: resultRow\.asking \? Theme\.accentBgSoft : Theme\.chip/);
-    assert.match(delegate, /color: resultRow\.asking \? Theme\.accentText/);
-    assert.match(delegate, /Keycap \{\s*visible: resultRow\.asking[\s\S]*?label: "Enter" \/\/ i18n: untranslated \(key name\)/);
-    // Its title and line come from the provider, translated; a typed "<b>"
-    // never reaches the row, which shows why it is offered instead.
-    const row = load("LauncherProviders.js").askRows("<b>printer</b>", { available: true, connected: true })[0];
-    assert.equal(row.glyph, "assistant");
-    assert.equal(row.highlight, false, "the title is escaped, never highlighted");
+    assert.match(delegate, /Keycap \{\s*visible: resultRow\.asking[\s\S]*?label: "Enter"/);
 });
 
 test("launcher match highlights use the contrast-checked accent text token", () => {

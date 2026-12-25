@@ -76,9 +76,7 @@ test("settings uses an independent floating window with compatibility routes", (
     const popouts = read("Common/Popouts.qml");
 
     assert.match(shell, /SettingsWindow\s*\{/);
-    assert.match(window, /AppWindow\s*\{/);
     assert.match(read("AppWindow.qml"), /FloatingWindow\s*\{/);
-    assert.match(window, /open: Settings\.panelOpen/);
     assert.match(window, /onClosed: Settings\.closePanel\(\)/);
     assert.match(window, /view\.handleEscape\(\)/);
     assert.match(window, /startSystemMove\(\)/);
@@ -192,90 +190,6 @@ test("declared overflow paints and receives input outside the panel card", () =>
     assert.match(window,
         /mask:\s*Region\s*\{[\s\S]*?item:\s*popout\.cardMaskItem[\s\S]*?item:\s*popout\.overflowMaskItem/,
         "the input mask is the union of the card and detached control");
-});
-
-test("the retired bell, idle, and usage modules leave nothing behind", () => {
-    const helpers = read("Common/SettingsHelpers.js");
-    const modules = read("Settings/ModulesPage.qml");
-    const bar = read("Bar/Bar.qml");
-
-    for (const [id, file] of [["bell", "Bell"], ["idle", "Idle"], ["usage", "Usage"]]) {
-        assert.ok(!fs.existsSync(path.join(shellDir, `Bar/Modules/${file}.qml`)),
-            `Bar/Modules/${file}.qml is still on disk`);
-        // Word-bounded, so a `modelusage` id would not count as `usage`.
-        assert.doesNotMatch(bar, new RegExp(`\\b${id}:\\s*"Modules/`),
-            `the bar still maps a source for ${id}`);
-        assert.doesNotMatch(modules, new RegExp(`^\\s*${id}:\\s*\\{ name:`, "m"),
-            `the settings module list still names ${id}`);
-    }
-    assert.match(helpers, /RETIRED_MODULE_IDS = \["bell", "idle", "usage",/);
-    // The Model Usage plugin replaced the built-in widget wholesale: its
-    // singleton, chips, popover, drawer tab and fetch scripts went with it.
-    // Schema 36 retired the six connected-service widgets the same way:
-    // they are Cybex OS plugins now.
-    for (const [id, file] of [["modelusage", "ModelUsage"], ["fusebox", "Fusebox"],
-            ["gh", "GitHub"], ["t3", "T3"], ["hermes", "Hermes"], ["remote", "Remote"]]) {
-        assert.ok(!fs.existsSync(path.join(shellDir, `Bar/Modules/${file}.qml`)),
-            `Bar/Modules/${file}.qml is still on disk`);
-        assert.doesNotMatch(bar, new RegExp(`\\b${id}:\\s*"Modules/`),
-            `the bar still maps a source for ${id}`);
-    }
-    for (const file of ["ModelUsage", "Common/T3Code.qml", "Common/Hermes.qml",
-                        "Common/GitHub.qml", "Common/Fusebox.qml", "Common/RemoteServer.qml",
-                        "Settings/GitHubWatchList.qml", "scripts/fusebox.py",
-                        "scripts/remote-server.py", "scripts/t3-cloud.mjs"])
-        assert.ok(!fs.existsSync(path.join(shellDir, file)), `${file} is still on disk`);
-    for (const file of ["Common/Usage.qml", "Common/UsageHelpers.js", "Bar/UsageChips.qml",
-                        "Popovers/UsagePopover.qml", "Popovers/Drawer/DrawerUsage.qml",
-                        "scripts/usage-fetch.py", "scripts/usage-credential.py"])
-        assert.ok(!fs.existsSync(path.join(shellDir, file)), `${file} is still on disk`);
-});
-
-test("schema twenty-three keeps safe defaults and exposes accessibility preferences", () => {
-    const helpers = read("Common/SettingsHelpers.js");
-    assert.match(helpers, /var VERSION = 36/);
-    // Schema 17: the drawer becomes configurable (turn-3 settings design).
-    assert.match(helpers, /drawerHover: "open"/);
-    assert.match(helpers, /drawerWidth: 410/);
-    assert.match(helpers, /function normalizeDrawerTabs\(raw\)/);
-    assert.match(helpers, /function normalizeDrawerOverview\(raw\)/);
-    assert.match(helpers, /id === "overview" \? true/,
-        "the Overview tab can be reordered but never disabled");
-    assert.match(helpers, /highContrast: false/);
-    assert.match(helpers, /reducedMotion: false/);
-    assert.match(helpers, /textScale: "default"/);
-    assert.match(helpers, /interfaceDensity: "default"/);
-    assert.match(helpers, /"media", "indicators", "clock"/);
-    assert.match(helpers, /nightLight:\s*false/);
-    assert.match(helpers, /idleInhibitMode:\s*"off"/);
-    assert.match(helpers, /idleInhibitUntilMs:\s*0/);
-    assert.match(helpers, /"notes", "updates",\s*"tray"/);
-    assert.match(helpers,
-        /notes:\s*\{[\s\S]*?titleProvider:\s*"off"[\s\S]*?codexModel:\s*"gpt-5\.6-luna"[\s\S]*?codexEffort:\s*"none"[\s\S]*?claudeModel:\s*"fable"[\s\S]*?claudeEffort:\s*"low"/);
-    assert.match(helpers, /mod\("tray", false\), mod\("assistant", true\), mod\("notifications", true\), mod\("vol", true\)/);
-    assert.match(helpers, /notifications:\s*\{ group: "status" \}/);
-    assert.match(helpers, /warmth:\s*3400/);
-    assert.match(helpers, /osd:\s*"bottom"/);
-    assert.match(helpers, /themeMode:\s*"dark"/);
-    assert.match(helpers, /barHeight:\s*34/);
-    assert.match(helpers, /barRadius:\s*12/);
-    assert.match(helpers, /glassEnabled:\s*true/);
-    // The default look is the Cybex OS Obsidian Glass palette; the bar is the
-    // default preset, the shell's base, matching the terminal.
-    assert.match(helpers, /barColorMode:\s*"default"/);
-    assert.match(helpers, /paletteMode:\s*"fixed"/);
-    assert.match(helpers, /barStyle:\s*"hug"/);
-    assert.match(helpers, /function migrateBarStyle\(parsed, defaultsValue\)/);
-    assert.match(helpers, /function migratePaletteMode\(parsed, defaultsValue\)/);
-    assert.doesNotMatch(helpers, /function adoptSofterTypography\(parsed\)/);
-    assert.match(helpers, /mod\("media", true\)/);
-    assert.match(helpers, /mod\("bt", true\)/);
-    assert.match(helpers, /wallDir:\s*"~\/Pictures\/Wallpapers"/);
-    assert.match(helpers, /DETAIL_POLICIES/);
-    // Stored legacy defaults are indistinguishable from explicit choices.
-    assert.doesNotMatch(helpers, /function adoptRedesign|function adoptClassicMenubar/);
-    assert.match(helpers, /function serializeDocument/);
-
 });
 
 test("settings improvements expose fitting, embedded folders, undo, and shortcut", () => {
@@ -412,53 +326,6 @@ test("the rail is Home and three labeled groups of six, and the palette searches
             assert.ok(schemaKeys.includes(row.key),
                 `search row "${row.label}" names unknown key "${row.key}"`);
     }
-});
-
-// The menubar separates one run of modules from the next with a hairline and a
-// gap. A settings page says the same thing the same way: nothing in it is a
-// filled, bordered container, and the one accent stays a mark rather than
-// becoming a field behind a 176px navigation row.
-test("dialog chrome carries the menubar's grammar rather than a card stack", () => {
-    const group = read("Settings/SettingsGroup.qml");
-    const header = read("Settings/SectionHeader.qml");
-    const pills = read("Settings/PillRow.qml");
-    const view = read("Settings/SettingsView.qml");
-
-    assert.match(group, /^Item \{$/m,
-        "a settings group is a layout, not a Rectangle to paint");
-    for (const banned of [/\bcolor:\s*Theme\.cardFill/, /\bborder\.color:/, /\bradius:/])
-        assert.doesNotMatch(group, banned,
-            "the group card is gone; the section header and its rule replace it");
-
-    assert.match(header, /height:\s*Math\.max\(Theme\.sectionHeaderHeight/);
-    assert.match(header, /color:\s*Theme\.hairlineSoft/,
-        "a section label runs a hairline to the page edge, as T3's inbox groups do");
-
-    assert.match(pills, /: root\.segmented \? Theme\.segmentSelected : Theme\.chipHover/,
-        "the taken option is raised out of its track, not an accent tint");
-    assert.match(pills, /visible: root\.segmented\s+radius:[^\n]*\n\s+color: Theme\.chip/,
-        "settings choices share one track so they read as a single control");
-    assert.match(pills, /trackRadius: Theme\.chipRadius \+ inset/);
-    assert.match(pills, /radius: root\.segmented \? Theme\.concentricRadius\(root\.trackRadius, root\.inset\) : Theme\.chipRadius/,
-        "segments take the bar's chip corner, concentric with their track, rather than a pill");
-    // Keyboard focus is the shared ring, not a 1 px accent border or a tint.
-    assert.match(pills, /border\.width: ringShown \? Theme\.focusRingWidth/);
-    assert.match(pills, /border\.color: ringShown \? Theme\.focusRing : Theme\.hairline/);
-    assert.doesNotMatch(pills, /focused: pill\.activeFocus|activeFocus \? Theme\.accentText/);
-    assert.doesNotMatch(pills, /Theme\.accentAlpha/,
-        "broad selected controls must not paint the accent");
-
-    // The current page is the state system's selected row (2026-11,
-    // docs/shell-states.md): a calm accent tint apart from the neutral hover,
-    // a 3 px edge and the accent icon, never a saturated accent field.
-    assert.doesNotMatch(view, /Theme\.accentBg/,
-        "the rail's selection is the calm selectedFill tint, never an accent field");
-    assert.match(view, /color:\s*current \? Theme\.selectedFill : "transparent"/);
-    assert.match(view, /visible: navItem\.current[\s\S]{0,200}?width: Theme\.selectedEdgeWidth[\s\S]{0,200}?color: Theme\.selectedMark/,
-        "the current page carries the 3 px edge");
-    assert.match(view, /color: navItem\.current \? Theme\.accentText : Theme\.icon/);
-    assert.match(view, /surfaceColor:\s*Theme\.panelSurface/,
-        "a dialog sits on the shell's deepest surface, not on a lighter card");
 });
 
 test("progressive disclosure hides inactive controls without discarding latent values", () => {

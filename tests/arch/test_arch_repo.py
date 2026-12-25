@@ -195,19 +195,22 @@ class Policy(unittest.TestCase):
 
 
 class Signing(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        # Only the two read-only signers are shared. Each test still signs and
+        # verifies its own manifest, with its own trust maps and empty root.
+        directory = Path(cls.enterClassContext(tempfile.TemporaryDirectory()))
+        cls.key, cls.canary = directory / 'sign.key', directory / 'canary.key'
+        for key in (cls.key, cls.canary):
+            subprocess.run(['openssl', 'genpkey', '-algorithm', 'ED25519', '-out', key], check=True)
+            key.chmod(0o400)
+        cls.public = subprocess.check_output(['openssl', 'pkey', '-in', cls.key, '-pubout'], text=True)
+        cls.canary_public = subprocess.check_output(['openssl', 'pkey', '-in', cls.canary, '-pubout'], text=True)
+
     def setUp(self):
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        self.root = Path(tmp.name)
-        self.key = self.root / 'sign.key'
-        subprocess.run(['openssl', 'genpkey', '-algorithm', 'ED25519', '-out', self.key],
-                       check=True)
-        pem = subprocess.check_output(['openssl', 'pkey', '-in', self.key, '-pubout'], text=True)
-        self.keys = {'arch-2': pem}
-        self.canary = self.root / 'canary.key'
-        subprocess.run(['openssl', 'genpkey', '-algorithm', 'ED25519', '-out', self.canary], check=True)
-        self.canary_keys = {'arch-canary-1': subprocess.check_output(
-            ['openssl', 'pkey', '-in', self.canary, '-pubout'], text=True)}
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.keys = {'arch-2': self.public}
+        self.canary_keys = {'arch-canary-1': self.canary_public}
         self.manifest = r2_manifest.build_arch_manifest(
             channel='beta', serial=5, published_at='2026-12-19T00:00:00Z',
             packages={FILENAME: {'pkgname': 'omawrite', 'pkgver': '1.0-1', 'sha256': 'a' * 64}},

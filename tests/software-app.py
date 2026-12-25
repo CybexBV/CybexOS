@@ -20,6 +20,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import shell_native
 import sys
 import tempfile
 import time
@@ -538,7 +539,11 @@ class Session(welcome.Session):
             Image.open(path).crop((rect['x'], rect['y'], rect['x'] + rect['width'], rect['y'] + rect['height'])).save(path)
         print('screenshot', path)
 
-    def themed(self, directory, name, settle=1.0):
+    def themed(self, directory, name, settle=1.0, *, check=False):
+        # Exercise the live switch both ways once. Only screenshot review
+        # needs both themes on every page.
+        if not directory and not check:
+            return
         for mode in ('light', 'dark'):
             self.patch_settings(themeMode=mode)
             self.wait(lambda: self.state().get('dark') == (mode == 'dark'), mode + ' theme')
@@ -558,11 +563,8 @@ def main():
     updates.process_guard()
     with tempfile.TemporaryDirectory(prefix='cxs-') as temporary:
         base = Path(temporary)
-        native = base / 'native'
-        subprocess.run(['cmake', '-S', str(ROOT / 'desktop/notification-images'), '-B', str(native),
-                        '-DBUILD_TESTING=OFF'], check=True, capture_output=True)
-        subprocess.run(['cmake', '--build', str(native), '--parallel', '2'], check=True, capture_output=True)
-        session = Session(base, native / 'qml')
+        imports = shell_native.imports(base)
+        session = Session(base, imports)
         session.env.update(CYBEXOS_WELCOME='0', CYBEXOS_ASSISTANT='0')
         for name, body in (('cybex', FAKE), ('systemctl', updates.SYSTEMCTL.replace('REAL', repr(shutil.which('systemctl')))),
                            ('fake-gimp', LAUNCHED), ('flatpak', LAUNCHED), ('cybexos-apps', APPS)):
@@ -622,7 +624,7 @@ def main():
             assert current['view'] == 'explore' and current['counts']['hero'] == 1, current
             assert current['counts']['popular'] == 8, current
             assert not session.calls(), 'opening Software checks or stages nothing'
-            session.themed(shots, 'software-explore')
+            session.themed(shots, 'software-explore', check=True)
             session.call('software-test', 'scrollTo', 'softwareExplorePage', '1')
             session.themed(shots, 'software-explore-collections')
 

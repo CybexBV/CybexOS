@@ -3,7 +3,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
-const { shellDir, load, isVendored } = require("./shell.cjs");
+const { shellDir, load } = require("./shell.cjs");
 const { allKeys } = require("./i18n-keys.cjs");
 
 const root = path.resolve(shellDir, "../..");
@@ -15,7 +15,7 @@ function files(dir, keep, skip = []) {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
         const full = path.join(dir, entry.name);
         if (entry.isDirectory()) {
-            if (!skip.includes(entry.name) && !isVendored(full))
+            if (!skip.includes(entry.name))
                 out.push(...files(full, keep, skip));
         } else if (keep(entry.name)) {
             out.push(full);

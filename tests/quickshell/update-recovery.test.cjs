@@ -450,25 +450,17 @@ test("release notes, sizes and labels stay short and honest", () => {
 
 test("each status page shows one still icon for how things stand", () => {
     const icon = (page, problem = "check", confirmFailed = false) => H.statusIcon(page, problem, confirmFailed);
-    assert.equal(icon("checking"), "refresh");
-    assert.equal(icon("current"), "circle-check");
-    assert.equal(icon("whats-new"), "sparkles");
-    assert.equal(icon("available"), "circle-arrow-up");
-    assert.equal(icon("preparing"), "download");
-    for (const page of ["installing", "finishing"])
-        assert.equal(icon(page), "settings", page);
+    // update-flow checks the rendered glyph and tone on the normal paths.
+    // Keep recovery variants, holds and the full font inventory here.
     assert.equal(icon("recovering"), "arrow-back-up");
-    assert.equal(icon("restart"), "power", "restart and shut down are the person's move");
     assert.equal(icon("waiting"), "clock", "an unavailable package waits rather than signalling failure");
     assert.equal(icon("held"), icon("waiting"));
-    assert.equal(icon("confirm"), "help-circle", "Does everything work? asks");
     assert.equal(icon("confirm", "check", true), "alert-triangle", "a failed confirmation waits for a decision");
     assert.equal(icon("problem", "rolled-back"), "arrow-back-up");
     for (const problem of ["failed", "recovery-failed", "check", "status"])
         assert.equal(icon("problem", problem), "alert-circle", problem);
     for (const problem of ["interrupted", "stale"])
         assert.equal(icon("problem", problem), "alert-triangle", problem);
-    assert.equal(icon("unavailable"), "info-circle");
     // Every glyph is in the bundled icon font.
     const tabler = load("TablerGlyphs.js");
     for (const page of ["checking", "current", "available", "preparing", "installing", "restart", "finishing",
@@ -477,7 +469,6 @@ test("each status page shows one still icon for how things stand", () => {
     // Nothing on a status page moves but its progress bar, which stops with reduced motion.
     const status = read("SoftwareUpdate/StatusPage.qml");
     assert.doesNotMatch(status + read("SoftwareUpdate/WhatsNewPage.qml"), /Wiz|MagicArc|WandArc/);
-    assert.match(status, /objectName: "updateStatusIcon"/);
     assert.match(status, /running: track\.visible && sweep\.visible && !Theme\.reducedMotion/);
 });
 

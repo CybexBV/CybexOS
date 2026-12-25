@@ -25,6 +25,7 @@ import signal
 import socket
 import sqlite3
 import subprocess
+import shell_native
 import sys
 import tempfile
 import time
@@ -243,7 +244,11 @@ TEST_IPC = '''
             if (name === "openwindow") Welcome.windowOpened(data);
             else Welcome.windowClosed(data);
         }
-        function launcher(open: bool): void { Launcher.open = open; }
+        function surface(name: string, open: bool): void {
+            if (name === "launcher") Launcher.open = open;
+            if (name === "overview") Overview.open = open;
+            if (name === "shortcuts") Session.keysOpen = open;
+        }
         function frames(on: bool): int {
             const seen = shell.testFrames;
             shell.testFrames = 0;
@@ -271,6 +276,7 @@ TEST_IPC = '''
                 search: search ? search.text : null, searchFocus: search ? search.activeFocus : false,
                 talkShortcut: Assistant.talkShortcut, selectionShortcut: Assistant.selectionShortcut,
                 keysLoaded: Keybindings.loaded, watchers: SystemSettings.keybindings.watchers, keys: keys,
+                shortcutClaims: Keybindings.watchers,
                 paletteMode: Settings.paletteMode, paletteReady: TestCommon.Palette.ready, paletteBusy: TestCommon.Palette.busy,
                 paletteError: TestCommon.Palette.error, paletteActive: Theme.paletteActive,
                 paletteIdentity: TestCommon.Palette.wallpaperIdentity, primary: TestCommon.Palette.primary.toString(),
@@ -498,9 +504,9 @@ print('done ' + name, flush=True)
 
     def frames(self, seconds):
         """How many frames the guide's window draws in that long."""
-        self.call('welcome-test', 'frames', 'true')
+        assert self.call('welcome-test', 'frames', 'true').isdigit(), 'frame counter did not start'
         time.sleep(seconds)
-        return int(self.call('welcome-test', 'frames', 'false') or 0)
+        return int(self.call('welcome-test', 'frames', 'false'))
 
     def wait(self, predicate, label, timeout=30):
         deadline = time.monotonic() + timeout
@@ -533,6 +539,8 @@ print('done ' + name, flush=True)
         time.sleep(.25)
 
     def capture(self, directory, name, settle=.8):
+        if not directory:
+            return
         # Let async wallpaper thumbnails and the short step fade settle.
         time.sleep(settle)
         path = directory / name
@@ -541,6 +549,8 @@ print('done ' + name, flush=True)
 
     def capture_guide(self, directory, name, settle=1.0):
         """A screenshot cropped to the guide's canvas, for reviewing its layout."""
+        if not directory:
+            return
         path = self.capture(directory, name, settle)
         rect = self.guide_rect()
         Image.open(path).crop((rect['x'], rect['y'], rect['x'] + rect['width'], rect['y'] + rect['height'])).save(path)
@@ -581,8 +591,7 @@ def inset(rect, margin):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--screenshots', type=Path,
-                        help='keep the screenshots here (default: a temporary directory, removed '
-                             'afterwards); image comparisons need real frames either way')
+                        help='also capture the full layout tour and keep all review images here')
     args = parser.parse_args()
     for executable in ('qs', 'sway', 'grim', 'wtype', 'cmake', 'git'):
         if not shutil.which(executable):
@@ -591,13 +600,13 @@ def main():
     # even when requested screenshots live under a long task output path.
     with tempfile.TemporaryDirectory(prefix='cxw-') as temporary:
         base = Path(temporary)
-        shots = args.screenshots or base / 'screenshots'
-        shots.mkdir(parents=True, exist_ok=True)
-        native = base / 'native'
-        subprocess.run(['cmake', '-S', str(ROOT / 'desktop/notification-images'), '-B', str(native),
-                        '-DCMAKE_BUILD_TYPE=Release', '-DBUILD_TESTING=OFF'], check=True, capture_output=True)
-        subprocess.run(['cmake', '--build', str(native), '--parallel', '2'], check=True, capture_output=True)
-        session = Session(base, native / 'qml')
+        # Always capture the six frames compared below. The rest are
+        # review material only, including the cropped two-language tour.
+        shots = args.screenshots
+        if shots:
+            shots.mkdir(parents=True, exist_ok=True)
+        imports = shell_native.imports(base)
+        session = Session(base, imports)
         assert not own_processes(session.runtime)
         try:
             conf = base / 'sway.conf'
@@ -623,7 +632,7 @@ def main():
             probe = session.probe()
             assert abs(probe['zoom'] - 1.12) < 1e-6, probe['zoom']
             assert (rect['width'], rect['height']) == (1434, 896) and (rect['x'], rect['y']) == (3, 2), rect
-            first = session.capture(shots, 'welcome-hello-en.png', settle=.3)
+            first = session.capture(shots or base, 'welcome-hello-en.png', settle=.3)
 
             # Hello says where Ask Cybex is once the guide is done, with the
             # assistant's key as Keybindings has it (remapped here). Nothing
@@ -647,7 +656,7 @@ def main():
             session.wait(lambda: session.state().get('aside') and not session.probe().get('mapped'), 'guide steps aside')
             # Aside, nothing covers the assistant's surfaces.
             assert not session.state()['coversAssistant']
-            behind = session.capture(shots, 'welcome-aside-en.png')
+            behind = session.capture(shots or base, 'welcome-aside-en.png')
             width, height = Image.open(behind).size
             strip = (8, int(height * .3), int(width * .25), int(height * .7))
             # No wallpaper yet: the plain background is the default look's, Obsidian Glass's.
@@ -884,12 +893,17 @@ def main():
 
             # A shell surface over the guide is transient: the guide steps
             # aside while it is open and comes back when it closes.
-            session.call('welcome-test', 'launcher', 'true')
-            session.wait(lambda: session.state().get('aside'), 'launcher makes the guide step aside')
-            assert session.probe()['watchers'] == 0, 'a guide out of the way holds no claim'
-            session.call('welcome-test', 'launcher', 'false')
-            session.wait(lambda: not session.state().get('aside'), 'the guide resumes after the launcher')
-            assert session.state()['step'] == 'shortcuts'
+            for surface in ('launcher', 'overview', 'shortcuts'):
+                session.call('welcome-test', 'surface', surface, 'true')
+                session.wait(lambda: session.state().get('aside'), f'{surface} makes the guide step aside')
+                # The shortcut sheet takes a claim of its own. Its backend
+                # is shared, so count consumers to catch a leak from Welcome.
+                expected = int(surface == 'shortcuts')
+                session.wait(lambda: session.probe().get('shortcutClaims') == expected, f'{surface} shortcut claims')
+                assert session.probe()['watchers'] == expected, 'only the active surface holds the backend'
+                session.call('welcome-test', 'surface', surface, 'false')
+                session.wait(lambda: not session.state().get('aside'), f'the guide resumes after {surface}')
+                assert session.state()['step'] == 'shortcuts'
             # So is the Ask Cybex box that Super+I opens.
             session.call('assistant', 'compose')
             session.wait(lambda: session.state().get('aside') and not session.state()['coversAssistant'],
@@ -1035,7 +1049,7 @@ def main():
             # pairs have arrived and must not have ended the peek.
             time.sleep(1.2)
             assert session.probe()['peeking'], 'holding Space peeks'
-            peeked = session.capture(shots, 'welcome-wallpaper-peek-en.png', settle=.3)
+            peeked = session.capture(shots or base, 'welcome-wallpaper-peek-en.png', settle=.3)
             assert peek.wait(timeout=10) == 0, 'wtype failed'
             session.wait(lambda: not session.probe().get('peeking'), 'release ends the peek')
             assert session.state()['open'], 'Space keeps the guide open'
@@ -1085,24 +1099,31 @@ def main():
             assert session.state()['step'] == 'wallpaper'
             session.ipc('close')
 
-            # The preview follows the largest text size; the guide keeps the
-            # installer's layout.
-            session.stop_process(session.shell)
-            session.patch_settings(textScale='larger')
-            session.start_shell('qs-larger.log')
-            session.ipc('open', 'style')
-            session.wait(session.guide_rect, 'guide')
-            session.capture(shots, 'welcome-style-larger-en.png', settle=1.2)
-            session.ipc('close')
-            session.stop_process(session.shell)
-            session.patch_settings(textScale='default')
+            if shots:
+                # The preview follows the largest text size; the guide keeps the
+                # installer's layout.
+                session.stop_process(session.shell)
+                session.patch_settings(textScale='larger')
+                session.start_shell('qs-larger.log')
+                session.ipc('open', 'style')
+                session.wait(session.guide_rect, 'guide')
+                session.capture(shots, 'welcome-style-larger-en.png', settle=1.2)
+                session.ipc('close')
+                session.stop_process(session.shell)
+                session.patch_settings(textScale='default')
 
             # The whole guide in English and Dutch at two output sizes,
             # cropped to the canvas for layout review.
             for language in ('en', 'nl'):
                 session.env['CYBEXOS_LANG'] = language
-                session.start_shell(f'qs-tour-{language}.log')
+                # With no layout captures, reuse the English restart above.
+                if shots or language != 'en':
+                    session.start_shell(f'qs-tour-{language}.log')
                 for size, (width, height) in (('normal', (1440, 900)), ('small', (1024, 600))):
+                    # Run each language and each size. Only a layout review
+                    # needs the full cross product of screenshots.
+                    if not shots and (language, size) not in (('en', 'normal'), ('nl', 'small')):
+                        continue
                     session.output(width, height)
                     for step in ('hello', 'apps', 'connect', 'wallpaper', 'style', 'shortcuts', 'finish'):
                         assert session.ipc('open', step) == 'ok'

@@ -4,14 +4,14 @@
 // i18n.test.cjs requires a catalog entry for each of them.
 const fs = require("node:fs");
 const path = require("node:path");
-const { shellDir, load, isVendored } = require("./shell.cjs");
+const { shellDir, load } = require("./shell.cjs");
 
 function qmlFiles(dir = shellDir) {
     const out = [];
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
         const full = path.join(dir, entry.name);
         if (entry.isDirectory()) {
-            if (!isVendored(full) && !["tests", "scripts", "assets", "compat", "themes"].includes(entry.name))
+            if (!["tests", "scripts", "assets", "compat", "themes"].includes(entry.name))
                 out.push(...qmlFiles(full));
         } else if (entry.name.endsWith(".qml")) {
             out.push(full);

@@ -1,6 +1,7 @@
 """Claude Code and Codex per account: verified, atomic, never a downgrade, nobody else's files."""
 import contextlib
 import email.message
+import functools
 import gzip
 import hashlib
 import io
@@ -72,13 +73,17 @@ class Site:
 
     def __init__(self, case):
         self.files, self.redirects, self.requests, self.before, self.cut = {}, {}, [], {}, {}
-        self.openai, self.bodies = Authority(case), {}
+        self.case, self.bodies = case, {}
         site = self
 
         def https_open(_, request):
             return site.answer(request)
 
         case.enterContext(patch.object(urllib.request.HTTPSHandler, 'https_open', https_open))
+
+    @functools.cached_property
+    def openai(self):
+        return Authority(self.case)
 
     def answer(self, request):
         url = request.full_url
@@ -146,7 +151,9 @@ class Site:
 @unittest.skipUnless(TOOLS_THERE, 'gpg and zstd are not installed')
 class ToolsCase(unittest.TestCase):
     def setUp(self):
-        directory = tempfile.TemporaryDirectory(prefix='cybexos-tools-')
+        # A dropped-privilege launcher cannot traverse nix develop's
+        # root-only TMPDIR. Keep its private home under the sticky /tmp.
+        directory = tempfile.TemporaryDirectory(prefix='cybexos-tools-', dir='/tmp')
         self.addCleanup(directory.cleanup)
         self.home = Path(directory.name)
         self.enterContext(patch.dict(os.environ, {'HOME': str(self.home), 'XDG_DATA_HOME': '', 'XDG_CONFIG_HOME': '',
@@ -733,7 +740,7 @@ class LauncherTests(ToolsCase):
     def test_root_always_gets_the_systems_copy(self):
         self.copy('2.1.401')
         if os.geteuid() == 0:
-            before = ['env']
+            before = [shutil.which('env')]  # the launcher's PATH is deliberately empty
         else:
             before = [shutil.which('unshare') or 'unshare', '--user', '--map-root-user']
             if subprocess.run([*before, 'true'], capture_output=True).returncode:

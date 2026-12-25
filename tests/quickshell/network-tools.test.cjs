@@ -199,28 +199,37 @@ test("snapshot subprocess failures are bounded", () => {
     const base = fixture();
     try {
         executable(base, "nmcli", "#!/usr/bin/env bash\nexit 0\n");
-        executable(base, "ip", "#!/usr/bin/env bash\nsleep 3\nprintf '[]\\n'\n");
+        // Completing this command would produce an empty, successful lookup.
+        // exec lets the helper reap the actual sleeper without an orphan.
+        executable(base, "ip", "#!/bin/sh\nexec sleep 1.5\n");
         base.env.NETWORK_TOOL_IP_TIMEOUT = "0.1";
-        const started = Date.now();
         const result = invoke(helper, "snapshot", undefined, base.env);
-        const elapsed = Date.now() - started;
         assert.notEqual(result.status, 0);
-        assert.equal(JSON.parse(result.stdout).code, "timeout");
-        assert.ok(elapsed < 1500, `bounded lookup took ${elapsed}ms`);
+        const failure = JSON.parse(result.stdout);
+        assert.equal(failure.code, "timeout");
+        assert.match(failure.error, /default route lookup/);
     } finally {
         base.cleanup();
     }
 });
 
-// Every external lookup the snapshot makes, each deliberately slow. Run one
-// after another they take five delays; the helper runs the three
-// NetworkManager/ip reads side by side and then the scan and link. Latency is
-// NetworkDetails' own long-lived ping now, so the snapshot must not ping.
-function snapshotStubs(base, delay) {
-    const pause = `sleep ${delay}\n`;
+// A probe can only produce its part of the payload once all its peers
+// have started. The real helper bounds each probe with a timeout.
+function snapshotStubs(base) {
+    base.env.SNAPSHOT_DIR = base.directory;
+    const barrier = `
+ready() {
+  : >"$SNAPSHOT_DIR/$1"
+  shift
+  for peer in "$@"; do
+    until [[ -e "$SNAPSHOT_DIR/$peer" ]]; do sleep .01; done
+  done
+}
+`;
     executable(base, "nmcli", `#!/usr/bin/env bash
-${pause}case "$*" in
+${barrier}case "$*" in
   *"device show"*)
+    ready devices routes profiles
     printf '%s\\n' 'GENERAL.DEVICE:wlan0' 'GENERAL.TYPE:wifi' 'GENERAL.NM-TYPE:NMDeviceWifi' \\
       'GENERAL.CONNECTION:Home' 'GENERAL.CON-UUID:uuid-home' 'GENERAL.STATE:100 (connected)' \\
       'IP4.ADDRESS[1]:192.168.1.20/24' 'IP4.GATEWAY:192.168.1.1' '' \\
@@ -228,19 +237,23 @@ ${pause}case "$*" in
       'GENERAL.CONNECTION:--' 'GENERAL.CON-UUID:' 'GENERAL.STATE:30 (disconnected)' \\
       'IP4.GATEWAY:' ;;
   *"connection show"*)
+    ready profiles devices routes
     printf '%s\\n' 'NAME:Home' 'UUID:uuid-home' 'TYPE:802-11-wireless' 'DEVICE:wlan0' '' \\
       'NAME:Office' 'UUID:uuid-office' 'TYPE:802-11-wireless' 'DEVICE:--' ;;
   *"wifi list"*)
+    ready scan link
     printf '%s\\n' '*:Home:AA\\:BB\\:CC\\:DD\\:EE\\:01:81:5180 MHz:WPA2' \\
       ' :Office:AA\\:BB\\:CC\\:DD\\:EE\\:02:40:2437 MHz:WPA2' \\
       ' :Cafe:AA\\:BB\\:CC\\:DD\\:EE\\:03:55:2412 MHz:' ;;
 esac
 `);
     executable(base, "ip", `#!/usr/bin/env bash
-${pause}printf '%s\\n' '[{"dst":"default","gateway":"192.168.1.1","dev":"wlan0","metric":600}]'
+${barrier}ready routes devices profiles
+printf '%s\\n' '[{"dst":"default","gateway":"192.168.1.1","dev":"wlan0","metric":600}]'
 `);
     executable(base, "iw", `#!/usr/bin/env bash
-${pause}printf '%s\\n' 'Connected to aa:bb:cc:dd:ee:01 (on wlan0)' '	SSID: Home' \\
+${barrier}ready link scan
+printf '%s\\n' 'Connected to aa:bb:cc:dd:ee:01 (on wlan0)' '	SSID: Home' \\
   '	freq: 5180' '	signal: -48 dBm' '	rx bitrate: 866.7 MBit/s' '	tx bitrate: 650.0 MBit/s'
 `);
     base.env.STUB_PING_LOG = path.join(base.directory, "ping.log");
@@ -253,10 +266,8 @@ printf '%s\\n' "$*" >>"$STUB_PING_LOG"
 test("snapshot runs its independent lookups concurrently with an unchanged payload", () => {
     const base = fixture();
     try {
-        snapshotStubs(base, 0.5);
-        const started = Date.now();
+        snapshotStubs(base);
         const result = invoke(helper, "snapshot", undefined, base.env);
-        const elapsed = Date.now() - started;
         assert.equal(result.status, 0, result.stderr);
         const payload = JSON.parse(result.stdout);
 
@@ -322,9 +333,6 @@ test("snapshot runs its independent lookups concurrently with an unchanged paylo
         });
         assert.equal(fs.existsSync(base.env.STUB_PING_LOG), false,
             "the snapshot must not start a ping");
-        // Five sequential 0.5 s lookups took 2.5 seconds; two concurrent
-        // rounds take one.
-        assert.ok(elapsed < 2000, `snapshot took ${elapsed}ms`);
     } finally {
         base.cleanup();
     }

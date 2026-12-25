@@ -1,5 +1,5 @@
 """Hermetic tests for Arch CI workflows, dual-base qualification scripts, release gate,
-portable shell_fonts fallback, tests/run discovery, and .fast-test.json triggers.
+portable shell_fonts fallback and .fast-test.json triggers.
 
 No network, VM, or signing credentials required.
 """
@@ -10,7 +10,6 @@ import importlib.util
 import json
 import os
 from pathlib import Path
-import re
 import shutil
 import ssl
 import subprocess
@@ -491,24 +490,8 @@ class ReleasePublishArchGateTests(unittest.TestCase):
         self.assertIn(f'--workflow arch.yml --commit {revision}', runs_text)
 
     @unittest.skipUnless(shutil.which('jq'), 'jq is not installed')
-    def test_partial_dispatch_cannot_publish_or_resume_an_existing_tag(self):
-        partial = json.dumps([{'event': 'workflow_dispatch', 'displayTitle': f'Arch qualification ({case})'}
-                              for case in ('partial packages', 'partial VM plain', 'partial VM encrypted')])
-        for resume in (False, True):
-            if resume:
-                self.git('tag', 'v1.0.1')
-                self.git('push', '--quiet', 'origin', 'v1.0.1')
-            result = self.publish('1.0.1', '--require-arch', '--dry-run',
-                                  GH_ARCH_RUNS=partial, GH_STATES='false')
-            self.assertNotEqual(result.returncode, 0)
-            self.assertIn('the Arch check has not passed', result.stderr)
-
-    @unittest.skipUnless(shutil.which('jq'), 'jq is not installed')
-    def test_arch_qualification_jq_filter_counts_only_plain_workflow_dispatch(self):
-        source = (ROOT / 'release/publish').read_text(encoding='utf-8')
-        matches = re.findall(r'\[\.\[\] \| select\([^\n]+\] \| length', source)
-        self.assertGreaterEqual(len(matches), 2)
-        arch_query = matches[1]
+    def test_only_full_arch_dispatch_qualifies_for_publish_and_resume(self):
+        # Pass real run records through the publish command's own gh query.
         runs = [
             {'event': 'workflow_dispatch', 'displayTitle': 'Arch qualification (partial packages)'},
             {'event': 'workflow_dispatch', 'displayTitle': 'Arch qualification (partial VM encrypted)'},
@@ -520,25 +503,22 @@ class ReleasePublishArchGateTests(unittest.TestCase):
             {'event': 'workflow_dispatch',
              'displayTitle': 'Arch qualification (mirror https://archive.archlinux.org)'},
         ]
-        def count(items):
-            return subprocess.run(
-                ['jq', arch_query], input=json.dumps(items),
-                capture_output=True, text=True, check=True,
-            ).stdout.strip()
-
-        self.assertEqual(count(runs), '0')
-        self.assertEqual(
-            count(runs + [{'event': 'workflow_dispatch', 'displayTitle': 'Arch qualification'}]),
-            '1',
-        )
+        full = {'event': 'workflow_dispatch', 'displayTitle': 'Arch qualification'}
+        for resume in (False, True):
+            if resume:
+                self.git('tag', 'v1.0.1')
+                self.git('push', '--quiet', 'origin', 'v1.0.1')
+            with self.subTest(resume=resume):
+                refused = self.publish('1.0.1', '--require-arch', '--dry-run',
+                                       GH_ARCH_RUNS=json.dumps(runs), GH_STATES='false' if resume else '[]')
+                self.assertNotEqual(refused.returncode, 0)
+                self.assertIn('the Arch check has not passed', refused.stderr)
+                passed = self.publish('1.0.1', '--require-arch', '--dry-run',
+                                      GH_ARCH_RUNS=json.dumps([*runs, full]), GH_STATES='false' if resume else '[]')
+                self.assertEqual(passed.returncode, 0, passed.stderr)
 
 
 class RunnerFontsAndFastTestTests(unittest.TestCase):
-    def test_tests_run_discovers_arch_tests(self):
-        text = (ROOT / 'tests/run').read_text(encoding='utf-8')
-        self.assertIn('tests/arch/test_*.py', text)
-        self.assertIn('unittest discover -s tests/arch', text)
-
     def test_fast_test_json_triggers_lint_and_regression_for_arch_paths(self):
         cfg = json.loads((ROOT / '.fast-test.json').read_text(encoding='utf-8'))
         steps = {step['name']: step for step in cfg['steps']}

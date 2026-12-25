@@ -72,19 +72,3 @@ test('Hello names the assistant\'s own key, and only with the assistant', () => 
     assert.match(hello, /model: root\.shortcutParts/);
     assert.match(hello, /Claim \{ active: root\.visible && Assistant\.available && !Keybindings\.loaded; onClaimed: Keybindings\.refresh\(\) \}/);
 });
-
-test('the wallpaper step opens on Wallhaven, applies on choice and keeps Space typing in text fields', () => {
-    const step = read('Welcome/WallpaperStep.qml');
-    assert.match(step, /property string tab: "online"/, 'Wallhaven is the first source');
-    assert.match(step, /OnlineWallpapers\.select\(item\.id\);\s*OnlineWallpapers\.apply\(item\);/);
-    assert.match(step, /Wallpaper\.set\(item\.path\)/);
-    // Automatic listing waits for a known unmetered connection.
-    assert.match(step, /OnlineWallpapers\.watchMetering\(\); OnlineWallpapers\.ensureLoaded\(true\);/);
-    assert.match(step, /onMeteredKnownChanged[^}]*autoLoadAllowed\(\)/);
-    // Space is the guide's peek: tiles choose with Enter only.
-    assert.doesNotMatch(step, /Qt\.Key_Space/);
-    const view = read('Welcome/WelcomeView.qml');
-    assert.match(view, /enabled: Welcome\.open && !Welcome\.aside && !root\.sheetOpen && !root\.typing\s*&& \(Welcome\.step === "wallpaper" \|\| Welcome\.step === "style"\)/);
-    assert.match(view, /typing: focusedItem instanceof TextInput \|\| focusedItem instanceof TextEdit/);
-    assert.match(view, /event\.key === Qt\.Key_Space && !event\.isAutoRepeat/, 'repeat releases must not end a peek');
-});

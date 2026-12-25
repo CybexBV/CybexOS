@@ -6,7 +6,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
-const { shellDir, isVendored } = require("./shell.cjs");
+const { shellDir } = require("./shell.cjs");
 
 function read(rel) {
     return fs.readFileSync(path.join(shellDir, rel), "utf8");
@@ -38,7 +38,7 @@ function functionBody(source, name) {
 test("only the icon memory asks Qt whether the theme has an icon", () => {
     for (const file of qmlFiles(shellDir)) {
         const rel = path.relative(shellDir, file);
-        if (rel === path.join("Common", "Icons.qml") || isVendored(rel))
+        if (rel === path.join("Common", "Icons.qml"))
             continue;
         assert.doesNotMatch(fs.readFileSync(file, "utf8"), /Quickshell\.iconPath\([^()]*,\s*true\s*\)/,
             `${rel} searches the icon theme directly; use Icons.path`);
@@ -186,7 +186,7 @@ test("startup never instantiates system D-Bus singletons before the bar draws", 
     ]);
     for (const file of qmlFiles(shellDir)) {
         const rel = path.relative(shellDir, file);
-        if (bridges.has(rel) || isVendored(rel))
+        if (bridges.has(rel))
             continue;
         const stripped = fs.readFileSync(file, "utf8")
             .replace(/"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'/g, '""')

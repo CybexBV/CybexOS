@@ -89,24 +89,8 @@ def bare_name(relation):
     return re.split('[<>=:]', relation, maxsplit=1)[0].strip()
 
 
-def shell_files():
-    """Every shell script under arch/: PKGBUILDs, .install files and #!/bin/sh-style programs."""
-    files = []
-    for path in sorted(ARCH.rglob('*')):
-        if not path.is_file() or path.is_symlink() or 'repo' in path.relative_to(ARCH).parts[:1]:
-            continue
-        if path.name == 'PKGBUILD' or path.suffix == '.install':
-            files.append(path)
-            continue
-        with path.open('rb') as stream:
-            head = stream.readline()
-        if re.match(rb'#!\s*(/usr)?/bin/(env )?(ba)?sh\b', head) or head.startswith(b'#!@bash@'):
-            files.append(path)
-    return files
-
-
 def python_files():
-    files = [Path(__file__)]
+    files = []
     for path in sorted(ARCH.rglob('*')):
         if not path.is_file() or 'repo' in path.relative_to(ARCH).parts[:1]:
             continue
@@ -117,14 +101,6 @@ def python_files():
             if re.match(rb'#!\s*\S*python3?\b', stream.readline()):
                 files.append(path)
     return files
-
-
-def ruff():
-    found = os.environ.get('RUFF') or shutil.which('ruff')
-    if found:
-        return found
-    candidates = sorted(Path('/nix/store').glob('*-ruff-*/bin/ruff')) if Path('/nix/store').is_dir() else []
-    return str(candidates[-1]) if candidates else None
 
 
 def write(path, text, mode=0o644):
@@ -224,7 +200,7 @@ class PackageRecipes(unittest.TestCase):
         self.assertIn('exec /usr/bin/python3 -s /usr/lib/cybexos/cybexos-password.py "$@"',
                       (PACKAGES / 'cybexos-password/PKGBUILD').read_text())
         self.assertIn("sed -i '1s|^#!.*$|#!/usr/bin/python3 -s|'", (PACKAGES / 'cybexos-lid-guard/PKGBUILD').read_text())
-        for path in python_files()[1:]:
+        for path in python_files():
             if 'tests' in path.relative_to(ARCH).parts:
                 continue
             with path.open() as stream:
@@ -1129,28 +1105,6 @@ class Files(unittest.TestCase):
                       (SYSTEM / 'apparmor/chatgpt').read_text())
         self.assertIn('usr/lib/chatgpt/ChatGPT',
                       json.dumps(json.loads((VENDOR / 'chatgpt.json').read_text())['install']['require']))
-
-
-class Linters(unittest.TestCase):
-    def test_shellcheck(self):
-        shellcheck = shutil.which('shellcheck')
-        if not shellcheck:
-            self.skipTest('shellcheck is not installed')
-        files = shell_files()
-        self.assertGreater(len(files), 45)
-        result = subprocess.run([shellcheck, '--severity=warning', *map(str, files)],
-                                capture_output=True, text=True, cwd=ROOT)
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-
-    def test_ruff(self):
-        found = ruff()
-        if not found:
-            self.skipTest('ruff is not installed')
-        files = python_files()
-        self.assertGreaterEqual(len(files), 2)
-        result = subprocess.run([found, 'check', '--no-cache', *map(str, files)],
-                                capture_output=True, text=True, cwd=ROOT)
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
 
 if __name__ == '__main__':

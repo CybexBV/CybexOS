@@ -30,6 +30,17 @@ import test_transactional_vm as tvm  # noqa: E402
 import vm_harness  # noqa: E402
 
 
+def database(packages):
+    data = io.BytesIO()
+    with tarfile.open(fileobj=data, mode='w:gz') as archive:
+        for name, version in packages.items():
+            text = f'%FILENAME%\n{name}-{version}-x86_64.pkg.tar.zst\n\n%NAME%\n{name}\n\n%VERSION%\n{version}\n\n'.encode()
+            entry = tarfile.TarInfo(f'{name}-{version}/desc')
+            entry.size = len(text)
+            archive.addfile(entry, io.BytesIO(text))
+    return data.getvalue()
+
+
 class WorkspaceIsolationTests(unittest.TestCase):
     def test_workspace_uses_explicit_work_dir_and_overrides_xdg_and_tmp(self):
         with tempfile.TemporaryDirectory(prefix='cybexos-ws-parent-') as parent:
@@ -406,7 +417,7 @@ class LocalRepoServerTests(unittest.TestCase):
         done = threading.Event()
         upstream = ThreadingHTTPServer(('127.0.0.1', 0), Upstream)
         upstream.daemon_threads = True
-        threading.Thread(target=upstream.serve_forever, daemon=True).start()
+        threading.Thread(target=upstream.serve_forever, args=(.05,), daemon=True).start()
         base = f'http://127.0.0.1:{upstream.server_address[1]}'
         self.addCleanup(upstream.server_close)
         self.addCleanup(upstream.shutdown)
@@ -465,7 +476,7 @@ class LocalRepoServerTests(unittest.TestCase):
 
         upstream = ThreadingHTTPServer(('127.0.0.1', 0), Upstream)
         upstream.daemon_threads = True
-        threading.Thread(target=upstream.serve_forever, daemon=True).start()
+        threading.Thread(target=upstream.serve_forever, args=(.05,), daemon=True).start()
         self.addCleanup(upstream.server_close)
         self.addCleanup(upstream.shutdown)
         self.addCleanup(answer.set)
@@ -485,16 +496,6 @@ class LocalRepoServerTests(unittest.TestCase):
         self.assertEqual(len(asked), 1, 'the file was asked for again')
 
     def test_the_update_s_packages_are_here_before_the_guest_asks(self):
-        def database(packages):
-            data = io.BytesIO()
-            with tarfile.open(fileobj=data, mode='w:gz') as archive:
-                for name, version in packages.items():
-                    text = f'%FILENAME%\n{name}-{version}-x86_64.pkg.tar.zst\n\n%NAME%\n{name}\n\n%VERSION%\n{version}\n\n'.encode()
-                    entry = tarfile.TarInfo(f'{name}-{version}/desc')
-                    entry.size = len(text)
-                    archive.addfile(entry, io.BytesIO(text))
-            return data.getvalue()
-
         files = {'/core/os/x86_64/core.db': database({'linux': '7.4-1', 'bash': '5.3-1', 'other': '1-1'}),
                  '/extra/os/x86_64/extra.db': database({'firefox': '162-1'})}
         for name in ('core/os/x86_64/linux-7.4-1', 'extra/os/x86_64/firefox-162-1'):
@@ -513,7 +514,7 @@ class LocalRepoServerTests(unittest.TestCase):
 
         upstream = ThreadingHTTPServer(('127.0.0.1', 0), Upstream)
         upstream.daemon_threads = True
-        threading.Thread(target=upstream.serve_forever, daemon=True).start()
+        threading.Thread(target=upstream.serve_forever, args=(.05,), daemon=True).start()
         self.addCleanup(upstream.server_close)
         self.addCleanup(upstream.shutdown)
         with vm_harness.LocalArchRepoServer(mirror_url=f'http://127.0.0.1:{upstream.server_address[1]}', tls=False) as srv:
@@ -614,7 +615,7 @@ class LocalRepoServerTests(unittest.TestCase):
                 self.wfile.write(body)
 
         upstream = HTTPServer(('127.0.0.1', 0), UpstreamMirror)
-        up_thread = threading.Thread(target=upstream.serve_forever, daemon=True)
+        up_thread = threading.Thread(target=upstream.serve_forever, args=(.05,), daemon=True)
         up_thread.start()
         self.addCleanup(upstream.server_close)
         self.addCleanup(upstream.shutdown)
@@ -676,7 +677,18 @@ class TransactionalCLIAndGatesTests(unittest.TestCase):
             with patch('sys.stderr'), self.assertRaises(SystemExit):
                 tvm.main(argv[:-2])
 
-    def test_canary_exit_codes_follow_the_pair_under_test(self):
+    @patch.object(tvm, 'time')
+    def test_canary_exit_codes_follow_the_pair_under_test(self, clock):
+        # The mocked process can stay alive after EOF forever. Exercise the
+        # real reap deadline without waiting five seconds for each fake VM.
+        now = 0.0
+
+        def advance(seconds):
+            nonlocal now
+            now += seconds
+
+        clock.monotonic.side_effect = lambda: now
+        clock.sleep.side_effect = advance
         target = vm_harness.ARCHIVE + '2026/12/19'
         baseline = vm_harness.ARCHIVE + '2026/12/18'
         argv = ['--iso', 'qa.iso', '--mode', 'canary', '--canary-channel', 'stable',
@@ -831,11 +843,28 @@ class TransactionalCLIAndGatesTests(unittest.TestCase):
                     fixture.assert_not_called()
                     return result
 
-            with patch.object(tvm, 'run_case', side_effect=exercise), patch('builtins.print') as output:
+            # Keep TLS, channel switching and the real prefetch planner.
+            # Only the archive boundary is local. Never query a dated public
+            # mirror for packages to install in a mocked guest.
+            files = {}
+            for mirror, version in ((old, '1-1'), (target, '2-1')):
+                for section in ('core', 'extra'):
+                    path = root / f'{section}-{version}.db'
+                    path.write_bytes(database({'linux': version} if section == 'core' else {}))
+                    files[mirror, f'{section}/os/x86_64/{section}.db'] = path
+            for suffix in ('', '.sig'):
+                name = 'linux-2-1-x86_64.pkg.tar.zst' + suffix
+                (root / name).write_bytes(b'fixture')
+                files[target, 'core/os/x86_64/' + name] = root / name
+
+            with (patch.object(tvm, 'run_case', side_effect=exercise), patch('builtins.print') as output,
+                  patch.object(vm_harness.LocalArchRepoServer, 'fetch',
+                               side_effect=lambda mirror, path: files[mirror, path]) as fetched):
                 result = tvm.main(['--iso', 'qa.iso', '--mode', 'canary', '--canary-channel', 'beta',
                                    '--mirror-url', target, '--canary-manifest', str(root / 'candidate.json'),
                                    '--baseline-repo-dir', str(root / 'old/repo'), '--baseline-snapshot-url', old])
                 self.assertEqual(result, 0, output.call_args.args[0])
+                self.assertEqual({request.args for request in fetched.call_args_list}, set(files))
 
     def test_archive_upgrade_rejects_stale_databases_and_fixture_only_changes(self):
         vm = Mock()

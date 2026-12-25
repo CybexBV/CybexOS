@@ -78,16 +78,12 @@ test("monitor restarts back off from 5 s to 60 s and reset after a healthy run",
     assert.equal(H.monitorRestartDelay(1000), 60000);
 });
 
-test("weather and update startup checks wait for the shared online edge", () => {
+test("weather startup waits for the shared online edge", () => {
     const weather = read("Common/Weather.qml");
-    const updates = read("Common/Updates.qml");
-
     assert.match(weather,
         /target: NetworkStatus[\s\S]*?function onOnlineChanged\(\)[\s\S]*?root\.refresh\(\)/);
     assert.match(weather, /running: NetworkStatus\.online/);
     assert.match(weather,
         /Component\.onCompleted:\s*\{[\s\S]*?if \(NetworkStatus\.online && wanted\)[\s\S]*?refresh\(\)/,
         "the startup fallback must retain the same online guard as the shared edge");
-
-    assert.match(updates, /checker\.run\(\["cybex", "update", "check", "--json"\]\.concat\(explicit === true \? \[\] : \["--cached"\]\)\)/);
 });

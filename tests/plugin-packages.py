@@ -10,7 +10,6 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import time
 
 ROOT = Path(__file__).resolve().parents[1]
 HELPER = ROOT / "desktop/quickshell/scripts/user-plugins.py"
@@ -28,8 +27,9 @@ with tempfile.TemporaryDirectory(prefix="cybex-plugin-packages-") as temporary:
         return subprocess.run(["git", "-C", str(source), *args], check=True,
                               text=True, capture_output=True).stdout.strip()
 
-    def cli(*args, ok=True, env_extra=None, stderr=False):
-        result = subprocess.run(["python3", str(HELPER), *map(str, args)], env={**env, **(env_extra or {})},
+    def cli(*args, ok=True, env_extra=None, stderr=False, settled=False):
+        helper = ROOT / "tests/fixtures/settled-plugins.py" if settled else HELPER
+        result = subprocess.run(["python3", str(helper), *map(str, args)], env={**env, **(env_extra or {})},
                                 text=True, capture_output=True, stdin=subprocess.DEVNULL)
         assert (result.returncode == 0) == ok, result.stderr
         return result.stdout + result.stderr if stderr else result.stdout
@@ -219,8 +219,7 @@ with tempfile.TemporaryDirectory(prefix="cybex-plugin-packages-") as temporary:
     assert "disabled (needs newer API)" in human and "! example.newer: Targets a newer" in human, human
     # The shell's frequent scans cache the result per package tree and see edits.
     runtime = base / "gap-runtime"
-    time.sleep(2.2)  # past the settle window, so the result is cached
-    cli("list", "--runtime-root", runtime)
+    cli("list", "--runtime-root", runtime, settled=True)
     assert json.loads((runtime / ".api-gaps.json").read_text())["plugins"]["example.newer"]["gaps"] == expected
     (packages / "example.newer/Widget.qml").write_text("import QtQuick\nimport qs.Commons\nItem {}\n")
     listed = next(item for item in json.loads(cli("list", "--runtime-root", runtime))["plugins"]
@@ -239,8 +238,7 @@ with tempfile.TemporaryDirectory(prefix="cybex-plugin-packages-") as temporary:
     assert 'import "."' not in (packages / "example.newer/Mine.qml").read_text()
     cli("disable", "example.newer")
 
-    time.sleep(2.2)  # the edit above has settled, so the scan is cached again
-    cli("list", "--runtime-root", runtime)
+    cli("list", "--runtime-root", runtime, settled=True)
     assert "example.newer" in json.loads((runtime / ".api-gaps.json").read_text())["plugins"]
 
     # Removing a plugin warns about programs it started that still run, and

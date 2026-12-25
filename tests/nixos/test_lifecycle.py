@@ -206,11 +206,17 @@ class TrustTests(unittest.TestCase):
     """Signed release discovery: Ed25519 channel manifests on download.cybex.net."""
     CHANNELS = 'https://download.cybex.net/cybexos/channels'
 
+    @classmethod
+    def setUpClass(cls):
+        signer = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(signer.cleanup)
+        cls.priv, cls.pub = make_ed25519_keypair(signer.name)
+        cls.priv.chmod(0o400)
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.base = Path(self.temp.name)
-        self.priv, self.pub = make_ed25519_keypair(self.base)
         self.keys = {'test-1': self.pub}
 
     def fetch(self, bodies):

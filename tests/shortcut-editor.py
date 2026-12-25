@@ -21,6 +21,8 @@ import re
 import shutil
 import signal
 import subprocess
+import shell_native
+from shell_guard import process_guard
 import tempfile
 import time
 
@@ -165,45 +167,6 @@ TEST_IPC = '''
     }'''
 
 
-def process_guard(owned_runtime=None):
-    main = subprocess.run(['systemctl', '--user', 'show', 'quickshell.service', '-p', 'MainPID', '--value'],
-                          capture_output=True, text=True).stdout.strip()
-    pids = set()
-    for name in ('qs', '.quickshell-wra'):
-        result = subprocess.run(['pgrep', '-u', str(os.getuid()), '-x', name], capture_output=True, text=True)
-        pids.update(result.stdout.split())
-    for pid in sorted(pids):
-        proc = Path('/proc') / pid
-        try:
-            print(f'qs PID {pid}, MainPID={main or "absent"}: '
-                  + (proc / 'cmdline').read_bytes().replace(b'\0', b' ').decode(errors='replace'))
-        except OSError:
-            pass  # exited meanwhile
-    if owned_runtime:
-        for pid in pids:
-            try:
-                environment = (Path('/proc') / pid / 'environ').read_bytes()
-            except OSError:
-                continue
-            assert ('XDG_RUNTIME_DIR=' + str(owned_runtime)).encode() not in environment.split(b'\0'), pid
-        print('process guard: no task-owned Quickshell processes remain')
-    else:
-        assert main in ('', '0'), 'A managed desktop shell is active'
-        for pid in pids:
-            try:
-                raw = (Path('/proc') / pid / 'environ').read_bytes()
-            except OSError:
-                continue  # exited meanwhile
-            environment = dict(part.split(b'=', 1) for part in raw.split(b'\0') if b'=' in part)
-            other_runtime = environment.get(b'XDG_RUNTIME_DIR', b'').decode()
-            # A desktop's shell has the login session's runtime directory. Any
-            # other one a test made for itself, wherever TMPDIR points
-            # (another run's, say), and its shell can't see this test's.
-            assert other_runtime.rstrip('/') not in ('', f'/run/user/{os.getuid()}'), \
-                'An unrelated real desktop session is active'
-        print('process guard: no managed desktop; unrelated private tests are preserved')
-
-
 def main():
     for executable in ('qs', 'sway', 'grim', 'wtype', 'cmake', 'node'):
         if not shutil.which(executable):
@@ -226,12 +189,7 @@ def main():
         (home / '.config/cybexos/shell.json').write_text(json.dumps({'v': 30, 'wall': ''}))
         shell = base / 'runtime/quickshell'
         shutil.copytree(ROOT / 'desktop/quickshell', shell)
-        native = base / 'native'
-        with (base / 'native.log').open('w') as build_log:
-            subprocess.run(['cmake', '-S', str(ROOT / 'desktop/notification-images'), '-B', str(native),
-                            '-DBUILD_TESTING=OFF'], stdout=build_log, stderr=subprocess.STDOUT, check=True)
-            subprocess.run(['cmake', '--build', str(native), '--parallel', '2'],
-                           stdout=build_log, stderr=subprocess.STDOUT, check=True)
+        imports = shell_native.imports(base)
         entry = shell / 'shell.qml'
         source = entry.read_text().replace('SettingsWindow {}', 'SettingsWindow { id: shortcutSettings }')
         source = source.replace('WelcomeWindow {}', 'WelcomeWindow { id: shortcutWelcome }')
@@ -269,7 +227,7 @@ def main():
                'CYBEXOS_TEST_LUA': shutil.which(lua), 'CYBEXOS_TEST_RESOLVER': str(resolver),
                'PATH': str(base / 'bin') + os.pathsep + os.environ['PATH'],
                'QT_PLUGIN_PATH': subprocess.check_output(['qtpaths', '--query', 'QT_INSTALL_PLUGINS'], text=True).strip(),
-               'QML_IMPORT_PATH': str(native / 'qml') + ':' + os.environ.get('CYBEXOS_QML_IMPORT_PATH', ''),
+               'QML_IMPORT_PATH': str(imports) + ':' + os.environ.get('CYBEXOS_QML_IMPORT_PATH', ''),
                'PYTHONDONTWRITEBYTECODE': '1', **shell_fonts.fontconfig(base)}
         for name in ('DISPLAY', 'WAYLAND_DISPLAY', 'HYPRLAND_INSTANCE_SIGNATURE', 'SWAYSOCK', 'DBUS_SESSION_BUS_ADDRESS'):
             env.pop(name, None)
@@ -312,6 +270,8 @@ def main():
 
         def screenshot(name):
             ipc('shortcut-test', 'mark', name)
+            if not KEEP:
+                return
             time.sleep(0.6)
             target = OUTPUT / name
             subprocess.run(['grim', str(target)], env=env, check=True, timeout=10)
@@ -739,23 +699,7 @@ def main():
                 except subprocess.TimeoutExpired:
                     os.killpg(proc.pid, signal.SIGKILL)
                     proc.wait()
-            for _ in range(50):
-                if not any(b'XDG_RUNTIME_DIR=' + str(runtime).encode() in environ for environ in owned_environs()):
-                    break
-                time.sleep(0.1)
             process_guard(runtime)
-
-
-def owned_environs():
-    out = []
-    for name in ('qs', '.quickshell-wra'):
-        result = subprocess.run(['pgrep', '-u', str(os.getuid()), '-x', name], capture_output=True, text=True)
-        for pid in result.stdout.split():
-            try:
-                out.append((Path('/proc') / pid / 'environ').read_bytes())
-            except OSError:
-                pass
-    return out
 
 
 if __name__ == '__main__':
