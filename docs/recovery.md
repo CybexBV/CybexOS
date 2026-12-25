@@ -39,7 +39,7 @@ trial and becomes the default after activation and health
 reboot; the next boot returns to the previous default. There is no unattended
 reboot or hardware watchdog reset. A successful fresh boot and authenticated
 Hyprland/Quickshell login must pass `cybex update confirm` before the candidate
-becomes the persistent default. Failed systems are quarantined against normal
+becomes the persistent default. Systems that ran and failed are quarantined against normal
 reapplication. `cybex update history` and `cybex update rollback [ID]` expose the
 retained identities and restore coherent system/updater configuration.
 

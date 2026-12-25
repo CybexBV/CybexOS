@@ -518,6 +518,16 @@ assert let drv = package: builtins.unsafeDiscardStringContext package.drvPath;
   && !(builtins.elem (drv proprietary.config.cybexos.desktopPackage) builds.cybexosDeclaredBuilds)
   && builtins.all (path: builtins.elem path builds.cybexosExpectedBuilds)
     (builds.cybexosVendorBuilds ++ builds.cybexosDeclaredBuilds);
+# What a personal module takes from another source than Nixpkgs, NixOS never
+# prebuilds, and the updater says so. Its own choice of a Nixpkgs package waits
+# for NixOS like any other.
+assert let personal = nixpkgs.lib.nixosSystem {
+    inherit system;
+    modules = [ module ./machine.nix ({ pkgs, ... }: { environment.systemPackages = [ (own pkgs) pkgs.hello ]; }) ];
+  };
+  own = pkgs: pkgs.stdenv.mkDerivation { pname = "personal-app"; version = "1"; src = ./machine.nix; }; in
+  personal.config.system.build.cybexosPersonalBuilds == [ (builtins.unsafeDiscardStringContext (own personal.pkgs).drvPath) ]
+  && generic.system.build.cybexosPersonalBuilds == [ ];
 # The desktop builds its own Omasnap at the release's pin. On a machine whose
 # app pin moved past it, the system's Omasnap is another build, so the
 # desktop's must be expected by name: otherwise every Nixpkgs update waits

@@ -693,6 +693,10 @@ def installed_apps(software_path=Path('/etc/cybexos/software.json')):
         name, ver = entry.get('name'), entry.get('version')
         if name in FROM_NIXPKGS and entry.get('pin') != name:
             continue
+        # The person's own copy (Ardia from its maker's flake): no pin reaches
+        # it, so an update offered here would be offered forever.
+        if entry.get('origins') == ['personal']:
+            continue
         if name in APPS and isinstance(ver, str) and ver:
             if name not in found or newer(ver, found[name]):
                 found[name] = ver

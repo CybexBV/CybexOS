@@ -44,6 +44,8 @@ Singleton {
     // the person explicitly checks for updates.
     property bool preparationAllowed: false
     property string lastState: ""
+    // The transaction the last status named ("none" without one, "" before the first).
+    property string lastTransaction: ""
     // The running system's own component versions, for the up-to-date page.
     property var installedComponents: ({})
     // A kept Cybex OS release (UpdatesHelpers.keptRelease), or null. The app
@@ -82,7 +84,7 @@ Singleton {
         : I18n.tr("Updates paused while today's Arch snapshot is checked")
     readonly property bool available: statusLoaded && deployment.available !== false && sources.available !== false
     readonly property bool busy: checker.busy
-    readonly property bool requestPending: requester.busy || Helpers.pending(deployment.request)
+    readonly property bool requestPending: requester.busy || allower.busy || Helpers.pending(deployment.request)
     readonly property bool runActive: Helpers.active(deployment.state) || requestPending
     // Packages NixOS hasn't built yet are no update to offer (nixosPending).
     readonly property bool hasUpdates: sourcesLoaded && !nixosPending && !repoHold
@@ -90,6 +92,9 @@ Singleton {
     readonly property var waitingPackages: Helpers.waitingPackages(deployment)
     // Waiting for a Cybex OS release that supports the new Nixpkgs, or null.
     readonly property var incompatible: Helpers.incompatible(deployment)
+    // This very update was installed before and the computer went back, or null.
+    readonly property var wentBack: Helpers.wentBack(deployment)
+    readonly property var personalBuilds: Helpers.personalBuilds(deployment)
     readonly property bool held: Helpers.held(deployment)
     readonly property string holdTarget: Helpers.holdTarget(deployment, sourcesLoaded ? sources : null)
     // Only newer NixOS packages, and NixOS hasn't built them all yet: up to
@@ -242,6 +247,13 @@ Singleton {
         requester.run(["cybex", "update"].concat(args).concat(["--json"]));
     }
     function prepare() { if (actions.prepare) request(["stage", selectedScope]); }
+    // Preparing alone would be refused again: an administrator allows the
+    // update the computer went back from once more, then it is prepared.
+    function allowAgain() {
+        if (!wentBack || !actions.prepare || allower.busy) return;
+        requestError = "";
+        allower.run(["cybex", "update", "retry-failed", wentBack.id, "--json"]);
+    }
     // A prepared update with different sources is replaced by a new preview.
     function restage() {
         if (!runActive && selectedScope !== "" && ["ready", "stale"].includes(deployment.state)
@@ -437,7 +449,13 @@ Singleton {
             // polls missed both the switch to the candidate and its restoration.
             const rolledBack = value.state === "rolled-back" && previousState !== value.state;
             const activationFinished = previousState === "activating" && value.state === "done";
-            const stageFinishedCurrent = ["discovering", "building", "validating"].includes(previousState) && value.state === "idle";
+            // A refused preparation can change what there is to offer: packages
+            // that failed here are skipped, and the release's own come instead.
+            // Compared with the old offer, the refusal would read as outdated.
+            const stageFinishedCurrent = (["discovering", "building", "validating"].includes(previousState) && value.state === "idle")
+                || (root.lastTransaction !== "" && value.state === "failed" && !!value.transaction
+                    && value.transaction !== root.lastTransaction);
+            root.lastTransaction = value.transaction || "none";
             const staleInitialSources = identityChanged && previousIdentity === ""
                 && (!root.sourcesLoaded || (root.sources.installedIdentity && root.sources.installedIdentity !== value.installedIdentity));
             if ((identityChanged && previousIdentity !== "") || staleInitialSources || rolledBack || activationFinished || stageFinishedCurrent) {
@@ -517,6 +535,11 @@ Singleton {
     JsonCommand {
         id: chooser
         onCompleted: () => root.refreshStatus()
+        onFailed: message => { root.requestError = message; root.refreshStatus(); }
+    }
+    JsonCommand {
+        id: allower
+        onCompleted: () => Qt.callLater(root.prepare)
         onFailed: message => { root.requestError = message; root.refreshStatus(); }
     }
     JsonCommand {

@@ -92,7 +92,7 @@ class Engine(ConfigTreeMixin, StagingMixin, ActivationMixin):
                         'changes': '', 'packageChanges': [], 'highlights': None, 'reviewToken': None, 'inputs': {},
                         'recovery': '', 'retry': '', 'restart': '', 'restartRecommended': None, 'restartRequired': None, 'requestId': None,
                         'workerUnit': None, 'software': None, 'firmware': None, 'appUpdates': '', 'skippedApps': [], 'notPrebuilt': None,
-                        'incompatible': None,
+                        'incompatible': None, 'notStarted': None, 'wentBack': None, 'personalBuilds': None,
                         'sessionRestarts': [], 'desktopRestart': ''}
         if (values.get('state', previous.get('state')) != previous.get('state')
                 or values.get('phase', previous.get('phase')) != previous.get('phase')):

@@ -454,6 +454,10 @@ class SignedPackageListTests(unittest.TestCase):
             del package['pin']  # a personal module's own pkgs.google-chrome
         atomic(path, manifest)
         self.assertEqual(app_pins.installed_apps(path), {})
+        # Ardia from its maker's flake has the name of Cybex OS's own.
+        for origins, found in ((['personal'], {}), (['software'], {'ardia': '0.2.52'}), (['personal', 'software'], {'ardia': '0.2.52'})):
+            atomic(path, {'schema': 1, 'packages': [{'name': 'ardia', 'version': '0.2.52', 'origins': origins}]})
+            self.assertEqual(app_pins.installed_apps(path), found)
 
 
 class AutomaticAppTests(unittest.TestCase):

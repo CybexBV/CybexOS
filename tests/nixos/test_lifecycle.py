@@ -1064,6 +1064,79 @@ class EngineTests(unittest.TestCase):
         self.assertLess(original.calls.index(('cybexos-boot-trial', '--disarm')),
                         original.calls.index((OLD_SYSTEM + '/bin/switch-to-configuration', 'boot')))
 
+    def unlisted(self, listable=True):
+        """The running system has no boot entry until one is installed, as after `nixos-rebuild test`."""
+        original = self.runner
+        listed = False
+        def run(*args, **kwargs):
+            nonlocal listed
+            if args == (OLD_SYSTEM + '/bin/switch-to-configuration', 'boot'):
+                listed = listable
+            if args == ('cybexos-boot-trial', '--restore', OLD_SYSTEM) and not listed:
+                original.calls.append(args)
+                raise CommandFailure('cybexos-boot-trial', 1, 'No bootable GRUB entry for the retained system')
+            return original(*args, **kwargs)
+        run.log = None
+        self.engine.run = run
+        return original
+
+    def test_a_running_system_without_a_boot_entry_gets_one_before_an_update(self):
+        # John's laptop, 2026-12-25: 1.0.90 never started, and was then refused as failed.
+        record = self.engine.stage('upstream')
+        original = self.unlisted()
+        self.engine.apply(record['id'], record['reviewToken'])
+        self.assertEqual(read(self.engine.status_path)['state'], 'awaiting-boot')
+        self.assertIn(('nix-env', '--profile', '/nix/var/nix/profiles/system', '--set', OLD_SYSTEM), original.calls)
+        entry = original.calls.index((OLD_SYSTEM + '/bin/switch-to-configuration', 'boot'))
+        selected = original.calls.index(('cybexos-boot-trial', '--restore', OLD_SYSTEM), entry)
+        self.assertLess(selected, original.calls.index((NEW_SYSTEM + '/bin/switch-to-configuration', 'test')))
+
+    def test_an_update_that_never_started_is_not_held_against_it(self):
+        record = self.engine.stage('upstream')
+        original = self.runner
+        broken = True
+        def run(*args, **kwargs):
+            if broken and args[:1] == ('cybexos-boot-trial',) and args[1] == '--restore':
+                raise CommandFailure('cybexos-boot-trial', 1, 'The boot partition is full')
+            return original(*args, **kwargs)
+        run.log = None
+        self.engine.run = run
+        with self.assertRaises(Failure):
+            self.engine.apply(record['id'], record['reviewToken'])
+        # Restoring needs the same step; the resumed recovery still knows that nothing had started.
+        self.assertEqual(read(self.engine.status_path)['state'], 'recovery-failed')
+        broken = False
+        self.engine.recover()
+        status = read(self.engine.status_path)
+        self.assertEqual((status['state'], status['notStarted']), ('failed', True))
+        self.assertNotIn((NEW_SYSTEM + '/bin/switch-to-configuration', 'test'), original.calls)
+        self.assertFalse(self.engine.pending_path.exists())
+        tx = self.engine.tx(record['id'])
+        self.assertFalse((tx / 'failed.json').exists())
+        self.assertEqual(read(tx / 'outcome.json')['outcome'], 'failed')
+        # The same system can simply be prepared and installed again.
+        again = self.engine.stage('upstream')
+        self.assertEqual(again['system'], record['system'])
+        self.assertFalse(read(self.engine.status_path).get('notStarted'))
+
+    def test_a_system_that_went_back_says_why_and_what_allows_it_again(self):
+        record = self.engine.stage('upstream')
+        self.runner.fail = lambda args: args == (NEW_SYSTEM + '/sw/bin/cybexos-health', 'system')
+        with self.assertRaises(Failure):
+            self.engine.apply(record['id'], record['reviewToken'])
+        self.runner.fail = None
+        with self.assertRaisesRegex(Failure, 'went back.*injected command failure.*retry-failed ' + record['id']):
+            self.engine.stage('upstream')
+        status = read(self.engine.status_path)
+        self.assertEqual(status['state'], 'failed')
+        self.assertEqual(status['wentBack']['id'], record['id'])
+        self.assertIn('injected command failure', status['wentBack']['reason'])
+        # Another preview that fails for another reason doesn't repeat it.
+        self.runner.fail = lambda args: args[:2] == ('nix', 'build') and '--dry-run' not in args
+        with self.assertRaises(Failure):
+            self.engine.stage('upstream')
+        self.assertIsNone(read(self.engine.status_path)['wentBack'])
+
     def test_rollback_disarms_before_personal_backup_can_fail(self):
         record = self.engine.stage('upstream')
         (self.config / 'result').symlink_to(NEW_SYSTEM)
