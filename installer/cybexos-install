@@ -781,6 +781,10 @@ def disk_sequence(descriptor):
     return int.from_bytes(value, sys.byteorder)
 
 
+# Seconds between tries to have new partitions known.
+REREAD = (0.5, 0.5, 1, 1, 2, 2, 3)
+
+
 class HeldDisk:
     """The disk of the plan, kept open from its last check until the installation ends.
 
@@ -854,6 +858,30 @@ class HeldDisk:
                     self.refuse()
         except OSError:
             self.refuse()
+
+    def reread(self, run, *partitions):
+        """Have the kernel and udev know the new partitions before anything is made on them.
+
+        They still hold what an earlier system left in them. While udev looks
+        into one, the kernel reads no table anew ("busy"), and a reading that
+        udev asks for itself takes them away for a moment. Neither says that
+        the disk went, so wait for it a while.
+        """
+        def known(partition):
+            with contextlib.suppress(OSError):
+                return bool(device_number(partition))
+        for wait in (*REREAD, None):
+            try:
+                self.guarded(run)('blockdev', '--rereadpt', self.path)
+                read = True
+            except CommandFailure:
+                if wait is None:
+                    raise
+                read = False
+            run('udevadm', 'settle')
+            if wait is None or read and all(map(known, partitions)):
+                return
+            time.sleep(wait)
 
     def guarded(self, run):
         """`run` for commands on the disk: each between two checks, the first also of every device it names."""
@@ -1141,7 +1169,8 @@ def install(plan, secrets, source, revision, nar_hash, run=None, *, channel):
     with contextlib.ExitStack() as cleanup:
         # Recheck the disk immediately before preparation: source downloads can
         # take long enough for a device to be unplugged or remounted.
-        write = cleanup.enter_context(HeldDisk(plan)).guarded(run)
+        disk = cleanup.enter_context(HeldDisk(plan))
+        write = disk.guarded(run)
         temporary = mkdtemp(prefix='cybexos-install-', dir='/run')
         target = Path(temporary) / 'target'
 
@@ -1174,8 +1203,7 @@ def install(plan, secrets, source, revision, nar_hash, run=None, *, channel):
             write('sgdisk', '--zap-all', plan['disk'])
             write('sgdisk', '-n', f'1:1MiB:+{layout()["espGiB"]}GiB', '-t', '1:ef00', '-c', '1:Cybex OS EFI',
                 '-n', '2:0:0', '-t', '2:8300', '-c', '2:Cybex OS root', plan['disk'])
-            write('blockdev', '--rereadpt', plan['disk'])
-            run('udevadm', 'settle')
+            disk.reread(run, esp, root)
             stage(2, 'Creating filesystems' + (' and LUKS2 encryption…' if plan['encrypted'] else '…'))
             write('mkfs.vfat', '-F', '32', '-n', 'CYBEXOS_EFI', esp)
             if plan['encrypted']:
@@ -2334,7 +2362,8 @@ def install_arch(plan, secrets, run=None, *, channel, workspace=ARCH_WORKSPACE):
         with contextlib.ExitStack() as cleanup:
             # Recheck the disk immediately before preparation: the downloads can
             # take long enough for a device to be unplugged or remounted.
-            write = cleanup.enter_context(HeldDisk(plan)).guarded(run)
+            disk = cleanup.enter_context(HeldDisk(plan))
+            write = disk.guarded(run)
             temporary = mkdtemp(prefix='cybexos-install-', dir='/run')
             target, top = Path(temporary) / 'target', Path(temporary) / 'top'
 
@@ -2362,8 +2391,7 @@ def install_arch(plan, secrets, run=None, *, channel, workspace=ARCH_WORKSPACE):
                 write('sgdisk', '--zap-all', plan['disk'])
                 write('sgdisk', '-n', f'1:1MiB:+{layout()["espGiB"]}GiB', '-t', '1:ef00', '-c', '1:Cybex OS EFI',
                     '-n', '2:0:0', '-t', '2:8300', '-c', '2:Cybex OS root', plan['disk'])
-                write('blockdev', '--rereadpt', plan['disk'])
-                run('udevadm', 'settle')
+                disk.reread(run, esp, part)
                 stage(2, 'Creating Btrfs snapshots' + (' inside LUKS2 encryption…' if plan['encrypted'] else '…'))
                 write('mkfs.vfat', '-F', '32', '-n', 'CYBEXOS_EFI', esp)
                 if plan['encrypted']:
