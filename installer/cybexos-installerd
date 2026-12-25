@@ -117,6 +117,11 @@ def written_record():
     return record if isinstance(record, dict) else {}
 
 
+def record_id(record):
+    """Which installation a record is about. One that can't be read is like itself only."""
+    return record['id'] if isinstance(record.get('id'), str) and record['id'] else json.dumps(record, sort_keys=True)
+
+
 def settled_record():
     """(True, written_record()) as it is while no installer runs, else (False, None).
 
@@ -376,6 +381,9 @@ class Daemon:
         # Names the completed review that is on the screen. A confirmation
         # carries it, so one that was given for another review does nothing.
         self.review_id = ''
+        # The installation that wrote to a disk and that this screen told about
+        # last (record_id): its own, or one on record. Any other is told first.
+        self.shown_record = ''
         self.review_pending = False
         # Review requests the worker has not answered yet. It answers them in
         # order, so only the answer to the last one may be shown and installed.
@@ -497,6 +505,7 @@ class Daemon:
             if values['phase'] != 'setup':
                 values.setdefault('diskChanged', False)
         self.state.update(values)
+        self.state['error'] = self.told(self.state['error'])
         self.push()
 
     def push(self):
@@ -522,40 +531,49 @@ class Daemon:
         if not self.clients:
             return
         data = self.encode(message)
-        for client in list(self.clients):
-            self.send_bytes(client, data)
+        # Whoever is gone leaves after everybody has this message: leaving can bring a newer one.
+        for client in [client for client in list(self.clients) if not self.send_bytes(client, data)]:
+            self.client_left(client)
 
     def send(self, writer, message):
-        self.send_bytes(writer, self.encode(message))
+        if not self.send_bytes(writer, self.encode(message)):
+            self.client_left(writer)
 
     @staticmethod
     def encode(message):
         return (json.dumps(message, ensure_ascii=False, separators=(',', ':')) + '\n').encode()
 
     def send_bytes(self, writer, data):
+        """Whether the client could be written to."""
         try:
             writer.write(data)
         except (OSError, RuntimeError):
-            self.clients.discard(writer)
+            return False
+        return True
+
+    def client_left(self, writer):
+        """The one way out, for a connection that ended and for one that can't be written to. Twice is once."""
+        self.clients.discard(writer)
+        if writer in self.screens:
             self.screens.discard(writer)
+            self.screen_left()
+        with contextlib.suppress(OSError, RuntimeError):
+            writer.close()
 
     # ── worker ───────────────────────────────────────────────────────────────
     async def begin(self):
         """Start with a worker, unless another installer runs or this boot's last one has something to say."""
-        if self.look_for_installer(known=False):
+        if self.look_for_installer():
             await self.start_worker()
 
-    def look_for_installer(self, known):
-        """Whether a worker may start. Else the screen shows who is at work, or how the last installation ended.
-
-        `known`: this service already showed that a disk was written to.
-        """
+    def look_for_installer(self):
+        """Whether a worker may start. Else the screen shows who is at work, or how the last installation ended."""
         settled, record = settled_record()
         if not settled:
             self.wait_for_installer()
             return False
         self.other_installer = False
-        if record is not None and not known:
+        if record is not None and record_id(record) != self.shown_record:
             self.show_outcome(record)
             return False
         return True
@@ -564,8 +582,8 @@ class Daemon:
         """Start the worker. With `resume`, a failed installation's plan, the password is kept for its review."""
         if self.worker is not None and self.worker.returncode is None:
             return
-        if not self.look_for_installer(known=self.state['diskTouched']):
-            return  # Somebody else installs, or wrote to a disk since this service looked.
+        if not self.look_for_installer():
+            return  # Somebody else installs, or wrote to a disk and nobody was told yet.
         if self.worker_task is not None:
             # The old worker has exited, but its last lines may still be on
             # their way: they must not be taken for the new worker's.
@@ -648,7 +666,10 @@ class Daemon:
                     failure={'code': OTHER_INSTALLER, 'retry': False, 'stage': 0, 'elapsed': 0})
 
     def show_outcome(self, record):
-        """No installer runs now: the last one's own record says how it ended."""
+        """No installer runs now: the last one's own record says how it ended. What was here before it is over."""
+        self.shown_record = record_id(record)
+        self.password, self.resume = '', None
+        self.drop_review()
         outcome = record.get('outcome')
         if outcome == 'complete' and all(isinstance(record.get(key), str) for key in ('username', 'hostname')):
             result = {key: record.get(key) for key in ('username', 'hostname', 'encrypted')}
@@ -658,8 +679,7 @@ class Daemon:
         code = record.get('code') if known and record.get('code') in FAILURES else 'interrupted'
         self.update(phase='error', diskTouched=True, restartRequired=not (known and disk_released(record['disk'])),
                     failure={'code': code, 'retry': False, 'stage': 0, 'elapsed': 0},
-                    error=(install_features.without_reassurance(str(record.get('message') or ''))[:600] if known
-                           else 'The installation ended. Its result is unknown.'))
+                    error=str(record.get('message') or '') if known else 'The installation ended. Its result is unknown.')
 
     def drop_review(self):
         """Nothing is reviewed any more: no confirmation, however late, starts anything."""
@@ -705,9 +725,9 @@ class Daemon:
             self.update(phase='setup', error=str(error))
 
     def told(self, message):
-        """What the worker says went wrong. It reassures only while this service is certain that no disk was written to."""
-        message = str(message)
-        return (message if self.state['diskTouched'] is False else install_features.without_reassurance(message))[:600]
+        """What went wrong, whoever says so. It reassures only while this service is certain that no disk was written to."""
+        certain = self.state['diskTouched'] is False and not self.other_installer
+        return (str(message) if certain else install_features.without_reassurance(str(message)))[:600]
 
     def handle_event(self, value):
         kind = value['event']
@@ -721,7 +741,7 @@ class Daemon:
             self.update(phase='development', message=str(value.get('message', '')), error='')
         elif kind == 'preflight-error':
             self.preflight_kind = 'network' if value.get('kind') == 'network' else 'medium'
-            self.update(phase='preflight', error=self.told(value.get('message', '')))
+            self.update(phase='preflight', error=value.get('message', ''))
         elif kind == 'ready':
             self.other_installer = False  # This worker acquired the exclusive lock.
             disks = [self.disk_view(disk) for disk in value.get('disks', []) if isinstance(disk, dict)]
@@ -767,7 +787,7 @@ class Daemon:
             self.drop_review()
             if self.state['phase'] == 'loading':
                 self.draft['screen'] = 'software'  # A second try's review failed: the person continues from there.
-            self.update(phase='setup', review=None, error=self.told(value.get('message', '')))
+            self.update(phase='setup', review=None, error=value.get('message', ''))
         elif kind == 'review':
             self.review_pending, self.review_id = False, random_secrets.token_hex(8)
             self.reviewed, self.token = value.get('plan'), str(value.get('token', ''))
@@ -777,6 +797,7 @@ class Daemon:
             self.update(phase='installing', message='Preparing installation…', error='', stage=0)
         elif kind == 'disk-writing':
             self.writing = True
+            self.shown_record = record_id(value)  # How this one ends, the worker says itself.
             self.update(diskTouched=True)
         elif kind == 'progress':
             self.progress(value)
@@ -791,7 +812,7 @@ class Daemon:
             elapsed = int(time.monotonic() - self.started_at) if self.started_at is not None else self.state['elapsed']
             self.update(phase='complete', result=result, error='', stage=STAGES, elapsed=elapsed, step='')
         elif kind == 'error':
-            message = self.told(value.get('message', ''))
+            message = str(value.get('message', ''))
             if 'Another installer is running' in message:
                 # This service restarted while an installation it started
                 # keeps running (KillMode=process), or one runs on another console.
@@ -1442,22 +1463,19 @@ class Daemon:
                 with contextlib.suppress(OSError, RuntimeError, ConnectionError):
                     await writer.drain()
         finally:
-            self.clients.discard(writer)
-            if writer in self.screens:
-                self.screens.discard(writer)
-                self.screen_left()
+            self.client_left(writer)
             queries = [task for (client, _), task in self.queries.items() if client is writer]
             for task in queries:
                 task.cancel()
             await asyncio.gather(*queries, return_exceptions=True)
-            with contextlib.suppress(OSError, RuntimeError):
-                writer.close()
 
     def screen_left(self):
-        """Nobody looks at a review without its screen, and the next one can't know what was typed there."""
-        if self.state['phase'] == 'installing':
-            return
-        if self.reviewing():
+        """Nobody looks at a review without its screen, and the next one can't know what was typed there.
+
+        An installation that has begun goes on: its worker has the password.
+        If it fails, trying again starts with a new review and a new password.
+        """
+        if self.state['phase'] != 'installing' and self.reviewing():
             self.back()
         self.password = ''
         self.push()

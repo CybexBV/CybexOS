@@ -62,7 +62,7 @@ for line in sys.stdin:
         if os.path.exists(os.environ['FAKE_WORKER_FAILURE'] + '.early'):
             break  # It took the request and died before it said a word.
         emit(event='started')
-        emit(event='disk-writing')
+        emit(event='disk-writing', id='own')
         failure = os.environ['FAKE_WORKER_FAILURE']
         if os.path.exists(failure):
             emit(event='stage', stage=4, total=6, message='Stage 4')
@@ -836,6 +836,75 @@ class DaemonTests(unittest.IsolatedAsyncioTestCase):
         self.assertIs(service.worker, worker)
         self.assertEqual((state['phase'], state['diskTouched']), ('error', True))
 
+    async def test_every_installation_that_wrote_is_told_once_and_none_is_missed(self):
+        await self.setup_phase()
+        service = self.service
+        await self.fail_installing(code='download', message='Stopped.')
+        await service.worker.wait()
+        own = {'id': 'own', 'disk': '/dev/vda', 'outcome': 'failed', 'code': 'download', 'message': 'Stopped.'}
+        # Then the text installer on another console: it wrote as well, and was killed.
+        for other, restart in (({'id': 'other', 'disk': '/dev/vda', 'outcome': 'writing'}, True), ('damaged', True),
+                               ({'id': 'later', 'disk': '/dev/vdb', 'outcome': 'failed', 'code': 'build', 'message': 'Later.'}, False)):
+            for action in ('start-over', 'try-again'):
+                with self.subTest(other=other, action=action):
+                    service.password, service.state['restartRequired'] = PASSWORD, False
+                    service.state['failure'] = {'code': 'download', 'retry': True, 'stage': 4, 'elapsed': 9}
+                    service.shown_record = 'own'
+                    daemon.WRITTEN.write_text(other if isinstance(other, str) else json.dumps(other))
+                    worker = service.worker
+                    await service.handle_request(self.writer, {'action': action})
+                    self.assertIs(service.worker, worker, 'a new worker started over what nobody was told')
+                    state = service.snapshot()
+                    self.assertEqual((state['phase'], state['restartRequired'], state['failure']['retry'], service.password),
+                                     ('error', restart, False, ''))
+        # Told once, the person can go on. So with its own.
+        for record in (json.loads(daemon.WRITTEN.read_text()), own):
+            daemon.WRITTEN.write_text(json.dumps(record))
+            if record is own:
+                service.shown_record = 'own'
+            self.assertTrue(service.look_for_installer())
+
+    async def test_a_screen_that_cannot_be_written_to_is_gone_like_any_other(self):
+        for install in (False, True):
+            with self.subTest(installing=install):
+                service = self.service
+                if not install:
+                    await self.reviewed()
+                service.password, screen = PASSWORD, Mock()
+                if install:
+                    service.state['phase'] = 'installing'
+                screen.write.side_effect = RuntimeError('closed')
+                service.clients.add(screen); service.screens.add(screen)
+                looking = Mock()
+                service.clients.add(looking)
+                service.push()
+                await asyncio.sleep(0.05)
+                self.assertEqual((service.password, len(service.screens)), ('', 0))
+                self.assertNotIn(screen, service.clients)
+                screen.close.assert_called()
+                last = json.loads(looking.write.call_args.args[0])
+                self.assertEqual((last['phase'], last['reviewId'], last['screens']), ('installing' if install else 'setup', '', 0),
+                                 'the others keep a snapshot from before')
+                service.clients.discard(looking)
+                before = service.snapshot()
+                service.client_left(screen)  # Its connection ends too, a moment later.
+                self.assertEqual(service.snapshot(), before)
+
+    async def test_the_services_own_refusals_reassure_no_more_than_the_workers(self):
+        await self.setup_phase()
+        service = self.service
+        await self.send(action='draft', values={'username': 'ada', 'screen': 'software'})
+        refusal = daemon.Failure('Use the automatically recommended driver. No disk has been erased.')
+        for touched, said in ((False, 'Use the automatically recommended driver. No disk has been erased.'),
+                              (True, 'Use the automatically recommended driver.')):
+            with patch.object(daemon, 'validate_hardware', side_effect=refusal):
+                service.state['diskTouched'] = touched
+                await service.handle_request(self.writer, {'action': 'review', 'password': PASSWORD, 'confirm': PASSWORD})
+            self.assertEqual(service.snapshot()['error'], said)
+        # Whatever the way it got there.
+        service.update(error='Stopped. Nothing has been erased.')
+        self.assertEqual(service.snapshot()['error'], 'Stopped.')
+
     async def test_a_lost_screen_leaves_nothing_that_can_be_installed(self):
         await self.send(action='hello', client='screen')
         await self.reviewed()
@@ -869,7 +938,16 @@ class DaemonTests(unittest.IsolatedAsyncioTestCase):
             if not service.screens:
                 break
             await asyncio.sleep(0.02)
-        self.assertEqual((service.state['phase'], bool(service.password)), ('installing', True))
+        self.assertEqual((service.state['phase'], service.password), ('installing', ''))
+        # The installation goes on. When it fails, whoever sits there now did not type that password.
+        for event in ({'event': 'started'}, {'event': 'disk-writing', 'id': 'own'},
+                      {'event': 'error', 'code': 'download', 'message': 'One download kept failing.'}):
+            service.handle_event(event)
+        state = service.snapshot()
+        self.assertEqual((state['phase'], state['failure']['code'], state['failure']['retry']), ('error', 'download', False))
+        with patch.object(service, 'start_worker', new_callable=AsyncMock) as started:
+            await service.handle_request(Mock(), {'action': 'try-again'})
+            started.assert_not_awaited()
 
     async def test_a_worker_that_dies_with_the_request_leaves_no_password(self):
         await self.reviewed()

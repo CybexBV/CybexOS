@@ -478,6 +478,17 @@ impl App {
         store.set_nvidia_open_available(selection.and_then(|s| s.get("open")).and_then(Value::as_bool).unwrap_or(true));
         store.set_nvidia_closed_available(selection.and_then(|s| s.get("closed")).and_then(Value::as_bool).unwrap_or(true));
         store.set_gpu_names(s(if state.graphics.is_empty() { t("NVIDIA graphics") } else { state.graphics.join(" + ") }));
+        // A finished review always has a name. Without one, the service and this
+        // screen are not of the same medium, and no confirmation would count.
+        let unnamed = state.phase == "review" && !state.review_pending && state.review_id.is_empty();
+        store.set_can_confirm(!unnamed);
+        store.set_review_error(s(if unnamed {
+            t("Restart from the installation medium.")
+        } else if state.phase == "review" {
+            said(&state.error)
+        } else {
+            String::new()
+        }));
         let Some(disk) = state.disks.iter().find(|d| d.path == draft.disk) else { return };
         let model_name = if disk.model.is_empty() { tf("Disk {}", &[&disk.path]) } else { disk.model.clone() };
         store.set_erase_heading(model(store.get_erase_heading(), vec![s(t("Erase this disk?"))]));
@@ -561,7 +572,6 @@ impl App {
         ];
         store.set_summary_left(model(store.get_summary_left(), left));
         store.set_summary_right(model(store.get_summary_right(), right));
-        store.set_review_error(s(if state.phase == "review" { said(&state.error) } else { String::new() }));
     }
 
     pub(super) fn apply_progress(&mut self, store: &Store, state: &State, other_installer: bool) {

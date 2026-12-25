@@ -205,19 +205,30 @@ One confirmation belongs to one plan, on one disk, as it was shown:
   installs no other, and uses each once. When the review changes, a hold or the first of two presses is over.
 - The worker compares the disk with what the screen listed, at the review, at the confirmation and again right before the
   first write: serial number, WWN, model, size, the kernel's sequence number of the attached disk, and every partition with
-  its table's, its own and its filesystem's identifiers. If anything differs nothing starts: the choice is dropped, the
+  its table's, its own and its filesystem's identifiers. The text installer does the same with its own list, and an
+  installation from a plan file with the disk that was there when the plan was accepted, before anything is downloaded.
+  If anything differs nothing starts: the choice is dropped, the
   screen says **Check the disk** and asks to search again, and the only disk is not preselected this time. The very last
   look comes after the downloads that precede the first write; there it says **Setup stopped** instead.
-- From that last look on the worker keeps the disk open, so the kernel gives its number to no other disk. Right before
-  every command that writes to it, or mounts or unlocks something on it, the worker checks that the path still leads to
-  that disk, that it is still attached with the same medium, and that the partition or mapping lies on it. A disk that was
-  pulled out or replaced ends the installation, and the other one is not touched.
+- The list and the last look also read the disk itself: its partition table and the start of every partition. A drive bay
+  or USB bridge can swap the disk behind it without a word, and udev and `lsblk` then go on about the one before.
+- From that last look on the worker keeps the disk open, so the kernel gives its number to no other disk. Right before and
+  right after every command that writes to it, or mounts or unlocks something on it, the worker checks that the path still
+  leads to that disk, that it is still attached with the same medium, and that the partition or mapping lies on it. A disk
+  that was pulled out or replaced ends the installation, and the other one is not touched.
+- What remains: a memory card swapped in its reader, or a disk swapped silently in its bay, in the moment between a check
+  and the command's own first look at it. For a card the check after that command stops everything before anything is
+  formatted, but the new card can have lost its partition table by then. A bay that never reports a change is not noticed
+  after the last look, and neither are two disks without any identifier, such as two blank ones. Leave cards and disks
+  where they are until the installation ends.
 - The red button works only while the reviewed plan's disk, base, account and encryption are the ones on the screen. The
   service compares the whole plan once more, uses the worker's token once, and hands over the password only then.
 - When the chosen disk is lost while a step is changed, that step leads to **Disk**, not back to Review.
 - A password submitted twice, a changed keyboard, a lost connection to the service or a handoff that fails drops the
   password, on the screen and in the service, and it is typed again. A screen that goes away during Review takes the
-  review and the password along; an installation that has started goes on.
+  review and the password along. An installation that has started goes on, but if it fails after that, **Try again** is not
+  offered: whoever sits there now starts over with a password of their own.
+- A screen whose service names no review can't confirm anything. It says **Restart from the installation medium.**
 
 #### How it ends
 
@@ -233,8 +244,10 @@ The screen says only what the service knows (`diskTouched`, `restartRequired`):
 The worker writes `/run/cybexos-installer.written` just before the first write and once more when it ends, before it releases
 the installer lock. Without that record it writes nothing. A restarted service reads it, so it never calls a disk untouched
 that was erased earlier in the same session, and it shows the result of an installation that finished meanwhile. It reads
-the record only while it holds that lock itself, and always before it starts another worker. Once the record is there, no
-message of the worker says any more that nothing was erased.
+the record only while it holds that lock itself, and always before it starts another worker. Every record names its own
+installation: one that this screen has not told about is told first, also when an earlier one wrote to a disk already.
+Once the record is there, no message says any more that nothing was erased, whether it comes from the worker or from the
+service.
 
 A medium whose bundled source does not match it, or a missing network, is said on **Start**. A missing network is not an
 error of the medium: the service says which of the two it is and checks again by itself once NetworkManager reports a

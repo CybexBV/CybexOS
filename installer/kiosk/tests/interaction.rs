@@ -1632,6 +1632,23 @@ fn a_confirmation_never_reaches_another_review() {
 }
 
 #[test]
+fn a_review_that_cannot_be_confirmed_says_what_to_do() {
+    let (ui, app, surface, _sent) = on_review();
+    let store = ui.global::<Store>();
+    let shown = |extra: serde_json::Value| {
+        app.borrow_mut().apply_state(review_state(extra));
+        draw(&surface);
+        (["Hold to erase and install", "Confirm without holding"].map(|label| node(&ui, AccessibleRole::Button, label).said(Said::Enabled)),
+         store.get_review_error().to_string())
+    };
+    let enabled = |on: bool| [on.to_string(), on.to_string()];
+    // A service that names no review would refuse every confirmation, without a word.
+    assert_eq!(shown(serde_json::json!({"reviewId": ""})), (enabled(false), "Restart from the installation medium.".to_string()));
+    assert_eq!(shown(serde_json::json!({"reviewId": "", "reviewPending": true})), (enabled(false), String::new()), "it is still being checked");
+    assert_eq!(shown(serde_json::json!({"reviewId": "review-2"})), (enabled(true), String::new()));
+}
+
+#[test]
 fn switching_the_way_to_confirm_ends_a_hold() {
     let (ui, _app, surface, sent) = on_review();
     let store = ui.global::<Store>();
