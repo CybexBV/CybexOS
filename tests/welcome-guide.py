@@ -276,6 +276,7 @@ TEST_IPC = '''
                 search: search ? search.text : null, searchFocus: search ? search.activeFocus : false,
                 talkShortcut: Assistant.talkShortcut, selectionShortcut: Assistant.selectionShortcut,
                 keysLoaded: Keybindings.loaded, watchers: SystemSettings.keybindings.watchers, keys: keys,
+                shortcutClaims: Keybindings.watchers,
                 paletteMode: Settings.paletteMode, paletteReady: TestCommon.Palette.ready, paletteBusy: TestCommon.Palette.busy,
                 paletteError: TestCommon.Palette.error, paletteActive: Theme.paletteActive,
                 paletteIdentity: TestCommon.Palette.wallpaperIdentity, primary: TestCommon.Palette.primary.toString(),
@@ -895,7 +896,11 @@ def main():
             for surface in ('launcher', 'overview', 'shortcuts'):
                 session.call('welcome-test', 'surface', surface, 'true')
                 session.wait(lambda: session.state().get('aside'), f'{surface} makes the guide step aside')
-                assert session.probe()['watchers'] == 0, 'a guide out of the way holds no claim'
+                # The shortcut sheet takes a claim of its own. Its backend
+                # is shared, so count consumers to catch a leak from Welcome.
+                expected = int(surface == 'shortcuts')
+                session.wait(lambda: session.probe().get('shortcutClaims') == expected, f'{surface} shortcut claims')
+                assert session.probe()['watchers'] == expected, 'only the active surface holds the backend'
                 session.call('welcome-test', 'surface', surface, 'false')
                 session.wait(lambda: not session.state().get('aside'), f'the guide resumes after {surface}')
                 assert session.state()['step'] == 'shortcuts'
