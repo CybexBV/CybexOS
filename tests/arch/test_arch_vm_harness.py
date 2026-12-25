@@ -30,6 +30,17 @@ import test_transactional_vm as tvm  # noqa: E402
 import vm_harness  # noqa: E402
 
 
+def database(packages):
+    data = io.BytesIO()
+    with tarfile.open(fileobj=data, mode='w:gz') as archive:
+        for name, version in packages.items():
+            text = f'%FILENAME%\n{name}-{version}-x86_64.pkg.tar.zst\n\n%NAME%\n{name}\n\n%VERSION%\n{version}\n\n'.encode()
+            entry = tarfile.TarInfo(f'{name}-{version}/desc')
+            entry.size = len(text)
+            archive.addfile(entry, io.BytesIO(text))
+    return data.getvalue()
+
+
 class WorkspaceIsolationTests(unittest.TestCase):
     def test_workspace_uses_explicit_work_dir_and_overrides_xdg_and_tmp(self):
         with tempfile.TemporaryDirectory(prefix='cybexos-ws-parent-') as parent:
@@ -485,16 +496,6 @@ class LocalRepoServerTests(unittest.TestCase):
         self.assertEqual(len(asked), 1, 'the file was asked for again')
 
     def test_the_update_s_packages_are_here_before_the_guest_asks(self):
-        def database(packages):
-            data = io.BytesIO()
-            with tarfile.open(fileobj=data, mode='w:gz') as archive:
-                for name, version in packages.items():
-                    text = f'%FILENAME%\n{name}-{version}-x86_64.pkg.tar.zst\n\n%NAME%\n{name}\n\n%VERSION%\n{version}\n\n'.encode()
-                    entry = tarfile.TarInfo(f'{name}-{version}/desc')
-                    entry.size = len(text)
-                    archive.addfile(entry, io.BytesIO(text))
-            return data.getvalue()
-
         files = {'/core/os/x86_64/core.db': database({'linux': '7.4-1', 'bash': '5.3-1', 'other': '1-1'}),
                  '/extra/os/x86_64/extra.db': database({'firefox': '162-1'})}
         for name in ('core/os/x86_64/linux-7.4-1', 'extra/os/x86_64/firefox-162-1'):
@@ -842,11 +843,28 @@ class TransactionalCLIAndGatesTests(unittest.TestCase):
                     fixture.assert_not_called()
                     return result
 
-            with patch.object(tvm, 'run_case', side_effect=exercise), patch('builtins.print') as output:
+            # Keep TLS, channel switching and the real prefetch planner.
+            # Only the archive boundary is local. Never query a dated public
+            # mirror for packages to install in a mocked guest.
+            files = {}
+            for mirror, version in ((old, '1-1'), (target, '2-1')):
+                for section in ('core', 'extra'):
+                    path = root / f'{section}-{version}.db'
+                    path.write_bytes(database({'linux': version} if section == 'core' else {}))
+                    files[mirror, f'{section}/os/x86_64/{section}.db'] = path
+            for suffix in ('', '.sig'):
+                name = 'linux-2-1-x86_64.pkg.tar.zst' + suffix
+                (root / name).write_bytes(b'fixture')
+                files[target, 'core/os/x86_64/' + name] = root / name
+
+            with (patch.object(tvm, 'run_case', side_effect=exercise), patch('builtins.print') as output,
+                  patch.object(vm_harness.LocalArchRepoServer, 'fetch',
+                               side_effect=lambda mirror, path: files[mirror, path]) as fetched):
                 result = tvm.main(['--iso', 'qa.iso', '--mode', 'canary', '--canary-channel', 'beta',
                                    '--mirror-url', target, '--canary-manifest', str(root / 'candidate.json'),
                                    '--baseline-repo-dir', str(root / 'old/repo'), '--baseline-snapshot-url', old])
                 self.assertEqual(result, 0, output.call_args.args[0])
+                self.assertEqual({request.args for request in fetched.call_args_list}, set(files))
 
     def test_archive_upgrade_rejects_stale_databases_and_fixture_only_changes(self):
         vm = Mock()
