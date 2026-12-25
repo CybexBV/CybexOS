@@ -30,6 +30,7 @@ CONFIG = Path('/etc/cybexos/boot.json')
 LOCK = '/run/cybexos-boot.lock'
 PROFILES = Path('/nix/var/nix/profiles')
 BRAND = 'Cybex OS'
+MISSING_ENTRY = 'No bootable GRUB entry for the retained system; check the ESP and retained generations'
 GENERATIONS = 'cybexos-generations'
 CURRENT = 'cybexos-current'
 EARLIER = 'Earlier versions  ›'
@@ -289,7 +290,7 @@ def grub_entry(system, text):
 
     found = search(generations[0], [GENERATIONS])
     if not found:
-        raise Failure('No bootable GRUB entry for the retained system; check the ESP and retained generations')
+        raise Failure(MISSING_ENTRY)
     return '>'.join(found)
 
 

@@ -452,7 +452,8 @@ Singleton {
             // A refused preparation can change what there is to offer: packages
             // that failed here are skipped, and the release's own come instead.
             // Compared with the old offer, the refusal would read as outdated.
-            const stageFinishedCurrent = (["discovering", "building", "validating"].includes(previousState) && value.state === "idle")
+            const stageFinishedCurrent = (["discovering", "building", "validating"].includes(previousState)
+                    && ["idle", "failed"].includes(value.state))
                 || (root.lastTransaction !== "" && value.state === "failed" && !!value.transaction
                     && value.transaction !== root.lastTransaction);
             root.lastTransaction = value.transaction || "none";

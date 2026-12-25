@@ -697,7 +697,7 @@ class StagingMixin:
         expected local builds (Cybex OS's own packages, unfree vendor
         downloads, kernel modules, `cybexos.updates.expectedBuilds`) are fine;
         every other package must come prebuilt, including the inputs of those
-        expected builds (prebuilt.compiles). A derivation that failed to build
+        expected builds (prebuilt.compile_paths). A derivation that failed to build
         here before waits too (FAILED_BUILDS). Personal previews allow other package builds,
         but never a kernel build.
         """
@@ -729,16 +729,16 @@ class StagingMixin:
                 again = sorted(prebuilt.name(path) for path in plan['build'] if path in known)
                 if again:
                     raise NotBuilt(again)
-            found = prebuilt.compiles(self.run, plan['build'], root=root, expected=lists['expected'], vendor=lists['vendor'],
-                                      declared=lists['declared'], kernel_only=kernel_only) if plan['build'] else []
+            found = prebuilt.compile_paths(self.run, plan['build'], root=root, expected=lists['expected'], vendor=lists['vendor'],
+                                           declared=lists['declared'], kernel_only=kernel_only) if plan['build'] else set()
             if not found:
                 return root
             # No cache will ever have these: asking again or waiting is no use.
-            own = {prebuilt.name(path) for path in lists.get('personal', ())}.intersection(found)
+            own = found.intersection(lists.get('personal', ()))
             if own and not kernel_only:
-                raise PersonalBuild(sorted(own))
+                raise PersonalBuild(sorted({prebuilt.name(path) for path in own}))
             if wait is None:
-                raise NotPrebuilt(found, kernel=kernel_only)
+                raise NotPrebuilt(sorted({prebuilt.name(path) for path in found}), kernel=kernel_only)
             time.sleep(wait)
             # Nix remembers a "not found" for an hour; this asks the cache itself.
             options = ('--no-update-lock-file', '--option', 'narinfo-cache-negative-ttl', '0')

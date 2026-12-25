@@ -1074,7 +1074,8 @@ class EngineTests(unittest.TestCase):
                 listed = listable
             if args == ('cybexos-boot-trial', '--restore', OLD_SYSTEM) and not listed:
                 original.calls.append(args)
-                raise CommandFailure('cybexos-boot-trial', 1, 'No bootable GRUB entry for the retained system')
+                raise CommandFailure('cybexos-boot-trial', 1, json.dumps({
+                    'error': 'No bootable GRUB entry for the retained system; check the ESP and retained generations'}))
             return original(*args, **kwargs)
         run.log = None
         self.engine.run = run
@@ -1090,6 +1091,34 @@ class EngineTests(unittest.TestCase):
         entry = original.calls.index((OLD_SYSTEM + '/bin/switch-to-configuration', 'boot'))
         selected = original.calls.index(('cybexos-boot-trial', '--restore', OLD_SYSTEM), entry)
         self.assertLess(selected, original.calls.index((NEW_SYSTEM + '/bin/switch-to-configuration', 'test')))
+
+    def test_a_boot_selection_error_is_not_a_missing_entry(self):
+        record = self.engine.stage('upstream')
+        original = self.runner
+        def run(*args, **kwargs):
+            if args == ('cybexos-boot-trial', '--restore', OLD_SYSTEM):
+                self.engine.run = original
+                raise CommandFailure('cybexos-boot-trial', 1, 'Unsafe GRUB entry identity')
+            return original(*args, **kwargs)
+        run.log = None
+        self.engine.run = run
+        with self.assertRaises(CommandFailure):
+            self.engine.apply(record['id'], record['reviewToken'])
+        self.assertNotIn((NEW_SYSTEM + '/bin/switch-to-configuration', 'test'), original.calls)
+        self.assertTrue(read(self.engine.status_path)['notStarted'])
+
+    def test_named_rollback_resumes_recovery_before_the_candidate_started(self):
+        record = self.engine.stage('upstream')
+        self.runner.fail = lambda args: args[:2] == ('cybexos-boot-trial', '--restore')
+        with self.assertRaises(Failure):
+            self.engine.apply(record['id'], record['reviewToken'])
+        self.assertEqual(read(self.engine.status_path)['state'], 'recovery-failed')
+        self.runner.fail = None
+        (self.working / 'local/personal.nix').write_text('# edited during recovery')
+        self.engine.rollback(record['id'])
+        self.assertTrue(read(self.engine.status_path)['notStarted'])
+        self.assertFalse((self.engine.tx(record['id']) / 'failed.json').exists())
+        self.assertEqual((self.working / 'local/personal.nix').read_text(), '# edited during recovery')
 
     def test_an_update_that_never_started_is_not_held_against_it(self):
         record = self.engine.stage('upstream')

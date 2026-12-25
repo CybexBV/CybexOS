@@ -227,8 +227,13 @@ def family(path, info):
     return pname.split('-', 1)[0].lower()
 
 
-def compiles(run, derivations, *, root=None, expected=(), vendor=(), declared=(), kernel_only=False):
-    """Names of real builds that are not expected local builds.
+def compiles(run, derivations, **options):
+    """Names of real builds that are not expected local builds."""
+    return sorted({name(path) for path in compile_paths(run, derivations, **options)})
+
+
+def compile_paths(run, derivations, *, root=None, expected=(), vendor=(), declared=(), kernel_only=False):
+    """Exact derivation paths of unexpected local builds.
 
     Every package the plan would compile must be an expected local build
     itself: Cybex OS's own packages and the parts they declare
@@ -269,12 +274,12 @@ def compiles(run, derivations, *, root=None, expected=(), vendor=(), declared=()
         graph = {path: graph[path] for path in reachable}
     # A kernel is never an expected build, even when something names it.
     kernels = {d for d, info in graph.items() if kernel_build(info)}
-    found = [name(d) for d in kernels]
+    found = set(kernels)
     if kernel_only:
-        return sorted(set(found))
+        return found
     expected = set(expected) - kernels
     if root is None:
-        return sorted(set(found) | {name(d) for d, info in graph.items() if d not in expected and kind(info) == 'compile'})
+        return found | {d for d, info in graph.items() if d not in expected and kind(info) == 'compile'}
     vendor, declared = set(vendor) & expected, (set(declared) & expected) - set(vendor)
     # (derivation, the family of the vendor wrapper above it): a package
     # reached both ways is checked both ways.
@@ -293,7 +298,7 @@ def compiles(run, derivations, *, root=None, expected=(), vendor=(), declared=()
         elif sort == 'compile' and carried and family(current, info) == carried:
             carried = None
         elif sort == 'compile':
-            found.append(name(current))
+            found.add(current)
             continue
         elif sort not in ('trivial', 'configuration'):
             continue
@@ -301,7 +306,7 @@ def compiles(run, derivations, *, root=None, expected=(), vendor=(), declared=()
             child = child if child.startswith('/nix/store/') else '/nix/store/' + child
             if child in pending:
                 frontier.append((child, carried))
-    return sorted(set(found))
+    return found
 
 
 # What Nix reports for a derivation whose own builder failed, rather than one
