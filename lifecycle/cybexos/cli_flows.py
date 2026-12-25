@@ -373,8 +373,8 @@ def update_tools_first(style=None):
     print(style.dim('Checking Claude Code and Codex…'))
     try:
         data = tools.update(progress=_tool_progress(style))
-    except (Failure, OSError) as error:
-        print(style.warn(str(error)))
+    except Exception as error:  # The system's update goes on.
+        print(style.warn(f'Claude Code and Codex were not updated: {error}'))
     else:
         print(fmt.format_tools(data, style=style))
     print()

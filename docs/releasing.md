@@ -206,7 +206,8 @@ daily on a GitHub-hosted runner:
   - Codex follows OpenAI's stable releases (`rust-vX.Y.Z`, never the alphas
     in between; `nix/packages/codex/release.json`). The pin is the
     `codex-package` archive OpenAI's installer uses, accepted when GitHub's
-    digest and OpenAI's `codex-package_SHA256SUMS` agree.
+    digest and OpenAI's `codex-package_SHA256SUMS` agree and OpenAI's release
+    workflow [signed it](updates.md#codexs-signature).
   - Claude Code follows Anthropic's `latest` channel
     (`nix/packages/claude-code/release.json`): the compressed native build
     its installer downloads, accepted when Anthropic's release key (fingerprint

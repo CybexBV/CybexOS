@@ -1,4 +1,5 @@
 """Claude Code and Codex per account: verified, atomic, never a downgrade, nobody else's files."""
+import contextlib
 import email.message
 import gzip
 import hashlib
@@ -17,13 +18,14 @@ import urllib.request
 import urllib.response
 
 import test_lifecycle  # noqa: F401  (puts the updater on sys.path)
+from test_sigstore import Authority
 from cybexos import app_pins, cli, cli_flows, cli_format, software, tools
 from cybexos.common import Failure, atomic, read
 
 ROOT = Path(__file__).resolve().parents[2]
 CLAUDE, CODEX = app_pins.TOOLS['claude-code'], app_pins.TOOLS['codex']
 SHIPPED = {'claude-code': '2.1.400', 'codex': '0.180.0'}
-TOOLS_THERE = shutil.which('gpg') and shutil.which('zstd')
+TOOLS_THERE = shutil.which('gpg') and shutil.which('zstd') and shutil.which('openssl')
 
 
 def sha256(data):
@@ -70,6 +72,7 @@ class Site:
 
     def __init__(self, case):
         self.files, self.redirects, self.requests, self.before, self.cut = {}, {}, [], {}, {}
+        self.openai, self.bodies = Authority(case), {}
         site = self
 
         def https_open(_, request):
@@ -90,7 +93,7 @@ class Site:
             body = body[:self.cut.get(url, len(body))]
         else:
             code = 404
-        response = urllib.response.addinfourl(io.BytesIO(body), headers, url, code)
+        response = urllib.response.addinfourl(self.bodies.get(url) or io.BytesIO(body), headers, url, code)
         response.msg = 'answer'
         return response
 
@@ -127,7 +130,7 @@ class Site:
                 add(name, **options)
         self.archive(version, gzip.compress(content.getvalue()))
 
-    def archive(self, version, packed, digest=None):
+    def archive(self, version, packed, digest=None, signer=None):
         base = 'https://github.com/openai/codex/releases'
         self.redirects[f'{base}/latest'] = f'{base}/tag/rust-v{version}'
         self.files[f'{base}/tag/rust-v{version}'] = b'page'
@@ -135,6 +138,8 @@ class Site:
         stored = f'https://release-assets.githubusercontent.com/{version}'
         self.redirects[asset], self.files[stored] = stored, packed
         self.files[f'{base}/download/rust-v{version}/{CODEX.sums}'] = f'{digest or sha256(packed)}  {CODEX.asset}\n'.encode()
+        self.files[asset + '.sigstore'] = self.openai.bundle(
+            digest or sha256(packed), signer or getattr(CODEX, 'signer', '{}').format(f'rust-v{version}'))
         self.asset, self.stored = asset, stored
 
 
@@ -295,6 +300,15 @@ class UpdateTests(ToolsCase):
         self.assertIn('could not be unpacked', self.codex()['error'])
         self.site.archive('0.181.0', b'x', digest='ab' * 32)
         self.assertIn('differs from the published release', self.codex()['error'])
+        # Whoever can replace the archive can replace its checksum too, but not
+        # sign as OpenAI's release workflow.
+        for signer in ('https://github.com/evil/codex/.github/workflows/rust-release.yml@refs/tags/rust-v0.181.0',
+                       CODEX.signer.format('rust-v0.180.0')):
+            self.site.archive('0.181.0', b'x', signer=signer)
+            self.assertIn("not signed by OpenAI's release workflow", self.codex()['error'])
+        del self.site.files[self.site.asset + '.sigstore']
+        self.assertEqual(self.codex()['state'], 'failed')
+        self.site.archive('0.181.0', b'x')
         with patch.object(tools, 'DOWNLOAD_LIMIT', 1), patch.object(tools.download, '__kwdefaults__',
                                                                     tools.download.__kwdefaults__ | {'limit': 0}):
             self.assertIn('exceeds its size limit', self.codex()['error'])
@@ -405,7 +419,11 @@ class UpdateTests(ToolsCase):
         self.assertEqual(self.record()['refused'], ['2.1.401', '2.1.402'])
         self.site.claude('2.1.403')
         self.assertEqual(self.claude()['installed'], '2.1.403')
-        self.assertEqual(self.record()['refused'], [])
+        # Rolled back as well, and its maker points at the older one again.
+        tools.rollback('claude')
+        self.site.claude('2.1.402')
+        self.assertEqual(self.claude()['state'], 'refused')
+        self.assertEqual((tools.versions()['claude-code'], self.record()['refused']), ('2.1.400', ['2.1.401', '2.1.402', '2.1.403']))
         with self.assertRaisesRegex(Failure, 'Choose claude-code or codex'):
             tools.rollback('folio')
 
@@ -451,6 +469,58 @@ class UpdateTests(ToolsCase):
         self.assertEqual(self.claude(**background)['state'], 'failed')
         self.site.cut.clear()
         self.assertEqual(self.claude(**background)['state'], 'updated')
+
+    def test_a_folder_that_cannot_be_read_is_said_and_breaks_nothing(self):
+        self.site.claude('2.1.401')
+        self.claude()
+        for name in ('listdir', 'walk'):
+            with self.subTest(name), patch.object(tools.os, name, side_effect=PermissionError(13, 'Permission denied')):
+                row = tools.status()[0]
+                self.assertEqual(row['installed'], '2.1.400')
+                self.assertEqual(self.claude()['installed'], '2.1.400')
+        self.assertEqual(tools.versions()['claude-code'], '2.1.401')
+        record = self.base / 'claude-code/record.json'
+        record.unlink()
+        record.mkdir()
+        self.assertEqual(tools.status()[0]['state'], 'foreign')
+
+    def test_what_one_maker_publishes_never_stops_the_other_or_the_system(self):
+        self.site.codex('0.181.0')
+        manifest = f'{CLAUDE.base}/2.1.401/manifest.json'
+        cases = {
+            'latest is not text': {f'{CLAUDE.base}/latest': b'\xff\xfe'},
+            'a manifest is a list': {manifest: b'[]', manifest + '.sig': None},
+            'its platforms are text': {manifest: b'{"version": "2.1.401", "platforms": "x"}', manifest + '.sig': None},
+            'its checksum is a number': {manifest: b'{"version": "2.1.401", "platforms": {"linux-x64": {"checksum": 5}}}', manifest + '.sig': None},
+            'it is not text': {manifest: b'\xff\xfe', manifest + '.sig': None},
+        }
+        for name, files in cases.items():
+            with self.subTest(name):
+                self.clean()
+                self.site.claude('2.1.401')
+                for url, data in files.items():
+                    self.site.files[url] = data if data is not None else Key('Anthropic').detach(files[url.removesuffix('.sig')])
+                found = {row['name']: row['state'] for row in tools.discover()['tools']}
+                self.assertEqual(found['codex'], 'available')
+                rows = self.update()
+                self.assertIn(rows['claude-code']['state'], ('failed', 'unreachable'))
+                self.assertTrue(rows['claude-code']['error'])
+                self.assertEqual(rows['codex']['state'], 'updated')
+        with patch.object(tools, 'update', side_effect=ValueError('odd')), patch('sys.stdout', io.StringIO()) as out:
+            cli_flows.update_tools_first()
+        self.assertIn('were not updated', out.getvalue())
+
+    def test_a_redirects_body_is_never_read(self):
+        class Endless(io.BytesIO):
+            def read(self, *_):
+                raise AssertionError('read a redirect')
+
+        self.site.codex('0.181.0')
+        self.site.bodies[self.site.asset] = Endless()
+        self.assertEqual(self.codex()['state'], 'updated')
+        loop = f'{CLAUDE.base}/latest'
+        self.site.redirects[loop] = loop
+        self.assertIn('redirects too often', self.claude()['error'])
 
     def test_root_and_arch_are_refused(self):
         with patch.object(tools, 'is_root', return_value=True):
@@ -523,7 +593,7 @@ class LauncherTests(ToolsCase):
         shipped.chmod(0o755)
         text = (ROOT / 'nix/packages/agent-tools/launch.sh').read_text()
         text = text.replace('#!/bin/bash', '#!' + os.path.realpath(shutil.which('bash')), 1)
-        for name, value in {'title': 'Claude Code', 'name': 'claude-code', 'program': 'claude',
+        for name, value in {'find': os.path.realpath(shutil.which('find')), 'title': 'Claude Code', 'name': 'claude-code', 'program': 'claude',
                             'version': '2.1.400', 'shipped': str(shipped)}.items():
             text = text.replace(f'@{name}@', value)
         self.launcher.write_text(text)
@@ -549,6 +619,10 @@ class LauncherTests(ToolsCase):
         (folder / 'claude').write_bytes(program(version) if content is None else content)
         (folder / 'claude').chmod(0o755)
         (self.base / 'claude-code/current').write_text(version + '\n')
+        atomic(self.base / 'claude-code/record.json', {'schema': 1, 'versions': [version], 'refused': [], 'work': '', 'failed': None})
+        for path in (self.home, *self.home.rglob('*')):
+            if path.is_dir():
+                path.chmod(0o755)
         return folder / 'claude'
 
     def test_it_starts_a_newer_complete_copy_and_otherwise_the_systems(self):
@@ -587,6 +661,62 @@ class LauncherTests(ToolsCase):
         shutil.rmtree(self.base)
         self.copy('2.1.401', b'#!/nonexistent/loader\n')
         self.assertEqual(self.start(), 'shipped', 'a copy that cannot start at all')
+
+    def test_a_copy_others_can_change_never_starts(self):
+        program = self.copy('2.1.401')
+        (program.parent / 'helpers').mkdir()
+        (program.parent / 'helpers/rg').write_text('x')
+        parts = [self.home, self.home / '.local', self.home / '.local/share', self.home / '.local/share/cybexos', self.base,
+                 self.base / 'claude-code', self.base / 'claude-code/current', self.base / 'claude-code/record.json',
+                 self.base / 'claude-code/versions', program.parent, program, program.parent / 'helpers', program.parent / 'helpers/rg']
+        for path in parts:
+            mode = path.stat().st_mode & 0o777
+            for extra in (0o020, 0o002):
+                with self.subTest(path=path.relative_to(self.home), extra=oct(extra)):
+                    path.chmod(mode | extra)
+                    self.assertEqual(self.start(), 'shipped')
+                    self.assertEqual(tools.versions()['claude-code'], '2.1.400')
+                    path.chmod(mode)
+        self.assertEqual((self.start(), tools.versions()['claude-code']), ('2.1.401', '2.1.401'))
+        # The way there counts as well as where it leads.
+        shared = self.home / 'shared'
+        shared.mkdir()
+        (shared / 'data').symlink_to(self.home / '.local/share')
+        self.assertEqual(self.start(XDG_DATA_HOME=str(shared / 'data')), '2.1.401')
+        shared.chmod(0o777)
+        self.assertEqual(self.start(XDG_DATA_HOME=str(shared / 'data')), 'shipped')
+        shared.chmod(0o755)
+        (self.home / '.local/share').chmod(0o775)
+        self.assertEqual(self.start(XDG_DATA_HOME=str(shared / 'data')), 'shipped')
+
+    def test_a_copy_without_its_record_never_starts(self):
+        self.copy('2.1.401')
+        record = self.base / 'claude-code/record.json'
+        for content in ('{"schema": 1, "versions": ["2.1.400"]}', '{"schema": 2, "versions": ["2.1.401"]}', 'x', None):
+            with self.subTest(content=content):
+                record.unlink(missing_ok=True)
+                if content:
+                    record.write_text(content)
+                self.assertEqual(self.start(), 'shipped')
+                self.assertEqual(tools.versions()['claude-code'], '2.1.400')
+
+    def test_a_sandbox_that_does_not_know_root_starts_the_copy(self):
+        self.copy('2.1.401')
+        before = [shutil.which('unshare') or 'unshare', '--user', '--map-current-user']
+        if os.geteuid() == 0 or subprocess.run([*before, 'true'], capture_output=True).returncode:
+            self.skipTest('no user namespaces to be an ordinary account in')
+        self.assertEqual(self.start(before=before), '2.1.401')
+
+    def test_the_folder_a_command_runs_in_never_supplies_the_program(self):
+        self.copy('2.1.401')
+        with contextlib.chdir(self.home):
+            self.assertEqual(self.start(HOME=str(self.home)), '2.1.401')
+            for environment in ({'HOME': '.'}, {'HOME': ''}, {'HOME': '.', 'XDG_DATA_HOME': '.local/share'}):
+                with self.subTest(environment), patch.dict(os.environ, environment):
+                    self.assertEqual(self.start(**environment), 'shipped')
+                    self.assertEqual(tools.versions()['claude-code'], '2.1.400')
+                    with self.assertRaises(Failure):
+                        tools.update()
 
     def test_the_data_folder_and_a_missing_home(self):
         self.copy('2.1.401')

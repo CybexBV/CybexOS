@@ -155,14 +155,17 @@ release:
   versions in the feed Ardia's own updater reads, and takes a stable release
   when that is newer than the last nightly.
   Folio, Omasnap and Omawrite resolve their release tag to an immutable commit
-  tarball prefetched into the Nix store.
+  tarball prefetched into the Nix store. Their makers publish no checksum or
+  signature, so the hash is this computer's own, of what it downloaded.
 - Google Chrome (stable) and 1Password (stable) come from their makers' own
   APT repositories: the pinned [signing key](#signing-keys) signs the
   `InRelease` list, which names the package index by SHA-256, which names the
   `.deb` by SHA-256. Neither list says how long it is valid, so a replay is
-  recognised by its date: one older than a list this computer has already
-  seen is refused, and so is one older than 30 days (Google signs again about
-  daily) or 180 days (1Password signs only with a release).
+  recognised by its date: one older than a list an update already used is
+  refused, and so is one older than 30 days (Google signs again about
+  daily) or 180 days (1Password signs only with a release). The newest date
+  is kept once for the machine (`/var/lib/cybexos/signed-lists.json`). Only the updater
+  that installs writes it, under a lock; the desktop's checks read it.
 - The pin replaces only the download inside Nixpkgs' `google-chrome` and
   `_1password-gui` (`nix/packages/vendor-apps.nix`). Cybex OS's wrappers,
   policies and native messaging stay around them, and nothing compiles. When a
@@ -176,17 +179,29 @@ release:
   from background discovery. Checksums and signatures are verified afresh.
 - Staging builds candidate pins with per-app fallback: if an upstream release
   breaks a patch or build, only that app stays at its previous working version
-  and is skipped until a newer upstream version or Cybex OS release arrives. A
+  and is skipped until a newer upstream version or Cybex OS release arrives. An
+  app whose download fails is left out too, and tried again. What one maker
+  publishes, however malformed, never stops the other apps or the system. A
   pin never downgrades an app below the Cybex OS release's built-in version.
 - Claude Code and Codex are no longer among them
   ([below](#claude-code-and-codex-for-each-account)). Pins a machine still
   declares for them do nothing, and the next prepared update drops them.
+
+`cybex update check` checks NixOS packages, Cybex OS and managed apps
+separately. An
+unreachable source is unknown/unavailable, never reported current. Nixpkgs
+checks identify the release's revision; preview builds expose the actual
+package closure changes.
+The menubar shows one icon only when a source has confirmed an available
+update. There are no source counts, zero badges or success/error icons.
 
 ### Signing keys
 
 Each key is read from its maker's site and must have the pinned primary
 fingerprint; signing subkeys may change under it. Read and compared on
 2026-12-24. That day each key also verified its maker's current list or manifest.
+Codex has no such key: its archives carry a [Sigstore](#codexs-signature)
+signature.
 
 | App | Key | Primary fingerprint | Compared with |
 | --- | --- | --- | --- |
@@ -205,7 +220,11 @@ Every release ships a pinned copy of both, so they work offline and in a new
 account. `claude` and `codex` are small launchers
 (`nix/packages/agent-tools`). They start this account's own copy when it is
 complete, belongs to this account and is newer than the release's, and
-otherwise the release's. Terminals, Ask Cybex, dictation, notes, Claude in
+otherwise the release's. The copy counts only when no other account can change it:
+every file of it, every folder above it up to the root folder, and the way
+there past any links must be this account's or root's, and writable by nobody
+else. A relative `HOME` or XDG folder never counts, so a project can't
+bring its own. That costs about 2 ms per start. Terminals, Ask Cybex, dictation, notes, Claude in
 Chrome and T3 Code all start these commands. Root always gets the release's
 copy. Both copies run in the same environment, with the makers' own updaters
 off.
@@ -217,9 +236,9 @@ in `${XDG_DATA_HOME:-~/.local/share}/cybexos/tools/NAME/`:
    `/releases/latest` redirect for Codex. No GitHub API.
 2. Verify it: Anthropic's key on both manifests, with the size and SHA-256 of
    the download and of the unpacked program; for Codex OpenAI's published
-   SHA-256 list.
+   SHA-256 list and [its signature](#codexs-signature).
 3. Download at most the published size. A redirect outside the trusted hosts
-   is refused before it is followed.
+   is refused before it is followed, and its body is never read.
 4. Unpack plain files into a new folder. Codex's package stays whole.
 5. Run `--version` in an empty home and environment. The makers' programs start through
    [nix-ld](software-and-defaults.md), as from any user service.
@@ -240,7 +259,7 @@ cybex update tools --rollback codex     # back one version; that one is never ta
 cybex update automatic tools on|off     # this account's choice, on by default
 ```
 
-`cybexos-tools-update.timer` runs in each person's user manager: a few minutes after
+`cybexos-tools-update.timer` runs in each person's user manager: within six minutes of
 sign-in and then about every two hours. It skips metered connections. `cybex
 update` updates the tools too, and `cybex update check` lists them. Sessions
 that are open keep their version. The choice lives in
@@ -253,13 +272,25 @@ On Arch Linux both tools still come with the system updates.
 
 What was tried: [measurements](measurements/app-and-tool-updates-2026-12-24.md).
 
-`cybex update check` checks NixOS packages, Cybex OS and managed apps
-separately. An
-unreachable source is unknown/unavailable, never reported current. Nixpkgs
-checks identify the release's revision; preview builds expose the actual
-package closure changes.
-The menubar shows one icon only when a source has confirmed an available
-update. There are no source counts, zero badges or success/error icons.
+### Codex's signature
+
+OpenAI's checksum list and the archive come from the same GitHub release, so
+whoever could replace one could replace both. OpenAI also signs each stable
+archive with [Sigstore](https://www.sigstore.dev): GitHub vouches for the
+workflow that runs, and Sigstore's public log for the time. The `.sigstore`
+file beside the archive holds the whole proof, and
+`lifecycle/cybexos/sigstore.py` checks it offline with the `openssl` the
+updater already has: the log's signature, the certificate up to Sigstore's
+pinned authority and valid at that moment, the signature of this very SHA-256,
+and that the signer is exactly
+`openai/codex/.github/workflows/rust-release.yml` at the tag `rust-vVERSION`.
+`scripts/vendor-pins` asks the same of the copy a release ships.
+
+What this does not cover: the certificate's entry in Sigstore's separate
+certificate log is not checked, and somebody who could push a release tag to OpenAI's
+repository could also get a signature. When Sigstore changes its keys, or
+OpenAI the form of the file, Codex stays at its version until a Cybex OS
+release knows the new ones; the shipped copy keeps coming with releases.
 
 ## Software Update
 
@@ -387,8 +418,17 @@ Updates** offers all three. `cybex update status` reports them as `automatic`,
 with this account's own choice for Claude Code and Codex as `tools`.
 
 **Install app updates automatically** works while background
-preparation is on. The supervised worker checks the built package changes
-against the verified [pins](#machine-managed-app-updates). Only upgrades of pinned apps qualify.
+preparation is on. Only upgrades of pinned apps qualify whose makers vouch for
+the download with a signature or a published checksum. Files, Omasnap and
+Omawrite always wait for a click; when both kinds are available, the others
+are prepared and installed first. The supervised worker checks the built package changes
+against the verified [pins](#machine-managed-app-updates), and then compares the
+two built systems themselves (`lifecycle/cybexos/closure.py`). One new version renames
+many store paths, among them units that only mention the app, so every changed
+path is compared by its content, with each path it mentions replaced by that
+one's own identity. Units, `/etc`, commands, polkit actions and everything
+else must come out the same. A new dependency, or anything the comparison can't read,
+waits for review, and the build log says why.
 Other packages, pending personal edits, changes outside the pins, session
 restarts, boot changes, replacements of existing previews and authorized
 retries all wait for review. A manual preparation always waits too.

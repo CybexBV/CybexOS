@@ -89,6 +89,13 @@ pkgs.testers.runNixOSTest {
         launcher = f"{launcher.split('/bin/')[0].split('/libexec/')[0]}/libexec/{command}"
         started = f"{mine}/{tool}/versions/999.0.0/{program} --version"
         assert started in service(f"/run/current-system/sw/bin/bash -x {launcher} --version"), tool
+        # T3 Code starts its tools in a sandbox that doesn't know root.
+        sandbox = service(f"${pkgs.bubblewrap}/bin/bwrap --dev-bind / / /run/current-system/sw/bin/bash -x {launcher} --version")
+        assert started in sandbox, sandbox
+        # One file others can change, and the release's copy runs.
+        machine.succeed(f"chmod o+w {mine}/{tool}/versions/999.0.0/{program}")
+        assert started not in service(f"/run/current-system/sw/bin/bash -x {launcher} --version"), tool
+        machine.succeed(f"chmod o-w {mine}/{tool}/versions/999.0.0/{program}")
         # Root never runs an account's copy, not even in that account's home.
         # The tools' own state goes elsewhere, so no file of root's stays behind there.
         trace = machine.succeed(f"mkdir -p /root/state && HOME=/home/tester CODEX_HOME=/root/state CLAUDE_CONFIG_DIR=/root/state bash -x {launcher} --version 2>&1")

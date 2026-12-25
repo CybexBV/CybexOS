@@ -3,7 +3,7 @@
 # release ships (../claude-code, ../codex), in the same environment. The
 # account's copies are the makers' unpatched downloads and start through
 # nix-ld; without it (`accountCopies = false`) only the release's copy runs.
-{ lib, callPackage, stdenvNoCC, makeBinaryWrapper, runtimeShell, accountCopies ? true }:
+{ lib, callPackage, stdenvNoCC, makeBinaryWrapper, runtimeShell, findutils, accountCopies ? true }:
 let
   launcher = { shipped, title, program }: let
     command = shipped.meta.mainProgram;
@@ -23,6 +23,7 @@ let
           --subst-var-by name ${shipped.pname} \
           --subst-var-by program ${program} \
           --subst-var-by version ${shipped.version} \
+          --subst-var-by find ${lib.getExe findutils} \
           --subst-var-by shipped ${lib.getExe shipped}
         chmod 755 $out/libexec/${command}
         ${if shipped ? environment

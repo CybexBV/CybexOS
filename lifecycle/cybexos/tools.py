@@ -10,6 +10,9 @@ no system rebuild, no boot entry, no restart. The `claude` and `codex` commands
       record.json      what this module made, refused and last failed at
       versions/<v>/    one complete, verified release
 
+Nobody but this account and root may be able to change any of it, or a folder
+above it; otherwise the system's own copy runs.
+
 A release counts only after its publisher's check (app_pins.TOOLS), a size
 limit, a safe unpacking and one run in an empty home. It becomes a folder in
 one rename and the chosen one in another, so an interrupted update leaves the
@@ -44,7 +47,7 @@ DOWNLOAD_SECONDS = 3600
 # A release that failed its check or doesn't run here is not downloaded again
 # by the timer for a day. Asking by hand always tries.
 RETRY_SECONDS = 24 * 3600
-FOREIGN = 'Files that Cybex OS did not make are in the way. They were left unchanged.'
+FOREIGN = 'Files that Cybex OS did not make, or that other accounts can change, are in the way. They were left unchanged.'
 
 
 class Foreign(Failure):
@@ -55,14 +58,23 @@ class Interrupted(Failure):
     """The network's fault: the next run may simply try again."""
 
 
+def home(variable, default):
+    """An XDG folder. Relative paths don't count: they would depend on where a command runs."""
+    value = os.environ.get(variable, '')
+    if value.startswith('/'):
+        return Path(value)
+    value = os.environ.get('HOME', '')
+    if not value.startswith('/'):
+        raise Foreign('HOME does not name a folder of this account, so Cybex OS keeps no tools for it.')
+    return Path(value) / default
+
+
 def data_home():
-    value = os.environ.get('XDG_DATA_HOME', '')
-    return Path(value) if value.startswith('/') else Path.home() / '.local/share'
+    return home('XDG_DATA_HOME', '.local/share')
 
 
 def config_home():
-    value = os.environ.get('XDG_CONFIG_HOME', '')
-    return Path(value) if value.startswith('/') else Path.home() / '.config'
+    return home('XDG_CONFIG_HOME', '.config')
 
 
 def key(version):
@@ -259,15 +271,47 @@ TOOLS = {tool.name: tool for tool in (
 
 # ---- one tool's folder ------------------------------------------------------
 
+def root_here():
+    """Whose files are root's: in a sandbox that doesn't know root, the kernel's stand-in."""
+    try:
+        mapped = [line.split() for line in Path('/proc/self/uid_map').read_text().splitlines()]
+        if not any(first == '0' and int(count) for first, _, count in mapped):
+            return int(Path('/proc/sys/kernel/overflowuid').read_text())
+    except (OSError, ValueError):
+        pass
+    return 0
+
+
+def exposed(folder):
+    """The first folder from the root down to this one that others can change, or None.
+
+    As it is written and as it really is, past any links. A folder everybody
+    may write to, such as /tmp, is fine when only owners may rename in it.
+    """
+    root = root_here()
+    for whole in dict.fromkeys((Path(folder), Path(os.path.realpath(folder)))):
+        for path in reversed((whole, *whole.parents)):
+            try:
+                found = os.lstat(path)
+            except FileNotFoundError:
+                break  # Made by this account later, inside what was just checked.
+            except OSError:
+                return path
+            shared = found.st_mode & 0o022 and not stat.S_ISLNK(found.st_mode)
+            if found.st_uid not in (root, os.geteuid()) or shared and not (found.st_uid == root and found.st_mode & stat.S_ISVTX):
+                return path
+    return None
+
+
 def kind(path):
-    """What is at this very path, or 'foreign' when it isn't plainly this account's."""
+    """What is at this very path, or 'foreign' when it isn't plainly this account's alone."""
     try:
         found = os.lstat(path)
     except FileNotFoundError:
         return None
     except OSError:  # Somebody else's home, or a file where a folder belongs.
         return 'foreign'
-    if found.st_uid != os.geteuid():
+    if found.st_uid != os.geteuid() or not stat.S_ISLNK(found.st_mode) and found.st_mode & 0o022:
         return 'foreign'
     return 'folder' if stat.S_ISDIR(found.st_mode) else 'file' if stat.S_ISREG(found.st_mode) else 'foreign'
 
@@ -290,12 +334,17 @@ class Copies:
     def record(self):
         """Our record, after checking that everything it names is still ours."""
         empty = {'schema': 1, 'versions': [], 'refused': [], 'work': '', 'failed': None}
+        if path := exposed(self.base.parent):
+            raise Foreign(f'Other accounts can change {path}, so Cybex OS keeps no tools below it.')
         if not expect(self.base, 'folder') or not expect(self.root, 'folder'):
             return empty
         # A first run killed while it wrote its record leaves only that write's
         # own temporary file (common.atomic).
-        if all(name.startswith('.publish-') and kind(self.root / name) == 'file' for name in os.listdir(self.root)):
-            return empty
+        try:
+            if all(name.startswith('.publish-') and kind(self.root / name) == 'file' for name in os.listdir(self.root)):
+                return empty
+        except OSError as error:
+            raise Foreign(f'{self.root} can not be read, so {self.tool.title} does not update.') from error
         if not expect(self.file, 'file'):
             raise Foreign(FOREIGN)
         try:
@@ -305,7 +354,7 @@ class Copies:
                     or not (record['work'] == '' or WORK.fullmatch(record['work']))
                     or not isinstance(record['failed'], (dict, type(None)))):
                 raise ValueError
-        except (Failure, AttributeError, TypeError, ValueError):
+        except (Failure, OSError, AttributeError, TypeError, ValueError):
             raise Foreign(FOREIGN) from None
         expect(self.current, 'file')
         expect(self.versions, 'folder')
@@ -317,18 +366,28 @@ class Copies:
         atomic(self.file, record)
 
     def complete(self, version):
-        """Exactly what the launcher asks before it starts a copy."""
-        program = self.versions / version / self.tool.program
-        return (kind(self.versions) == kind(self.versions / version) == 'folder' and kind(program) == 'file'
-                and os.access(program, os.X_OK))
+        """Whether every part of a copy is there and this account's alone, as the launcher asks."""
+        folder, program = self.versions / version, self.versions / version / self.tool.program
+
+        def unreadable(error):
+            raise error
+
+        try:
+            parts = [Path(directory, name) for directory, folders, files in os.walk(folder, onerror=unreadable)
+                     for name in (*folders, *files)]
+        except OSError:
+            return False
+        return (kind(self.versions) == kind(folder) == 'folder' and kind(program) == 'file' and os.access(program, os.X_OK)
+                and all(kind(part) in ('folder', 'file') for part in parts))
 
     def chosen(self):
         """The copy the command starts, or None when it starts the system's own."""
         try:
-            if kind(self.base) != 'folder' or kind(self.root) != 'folder' or kind(self.current) != 'file':
-                return None
+            versions = self.record()['versions']
             version = self.current.read_text(errors='replace')[:64].strip()
-        except OSError:
+        except (Failure, OSError):
+            return None
+        if version not in versions:
             return None
         return version if key(version) > key(self.shipped) and self.complete(version) else None
 
@@ -399,8 +458,6 @@ class Copies:
             shutil.rmtree(folder, ignore_errors=True)
             if not kind(folder):
                 record['versions'].remove(version)
-        # A version older than what runs can't come back, so forget it was refused.
-        record['refused'] = [version for version in record['refused'] if key(version) > key(self.running())]
         self.save(record)
 
     def rollback(self, record):
@@ -409,6 +466,8 @@ class Copies:
         if version is None:
             raise Failure(f'{self.tool.title} already runs the version that comes with Cybex OS.')
         target = self.previous(record)
+        # For good: its maker can point back at it after a newer one, or that
+        # newer one can be rolled back too.
         record['refused'] = sorted({*record['refused'], version}, key=key)
         self.save(record)
         if target:
@@ -438,7 +497,7 @@ def versions(path=None, base=None):
     found = shipped(path)
     if is_root():
         return found
-    return {name: Copies(TOOLS[name], version, base).running() for name, version in found.items()}
+    return {row['name']: row['installed'] for row in status(path, base)}
 
 
 def overlay(packages, path=None, base=None):
@@ -453,24 +512,27 @@ def status(path=None, base=None):
     """One row per tool, from this account's files alone."""
     rows = []
     for name, version in sorted(shipped(path).items()):
-        copies = Copies(TOOLS[name], version, base)
         row = {'name': name, 'title': TOOLS[name].title, 'command': TOOLS[name].command, 'installed': version,
                'shipped': version, 'source': 'system', 'state': 'current', 'available': '', 'error': ''}
         rows.append(row)
         if is_root():
             continue
-        if chosen := copies.chosen():
-            row |= {'installed': chosen, 'source': 'account'}
         try:
-            failed = copies.record()['failed'] or {}
-            row['error'] = str(failed.get('error') or '')
+            copies = Copies(TOOLS[name], version, base)
+            if chosen := copies.chosen():
+                row |= {'installed': chosen, 'source': 'account'}
+            row['error'] = str((copies.record()['failed'] or {}).get('error') or '')
         except Foreign as error:
             row |= {'state': 'foreign', 'error': str(error)}
+        except OSError as error:
+            # The desktop asks this with every status: an odd folder is said, not raised.
+            row |= {'state': 'foreign', 'error': f'The folder of {TOOLS[name].title} can not be read ({error.strerror}).'}
     return rows
 
 
 def discover(cache=None, *, max_age=0, path=None, base=None, fetcher=None):
     """Which newer versions exist. Changes nothing that is installed."""
+    from . import app_pins
     rows = status(path, base)
     client = fetcher or fetching(cache, max_age)
 
@@ -478,7 +540,7 @@ def discover(cache=None, *, max_age=0, path=None, base=None, fetcher=None):
         if row['state'] == 'foreign':
             return
         try:
-            version = TOOLS[row['name']].latest(client)['version']
+            version = app_pins.ask(TOOLS[row['name']], 'latest', client)['version']
         except Failure as error:
             row |= {'state': 'unreachable', 'error': str(error)}
             return
@@ -496,9 +558,7 @@ def discover(cache=None, *, max_age=0, path=None, base=None, fetcher=None):
 
 def fetching(cache=None, max_age=0):
     from . import app_pins
-    root = os.environ.get('XDG_CACHE_HOME', '')
-    root = Path(root) if root.startswith('/') else Path.home() / '.cache'
-    return app_pins.PinFetcher(Path(cache or root / 'cybexos/cache') / 'apps', max_age=max_age)
+    return app_pins.PinFetcher(Path(cache or home('XDG_CACHE_HOME', '.cache') / 'cybexos/cache') / 'apps', max_age=max_age)
 
 
 @contextlib.contextmanager
@@ -506,13 +566,19 @@ def working(base=None):
     """The one lock all of this account's tool changes take; yields False when busy."""
     account()
     base = Path(base) if base else data_home() / 'cybexos/tools'
-    base.parent.mkdir(parents=True, exist_ok=True)
-    with contextlib.suppress(FileExistsError):
-        base.mkdir(mode=0o700)
-    if kind(base) != 'folder' or kind(base / '.lock') not in (None, 'file'):
-        raise Foreign(FOREIGN)
-    with locked(base / '.lock', skip_busy=True) as free:
-        yield free
+    # Whatever this account's own mask, others can't change what is made here.
+    before = os.umask(0o022)
+    os.umask(before | 0o022)
+    try:
+        base.parent.mkdir(parents=True, exist_ok=True)
+        with contextlib.suppress(FileExistsError):
+            base.mkdir(mode=0o700)
+        if kind(base) != 'folder' or kind(base / '.lock') not in (None, 'file'):
+            raise Foreign(FOREIGN)
+        with locked(base / '.lock', skip_busy=True) as free:
+            yield free
+    finally:
+        os.umask(before)
 
 
 def update(names=None, *, background=False, path=None, base=None, fetcher=None, progress=None, is_metered=None,
@@ -542,6 +608,7 @@ def update(names=None, *, background=False, path=None, base=None, fetcher=None, 
 
 
 def _update(tool, row, client, background, base, progress, now):
+    from . import app_pins
     copies, version = Copies(tool, row['shipped'], base), ''
     try:
         record = copies.record()
@@ -552,7 +619,7 @@ def _update(tool, row, client, background, base, progress, now):
         copies.root.mkdir(mode=0o700, exist_ok=True)
         copies.clear(record)
         before = copies.running()
-        info = tool.latest(client)
+        info = app_pins.ask(tool, 'latest', client)
         version = info['version']
         failed = record['failed'] or {}
         if key(version) <= key(before):
@@ -572,9 +639,12 @@ def _update(tool, row, client, background, base, progress, now):
         copies.prune(record)
         row |= {'state': state, 'installed': copies.running(), 'source': 'account' if copies.chosen() else 'system',
                 'available': version if state == 'refused' else '', 'error': '', 'before': before}
-    except (Failure, OSError, subprocess.SubprocessError) as error:
-        message = str(error) if isinstance(error, Failure) else f'The update did not finish ({error.strerror or type(error).__name__})' \
-            if isinstance(error, OSError) else 'The update did not finish'
+    except Exception as error:
+        # Whatever one maker published, the other tool and the system go on.
+        message = (str(error) if isinstance(error, Failure)
+                   else f'The update did not finish ({error.strerror or type(error).__name__})' if isinstance(error, OSError)
+                   else 'The update did not finish' if isinstance(error, subprocess.SubprocessError)
+                   else f'{tool.title} published something that could not be read.')
         # Without a version the vendor could not even be asked.
         row |= {'state': 'failed' if version else 'unreachable', 'available': version, 'error': message}
         record['failed'] = {'version': version, 'error': message[:300], 'at': int(now()),

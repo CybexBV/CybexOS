@@ -143,6 +143,9 @@ pkgs.runCommand "cybexos-agent-clis" { nativeBuildInputs = [ pkgs.python3 pkgs.f
   mkdir -p $tools/codex/versions/999.0.0 $tools/claude-code/versions/999.0.0
   cp -r ${codex}/lib/codex/. $tools/codex/versions/999.0.0/
   printf '999.0.0\n' | tee $tools/codex/current > $tools/claude-code/current
+  echo '{"schema": 1, "versions": ["0.0.1", "999.0.0"], "refused": [], "work": "", "failed": null}' \
+    | tee $tools/codex/record.json > $tools/claude-code/record.json
+  chmod -R go-w $HOME
   python3 -I ${handshake} $codexCommand
   bash -x ${agent-tools}/codex/libexec/codex --version 2>&1 | grep -F "$tools/codex/versions/999.0.0/bin/codex --version"
   printf '%s\n' '#!${pkgs.runtimeShell}' 'echo account "$DISABLE_AUTOUPDATER$DISABLE_UPDATES$DISABLE_INSTALLATION_CHECKS" "$USE_BUILTIN_RIPGREP $CLAUDE_CODE_CERT_STORE" "$@"' \
@@ -157,6 +160,12 @@ helpers" ]
   # root never runs an account's.
   shipped="${claude-code.version} (Claude Code)"
   [ "$(fakeroot $claudeCommand --version)" = "$shipped" ]
+  # Nor does one somebody else can change, or a project's own beside it.
+  chmod g+w $tools/claude-code/versions/999.0.0/claude
+  [ "$($claudeCommand --version)" = "$shipped" ]
+  chmod g-w $tools/claude-code/versions/999.0.0/claude
+  $claudeCommand | grep account
+  [ "$(HOME=. $claudeCommand --version)" = "$shipped" ]
   echo 0.0.1 > $tools/claude-code/current
   mv $tools/claude-code/versions/999.0.0 $tools/claude-code/versions/0.0.1
   [ "$($claudeCommand --version)" = "$shipped" ]

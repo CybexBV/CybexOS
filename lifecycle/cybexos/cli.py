@@ -300,7 +300,7 @@ def run_check(cached=False):
         result = engine.check(max_age)
         try:
             return result | {'tools': found.result()}
-        except (Failure, OSError) as error:
+        except Exception as error:  # Never the system's check that suffers.
             return result | {'tools': {'state': 'unreachable', 'tools': [], 'error': str(error)}}
 
 
