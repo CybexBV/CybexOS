@@ -13,8 +13,11 @@ const { shellDir } = require("./shell.cjs");
 
 const helper = path.join(shellDir, "scripts", "user-plugins.py");
 
-function fixture(script = helper) {
-    const base = fs.mkdtempSync(path.join(os.tmpdir(), "qs-user-plugins-test-"));
+function fixture(script = helper, { ordinaryUser = false } = {}) {
+    // Root can read mode 000. Give only this disposable fixture to an
+    // ordinary account outside nix develop's private TMPDIR.
+    const dropPrivileges = ordinaryUser && process.getuid() === 0;
+    const base = fs.mkdtempSync(path.join(dropPrivileges ? "/tmp" : os.tmpdir(), "qs-user-plugins-test-"));
     const packages = path.join(base, "plugins");
     const config = path.join(base, "config");
     const runtime = path.join(base, "runtime");
@@ -25,7 +28,13 @@ function fixture(script = helper) {
         XDG_RUNTIME_DIR: base, PYTHONDONTWRITEBYTECODE: "1"
     };
     function cli(...args) {
-        const result = spawnSync("python3", [script, ...args], { env, encoding: "utf8", timeout: 30000 });
+        const options = { env, encoding: "utf8", timeout: 30000 };
+        if (dropPrivileges) {
+            const owner = spawnSync("chown", ["-hR", "65534:65534", base]);
+            assert.equal(owner.status, 0, String(owner.stderr));
+            Object.assign(options, { uid: 65534, gid: 65534 });
+        }
+        const result = spawnSync("python3", [script, ...args], options);
         assert.equal(result.error, undefined, "helper did not finish");
         assert.equal(result.status, 0, result.stderr);
         return result.stdout;
@@ -122,10 +131,8 @@ test("a FIFO in a package neither blocks discovery nor enters the snapshot", () 
     }
 });
 
-test("one plugin that cannot be snapshotted does not fail the whole listing", {
-    skip: process.getuid && process.getuid() === 0 ? "root reads unreadable files" : false
-}, () => {
-    const f = fixture();
+test("one plugin that cannot be snapshotted does not fail the whole listing", () => {
+    const f = fixture(helper, { ordinaryUser: true });
     try {
         f.plugin("example.good");
         const broken = f.plugin("example.unreadable");

@@ -185,11 +185,14 @@ test("a player's window comes from the dock's list, and a web app only matches i
 
 function qmlRoot() {
     const candidates = [
+        ...(process.env.CYBEXOS_QML_IMPORT_PATH || "").split(path.delimiter),
         process.env.QT_INSTALL_QML,
-        "/nix/store/test-qtdeclarative/lib/qt-6/qml",
         "/usr/lib/qt6/qml",
     ];
-    return candidates.find(dir => dir && fs.existsSync(dir)) ?? null;
+    const services = candidates.find(dir => dir && fs.existsSync(path.join(dir, "Quickshell/Services")));
+    if (process.env.CYBEXOS_QML_IMPORT_PATH)
+        assert.ok(services, "Quickshell service types missing from the dev shell");
+    return services ?? null;
 }
 
 function enumValues(file, component) {
