@@ -44,9 +44,9 @@ file; personal modules and persistent data are separate from vendor releases.
 - [Artwork and licensing](docs/licensing.md)
 - [Validation status](docs/validation.md)
 
-Each release pins the Nixpkgs revision its full check built, and an update
-moves a machine to that release and its Nixpkgs together
-([updates](docs/updates.md#nixpkgs-comes-with-the-release)):
+NixOS packages update every day once they are tested with Cybex OS, or as often
+as you choose; Cybex OS itself updates with its releases
+([updates](docs/updates.md#nixos-packages-on-their-own-schedule)):
 
 ```console
 cybex status                 # quick overview of this computer

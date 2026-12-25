@@ -109,6 +109,7 @@ class RouteTests(unittest.TestCase):
         self.assertEqual(upgrade.route('GET', '/cybexos-upgrade-test/nix', '*/*', '1.0.32'), 'probe')
         self.assertEqual(upgrade.route('GET', '/cybexos/channels/beta.json', 'application/json', '1.0.32'), 'channel-beta')
         self.assertEqual(upgrade.route('GET', '/cybexos/channels/stable.json', 'application/json', '1.0.32'), 'channel-stable')
+        self.assertEqual(upgrade.route('GET', '/cybexos/snapshots/nixpkgs.json', 'application/json', '1.0.32'), 'snapshots')
         self.assertEqual(upgrade.route('GET', f'/cybexos/src/{REVISION}.tar.gz', '*/*', '1.0.32', REVISION), 'source-archive')
 
 

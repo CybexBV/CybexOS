@@ -77,6 +77,9 @@
         # The agent CLIs from the vendors' own builds, kept current the same way.
         codex = pkgs.callPackage ./nix/packages/codex {};
         claude-code = pkgs.callPackage ./nix/packages/claude-code {};
+        # The commands that start them, or an account's own newer copy.
+        agent-tools = pkgs.linkFarm "cybexos-agent-tools" (nixpkgs.lib.getAttrs [ "codex" "claude-code" ]
+          (pkgs.callPackage ./nix/packages/agent-tools {}));
         titlebars = pkgs.callPackage ./nix/packages/titlebars.nix {};
         omasnap = pkgs.callPackage ./nix/packages/omasnap.nix {};
         omawrite = pkgs.callPackage ./nix/packages/omawrite.nix {};
@@ -120,7 +123,12 @@
         # Codex and Claude Code run, report their pins and offer what Ask Cybex uses.
         agent-clis = import ./nix/tests/agent-clis.nix {
           inherit pkgs;
-          inherit (self.packages.${system}) codex claude-code;
+          inherit (self.packages.${system}) codex claude-code agent-tools;
+        };
+        # The account's own copies in a real login: nix-ld, the user timer, rollback and root.
+        agent-tools = import ./nix/tests/agent-tools.nix {
+          module = checkModule;
+          pkgs = import nixpkgs { inherit system; config.allowUnfree = true; };
         };
         system = machine.config.system.build.toplevel;
         # Qualify the complete default application selection too. The small
@@ -195,6 +203,8 @@
         update-records = import ./nix/tests/update-records.nix { inherit pkgs; module = checkModule; };
         dictation = import ./nix/tests/dictation.nix { inherit pkgs; module = checkModule; };
         installer-power = import ./nix/tests/installer-power.nix { inherit pkgs; };
+        # USB disks with one serial number, swapped while the installer prepares one.
+        installer-disk = import ./nix/tests/installer-disk.nix { inherit pkgs; };
         lid-guard = import ./nix/tests/lid-guard.nix { inherit pkgs; };
         # Settings -> Appearance -> Pointer: a download, Hyprland and the next login.
         pointer = import ./nix/tests/pointer.nix { inherit pkgs; module = checkModule; };

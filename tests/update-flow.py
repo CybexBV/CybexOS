@@ -281,7 +281,7 @@ class Session(welcome.Session):
         path.write_text(json.dumps(value | values))
 
     def status(self, **values):
-        values.setdefault('automatic', {'prepare': False, 'confirm': True})
+        values.setdefault('automatic', {'prepare': False, 'apps': False, 'confirm': True, 'tools': True})
         values.setdefault('channel', {'selected': 'stable', 'declared': 'stable', 'override': False})
         (self.runtime / 'status.json').write_text(json.dumps({'installedIdentity':'installed-lock', **values}))
         self.call('update-test', 'refresh')
@@ -722,9 +722,15 @@ def main():
             session.call('update-test','toggle','updateAutomatic','true')
             session.wait(lambda:session.state().get('automatic',{}).get('prepare') is True,'automatic downloads chosen')
             assert session.calls()[-1]==['automatic','prepare','on'], session.calls()
+            session.call('update-test','toggle','updateAutomaticApps','true')
+            session.wait(lambda:session.state().get('automatic',{}).get('apps') is True,'automatic app installs chosen')
+            assert session.calls()[-1]==['automatic','apps','on'], session.calls()
+            # Claude Code and Codex are this account's own choice, on unless turned off.
+            session.call('update-test','toggle','updateAutomaticTools','false')
+            session.wait(lambda:session.state().get('automatic',{}).get('tools') is False,'automatic tool updates turned off')
+            assert session.calls()[-1]==['automatic','tools','off'], session.calls()
             session.call('update-test','toggle','updateAutomaticTools','true')
-            session.wait(lambda:session.state().get('automatic',{}).get('tools') is True,'automatic tool installs chosen')
-            assert session.calls()[-1]==['automatic','tools','on'], session.calls()
+            session.wait(lambda:session.state().get('automatic',{}).get('tools') is True,'automatic tool updates chosen')
             shot('software-update-current.png')
             # The release channel is chosen in Settings only; this page offers no
             # switch and names no channel, except to explain a wait after leaving beta.

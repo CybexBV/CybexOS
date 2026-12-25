@@ -9,19 +9,52 @@ import { Strip } from "shared.slint";
 export component DoneScreen inherits Rectangle {
     width: 1280px;
     height: 800px;
+    Text {
+        x: 56px;
+        y: 134px;
+        text: @tr("Cybex OS is installed.");
+        color: Theme.ink;
+        font-size: 24px;
+        font-weight: 500;
+    }
+    measure := Text {
+        visible: false;
+        text: @tr("{}.", Store.done-name);
+        font-size: 114px;
+        font-weight: 700;
+        letter-spacing: -5.7px;
+    }
     Heading {
         x: 48px;
-        y: 182px;
-        width: 780px;
-        lines: [@tr("Hello,"), @tr("{}.", Store.done-name)];
+        y: 196px;
+        width: 580px;
+        size: 114px;
+        lines: [@tr("Hello,")];
+    }
+    Heading {
+        x: 48px;
+        y: 294px;
+        width: 580px;
+        size: 114px * min(1, 562px / max(1px, measure.preferred-width));
+        lines: [measure.text];
     }
     Text {
         x: 56px;
-        y: 484px;
-        width: 500px;
+        y: 440px;
+        width: 560px;
         text: Store.done-encrypted ? @tr("Your password opens the disk and signs you in.") : @tr("Sign in as {} with your password.", Store.done-user);
-        font-size: 26px;
+        font-size: 22px;
         color: Theme.ink;
+        wrap: word-wrap;
+    }
+    Text {
+        x: 56px;
+        y: 536px;
+        width: 562px;
+        text: Store.network-boot ? @tr("If the network boot menu returns, choose this computer's own disk.")
+            : @tr("Remove the installation USB drive when the computer restarts.");
+        font-size: 19px;
+        color: Theme.fog;
         wrap: word-wrap;
     }
     HorizontalLayout {
@@ -44,7 +77,7 @@ export component DoneScreen inherits Rectangle {
     }
     Strip {
         Text {
-            text: @tr("Take out the USB stick when the screen goes dark.");
+            text: @tr("Boot from the installed disk when you restart.");
             font-size: 17px;
             color: Theme.fog;
             vertical-alignment: center;
@@ -70,7 +103,7 @@ export component StoppedScreen inherits Rectangle {
         width: 580px;
         alignment: start;
         Heading {
-            size: 66px;
+            size: 50px;
             lines: [Store.stop-title];
         }
         Rectangle { height: 20px; }
@@ -124,7 +157,7 @@ export component StoppedScreen inherits Rectangle {
             text: @tr("Try again");
             clicked => { Store.start-over(); }
         }
-        LinkButton {
+        if Store.stop-action != "wait": LinkButton {
             text: @tr("Power off");
             vertical-alignment: center;
             clicked => { Store.power("poweroff"); }
@@ -132,7 +165,9 @@ export component StoppedScreen inherits Rectangle {
     }
     Strip {
         Text {
-            text: @tr("None of your disks have been touched.");
+            text: Store.stop-action == "wait" ? @tr("The disk may have changed. Keep the computer on.")
+                : Store.disk-untouched ? @tr("The installer stopped before writing to the disk.")
+                : @tr("Check the disk again before you install.");
             font-size: 17px;
             color: Theme.fog;
             vertical-alignment: center;
@@ -147,27 +182,27 @@ export component StoppedScreen inherits Rectangle {
     }
 }
 
-// ── failed after the disk was touched ────────────────────────────────────────
+// ── failed after the disk was touched, or nobody knows ───────────────────────
 
 export component FailedScreen inherits Rectangle {
     width: 1280px;
     height: 800px;
     Heading {
         x: 48px;
-        y: 160px;
-        width: 900px;
-        size: 136px;
-        lines: [@tr("Stopped"), @tr("halfway.")];
+        y: 142px;
+        width: 700px;
+        size: 106px;
+        lines: [@tr("Installation"), @tr("stopped.")];
     }
     VerticalLayout {
         x: 56px;
-        y: 420px;
+        y: 368px;
         width: 580px;
         alignment: start;
         spacing: 8px;
         Text {
             text: Store.fail-reason;
-            font-size: 26px;
+            font-size: 24px;
             color: Theme.ink;
             wrap: word-wrap;
         }
@@ -182,9 +217,15 @@ export component FailedScreen inherits Rectangle {
         x: 56px;
         y: 576px;
         height: 68px;
-        spacing: 32px;
+        spacing: 22px;
         alignment: start;
-        Btn {
+        if Store.restart-required: Btn {
+            kind: "primary";
+            icon: Icons.restart;
+            text: @tr("Restart");
+            clicked => { Store.power("reboot"); }
+        }
+        if !Store.restart-required: Btn {
             kind: "primary";
             icon: Icons.refresh;
             text: Store.retrying ? @tr("Checking again…") : Store.fail-retry ? @tr("Try again") : @tr("Start over");
@@ -193,26 +234,34 @@ export component FailedScreen inherits Rectangle {
                 if (Store.fail-retry) { Store.try-again(); } else { Store.start-over(); }
             }
         }
-        LinkButton {
-            text: @tr("Save the log");
-            vertical-alignment: center;
-            clicked => { Store.open-sheet("log"); }
-        }
-        if Store.fail-retry: LinkButton {
+        if Store.fail-retry && !Store.restart-required: LinkButton {
             text: @tr("Start over");
+            enabled: !Store.retrying;
             vertical-alignment: center;
             clicked => { Store.start-over(); }
+        }
+        if !Store.restart-required: LinkButton {
+            text: @tr("Restart");
+            enabled: !Store.retrying;
+            vertical-alignment: center;
+            clicked => { Store.power("reboot"); }
+        }
+        LinkButton {
+            text: @tr("Power off");
+            enabled: !Store.retrying;
+            vertical-alignment: center;
+            clicked => { Store.power("poweroff"); }
         }
     }
     // What a helper asks for; the reason above is the plain version.
     Text {
         x: 56px;
-        y: 674px;
-        width: 580px;
+        y: 670px;
+        width: 720px;
         text: Store.fail-message;
         font-family: Theme.mono;
-        font-size: 13px;
-        color: Theme.faint;
+        font-size: 14px;
+        color: Theme.fog;
         overflow: elide;
     }
     Strip {
@@ -222,6 +271,12 @@ export component FailedScreen inherits Rectangle {
             color: Theme.fog;
             vertical-alignment: center;
             horizontal-stretch: 1;
+        }
+        LinkButton {
+            text: @tr("Save the log");
+            font-size: 17px;
+            vertical-alignment: center;
+            clicked => { Store.open-sheet("log"); }
         }
         LinkButton {
             text: @tr("Show details");

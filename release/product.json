@@ -16,6 +16,7 @@
     "nix/tests",
     "pyproject.toml",
     "release/beta",
+    "release/nixpkgs-snapshot",
     "release/notes.md",
     "release/product.json",
     "release/promote",

@@ -22,6 +22,11 @@ DEFAULT_POLICY = {'automatic': True, 'keepConfirmed': 5, 'keepDays': 30}
 # abandoned previews instead of keeping gigabytes for good. Its record, log
 # and retry permissions stay.
 ABANDONED = 3 * 86400
+# NixOS packages alone (a tested snapshot, no Cybex OS release) update almost
+# daily. Kept for the whole retention period they would pile up some twenty
+# complete systems, so by age they count this long. The newest few stay by
+# number, and pins, all the same.
+PACKAGES_ALONE = 7 * 86400
 STORE = re.compile(r'/nix/store/[a-z0-9]{32}-[^/\s]+')
 ID = re.compile(r'[a-f0-9]{32}')
 # A worker that finishes an interrupted cleanup before its own work.
@@ -201,7 +206,9 @@ class Maintenance:
                          and record.get('ended') is not None and record['ended'] <= self.now - ABANDONED)
             # A rolled-back confirmed deployment then follows recovery-point retention.
             releasable = abandoned and not record.get('good')
-            if record['createdAt'] >= cutoff and not releasable: reasons.append('Within retention period')
+            since = (max(cutoff, self.now - PACKAGES_ALONE)
+                     if record.get('scope') == 'upstream' and record.get('snapshot') else cutoff)
+            if record['createdAt'] >= since and not releasable: reasons.append('Within retention period')
             if unresolved and not abandoned:
                 recent = (record.get('ended') is not None and record['id'] != live
                           and record['ended'] > self.now - ABANDONED)

@@ -4,6 +4,8 @@ import fcntl
 import json
 import os
 from pathlib import Path
+import shutil
+import subprocess
 import sys
 import tempfile
 from types import SimpleNamespace
@@ -12,7 +14,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'lifecycle'))
 from cybexos.common import Failure
-from cybexos.credentials import validate_password
+from cybexos.credentials import validate_install_password, validate_password
 from cybexos import password
 
 
@@ -23,6 +25,19 @@ class PasswordTests(unittest.TestCase):
         for value in ('short', '1234567', '12345678\n', '12345678\x00', None):
             with self.subTest(value=value), self.assertRaises(Failure):
                 validate_password(value)
+
+    def test_a_new_machine_s_password_is_used_whole_at_login_and_at_disk_unlock(self):
+        for value in ('Cybexos8!', 'é' * 128, 'a' * 256):
+            self.assertEqual(validate_install_password(value), value)
+        for value in ('short', 'é' * 129, 'a' * 257):
+            with self.subTest(length=len(value)), self.assertRaises(Failure):
+                validate_install_password(value)
+        # The reason for the limit: the installer's hash ignores what follows byte 256.
+        if shutil.which('openssl'):
+            hashed = [subprocess.run(['openssl', 'passwd', '-6', '-salt', 'qualification', '-stdin'], input=b'a' * length,
+                                     capture_output=True, check=True).stdout for length in (255, 256, 257)]
+            self.assertNotEqual(hashed[0], hashed[1])
+            self.assertEqual(hashed[1], hashed[2])
 
     def setUp(self):
         self.env = patch.dict(os.environ, {'CYBEXOS_LIBCRYPT': os.environ.get('CYBEXOS_LIBCRYPT') or ctypes.util.find_library('crypt')})

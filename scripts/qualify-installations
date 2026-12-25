@@ -994,13 +994,18 @@ subprocess.run(prefix + ['systemd-run', '--user', '--quiet', '--collect', '--uni
     def type_text(self, text):
         self.press(*[self.KEYS.get(c, 'shift-' + c.lower() if c.isupper() else c) for c in text])
 
+    @staticmethod
+    def installer_zoom(size):
+        """How large the installer draws its 1280×800 canvas on a display (installer/kiosk/src/zoom.rs)."""
+        return min(max(min(size[0] / 1280, size[1] / 800), 0.625), 3.0)
+
     def move_pointer(self, x, y, size=(1280, 800)):
         """Move the real pointer to canvas coordinates through the USB tablet.
 
         The screen fits its 1280×800 canvas to the display and centres it, with
         the same zoom rule as cybexos-installer (src/zoom.rs).
         """
-        zoom = round(min(max(min(size[0] / 1280, size[1] / 800), 0.8), 3.0), 2)
+        zoom = self.installer_zoom(size)
         px = ((size[0] / zoom - 1280) / 2 + x) * zoom
         py = ((size[1] / zoom - 800) / 2 + y) * zoom
         def axis(value, extent):
@@ -1033,7 +1038,7 @@ subprocess.run(prefix + ['systemd-run', '--user', '--quiet', '--collect', '--uni
         self.click(1160, 592, size)  # Pick single apps
         time.sleep(0.5)
         image = self.directory / 'scroll-probe.png'
-        zoom = round(min(max(min(size[0] / 1280, size[1] / 800), 0.8), 3.0), 2)
+        zoom = self.installer_zoom(size)
         def pixels():
             self.screenshot(image)
             with Image.open(image) as frame:
@@ -1164,7 +1169,7 @@ subprocess.run(prefix + ['systemd-run', '--user', '--quiet', '--collect', '--uni
         if len([d for d in state['disks'] if d['available']]) == 1 and not state['draft']['disk']:
             raise RuntimeError('The only available disk was not preselected')
         if not encrypted:
-            self.click(88, 594, size)
+            self.click(88, 572, size)
             state = self.wait_installer(lambda s: s['draft']['encrypted'] is False, 'the encryption switch')
             evidence['encryptionSwitch'] = 'pointer click turned encryption off'
         shot('disk.png')
@@ -1561,7 +1566,12 @@ def qualify_lifecycle(vm, encrypted, checks=None):
     """
     checks = {} if checks is None else checks
     discovery = json.loads(vm.command('cybex update check --json', timeout=240).strip())
-    if discovery['upstream']['state'] not in ('current', 'available'):
+    # A machine that can't read the list of tested NixOS packages says that it
+    # can't tell, as it should; whether that list is up is not this source's
+    # doing. The upgrade test takes a real snapshot (scripts/qualify-upgrade).
+    unknown = (discovery['upstream']['state'] == 'unreachable'
+               and discovery['upstream'].get('error', '').startswith('NixOS package status is unknown: '))
+    if discovery['upstream']['state'] not in ('current', 'available') and not unknown:
         raise RuntimeError('Cannot qualify independent upstream discovery: ' + json.dumps(discovery))
     vendor = discovery['cybexos']
     # Nothing from the release channel to install: no release yet, or this
@@ -1743,8 +1753,11 @@ cybexos-health desktop-required
 
 
 def qualify_installer_kernel(vm):
-    """Exercise the live kernel and ZFS against disposable files inside the guest."""
+    """Exercise the live kernel and, when it carries ZFS, ZFS against disposable files inside the guest."""
     kernel = vm.command('uname -r').strip()
+    if vm.command('modinfo zfs >/dev/null 2>&1 && echo present || echo absent').strip() == 'absent':
+        # A kernel series newer than ZFS supports: the medium goes without it (nix/modules/installer.nix).
+        return {'result': 'passed', 'kernel': kernel, 'checks': ['no ZFS for this kernel yet']}
     vm.command('''modprobe zfs
 mkdir /run/cybexos-kernel-qa
 truncate -s 512M /run/cybexos-kernel-qa/vdev
@@ -1761,7 +1774,8 @@ dd if=/run/cybexos-kernel-qa/reference of=/dev/zvol/cybexos-kernel-qa/block bs=1
 dd if=/dev/zvol/cybexos-kernel-qa/block of=/run/cybexos-kernel-qa/readback bs=128K count=64 status=none
 cmp /run/cybexos-kernel-qa/reference /run/cybexos-kernel-qa/readback
 zpool scrub -w cybexos-kernel-qa
-zpool export cybexos-kernel-qa
+udevadm settle
+zpool export cybexos-kernel-qa || { sleep 5; zpool export cybexos-kernel-qa; }
 zpool import -d /run/cybexos-kernel-qa cybexos-kernel-qa
 cmp /run/cybexos-kernel-qa/reference /run/cybexos-kernel-qa/data/probe
 zpool status -x cybexos-kernel-qa | grep -q 'is healthy'
@@ -1929,9 +1943,11 @@ def qualify(iso, encrypted, base, lifecycle=True, evidence=None, *, interactive=
         # boot timer. Keep the run deterministic; the lifecycle scenario
         # exercises it explicitly.
         policy = json.loads(vm.command('cybex update status --json').strip())['automatic']
-        if policy != {'prepare': True, 'tools': False, 'confirm': True}:
+        # Root has no Claude Code or Codex of its own, so `tools` is off for it.
+        if policy != {'prepare': True, 'apps': False, 'confirm': True, 'tools': False}:
             raise RuntimeError('Fresh installation has an unexpected automatic update policy: ' + json.dumps(policy))
         vm.command('cybex update automatic prepare off --json')
+        vm.command('runuser -u cybexqa -- env HOME=/home/cybexqa cybex update automatic tools off --json')
         milestones['automaticUpdatePolicy'] = {'result': 'passed', 'default': policy, 'preparationDuringRun': False}
         milestones['quietBoot'] = vm.quiet_boot()
         vm.command('''grep -q "^submenu 'Earlier versions  ›' --class history --class submenu --id cybexos-generations {$" /boot/grub/grub.cfg

@@ -162,8 +162,14 @@ def release_channel(state=Path('/var/lib/cybexos'), policy=channels.DECLARED):
         return {'selected': '', 'declared': '', 'override': False}
 
 
+def package_schedule(state=Path('/var/lib/cybexos')):
+    """How this machine takes NixOS packages: daily, weekly or with releases (schedule.py)."""
+    from . import schedule
+    return schedule.schedule(state)
+
+
 _AUTOMATIC_POLICY = 'update-automatic.json'
-_AUTOMATIC_DEFAULTS = {'prepare': True, 'tools': False, 'confirm': True}
+_AUTOMATIC_DEFAULTS = {'prepare': True, 'apps': False, 'confirm': True}
 
 
 def _automatic_policy(state=Path('/var/lib/cybexos')):
@@ -178,6 +184,17 @@ def _automatic_policy(state=Path('/var/lib/cybexos')):
     if not isinstance(value, dict) or any(not isinstance(value.get(key, True), bool) for key in _AUTOMATIC_DEFAULTS):
         return {key: False for key in _AUTOMATIC_DEFAULTS}
     return {key: value.get(key, default) for key, default in _AUTOMATIC_DEFAULTS.items()}
+
+
+def with_tools(policy, state=Path('/var/lib/cybexos')):
+    """The machine's choices, and this account's own for Claude Code and Codex.
+
+    `tools` is absent where accounts keep no copies of their own.
+    """
+    from . import tools
+    if paths.is_arch() or not tools.shipped():
+        return policy
+    return policy | {'tools': not tools.is_root() and tools.automatic()}
 
 
 def update_status(state=Path('/var/lib/cybexos'), working=Path('/etc/nixos'), policy=channels.DECLARED, software=None):
@@ -209,8 +226,12 @@ def update_status(state=Path('/var/lib/cybexos'), working=Path('/etc/nixos'), po
         if isinstance(refreshed, dict) and refreshed.get('requestId') == status.get('requestId'):
             status |= refreshed
     status['request'] = latest
-    status['automatic'] = _automatic_policy(state)
+    status['automatic'] = with_tools(_automatic_policy(state), state)
+    from . import tools
+    if rows := tools.status():
+        status['tools'] = rows
     status['channel'] = release_channel(state, policy)
+    status['packages'] = package_schedule(state)
     device_firmware = status.get('firmware') or {}
     if device_firmware.get('needsReboot') and device_firmware.get('bootId'):
         boot_id = Path('/proc/sys/kernel/random/boot_id').read_text().strip()
@@ -268,7 +289,19 @@ def run_check(cached=False):
     engine.channel_state = Path('/var/lib/cybexos')
     from .common import Runner
     engine.run = Runner()
-    return engine.check(CHECK_MAX_AGE if cached else 0)
+    max_age = CHECK_MAX_AGE if cached else 0
+    from . import tools
+    if not tools.shipped():
+        return engine.check(max_age)
+    # This account's tools wait on their own makers, not on the system's sources.
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        found = pool.submit(tools.discover, engine.state / 'cache', max_age=max_age)
+        result = engine.check(max_age)
+        try:
+            return result | {'tools': found.result()}
+        except Exception as error:  # Never the system's check that suffers.
+            return result | {'tools': {'state': 'unreachable', 'tools': [], 'error': str(error)}}
 
 
 def stage_update(engine, scope, identifier):
@@ -280,9 +313,21 @@ def stage_update(engine, scope, identifier):
     Whatever stopped the combined update, the release is prepared on the
     packages this computer runs now, so its updater's fixes always arrive;
     the newer packages follow on their own (automatic.prepare).
+
+    A tested NixOS package snapshot (snapshots.py) had fewer checks than the
+    packages a release was checked with, so those are tried before the
+    release alone.
     """
     try:
-        staged = engine.stage(scope, request_id=identifier)
+        try:
+            staged = engine.stage(scope, request_id=identifier)
+        except Failure:
+            # An update prepared before stays installable; the fallback must
+            # not replace it with the same release on older packages.
+            if (not engine.snapshot_used or engine.prepared_covers(scope)
+                    or not (scope == 'both' or engine.release_pin_newer())):
+                raise
+            staged = engine.stage(scope, request_id=identifier, channel_max_age=RETRY_MAX_AGE, snapshot=False)
     except Failure:
         if not release_alone(engine, scope):
             raise
@@ -291,10 +336,10 @@ def stage_update(engine, scope, identifier):
     # A routine manual stage never authorizes installation. Only the root
     # background service records request IDs. Check consent again after the
     # build, then apply that very transaction through the ordinary health gates.
-    if scope == 'apps' and staged and staged.get('toolsOnly') and engine.background(identifier):
+    if scope == 'apps' and staged and staged.get('appsOnly') and engine.background(identifier):
         from . import automatic
         policy = automatic.policy(engine.state)
-        if policy['prepare'] and policy['tools']:
+        if policy['prepare'] and policy['apps']:
             engine.apply(staged['id'], staged['reviewToken'])
 
 
@@ -402,11 +447,20 @@ def _build_parser():
     update.add_argument('--no-apply', action='store_true', help='Prepare and review without applying')
     sub = update.add_subparsers(
         dest='action',
-        metavar='{check,status,history,log,stage,apply,rollback,confirm,discard,automatic,channel}',
+        metavar='{check,tools,status,history,log,stage,apply,rollback,confirm,discard,automatic,channel,packages}',
     )
     update_check = sub.add_parser('check', parents=[json_parent], help='Check for available updates')
     update_check.add_argument('--cached', action='store_true',
                               help="Reuse GitHub's answers from the last 3 hours (the desktop's own checks)")
+    agent_tools = sub.add_parser('tools', parents=[json_parent], help='Update Claude Code and Codex for your account',
+                                 description='Update Claude Code and Codex for your account. '
+                                             'It needs no password, system update or restart.')
+    what = agent_tools.add_mutually_exclusive_group()
+    what.add_argument('--check', action='store_true', help='Show the versions without installing anything')
+    what.add_argument('--rollback', metavar='NAME', choices=('claude-code', 'claude', 'codex'),
+                      help='Go back to the previous version of claude-code or codex')
+    # The timer's run: the account's choice and metered connections decide.
+    what.add_argument('--background', action='store_true', help=argparse.SUPPRESS)
     sub.add_parser('status', parents=[json_parent], help='Show the current update state and review')
     sub.add_parser('history', parents=[json_parent], help='List retained deployments and recovery points')
     update_request = sub.add_parser('request', parents=[json_parent])
@@ -433,12 +487,15 @@ def _build_parser():
     discard = sub.add_parser('discard', parents=[json_parent], help='Discard a prepared update or dismiss a failure')
     discard.add_argument('transaction', nargs='?')
     choice = sub.add_parser('automatic', parents=[json_parent],
-                            help='Configure background preparation, coding tool installs and restart confirmation')
-    choice.add_argument('name', nargs='?', choices=('prepare', 'tools', 'confirm'))
+                            help='Configure background preparation, app and coding tool updates, and restart confirmation')
+    choice.add_argument('name', nargs='?', choices=('prepare', 'apps', 'tools', 'confirm'))
     choice.add_argument('enabled', nargs='?', choices=('on', 'off'))
     release_choice = sub.add_parser('channel', parents=[json_parent],
                                     help='Show or choose the release channel (stable or beta)')
     release_choice.add_argument('name', nargs='?', choices=channels.CHANNELS)
+    package_choice = sub.add_parser('packages', parents=[json_parent],
+                                    help='Show or choose how often NixOS packages update (daily, weekly or release)')
+    package_choice.add_argument('name', nargs='?', choices=('daily', 'weekly', 'release'))
 
     # ---- cybex apps ---------------------------------------------------------
     apps = commands.add_parser('apps', parents=[json_parent],
@@ -647,9 +704,14 @@ def _handle_update(args, *, json_mode):
         if json_mode:
             print(json.dumps(update_status()))
             return
+        if not args.scope and not args.no_apply:
+            cli_flows.update_tools_first()
         cli_flows.interactive_update(scope=args.scope, assume_yes=args.yes, stage_only=args.no_apply)
         return
 
+    if action == 'tools':
+        cli_flows.handle_tools(args, json_mode=json_mode)
+        return
     if action == 'status':
         data = update_status()
         print(json.dumps(data) if json_mode else cli_format.format_update_status(data))
@@ -658,12 +720,26 @@ def _handle_update(args, *, json_mode):
         data = release_channel()
         print(json.dumps(data) if json_mode else cli_format.format_channel(data))
         return
+    if action == 'packages':
+        if paths.is_arch():
+            raise Failure('Arch Linux packages update together, once a week by default. This choice is for NixOS.')
+        if not args.name:
+            data = {'packages': package_schedule()}
+            print(json.dumps(data) if json_mode else cli_format.format_packages(data))
+            return
     if action == 'automatic' and not args.name:
-        data = automatic.policy(Path('/var/lib/cybexos'))
+        data = with_tools(automatic.policy(Path('/var/lib/cybexos')))
         print(json.dumps(data) if json_mode else cli_format.format_automatic(data))
         return
     if action == 'automatic' and (not args.name or not args.enabled):
-        raise Failure('Specify both prepare|tools|confirm and on|off (for example: cybex update automatic prepare on).')
+        raise Failure('Specify both prepare|apps|tools|confirm and on|off (for example: cybex update automatic prepare on).')
+    if action == 'automatic' and args.name == 'apps' and paths.is_arch():
+        raise Failure('On Arch Linux, apps come with the system updates.')
+    if action == 'automatic' and args.name == 'tools':
+        # This account's own choice: no administrator, no password.
+        data = with_tools(automatic.policy(Path('/var/lib/cybexos'))) | {'tools': cli_flows.choose_tools(args.enabled == 'on')}
+        print(json.dumps({'automatic': data}) if json_mode else cli_format.format_automatic(data))
+        return
     if action == 'request':
         print(json.dumps(request_status(args.identifier)))
         return
@@ -694,7 +770,7 @@ def _handle_update(args, *, json_mode):
             raise Failure('Discarding with --json requires TRANSACTION.')
         extra = ([args.scope, *([etc_conflict] if etc_conflict else [])] if action == 'stage' else
                  [args.name, args.enabled] if action == 'automatic' else
-                 [args.name] if action == 'channel' else
+                 [args.name] if action in ('channel', 'packages') else
                  [args.transaction, args.review_token, *([etc_conflict] if etc_conflict else [])] if action == 'apply' else
                  [args.transaction] if action in ('rollback', 'retry-failed', 'discard') and args.transaction else [])
         pkexec = _pkexec()
@@ -706,9 +782,12 @@ def _handle_update(args, *, json_mode):
         data = cli_flows.run_privileged('channel', args.name)
         print(cli_format.format_channel(data.get('channel') or data, style=style))
         return
+    if action == 'packages':
+        print(cli_format.format_packages(cli_flows.run_privileged('packages', args.name), style=style))
+        return
     if action == 'automatic':
         data = cli_flows.run_privileged('automatic', args.name, args.enabled)
-        print(cli_format.format_automatic(data.get('automatic') or data, style=style))
+        print(cli_format.format_automatic(with_tools(data.get('automatic') or data), style=style))
         return
     if action == 'stage':
         if args.no_wait:
@@ -1071,6 +1150,15 @@ def request():
         print(json.dumps({'accepted': True})); return
     if action == 'automatic' and len(values) == 2 and values[1] in ('on', 'off'):
         print(json.dumps({'automatic': automatic.choose(state, values[0], values[1] == 'on')})); return
+    if action == 'packages' and len(values) == 1 and not paths.is_arch():
+        from . import schedule
+        chosen = schedule.choose(state, values[0])
+        # As with the channel: a running operation checks again before it installs.
+        with locked(state / 'operation.lock', skip_busy=True) as held:
+            if held:
+                from .engine import Engine
+                Engine(state=state).schedule_changed()
+        print(json.dumps({'packages': chosen})); return
     if action == 'channel' and len(values) == 1:
         print(json.dumps({'channel': choose_channel(state, values[0])})); return
     if action == 'retry-failed' and len(values) == 1:
@@ -1089,6 +1177,10 @@ def request():
                 if read(failed.parent / 'deployment.json', {}).get('system') == system:
                     atomic(failed.parent / 'retry-authorized.json', {'authorizedAt': time.time()})
                     authorized.append(failed.parent.name)
+                    snapshot = (read(failed.parent / 'deployment.json', {}) or {}).get('snapshot')
+                    if snapshot:
+                        from . import snapshots
+                        snapshots.forget_failure(state, snapshot['rev'])
             from .app_pins import ROLLED_BACK
             if read(state / ROLLED_BACK, {}).get('id') in authorized:
                 (state / ROLLED_BACK).unlink()

@@ -103,13 +103,16 @@ worktree of it, not a workflow sub-agent or delegated task):
 
 - Cybex OS releases have a beta and a stable channel
   ([docs/releasing.md](docs/releasing.md#channels)). Each release pins its
-  Nixpkgs revision, so NixOS package updates reach machines with releases.
+  Nixpkgs revision. Between releases machines take tested NixOS package
+  snapshots on their own schedule (daily by default).
 - Release only when John asks for one, as often as he asks (owner's
   decision, 2026-11-27, dropping the cap of two beta releases a week while
   the project is under active development).
 - To publish a beta:
   - Set `VERSION` to the next patch version, past the highest of `VERSION`,
     the repository's `v*` tags and `/data/pxe/iso`.
+  - Run `release/nixpkgs-snapshot pin`, so the release carries the newest NixOS packages that work on every
+    machine, and commit `flake.lock` with the release.
   - Rewrite `release/notes.md` in the shape the file already has: `# Cybex OS
     X.Y.Z`, one short paragraph per change that says what the person notices,
     then the closing line about ISO and qualification.
@@ -152,6 +155,10 @@ worktree of it, not a workflow sub-agent or delegated task):
     means the next Nixpkgs doesn't work with Cybex OS yet; machines are not
     affected, because they only take the revision a release pins. Fix it on
     `main`: the workflows replace their branches on every run.
+  - **NixOS package snapshots** (`nixpkgs-snapshots.yml`, four times a day; owner's decision, 2026-12-24): tries
+    NixOS's newest packages with the current releases on GitHub's runners and adds what passes to the signed list
+    machines read. It pushes nothing and starts no full check. Its `nixpkgs-snapshots` issue names what fails; stop
+    a bad snapshot with `release/nixpkgs-snapshot yank` ([docs/releasing.md](docs/releasing.md#nixos-package-snapshots)).
   - **Vendor updates** (`vendor-updates.yml`, daily): one
     `vendor-update` branch with a commit per verified pin update
     ([docs/releasing.md](docs/releasing.md#vendor-updates)).
@@ -243,16 +250,15 @@ worktree of it, not a workflow sub-agent or delegated task):
   messages say so, and the installer never does it for them (owner's decision,
   2026-11-29).
 - Each Cybex OS release pins one Nixpkgs revision (its `flake.lock`), the one
-  its full check built. Machines move their Nixpkgs only to a release's
-  revision, never to the channel head and never backwards
-  ([docs/updates.md](docs/updates.md#nixpkgs-comes-with-the-release); owner's
-  decision, 2026-11-24, replacing independent Nixpkgs selection). After the
-  26.11 move, machines will also take tested 26.11 channel snapshots on
-  their own schedule (weekly by default, a setting for faster or
-  release-only), without The Beast checking each one; releases keep the
-  full check (owner's decision, 2026-12-02, plan in
-  [docs/package-updates-plan.md](docs/package-updates-plan.md)). Until that
-  ships, the release-pinned rule holds. The
+  its full check built. Between releases, machines move their Nixpkgs to a
+  tested snapshot of the same NixOS branch, on the schedule the person chooses
+  (daily by default, weekly, or only with releases; owner's decision,
+  2026-12-24, replacing the release-only rule of 2026-11-24). A snapshot is a
+  channel release that passed `release/nixpkgs-snapshot`'s tests with the exact
+  Cybex OS version the machine runs, from the signed list, confirmed by NixOS
+  itself. Never the channel head untested, and never backwards
+  ([docs/updates.md](docs/updates.md#nixos-packages-on-their-own-schedule)).
+  Releases keep the full check. The
   updater's lock change and, for a release on another NixOS branch, the
   literal `nixpkgs.url` rewrite in `/etc/nixos/flake.nix` are part of the
   update path, not a migration. Nixpkgs packages come prebuilt
@@ -264,6 +270,13 @@ worktree of it, not a workflow sub-agent or delegated task):
   `scripts/check-prebuilt`. Cybex OS follows the machine Nixpkgs and is pinned
   to a published GitHub release's exact revision and NAR identity. Do not change
   `system.stateVersion` during routine updates.
+- Claude Code and Codex update for each account beside the staged update, on
+  the NixOS base (owner's decision, 2026-12-24): verified copies in the
+  account's own data folder, no rebuild, password, boot entry or restart. The
+  release still ships its pinned copies, and root only ever runs those. It is
+  the only update path of its kind; add no other tool or app to it without
+  John's word ([docs/updates.md](docs/updates.md#claude-code-and-codex-for-each-account)).
+  Google Chrome and 1Password are machine-managed pins like the other apps.
 - Preserve password fallback, encryption-gated automatic login after disk
   unlock (once per boot, keyring unlocked from the disk passphrase), firewall
   protections and supported hardware. Hardware stack

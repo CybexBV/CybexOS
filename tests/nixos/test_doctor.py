@@ -67,7 +67,7 @@ STUBS = {
     'timedatectl': 'stub timedatectl "$@"; cat "$FIXTURE/timedatectl"',
     'nmcli': 'stub nmcli "$@"; cat "$FIXTURE/connectivity"',
     'hyprctl': 'stub hyprctl "$@"; [[ $HYPRLAND_INSTANCE_SIGNATURE == "$SIGNATURE" ]] && cat "$FIXTURE/configerrors"',
-    'cybex': 'stub cybex "$@"; if [[ $* == "hardware --json" || $* == "hardware" ]]; then cat "$FIXTURE/hardware.json"; elif [[ $* == "shell status --json" || $* == "shell status" ]]; then cat "$FIXTURE/shell.json"; fi',
+    'cybex': 'stub cybex "$@"; if [[ $* == "hardware --json" || $* == "hardware" ]]; then cat "$FIXTURE/hardware.json"; elif [[ $* == "shell status --json" || $* == "shell status" ]]; then cat "$FIXTURE/shell.json"; elif [[ $* == "update status --json" ]]; then cat "$FIXTURE/update.json" 2>/dev/null || echo "{}"; fi',
 }
 PRELUDE = textwrap.dedent('''\
     stub() {
@@ -330,10 +330,25 @@ class Contract(unittest.TestCase):
         calls = self.fixture.calls()
         self.assertTrue(calls)
         for call in calls:
+            if call == 'cybex update status --json':  # reads what is recorded, checks nothing
+                continue
             words = call.split()[1:]
             self.assertFalse({'start', 'stop', 'restart', 'enable', 'disable', 'refresh', 'update', 'install',
                               'set-ntp', 'safe', 'recover', 'reload', 'dispatch', 'keyword'} & set(words), call)
         self.assertIn('firmware plan', calls)
+
+    def test_the_coding_tools_are_the_ones_this_account_runs(self):
+        row = {'name': 'codex', 'title': 'Codex', 'command': 'codex', 'installed': '0.181.0', 'shipped': '0.180.0',
+               'source': 'account', 'state': 'current', 'available': '', 'error': 'The download was interrupted'}
+        self.fixture.write('update.json', json.dumps({'state': 'idle', 'tools': [row]}))
+        desktop = by_id(self.fixture.report())['desktop']
+        # A failed update is a fact, not a problem: the next run tries again.
+        self.assertEqual((desktop['state'], desktop['facts']['codingTools'][0]['installed']), ('ok', '0.181.0'))
+        self.assertEqual(desktop['facts']['codingTools'][0]['error'], 'The download was interrupted')
+        self.fixture.write('update.json', json.dumps({'state': 'idle', 'tools': [row | {'state': 'foreign'}]}))
+        desktop = by_id(self.fixture.report())['desktop']
+        self.assertEqual(desktop['state'], 'suggestion')
+        self.assertIn("Codex can't update for your account", desktop['summary'])
 
     def test_problems_raise_overall_and_info_or_unknown_never_do(self):
         report = self.fixture.report()

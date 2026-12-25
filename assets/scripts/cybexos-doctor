@@ -806,6 +806,15 @@ def outdated_skills(home):
     return '.'.join(map(str, current)), stale
 
 
+def coding_tools():
+    """Claude Code and Codex as this account runs them (cybex update tools)."""
+    code, output, _ = run([tool('cybex'), 'update', 'status', '--json'])
+    status = json_or_none(output) if code == 0 else None
+    rows = status.get('tools') if isinstance(status, dict) else None
+    keys = ('name', 'title', 'installed', 'shipped', 'source', 'state', 'error')
+    return [{key: str(row.get(key, ''))[:300] for key in keys} for row in rows if isinstance(row, dict)][:10] if isinstance(rows, list) else []
+
+
 def check_desktop(scrub):
     facts = {'hyprland': {'session': False, 'configErrors': None}, 'shell': {'safeMode': None, 'reason': ''}}
     installed, stale = outdated_skills(Path.home())
@@ -817,6 +826,7 @@ def check_desktop(scrub):
               f'away, then run systemctl --user start cybexos-agent-skills.service: each empty slot is then '
               f'linked to {skill_link()}. Or compare with that folder.'
               if stale else '')
+    facts['codingTools'] = coding_tools()
     problems, unknown = [], []
     signature = hyprland_signature()
     if signature:
@@ -857,6 +867,11 @@ def check_desktop(scrub):
         return finding('suggestion', ' '.join(filter(None, (note, partial))), advice, **facts)
     if unknown:
         return finding('unknown', partial, **facts)
+    in_the_way = [row['title'] for row in facts['codingTools'] if row['state'] == 'foreign']
+    if in_the_way:
+        return finding('suggestion', f"{listing(in_the_way)} can't update for your account: files Cybex OS did not make are in the way.",
+                       'Look in ~/.local/share/cybexos/tools and move what you put there away. Until then the version that '
+                       'comes with Cybex OS runs.', **facts)
     return finding('ok', 'Hyprland and the desktop shell report no errors.', **facts)
 
 

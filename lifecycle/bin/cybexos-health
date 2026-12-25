@@ -5,8 +5,8 @@ from pathlib import Path
 import subprocess
 import sys
 from cybexos.common import read
-from cybexos.health import (USER_UNIT, baseline, desktop, desktop_sessions, preexisting_arguments, reported,
-                            system_services, user_services)
+from cybexos.health import (USER_UNIT, baseline, desktop, desktop_sessions, preexisting_arguments, probe_desktop, reported,
+                            requested_probes, system_services, user_services)
 from cybexos.paths import is_arch, share_dir
 
 
@@ -62,7 +62,8 @@ try:
         elif not Path('/run/booted-system').exists():
             raise ValueError('Booted system identity missing')
     elif mode in ('desktop', 'desktop-required'):
-        preexisting = preexisting_arguments(sys.argv[2:], USER_UNIT)
+        probes, arguments = requested_probes(sys.argv[2:])
+        preexisting = preexisting_arguments(arguments, USER_UNIT)
         sessions = desktop_sessions(run, Path('/run/user'))
         for _, prefix in sessions:
             user_services(prefix, run, declaration, preexisting)
@@ -77,6 +78,7 @@ try:
                 expected = (read(Path(share_env) / 'desktop-runtime.json')
                             if mode == 'desktop-required' else None)
             desktop(prefix, run, guard, expected)
+            probe_desktop(prefix, run, probes, login=mode == 'desktop-required')
         if not sessions and mode == 'desktop-required':
             raise ValueError('No authenticated Cybex OS desktop session. Sign in before confirming.')
     else:

@@ -114,6 +114,8 @@ HOME_EXCLUDES = (
     ".local/share/nvim/lazy",
     ".local/share/nvim/mason",
     ".local/share/voxtype/models",
+    # Claude Code and Codex, which `cybex update tools` downloads again.
+    ".local/share/cybexos/tools",
     ".cargo/registry",
     ".cargo/git",
     ".rustup",

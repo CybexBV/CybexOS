@@ -76,14 +76,13 @@ This skill is a link to the installed release's copy, so it
 follows updates. A personal copy put in its place does not update; `cybex
 doctor` flags one that is older than the installed skill.
 
-For updates, select a scope explicitly. NixOS packages (Nixpkgs) come with a
-Cybex OS release: each release pins the Nixpkgs revision its full check built,
-and the machine moves only to that revision, never to the channel head and
-never backwards. `both` installs the newer release with its Nixpkgs (the
-normal update); `cybexos` installs the release alone on the packages the
-machine already has; `upstream` moves only the NixOS packages, to the
-installed release's revision, and is refused when a newer release brings
-them (prepare that release with `both` instead); `firmware` prepares device
+For updates, select a scope explicitly. NixOS packages (Nixpkgs) update on
+their own schedule, daily by default (`cybex update packages`): the machine
+moves only to a revision tested with the Cybex OS release it runs, never to the
+untested channel head and never backwards. `both` installs the newer release
+with the newest packages tested with it; `cybexos` installs the release alone on the packages the
+machine already has; `upstream` moves only the NixOS packages, and is refused
+when only a newer release brings newer ones (prepare that release with `both` instead); `firmware` prepares device
 firmware from fwupd. Personal inputs are updated only on a separate explicit
 request. When a combined update fails, for example on a package NixOS hasn't
 built yet, it falls back to the release alone (`stage cybexos`); never remove

@@ -106,12 +106,99 @@ def desktop_sessions(run, runtime):
     return sessions
 
 
+PKEXEC = '/run/wrappers/bin/pkexec'
+
+
+def audio(prefix, run):
+    """PipeWire answers, with its session manager running."""
+    run(*prefix, 'timeout', '10', 'wpctl', 'status')
+    if not user_unit_active(prefix, run, 'wireplumber.service'):
+        raise Failure('wireplumber.service is not active')
+
+
+def portal(prefix, run):
+    """The desktop portal answers: file dialogs, screen sharing, links from sandboxed apps."""
+    # Asked over D-Bus, which starts it: a portal nothing has used yet isn't running.
+    run(*prefix, 'busctl', '--user', '--timeout=20', 'get-property', 'org.freedesktop.portal.Desktop',
+        '/org/freedesktop/portal/desktop', 'org.freedesktop.portal.FileChooser', 'version')
+
+
+def administrator(prefix, run):
+    """pkexec can ask for the administrator: without it nothing privileged works, updates included."""
+    run(*prefix, PKEXEC, '--version')
+    found = Path(PKEXEC).stat()
+    if found.st_uid != 0 or not found.st_mode & 0o4000:
+        raise Failure('pkexec has lost its administrator rights')
+
+
+def keyring(prefix, run):
+    """Automatic login after unlocking the disk also opened the login keyring.
+
+    Only judged after that login. Someone who signed in with a password or a
+    finger may well have a locked one.
+    """
+    listed = parse(run('loginctl', 'list-sessions', '--output=json'))
+    uid = int(run(*prefix, 'id', '-u').strip())
+    automatic = any(run('loginctl', 'show-session', str(item['session']), '--property=Service', '--value').strip()
+                    == 'sddm-autologin' for item in listed if item.get('uid') == uid)
+    if automatic and run(*prefix, 'busctl', '--user', '--timeout=20', 'get-property', 'org.freedesktop.secrets',
+                         '/org/freedesktop/secrets/collection/login', 'org.freedesktop.Secret.Collection',
+                         'Locked').strip() != 'b false':
+        raise Failure('the login keyring is locked')
+
+
+# What the desktop needs that no unit's state shows, each asked for real.
+# `keyring` needs a login of its own: only the trial boot can judge it.
+PROBES = {'audio': (audio, 'Sound'), 'portal': (portal, 'The desktop portal'),
+          'administrator': (administrator, 'The administrator prompt'), 'keyring': (keyring, 'The login keyring')}
+PROBE_ATTEMPTS = 5
+PROBE_WAIT = 3
+
+
+def failing_probes(prefix, run, names=PROBES, attempts=1):
+    """The probes that fail, and why. Services just restarted get a few tries."""
+    failing = {}
+    for attempt in range(attempts):
+        if attempt:
+            time.sleep(PROBE_WAIT)
+        failing = {}
+        for name in names:
+            try:
+                PROBES[name][0](prefix, run)
+            except Exception as error:
+                failing[name] = str(error)
+        names = list(failing)
+        if not failing:
+            break
+    return failing
+
+
+def probe_desktop(prefix, run, names, *, login=False):
+    """What worked before the change being checked still does.
+
+    The updater names what its baseline found working, so what was already
+    broken, or was never looked at, can't reject an update.
+    """
+    names = [name for name in names if login or name != 'keyring']
+    for name, reason in failing_probes(prefix, run, names, PROBE_ATTEMPTS).items():
+        raise Failure(f'{PROBES[name][1]} stopped working: {reason}')
+
+
 def baseline(run, declaration, sessions):
-    """Declared units the running system and its signed-in desktops already lack."""
-    missing = set()
+    """Declared units the running system and its signed-in desktops already lack, and the probes that work there."""
+    missing, failing = set(), set()
     for _, prefix in sessions:
         missing.update(inactive_user_units(prefix, run, declaration))
-    return {'units': inactive_units(run, declaration), 'userUnits': sorted(missing)}
+        failing.update(failing_probes(prefix, run))
+    return {'units': inactive_units(run, declaration), 'userUnits': sorted(missing), 'probes': [name for name in PROBES if sessions and name not in failing]}
+
+
+def requested_probes(arguments):
+    """Split `--probe=NAME` from the other health arguments."""
+    names = [argument.removeprefix('--probe=') for argument in arguments if argument.startswith('--probe=')]
+    if any(name not in PROBES for name in names):
+        raise Failure('Invalid health argument')
+    return names, [argument for argument in arguments if not argument.startswith('--probe=')]
 
 
 def reported_units(declaration):

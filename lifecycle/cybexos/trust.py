@@ -63,6 +63,14 @@ ARCH_CANARY_KEYS = {}
 _canary_pin = Path(__file__).with_name('arch-canary-1.pub')
 if _canary_pin.is_file():
     ARCH_CANARY_KEYS[ARCH_CANARY_KEY_ID] = _canary_pin.read_text()
+# The list of NixOS package snapshots a daily workflow tested has a signer of
+# its own too (snapshots.py). It lives with that workflow, online, so it may
+# sign nothing else: never a release, a channel or an Arch hold.
+SNAPSHOT_KEY_ID = 'nixpkgs-snapshots-1'
+SNAPSHOT_KEYS = {}
+_snapshot_pin = Path(__file__).with_name('nixpkgs-snapshots-1.pub')
+if _snapshot_pin.is_file():
+    SNAPSHOT_KEYS[SNAPSHOT_KEY_ID] = _snapshot_pin.read_text()
 # Ephemeral root-only key override on /run tmpfs (used by upgrade qualification
 # in disposable VMs; cleared automatically on every reboot).
 RUNTIME_KEYS_PATH = Path('/run/cybexos/trust-keys.json')
@@ -162,24 +170,27 @@ def trusted_keys(override=None):
     return dict(TRUSTED_KEYS)
 
 
+def _single_purpose_key(key_id, pinned, keys=None):
+    """`{key_id: pem}` for a signer that may sign one kind of record, or `{}`."""
+    if keys is not None:
+        found = trusted_keys(keys) if keys else {}
+    elif _root_owned_safe(RUNTIME_KEYS_PATH):
+        found = _load_key_map(RUNTIME_KEYS_PATH)
+    elif os.environ.get('CYBEXOS_TRUST_KEYS'):
+        found = _load_key_map(os.environ['CYBEXOS_TRUST_KEYS'])
+    else:
+        found = pinned
+    return {key_id: found[key_id]} if key_id in found else {}
+
+
 def active_arch_canary_keys(keys=None):
     """Return the active Arch canary public key mapping (`{ARCH_CANARY_KEY_ID: pem}` or `{}`)."""
-    if keys is not None:
-        if isinstance(keys, dict) and not keys:
-            return {}
-        resolved = trusted_keys(keys)
-        return ({ARCH_CANARY_KEY_ID: resolved[ARCH_CANARY_KEY_ID]}
-                if ARCH_CANARY_KEY_ID in resolved else {})
-    if _root_owned_safe(RUNTIME_KEYS_PATH):
-        runtime = _load_key_map(RUNTIME_KEYS_PATH)
-        return ({ARCH_CANARY_KEY_ID: runtime[ARCH_CANARY_KEY_ID]}
-                if ARCH_CANARY_KEY_ID in runtime else {})
-    env_path = os.environ.get('CYBEXOS_TRUST_KEYS')
-    if env_path:
-        env_keys = _load_key_map(env_path)
-        return ({ARCH_CANARY_KEY_ID: env_keys[ARCH_CANARY_KEY_ID]}
-                if ARCH_CANARY_KEY_ID in env_keys else {})
-    return dict(ARCH_CANARY_KEYS)
+    return _single_purpose_key(ARCH_CANARY_KEY_ID, ARCH_CANARY_KEYS, keys)
+
+
+def active_snapshot_keys(keys=None):
+    """The same for the signer of the tested NixOS package snapshots."""
+    return _single_purpose_key(SNAPSHOT_KEY_ID, SNAPSHOT_KEYS, keys)
 
 
 def sign_payload(payload_bytes, private_key_path):
@@ -236,14 +247,14 @@ def sign_manifest(manifest, key_id, private_key_path):
     return (json.dumps(envelope, indent=2, ensure_ascii=False) + '\n').encode('utf-8')
 
 
-def _verified_payload(data, keys, *, canary=False):
+def _verified_payload(data, keys, *, canary=False, snapshots=False):
     envelope = parse(data)
     if not isinstance(envelope, dict) or set(envelope) != {'schema', 'keyId', 'signature', 'payload'}:
         raise Failure('Invalid signed release manifest envelope')
     if type(envelope['schema']) is not int or envelope['schema'] != 1:
         raise Failure('Unsupported release manifest envelope schema')
     key_id = envelope['keyId']
-    if (key_id == ARCH_CANARY_KEY_ID) != canary:
+    if (key_id == ARCH_CANARY_KEY_ID) != canary or (key_id == SNAPSHOT_KEY_ID) != snapshots:
         raise Failure('Signing key is not authorized for this record')
     if canary:
         if keys is None:
@@ -252,6 +263,10 @@ def _verified_payload(data, keys, *, canary=False):
             key_map = {}
         else:
             key_map = trusted_keys(keys)
+    elif snapshots:
+        key_map = active_snapshot_keys(keys)
+        if not key_map:
+            raise Failure('The NixOS package snapshot key has not been provisioned')
     else:
         key_map = trusted_keys(keys)
     if canary and ARCH_CANARY_KEY_ID not in key_map:
@@ -543,15 +558,17 @@ def _arch_publication(data, *, channel, keys, require_db_sig=True):
 
 
 class Fetcher:
-    def __init__(self, cache, max_age=0, *, user_agent='CybexOS-updater/1'):
+    def __init__(self, cache, max_age=0, *, user_agent='CybexOS-updater/1', hosts=None):
         self.cache = Path(cache)
         self.user_agent = user_agent
+        # The hosts this fetcher may ask, redirects included.
+        self.hosts = HOSTS if hosts is None else hosts
         self.cache.mkdir(parents=True, exist_ok=True)
         # Seconds an earlier answer is used again without revalidating.
         self.max_age = max_age
 
     def get(self, url, limit=MANIFEST_LIMIT, accept='application/json', max_age=None):
-        https(url, HOSTS)
+        https(url, self.hosts)
         name = hashlib.sha256((accept + ' ' + url).encode()).hexdigest()
         body, meta = self.cache / name, self.cache / (name + '.json')
         old = read(meta, {})
@@ -568,7 +585,7 @@ class Fetcher:
         import urllib.request
         try:
             with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=30) as response:
-                https(response.url, HOSTS)
+                https(response.url, self.hosts)
                 data = response.read(limit + 1)
                 if len(data) > limit:
                     raise Failure('Release response exceeds its size limit')

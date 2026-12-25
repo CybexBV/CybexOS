@@ -99,18 +99,18 @@ class Automation(unittest.TestCase):
                                  discover=lambda: discovery or self.discovery(),
                                  is_metered=lambda: metered, now=lambda: now)
 
-    def test_tool_installs_require_opt_in_and_an_unreadable_choice_disables(self):
+    def test_app_installs_require_opt_in_and_an_unreadable_choice_disables(self):
         state = self.engine.state
-        self.assertEqual(automatic.policy(state), {'prepare': True, 'tools': False, 'confirm': True})
-        self.assertEqual(self.status()['automatic'], {'prepare': True, 'tools': False, 'confirm': True})
-        self.assertEqual(automatic.choose(state, 'prepare', False), {'prepare': False, 'tools': False, 'confirm': True})
+        self.assertEqual(automatic.policy(state), {'prepare': True, 'apps': False, 'confirm': True})
+        self.assertEqual(self.status()['automatic'], {'prepare': True, 'apps': False, 'confirm': True})
+        self.assertEqual(automatic.choose(state, 'prepare', False), {'prepare': False, 'apps': False, 'confirm': True})
         self.assertEqual((state / automatic.POLICY).stat().st_mode & 0o777, 0o644)
         with self.assertRaises(Failure):
             automatic.choose(state, 'apply', True)
         (state / automatic.POLICY).write_text('{"prepare": "yes"}')
-        self.assertEqual(automatic.policy(state), {'prepare': False, 'tools': False, 'confirm': False})
+        self.assertEqual(automatic.policy(state), {'prepare': False, 'apps': False, 'confirm': False})
         (state / automatic.POLICY).write_text('not json')
-        self.assertEqual(automatic.policy(state), {'prepare': False, 'tools': False, 'confirm': False})
+        self.assertEqual(automatic.policy(state), {'prepare': False, 'apps': False, 'confirm': False})
 
     def test_preparation_submits_one_ordinary_stage_per_target(self):
         accepted = self.prepare(self.discovery(cybexos='available'))
@@ -123,6 +123,27 @@ class Automation(unittest.TestCase):
         self.assertEqual(self.prepare(self.discovery(cybexos='available')), {'skipped': 'prepared'})
         upstream_only = self.prepare(self.discovery())
         self.assertEqual(upstream_only['scope'], 'upstream')
+
+    def test_apps_that_install_themselves_go_before_a_system_update(self):
+        both = self.discovery() | {'apps': {'state': 'available', 'available': 'google-chrome=2.0'}}
+        # Without the choice they arrive together, for one review.
+        together = self.prepare(both)
+        self.assertEqual(together['scope'], 'upstream')
+        self.finish(together)
+        automatic.choose(self.engine.state, 'apps', True)
+        first = self.prepare(both)
+        self.assertEqual(first['scope'], 'apps')
+        # They had their turn: a failure doesn't hold the system update back.
+        self.finish(first, 'failed')
+        atomic(self.engine.status_path, {'state': 'failed', 'requestId': first['requestId']})
+        newer = both | {'upstream': both['upstream'] | {'available': '4' * 40}}
+        second = self.prepare(newer)
+        self.assertEqual(second['scope'], 'upstream')
+        self.finish(second)
+        atomic(self.engine.status_path, {'state': 'idle'})
+        self.assertEqual(self.prepare(newer), {'skipped': 'prepared'}, 'neither is tried again')
+        later = newer | {'apps': {'state': 'available', 'available': 'google-chrome=3.0'}}
+        self.assertEqual(self.prepare(later)['scope'], 'apps')
 
     def test_a_release_whose_nixpkgs_is_unknown_is_prepared_with_it(self):
         # Staging reads the release's Nixpkgs from its own source; leaving it

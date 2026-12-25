@@ -50,6 +50,9 @@ COVERS = {
     # actions and rule, in a real login session.
     'update-records': ('lifecycle/bin/cybexos-update-records', 'lifecycle/bin/cybexos-update-routine',
                        'nix/modules/lifecycle.nix'),
+    # Claude Code and Codex from an account's own copy: the launcher, nix-ld
+    # and the user timer (nix-ld and systemd exist only in a real system).
+    'agent-tools': ('nix/packages/agent-tools/**', 'nix/modules/agent-tools.nix', 'lifecycle/cybexos/tools.py'),
     # The installed system's lifecycle (nix/tests/lifecycle.nix, the `vm`
     # check): the personal defaults and the skill links a login makes.
     'vm': ('lifecycle/bin/cybexos-personal-init',),
@@ -97,6 +100,8 @@ COVERS = {
                       'desktop/hypr/titlebars-native-057.patch', 'nix/packages/titlebars.nix'),
     # The installer's power buttons overriding other programs' shutdown blocks.
     'installer-power': ('installer/power-ignore-inhibitors.rules',),
+    # The installer's disk commands on real disks that are swapped underneath it.
+    'installer-disk': ('installer/cybexos-install',),
     # The lid policy's module and its guard's package, with real logind.
     'lid-guard': ('nix/modules/power.nix', 'nix/packages/lid-guard.nix'),
     # The sudo rule directory, its Polkit action and real sudo.
