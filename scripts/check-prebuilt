@@ -85,11 +85,15 @@ def evaluate(nvidia, packages, profile=None, xps=False, hardware=None):
 
 CACHE = 'https://cache.nixos.org'
 ATTEMPTS = 4
+# Seconds before asking again about packages the cache seems not to have.
+ASK_AGAIN = (10, 30)
 
 
 def cached(path):
-    """Whether cache.nixos.org holds a store path. 404 is a definite no.
+    """Whether cache.nixos.org holds a store path.
 
+    A 404 is a no here, but now and then the cache says it once about a path it
+    has held for hours: what would fail the check is asked again (`ASK_AGAIN`).
     A timeout, reset connection, rate limit or server error is tried again
     with backoff before it fails the check: one transient 503 should not
     cost a full check its run.
@@ -119,13 +123,14 @@ def requested(value, info):
     return set(info['outputs'])
 
 
-def plan(graph, root, check, pool):
+def plan(graph, root, check, pool, known=None):
     """The derivations a fresh machine builds: those with a needed output no cache holds.
 
     A derivation is checked again when another user needs a further output
     of it, so a cached `out` cannot hide a missing `dev` another package needs.
+    `known` holds the cache's answers per path, and collects the new ones.
     """
-    needed, missing, known = {}, set(), {}
+    needed, missing, known = {}, set(), {} if known is None else known
     pending = {root: set(graph[root]['outputs'])}
     while pending:
         work = {}
@@ -150,11 +155,17 @@ def plan(graph, root, check, pool):
 
 def walk(root, expected, vendor, declared):
     graph = derivation_graph(json.loads(nix('derivation', 'show', '-r', root)))
-    with ThreadPoolExecutor(32) as pool:
-        missing = plan(graph, root, cached, pool)
-    builds = {drv: graph[drv] for drv in missing}
-    found = compiles(lambda *arguments, **options: json.dumps({d: builds[d] for d in arguments[3:]}),
-                     sorted(missing), root=root, expected=expected, vendor=vendor, declared=declared)
+    known = {}
+    for wait in (*ASK_AGAIN, None):
+        with ThreadPoolExecutor(32) as pool:
+            missing = plan(graph, root, cached, pool, known)
+        found = compiles(lambda *arguments, **options: json.dumps({d: graph[d] for d in arguments[3:]}),
+                         sorted(missing), root=root, expected=expected, vendor=vendor, declared=declared)
+        if not found or wait is None:
+            break
+        print('Not in the cache, asking again: ' + ', '.join(found), file=sys.stderr)
+        time.sleep(wait)
+        known = {path: hit for path, hit in known.items() if hit}
     # Configuration a declared build needs is part of that build.
     covered, frontier = set(), [d for d in declared if d in missing and d not in vendor]
     while frontier:
@@ -193,7 +204,12 @@ def main():
     if configured:
         print(f'{len(configured)} configuration builds: ' + ', '.join(configured), file=sys.stderr)
     with ThreadPoolExecutor(8) as pool:
-        missing = [path for path, hit in zip(info['pointers'], pool.map(cached, info['pointers'])) if not hit]
+        missing = info['pointers']
+        for wait in (*ASK_AGAIN, None):
+            missing = [path for path, hit in zip(missing, pool.map(cached, missing)) if not hit]
+            if not missing or wait is None:
+                break
+            time.sleep(wait)
     print(f'{len(info["pointers"])} pointer theme downloads checked.', file=sys.stderr)
     for item in found + ['pointer theme: ' + path for path in missing]:
         print(item)

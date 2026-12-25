@@ -63,6 +63,7 @@ SYSTEMS = ('system', 'product', 'xps-system')
 # main's own rules about the systems, and the installation medium.
 MAIN_CHECKS = ('checks.x86_64-linux.parity', 'checks.x86_64-linux.kernel-policy', 'packages.x86_64-linux.iso')
 DESKTOP_TEST = 'shell-startup'
+ASK_AGAIN = (20, 40, 60)
 
 
 def say(text):
@@ -199,7 +200,16 @@ def test(options):
         return output(*NIX, 'eval', '--raw', f'path:{directory}#{attribute}.drvPath')
 
     def prebuilt(*arguments):
-        run(sys.executable, '-B', directory / 'scripts/check-prebuilt', *arguments)
+        # The release's own check. The one in 1.0.83 and older takes a single
+        # wrong "not found" from the cache for an answer, so it runs again.
+        for wait in (*ASK_AGAIN, None):
+            try:
+                return run(sys.executable, '-B', directory / 'scripts/check-prebuilt', *arguments)
+            except subprocess.CalledProcessError:
+                if wait is None:
+                    raise
+                say(f"Checking again in {wait} seconds: {' '.join(arguments) or 'the default system'}")
+                time.sleep(wait)
 
     def profiles():
         catalogue = json.loads((directory / 'lifecycle/cybexos/hardware-profiles.json').read_text())

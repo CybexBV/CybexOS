@@ -659,7 +659,10 @@ system against this computer's store and caches
 (`lifecycle/cybexos/prebuilt.py`). If anything beyond the expected builds below
 would compile, it stops before building: the status is `failed`, its phase
 "Waiting for NixOS to finish building this change", `notPrebuilt` names the
-packages, and nothing changes.
+packages, and nothing changes. The cache now and then says "not found" once for
+a package it has held for hours (three times in one check on 2026-12-25), so
+preparation asks twice more, 10 and 30 seconds later, before it stops.
+`scripts/check-prebuilt` does the same.
 
 The check can't foresee every failure: Cybex OS's own packages build here and
 may not build against a new Nixpkgs yet (Voxtype on 2026-11-10), and
