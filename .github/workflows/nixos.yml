@@ -140,9 +140,9 @@ jobs:
       - run: python3 -B scripts/check-ci-capacity --vm
       # Every flake check the source job doesn't build (scripts/ci-checks): the
       # evaluation and `nix flake check --no-build` side by side, then the
-      # systems and packages, and each VM test as soon as its own machine is
-      # built; shell-startup last and alone, because it measures a time. A new
-      # check is part of it by itself. A failed check runs once more before it
+      # systems and packages with the VM tests' machines, then the VM tests;
+      # shell-startup alone, because it measures a time. A new check is part of
+      # it by itself. A failed check runs once more before it
       # counts.
       - name: Build the systems and packages and run the VM tests
         run: scripts/ci-checks

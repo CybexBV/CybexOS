@@ -364,14 +364,14 @@ The Beast (since 2026-12-22; two jobs before that, which took about 40 minutes):
   want a quiet runner, and what machines would compile
   (`scripts/check-prebuilt`).
 - **checks**: **every** other flake check (`checks.x86_64-linux.*`), by one
-  script, `scripts/ci-checks`, that starts whatever can run already. It takes
+  script, `scripts/ci-checks`. It takes
   the flake's own list, so a new check is part of the gate the moment it is
   added. The checks are evaluated in several processes beside `nix flake check
   --no-build`. Then the systems, the matched XPS and NVIDIA stacks, the source
-  checks and the machines and disk images of the VM tests build, and each VM
-  test starts as soon as its own machine is there, the longest first, as many
-  as fit in the runner's memory. What was built goes into the runner's Nix
-  cache meanwhile. `shell-startup` comes last and alone, because it measures a
+  checks and the machines and disk images of the VM tests build. Then the VM
+  tests run, the longest first, as many as fit in the runner's memory and in 24
+  of its VMs' cores; not beside the builds, which makes tests that measure
+  times fail. `shell-startup` runs alone, because it measures a
   startup time. Each VM test has a time limit of its own (`globalTimeout`, about three
   times its usual run, 10 to 30 minutes), so a hung test fails in minutes
   rather than after the driver's hour and its retry. The Settings audit is two

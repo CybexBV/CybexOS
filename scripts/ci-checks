@@ -3,23 +3,20 @@
 
     scripts/ci-checks [--vm-memory GIB] [--vm-cores N] [--vms N]
 
-It runs whatever can run already, instead of one kind of work after the other:
+One part after the other, each with whatever can run side by side:
 
- 1. `nix flake check --no-build` and the evaluation of checks.x86_64-linux,
-    side by side; the checks are evaluated in several processes, because Nix
-    evaluates on one core.
- 2. The machines and disk images the VM tests run (their drivers), then
-    everything else that isn't a VM test: Voxtype's own test suite compiles
-    for minutes, and no VM test should wait for it.
- 3. Each VM test as soon as its own driver is there, the longest first (by its
-    `globalTimeout`, about three times its usual run), as
-    many as fit in the memory and the cores given to VMs. Many of them measure
-    times: with more cores in use than three tests of 8 have, they started to
-    fail on a busy day (2026-12-25).
- 4. While they run, what was built so far goes into the runner's Nix cache
-    (scripts/ci-nix-cache), so the job doesn't end with minutes of copying.
- 5. shell-startup when all of that is done: it measures Quickshell's startup
-    time on software rendering, so nothing runs beside it.
+ 1. `nix flake check --no-build` and the evaluation of checks.x86_64-linux;
+    the checks are evaluated in several processes, because Nix evaluates on
+    one core.
+ 2. One `nix build` of everything that isn't a VM test, with the machines and
+    disk images the VM tests run (their drivers).
+ 3. The VM tests, the longest first (by their `globalTimeout`, about three
+    times the usual run), as many as fit in the memory and the cores given to
+    VMs. Many of them measure times. Started while part 2 still built, a third
+    of them failed at first on a busy day (12 of 38, 2026-12-25), and more
+    cores than three tests of 8 have did the same.
+ 4. shell-startup: it measures Quickshell's startup time on software
+    rendering, so nothing runs beside it.
 
 A new check is part of this by itself. Everything runs whatever the others'
 result, so one run reports every failure; only a flake that doesn't evaluate ends it at
@@ -48,7 +45,6 @@ DESCRIBE = '''names: checks: builtins.mapAttrs (name: check: {
   drv = check.drvPath;
   driver = check.driver.drvPath or null;
   limit = check.config.globalTimeout or 0;
-  machines = builtins.unsafeDiscardStringContext (check.driver.outPath or "");
   memory = builtins.foldl' builtins.add 0
     (map (node: node.virtualisation.memorySize) (builtins.attrValues (check.nodes or { })));
   cores = builtins.foldl' builtins.add 0
@@ -118,28 +114,26 @@ def plan(checks):
     mine = {name: check for name, check in checks.items() if name not in SOURCE_JOB}
     tests = sorted((name for name, check in mine.items() if check['driver'] and name not in ALONE),
                    key=lambda name: (-mine[name]['limit'], name))
-    return {'drivers': [check['driver'] for check in mine.values() if check['driver']],
-            'others': [check['drv'] for check in mine.values() if not check['driver']],
+    return {'build': [check['driver'] or check['drv'] for check in mine.values()],
             'tests': tests, 'alone': sorted(ALONE)}
 
 
 class Tests:
-    """Runs the VM tests, each once its driver is built and there is room for its machines."""
+    """Runs the VM tests, each once there is room for its machines."""
 
-    def __init__(self, checks, order, memory, cores, places, start, exists):
+    def __init__(self, checks, order, memory, cores, places, start):
         self.checks, self.waiting = checks, list(order)
-        self.memory, self.cores, self.places, self.start, self.exists = memory, cores, places, start, exists
-        self.running, self.results = {}, {}
+        self.memory, self.cores, self.places, self.start = memory, cores, places, start
+        self.running, self.results = set(), {}
         self.changed = threading.Condition()
 
     def next(self):
-        """The first waiting test that can start now, or None."""
+        """The first waiting test that fits now, or None."""
         def room(what, limit, name):
             return sum(self.checks[other][what] for other in [*self.running, name]) <= limit
         for name in self.waiting:
-            fits = not self.running or (len(self.running) < self.places
-                                        and room('memory', self.memory, name) and room('cores', self.cores, name))
-            if fits and self.exists(self.checks[name]['machines']):
+            if not self.running or (len(self.running) < self.places
+                                    and room('memory', self.memory, name) and room('cores', self.cores, name)):
                 return name
         return None
 
@@ -149,24 +143,21 @@ class Tests:
         note(f'{name}: {"passed" if passed else "FAILED"} in {time.monotonic() - begun:.0f}s')
         with self.changed:
             self.results[name] = passed
-            del self.running[name]
+            self.running.remove(name)
             self.changed.notify()
 
-    def run(self, builds_done, every=2):
-        """Until all ran, or the builds ended without a test's driver. Returns the tests that did not pass."""
+    def run(self):
+        """Returns the tests that failed."""
         with self.changed:
             while self.waiting or self.running:
-                done = builds_done()  # before next(): a driver may appear in between
                 name = self.next()
                 if name:
                     self.waiting.remove(name)
-                    self.running[name] = threading.Thread(target=self.one, args=(name,))
-                    self.running[name].start()
-                elif done and not self.running and self.waiting:
-                    break  # their drivers did not build
+                    self.running.add(name)
+                    threading.Thread(target=self.one, args=(name,)).start()
                 else:
-                    self.changed.wait(every)
-            return [name for name, passed in self.results.items() if not passed] + self.waiting
+                    self.changed.wait()
+            return [name for name, passed in self.results.items() if not passed]
 
 
 def build(installables, *options):
@@ -196,31 +187,19 @@ def main():
          f'{len(SOURCE_JOB)} in the source job')
 
     failed = []
-    built = threading.Event()
-
-    def packages():
-        for part, what in (('drivers', "the VM tests' machines"), ('others', 'the systems, packages and other checks')):
-            wanted = [f'{drv}^*' for drv in parts[part]]
-            # Many of these are small files that wait for the disk, not for a processor.
-            passed = build(wanted, '--max-jobs', '8')
-            if not passed:
-                say(f'::warning title=Checks retried::Some of {what} failed to build and build once more')
-                passed = build(wanted)
-            if not passed:
-                failed.append(what)
-            if part == 'drivers':
-                built.set()
-            note(f'{what}: {"built" if passed else "FAILED"}')
-        run(['nice', '-n', '19', 'python3', '-B', 'scripts/ci-nix-cache', 'save'])
-        note('kept what was built so far')
-
-    builds = threading.Thread(target=packages)
-    builds.start()
-    tests = Tests(checks, parts['tests'], args.vm_memory * 1024, args.vm_cores, args.vms, lambda drv: build([f'{drv}^*']),
-                  lambda path: os.path.exists(path))
-    again = tests.run(built.is_set)
+    wanted = [f'{drv}^*' for drv in parts['build']]
+    # Many of these are small files that wait for the disk, not for a processor.
+    built = build(wanted, '--max-jobs', '8')
+    if not built:
+        say('::warning title=Checks retried::Some builds failed and run once more')
+        built = build(wanted)
+    if not built:
+        failed.append('the builds')
+    note('everything but the VM tests is ' + ('built' if built else 'built, except what failed'))
     whole.join()
-    builds.join()
+    # A test whose machine did not build fails here at once.
+    again = Tests(checks, parts['tests'], args.vm_memory * 1024, args.vm_cores, args.vms,
+                  lambda drv: build([f'{drv}^*'])).run()
     # Now one at a time, so nothing else on the runner is to blame.
     for name in [*parts['alone'], *again]:
         if name in again:

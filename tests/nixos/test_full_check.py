@@ -148,7 +148,7 @@ class ChecksJobTests(unittest.TestCase):
         vms = {name for names in vm_test.vm_tests().values() for name in names}
         names = sorted((vms | {'omasnap', 'folio', 'system', *extra}) - set(without))
         return {name: {'drv': f'/nix/store/{name}.drv', 'driver': f'/nix/store/{name}-driver.drv' if name in vms else None,
-                       'machines': f'/nix/store/{name}-driver' if name in vms else '', 'memory': 4096 if name in vms else 0,
+                       'memory': 4096 if name in vms else 0,
                        'cores': 4 if name in vms else 0, 'limit': {'boot': 900, 'settings-audit': 1800}.get(name, 600)}
                 for name in names}, vms
 
@@ -156,11 +156,12 @@ class ChecksJobTests(unittest.TestCase):
         checks, vms = self.checks('a-new-check')
         parts = ci.plan(checks)
         run = {checks[name]['drv'] for name in [*parts['tests'], *parts['alone']]}
-        self.assertEqual({name for name, check in checks.items() if check['drv'] not in run | set(parts['drivers'] + parts['others'])}, ci.SOURCE_JOB)
+        self.assertEqual({name for name, check in checks.items() if check['drv'] not in run | set(parts['build'])}, ci.SOURCE_JOB)
         self.assertEqual(sorted([*parts['tests'], *parts['alone']]), sorted(vms))
         self.assertEqual(parts['alone'], ['shell-startup'])
         # Every test's machine is built, that of the test that runs alone too.
-        self.assertEqual(sorted(parts['drivers']), sorted(f'/nix/store/{name}-driver.drv' for name in vms))
+        self.assertEqual({path for path in parts['build'] if path.endswith('-driver.drv')},
+                         {f'/nix/store/{name}-driver.drv' for name in vms})
         # The longest first, by the time limit each test sets itself.
         self.assertEqual(parts['tests'][:2], ['settings-audit', 'boot'])
 
@@ -175,35 +176,29 @@ class ChecksJobTests(unittest.TestCase):
         self.assertEqual(sorted(name for part in parts for name in part), sorted(names))
         self.assertLessEqual(max(map(len, parts)) - min(map(len, parts)), 1)
 
-    def scheduler(self, memory, sizes, built, places=9, cores=99):
-        checks = {name: {'drv': name, 'machines': name, 'memory': size, 'cores': 8} for name, size in sizes.items()}
-        return ci.Tests(checks, sizes, memory, cores, places, start=lambda drv: drv != 'fails', exists=lambda path: path in built)
+    def scheduler(self, memory, sizes, places=9, cores=99):
+        checks = {name: {'drv': name, 'memory': size, 'cores': 8} for name, size in sizes.items()}
+        return ci.Tests(checks, sizes, memory, cores, places, start=lambda drv: drv != 'fails')
 
-    def test_a_test_starts_once_its_machine_is_built_and_fits(self):
-        built = {'small', 'large'}
-        tests = self.scheduler(12, {'unbuilt': 4, 'large': 8, 'small': 4, 'other': 4}, built)
+    def test_a_test_starts_once_it_fits(self):
+        tests = self.scheduler(12, {'large': 8, 'also large': 8, 'small': 4})
         self.assertEqual(tests.next(), 'large')
         tests.waiting.remove('large')
-        tests.running['large'] = None
-        self.assertEqual(tests.next(), 'small')
-        tests.waiting.remove('small')
-        tests.running['small'] = None
-        built.add('unbuilt')
-        self.assertIsNone(tests.next())  # no memory left
-        del tests.running['small']
-        self.assertEqual(tests.next(), 'unbuilt')
+        tests.running.add('large')
+        self.assertEqual(tests.next(), 'small')  # the next one that fits, not the next one
         tests.places = 1
         self.assertIsNone(tests.next())
         tests.places, tests.cores = 9, 15  # two tests of 8 cores don't fit
         self.assertIsNone(tests.next())
 
     def test_a_test_larger_than_the_memory_still_runs_by_itself(self):
-        self.assertEqual(self.scheduler(4, {'huge': 64}, {'huge'}).next(), 'huge')
+        self.assertEqual(self.scheduler(4, {'huge': 64}).next(), 'huge')
 
-    def test_failed_tests_and_those_without_a_machine_are_reported(self):
-        with contextlib.redirect_stdout(io.StringIO()):
-            left = self.scheduler(8, {'fails': 4, 'passes': 4, 'unbuilt': 4}, {'fails', 'passes'}).run(lambda: True, every=0.01)
-        self.assertEqual(left, ['fails', 'unbuilt'])
+    def test_every_test_runs_and_the_failed_ones_are_reported(self):
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            left = self.scheduler(8, {'fails': 4, 'passes': 4, 'also passes': 8}).run()
+        self.assertEqual(left, ['fails'])
+        self.assertEqual(out.getvalue().count(' in 0s'), 3)
 
     def main(self, failures, flake=True):
         """Runs the whole job with a nix whose builds fail as often as `failures` says; its exit code, log and builds."""
@@ -215,23 +210,24 @@ class ChecksJobTests(unittest.TestCase):
             if command[0] != 'nix':
                 return True
             wanted = [item for item in command if item.endswith('^*')]
-            name = ('drivers' if '-driver.drv' in wanted[0] else 'others') if len(wanted) > 1 else Path(wanted[0].removesuffix('.drv^*')).name
+            name = 'the builds' if len(wanted) > 1 else Path(wanted[0].removesuffix('.drv^*')).name
             built.append(name)
             failures[name] = failures.get(name, 0) - 1
             return failures[name] < 0
         with mock.patch.object(ci, 'run', run), mock.patch.object(ci, 'check_names', lambda: list(checks)), \
                 mock.patch.object(ci, 'evaluate', lambda names: {name: checks[name] for name in names}), \
-                mock.patch.object(ci.os.path, 'exists', lambda path: True), mock.patch.object(ci.sys, 'argv', ['ci-checks']), \
+                mock.patch.object(ci.sys, 'argv', ['ci-checks']), \
                 contextlib.redirect_stdout(io.StringIO()) as out:
             return ci.main(), out.getvalue(), built
 
     def test_the_job_passes_when_everything_did_and_measures_the_startup_last(self):
         code, _, built = self.main({})
-        self.assertEqual((code, built[-1]), (0, 'shell-startup'))
+        # No VM test beside the builds, and nothing beside the test that measures.
+        self.assertEqual((code, built[0], built[-1]), (0, 'the builds', 'shell-startup'))
         self.assertEqual(len(built), len(set(built)))
 
     def test_a_failure_runs_once_more_before_it_counts(self):
-        for name in ('drivers', 'others', 'boot', 'shell-startup'):
+        for name in ('the builds', 'boot', 'shell-startup'):
             with self.subTest(name):
                 code, out, built = self.main({name: 1})
                 self.assertEqual((code, built.count(name)), (0, 2))
