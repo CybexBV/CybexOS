@@ -320,6 +320,27 @@ class EngineGuard(unittest.TestCase):
         builds = [c for c in self.runner.calls if c[:2] == ('nix', 'build') and '--dry-run' not in c]
         self.assertEqual(builds, [], 'the full build never starts')
 
+    def test_a_package_the_cache_missed_once_is_asked_for_again(self):
+        whole = {ROOT: node(HELLO, preferLocalBuild='1'), HELLO: GRAPH[HELLO]}
+        self.plan([], whole)
+        planned, asked = self.engine.run, []
+        def run(*args, **kwargs):
+            if args[:2] == ('nix', 'build') and '--dry-run' in args:
+                asked.append(args)
+                if len(asked) == 2:
+                    # Now the cache has it: only the system itself is built.
+                    del whole[HELLO]
+            return planned(*args, **kwargs)
+        run.observer = None
+        run.log = None
+        self.engine.run = run
+        self.engine.stage('upstream')
+        self.assertEqual(read(self.engine.status_path)['state'], 'ready')
+        self.assertEqual(len(asked), 2)
+        # Nix would repeat its own remembered "not found" for an hour.
+        ttl = ('--option', 'narinfo-cache-negative-ttl', '0')
+        self.assertEqual([any(call[i:i + 3] == ttl for i in range(len(call))) for call in asked], [False, True])
+
     def test_expected_local_builds_pass(self):
         self.plan([HELLO])
         record = self.engine.stage('upstream')
@@ -738,6 +759,26 @@ class CheckPrebuilt(unittest.TestCase):
         missing, _ = self.plan(graph, {out, gcc})
         self.assertEqual(missing, {SYSTEM, TOOL, ZLIB})
 
+    def walk(self, *answers):
+        """What the check reports when the cache answers these rounds about hello."""
+        graph = {ROOT: node(HELLO, preferLocalBuild='1'), HELLO: GRAPH[HELLO]}
+        for letter, drv in (('s', ROOT), ('h', HELLO)):
+            graph[drv] = graph[drv] | {'outputs': {'out': {'path': store(letter, 'out')}}}
+        hello, asked, sleeps = graph[HELLO]['outputs']['out']['path'], [], []
+        def cached(path):
+            if path != hello:
+                return False
+            asked.append(path)
+            return answers[len(asked) - 1]
+        with patch.object(self.script, 'nix', lambda *a, **k: shown(graph)('nix', 'derivation', 'show', *graph)), patch.object(self.script, 'cached', cached), \
+                patch.object(self.script.time, 'sleep', sleeps.append), patch.object(self.script.sys, 'stderr'):
+            return self.script.walk(ROOT, [], [], [])[0], sleeps
+
+    def test_a_missing_package_is_asked_for_again_before_it_fails_the_check(self):
+        self.assertEqual(self.walk(True), ([], []))
+        self.assertEqual(self.walk(False, True), ([], [10]))
+        self.assertEqual(self.walk(False, False, False), (['hello-2.12'], [10, 30]))
+
     def answers(self, *answers):
         import urllib.error
         requests, sleeps = [], []
@@ -761,7 +802,7 @@ class CheckPrebuilt(unittest.TestCase):
             self.assertTrue(self.script.cached(path))
         self.assertEqual(requests, [('https://cache.nixos.org/' + 'h' * 32 + '.narinfo', 'HEAD')] * 4)
         self.assertEqual(sleeps, [1, 2, 4])
-        # 404 is a definite answer at once.
+        # 404 is an answer; walk() asks again when it would fail the check.
         requests, sleeps, opener, sleeper = self.answers(404)
         with opener, sleeper:
             self.assertFalse(self.script.cached(path))
