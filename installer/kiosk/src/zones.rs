@@ -173,6 +173,18 @@ impl ZoneDb {
         self.by_id.get(id).copied()
     }
 
+    /// Translate the country labels and search keys together. Zone IDs,
+    /// clock rules and country codes always come from the medium's tzdata.
+    pub fn localize_countries(&mut self, countries: &HashMap<String, String>) {
+        for zone in &mut self.zones {
+            let Some(name) = countries.get(&zone.country_code) else { continue };
+            let key = format!("country-{}", zone.country_code);
+            let translated = t(&key);
+            zone.country = if translated == key { name.clone() } else { translated };
+            zone.keys.country = normalize(&zone.country);
+        }
+    }
+
     /// A known zone ID, or the zone a retired name now points to.
     pub fn canonical(&self, id: &str) -> Option<String> {
         if self.by_id.contains_key(id) {

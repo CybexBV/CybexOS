@@ -33,7 +33,7 @@ let
     fi
   '';
 in {
-  imports = [ ./desktop.nix ./power.nix ./security.nix ./sudo.nix ./ssh.nix ./hardware.nix ./hardware-profiles.nix ./networking.nix ./lifecycle.nix ./applications.nix ./software.nix ./maintenance.nix ./prebuilt.nix ];
+  imports = [ ./desktop.nix ./power.nix ./security.nix ./sudo.nix ./ssh.nix ./hardware.nix ./hardware-profiles.nix ./networking.nix ./lifecycle.nix ./applications.nix ./agent-tools.nix ./software.nix ./maintenance.nix ./prebuilt.nix ];
   options.cybexos = {
     enable = mkEnableOption "the Cybex OS desktop";
     installationMedium = mkOption {

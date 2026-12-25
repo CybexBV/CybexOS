@@ -209,6 +209,12 @@ in pkgs.testers.runNixOSTest {
     machine.screenshot("power-drawer-balanced")
     user("CYBEXOS_IPC_TIMEOUT=15 cybexos-runtime ipc popouts close")
 
+    # ---- sound, dialogs and the administrator prompt ----------------------
+    # The updater asks the same before and after an update (health.PROBES);
+    # new NixOS packages must pass this before machines get them.
+    probes = json.loads(machine.succeed("cybexos-health baseline"))["probes"]
+    assert {"audio", "portal", "administrator"} <= set(probes), probes
+
     # ---- no QML errors ---------------------------------------------------
     journal = machine.succeed("journalctl _SYSTEMD_USER_UNIT=quickshell.service -b --no-pager")
     assert not QML_ERRORS.search(journal), journal

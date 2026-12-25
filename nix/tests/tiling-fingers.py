@@ -68,8 +68,11 @@ with step("the row stays under four fingers, and glides on to the next window"):
     # On by one, with whole windows in view, and the focus on the nearest of them.
     assert lefts() == [x - wide for x in start_of_row] and focused() == "wm-second", (lefts(), focused())
     # It never stops and starts again: from the pull into the glide it only slows down at the end.
-    steps = [a[1] - b[1] for a, b in zip(rows, rows[8:])][:60]
-    assert min(steps) > 0, steps
+    # Until it is there: its spring settles within a pixel after that, and on a
+    # busy host sixty of its fewer frames reached into it (2026-12-24).
+    there = next(i for i, r in enumerate(rows) if abs(r[1] - (start_of_row[0] - wide)) < 1)
+    steps = [a[1] - b[1] for a, b in zip(rows[:there], rows[8:there])][:60]
+    assert len(steps) > 8 and min(steps) > 0, steps
 
 with step("a flick goes on however short it is, and a small pull goes back"):
     here = lefts()

@@ -420,6 +420,11 @@ in {
     # The medium supports ZFS but never boots from a pool: take NixOS's
     # forthcoming default rather than forcibly importing a root pool.
     boot.zfs.forceImportRoot = false;
+    # A new kernel series can come before a ZFS that supports it (Linux 7.4,
+    # 2026-12-23). The medium then goes without ZFS, a rescue tool here,
+    # rather than not being built until ZFS catches up.
+    boot.supportedFilesystems.zfs =
+      !config.boot.kernelPackages.${config.boot.zfs.package.kernelModuleAttribute}.meta.broken;
     # The screen draws with the CPU through any KMS driver (amdgpu, i915/xe,
     # nouveau, virtio) or the firmware framebuffer (simpledrm with nomodeset),
     # so the medium needs no GPU userspace and no separate NVIDIA kernel. The

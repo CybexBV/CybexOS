@@ -11,23 +11,25 @@ import { CheckLine } from "screens/shared.slint";
 // One disk, a radio button: exactly one is chosen.
 export component DiskCard inherits Rectangle {
     in property <DiskRow> data;
+    out property <bool> focused: disk-focus.has-focus;
     in property <bool> in-sheet;
     in property <bool> plain;               // on a screen: a line under it, no box
     callback clicked;
     property <bool> active: root.data.available && (root.in-sheet || Store.sheet == "");
     accessible-role: radio-button;
     accessible-label: root.data.model + ", " + root.data.size;
-    accessible-description: root.data.path + " · " + (root.data.available ? root.data.bus + " · " + root.data.contents : root.data.reason);
+    accessible-description: root.data.path + " · " + root.data.serial + " · " + (root.data.available ? root.data.bus + " · " + root.data.contents : root.data.reason);
     accessible-checkable: true;
     accessible-checked: root.data.selected;
     accessible-enabled: root.active;
     accessible-action-default => { if (root.active) { root.clicked(); } }
-    height: root.in-sheet ? 96px : 84px;
+    // A refused disk has no choice to show, and room for its whole reason.
+    height: !root.data.available ? 126px : 96px;
     border-radius: 18px;
     background: root.plain ? transparent : root.data.selected ? Theme.card-2 : Theme.card;
     border-width: root.plain ? 0px : max(1phx, 1.5px);
     border-color: root.data.selected ? Theme.accent : touch.has-hover && root.data.available ? Theme.line-2 : Theme.line;
-    opacity: root.data.available ? 1 : 0.6;
+    opacity: root.data.available || root.plain ? 1 : 0.8;
     if root.plain: Rectangle {
         y: parent.height - self.height;
         height: Theme.hair;
@@ -35,7 +37,7 @@ export component DiskCard inherits Rectangle {
     }
     VerticalLayout {
         x: root.plain ? 0 : 24px;
-        width: parent.width - 24px - 200px;
+        width: parent.width - (root.data.available ? 224px : 186px);
         alignment: center;
         spacing: 5px;
         Text {
@@ -49,18 +51,19 @@ export component DiskCard inherits Rectangle {
             text: root.data.available ? root.data.bus + " · " + root.data.contents : root.data.reason;
             color: root.data.available ? Theme.fog : Theme.amber;
             font-size: 15px;
+            wrap: root.data.available ? no-wrap : word-wrap;
             overflow: elide;
         }
-        if root.in-sheet: Text {
+        Text {
             text: root.data.path + " · " + root.data.serial;
             font-family: Theme.mono;
-            font-size: 12.5px;
-            color: Theme.faint;
+            font-size: 15px;
+            color: Theme.fog;
             overflow: elide;
         }
     }
     Text {
-        x: parent.width - 220px;
+        x: parent.width - (root.data.available ? 220px : 174px);
         width: 150px;
         height: parent.height;
         text: root.data.size;
@@ -70,7 +73,7 @@ export component DiskCard inherits Rectangle {
         vertical-alignment: center;
         color: Theme.ink;
     }
-    Rectangle {
+    if root.data.available: Rectangle {
         x: parent.width - 50px;
         width: 26px;
         height: 26px;
@@ -111,7 +114,7 @@ export component DiskCard inherits Rectangle {
 }
 
 export component ChecksSheet inherits Panel {
-    panel-width: 540px;
+    panel-width: 636px;
     VerticalLayout {
         alignment: start;
         spacing: 12px;
@@ -134,7 +137,7 @@ export component ChecksSheet inherits Panel {
 }
 
 export component DisksSheet inherits Panel {
-    panel-width: 760px;
+    panel-width: 832px;
     VerticalLayout {
         alignment: start;
         spacing: 12px;
@@ -142,7 +145,7 @@ export component DisksSheet inherits Panel {
             title: @tr("Disks");
             subtitle: @tr("Cybex OS takes a whole disk. Nothing is erased until you say so on the last step.");
         }
-        ListArea {
+        disk-list := ListArea {
             height: 400px;
             content-height: cards.preferred-height;
             cards := VerticalLayout {
@@ -152,7 +155,8 @@ export component DisksSheet inherits Panel {
                 for disk in Store.disks: DiskCard {
                     in-sheet: true;
                     data: disk;
-                    clicked => { Store.choose-disk(disk.path); }
+                    changed focused => { if (self.focused) { disk-list.show(self.y - 4px, self.y + self.height + 4px); } }
+                    clicked => { Store.choose-disk(disk.path); Store.close-sheet(); }
                 }
             }
         }
@@ -270,6 +274,7 @@ component SummaryLine inherits Rectangle {
         }
     }
     if root.data.action != "": LinkButton {
+        enabled: !Store.review-busy;
         in-sheet: true;
         x: parent.width - self.width;
         text: @tr("Change");

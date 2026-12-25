@@ -155,8 +155,18 @@ let
     modules = [ module ./machine.nix ({ lib, ... }: {
       cybexos.apps.pins.omasnap = { version = "999.0.0"; url = "https://example.com/omasnap-999.0.0.tar.gz";
                                     hash = lib.fakeHash; };
+      # Pins from before every account updated these two itself: they do
+      # nothing, and a machine that still has them must keep evaluating.
+      cybexos.apps.pins.codex = { version = "999.0.0"; url = "https://example.com/codex.tar.gz"; hash = lib.fakeHash; };
+      cybexos.apps.pins.claude-code = { version = "999.0.0"; url = "https://example.com/claude.zst"; hash = lib.fakeHash;
+                                        binarySha256 = lib.fakeSha256; };
     }) ];
   }).config;
+  # Google Chrome pinned past Nixpkgs' own and 1Password behind it.
+  vendorPinned = (proprietary.extendModules { modules = [ ({ lib, ... }: {
+    cybexos.apps.pins.google-chrome = { version = "999.0.0.0"; url = "https://example.com/chrome.deb"; hash = lib.fakeHash; };
+    cybexos.apps.pins."1password" = { version = "1.0.0"; url = "https://example.com/1password.deb"; hash = lib.fakeHash; };
+  }) ]; }).config;
   # The same machine at a later release that changes the desktop and the
   # updater but not how the computer starts or logs in.
   nextRelease = (nixpkgs.lib.nixosSystem {
@@ -256,12 +266,11 @@ assert (builtins.fromJSON (medium "release.json")).nixpkgs.ref == lock.nodes.${l
 assert !((builtins.fromJSON (medium "release.json")) ? nixos);
 assert installed.updates == { schema = 1; channel = installed.updates.channel; };
 # All default profiles, including the live medium, must boot the same latest
-# kernel. Force the ZFS module's compatibility check, not just kernel scalars.
+# kernel. The medium has ZFS exactly when its module supports that kernel.
 assert lib.all (c: c.boot.kernelPackages.kernel == pkgs.linuxPackages_latest.kernel)
   [ installer payload generic xps encrypted ];
-assert installer.boot.supportedFilesystems.zfs;
-assert !installer.boot.kernelPackages.zfs_2_4.meta.broken;
-assert builtins.isString installer.boot.kernelPackages.zfs_2_4.drvPath;
+assert installer.boot.supportedFilesystems.zfs == !installer.boot.kernelPackages.zfs_2_4.meta.broken;
+assert installer.boot.supportedFilesystems.zfs -> builtins.isString installer.boot.kernelPackages.zfs_2_4.drvPath;
 # Both CPU vendors receive early updates on the live medium and installed OS.
 assert lib.all (c: c.hardware.cpu.intel.updateMicrocode && c.hardware.cpu.amd.updateMicrocode
   && builtins.length c.boot.initrd.prepend >= 2) [ installer payload generic ];
@@ -328,7 +337,8 @@ assert installed.tuning.sysctl == {
   "net.ipv4.tcp_congestion_control" = "bbr";
 };
 assert lib.all (name: builtins.elem name installed.tuning.kernelModules) [ "tcp_bbr" "sch_fq" ];
-assert installed.tuning.rootMountOptions == [ "noatime" "x-initrd.mount" ];
+# NixOS may add options of its own, in any order.
+assert lib.elem "noatime" installed.tuning.rootMountOptions && !(lib.elem "relatime" installed.tuning.rootMountOptions);
 assert builtins.elem nixpkgs.outPath inputSources;
 assert builtins.sort builtins.lessThan inputNarHashes == builtins.sort builtins.lessThan lockedNarHashes;
 assert builtins.length inputSources == builtins.length (nixpkgs.lib.unique inputSources);
@@ -518,6 +528,20 @@ assert let drv = package: builtins.unsafeDiscardStringContext package.drvPath;
     (package: (package.pname or "") == "omasnap") null omasnapPinned.environment.systemPackages)
   && builtins.elem (drv omasnapPinned.cybexos.desktopPackage.omasnap) expected
   && builtins.any (lib.hasSuffix "-omasnap-999.0.0.drv") expected;
+# Retired pins change nothing; a newer pin moves Nixpkgs' own package and keeps
+# Cybex OS's flags around it, an older one does not, and software.json marks
+# the copies a pin reaches.
+assert let packaged = c: name: lib.findFirst (package: (package.pname or "") == name) null c.environment.systemPackages;
+    software = c: builtins.fromJSON (builtins.unsafeDiscardStringContext c.environment.etc."cybexos/software.json".text);
+    row = c: name: lib.findFirst (package: package.name == name) null (software c).packages;
+    chrome = packaged vendorPinned "google-chrome"; in
+  (packaged omasnapPinned "codex").drvPath == (packaged proprietary.config "codex").drvPath
+  && chrome.version == "999.0.0.0" && chrome.src.url == "https://example.com/chrome.deb"
+  && lib.hasInfix "gnome-libsecret" chrome.installPhase
+  && (packaged vendorPinned "1password").drvPath == (packaged proprietary.config "1password").drvPath
+  && (row vendorPinned "google-chrome").pin == "google-chrome" && (row proprietary.config "1password").pin == "1password"
+  && !((row vendorPinned "codex") ? pin)
+  && builtins.attrNames (builtins.fromJSON proprietary.config.environment.etc."cybexos/tools.json".text).tools == [ "claude-code" "codex" ];
 # A release that changes the desktop and the updater, but not the boot splash,
 # the encryption check or the session script, starts and logs in exactly as
 # before, so the updater installs it without a test boot.
@@ -613,7 +637,8 @@ assert lib.hasInfix "amplifiers_bound" cameraInit.script && cameraInit.serviceCo
 # no speaker voicing, no CVS blacklist and, on Wildcat Lake, no LPMd policy.
 assert lib.all (p: builtins.elem p xps13.boot.kernelParams) [ "xe.enable_psr=1" "xe.enable_panel_replay=0" ];
 assert !(builtins.elem "xe.enable_dpcd_backlight=1" xps13.boot.kernelParams);
-assert lib.hasInfix "options snd_soc_sof_sdw quirk=1" xps13.boot.extraModprobeConfig;
+assert lib.hasInfix "options snd_soc_sof_sdw quirk=1" xps13.boot.extraModprobeConfig
+  == lib.versionOlder xps13.boot.kernelPackages.kernel.version "7.4";
 assert builtins.elem "xe.enable_panel_replay=0" xps13Wcl.boot.kernelParams;
 assert !(lib.any (lib.hasPrefix "xe.enable_psr") xps13Wcl.boot.kernelParams);
 assert !(lib.hasInfix "snd_soc_sof_sdw" xps13Wcl.boot.extraModprobeConfig);

@@ -47,7 +47,8 @@ sys.path.insert(0, str(ROOT / 'lifecycle'))
 from cybexos.common import Failure  # noqa: E402
 from cybexos.inputs import BRANCH_OFF, branch_order, pin  # noqa: E402
 from cybexos.staging import FOLLOW_STATE_VERSION  # noqa: E402
-from cybexos.trust import SRC_BASE, sign_manifest, version  # noqa: E402
+from cybexos import snapshots  # noqa: E402
+from cybexos.trust import SNAPSHOT_KEY_ID, SRC_BASE, sign_manifest, version  # noqa: E402
 
 REPO = 'CybexBV/CybexOS'
 # The repository under its current and former names: updaters before 1.0.32
@@ -127,6 +128,8 @@ def route(method, path, accept, target_version, target_revision=''):
             return 'channel-beta'
         if parts.path == '/cybexos/channels/stable.json':
             return 'channel-stable'
+        if parts.path == urllib.parse.urlsplit(snapshots.URL).path:
+            return 'snapshots'
         if target_revision and parts.path == f'/cybexos/src/{target_revision}.tar.gz':
             return 'source-archive'
         if len(segments) >= 4 and segments[0] == 'repos' and '/'.join(segments[1:3]).lower() in OWNERS:
@@ -441,7 +444,12 @@ class StandIn(ThreadingHTTPServer):
     def __init__(self, directory, releases, target):
         self.ca, certificate, key = test_certificates(directory)
         signing_key, signing_pub = test_signing_key(directory)
-        self.trust_keys = {STANDIN_KEY_ID: signing_pub}
+        # One key plays both signers here; the updater still tells their records apart.
+        self.trust_keys = {STANDIN_KEY_ID: signing_pub, SNAPSHOT_KEY_ID: signing_pub}
+        self.signing_key = signing_key
+        # The signed list of NixOS package snapshots: nothing tested yet.
+        self.serial = 0
+        self.list_snapshots()
         self.context = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
         self.context.load_cert_chain(certificate, key)
         self.listing = json.dumps(served_listing(releases, target)).encode()
@@ -484,6 +492,15 @@ class StandIn(ThreadingHTTPServer):
     def record(self, **entry):
         with self.lock:
             self.requests.append(entry)
+
+    def list_snapshots(self, *entries):
+        """Publish a newer list of NixOS package snapshots, as release/nixpkgs-snapshot does."""
+        self.serial += 1
+        self.snapshots = sign_manifest(snapshots.validate({
+            'schema': 1, 'kind': snapshots.KIND, 'serial': self.serial,
+            'publishedAt': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(time.time() - 3600)),
+            'expiresAt': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(time.time() + 86400)), 'snapshots': list(entries),
+        }), SNAPSHOT_KEY_ID, self.signing_key)
 
     def summary(self):
         """Each distinct request once, with how often it came and its statuses."""
@@ -539,6 +556,9 @@ class StandInHandler(BaseHTTPRequestHandler):
         elif kind == 'channel-stable':
             status = 200
             self.send(status, server.channels['stable'], [('Content-Type', 'application/json; charset=utf-8')])
+        elif kind == 'snapshots':
+            status = 200
+            self.send(status, server.snapshots, [('Content-Type', 'application/json; charset=utf-8')])
         elif kind == 'source-archive' and server.archive is not None:
             status = 200
             self.send(status, server.archive['path'].read_bytes(), [('Content-Type', 'application/gzip')])
@@ -796,6 +816,67 @@ def apply_update(harness, vm, prepared):
     return steps
 
 
+def snapshot_entry(name, release):
+    """The list entry of a real NixOS channel release, as if tested with `release`."""
+    match = re.fullmatch(r'(nixos-[0-9]{2}\.(?:05|11))\.[0-9]+\.([0-9a-f]{12})', name)
+    if not match:
+        raise RuntimeError(f'{name} is not a channel release such as nixos-26.11.3468.a70507a5bf7d')
+    with urllib.request.urlopen(f"{snapshots.NIXOS_BASE}/{match[1].removeprefix('nixos-')}/{name}/git-revision", timeout=60) as response:
+        revision = response.read().decode().strip()
+    found = json.loads(subprocess.run(['nix', '--extra-experimental-features', 'nix-command flakes', 'flake', 'prefetch',
+                                       '--json', f'github:NixOS/nixpkgs/{revision}'],
+                                      check=True, capture_output=True, text=True).stdout)
+    return {'rev': revision, 'narHash': found['hash'], 'lastModified': found['locked']['lastModified'], 'ref': match[1],
+            'release': name, 'testedAt': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()), 'releases': [release]}
+
+
+def take_snapshot(harness, vm, standin, entry, target):
+    """The updated machine takes newer NixOS packages without a Cybex OS release.
+
+    The real path: discovery through the signed list, NixOS's own word for the
+    revision, preparation, activation, trial boot and confirmation. A snapshot
+    withdrawn after it was prepared must be refused first.
+    """
+    before = machine_inputs(vm)
+    if entry['lastModified'] <= before['nixpkgs']['locked']['lastModified']:
+        raise RuntimeError(f"{entry['release']} is not newer than the release's own packages")
+    policy = guest_json(vm, 'cybex update packages --json')
+    if policy != {'packages': 'daily'}:
+        raise RuntimeError('An updated machine does not take packages daily: ' + json.dumps(policy))
+    standin.list_snapshots(entry)
+    offered = guest_json(vm, 'cybex update check --json').get('upstream', {})
+    if (offered.get('state'), offered.get('available'), offered.get('snapshot')) != ('available', entry['rev'], entry['release']):
+        raise RuntimeError('The updater did not offer the snapshot: ' + json.dumps(offered)[:2000])
+    prepared = prepare(harness, vm, 'upstream')
+    if prepared.get('state') != 'ready' or (prepared.get('inputs') or {}).get('nixpkgs', {}).get('rev') != entry['rev']:
+        raise RuntimeError('The updater could not prepare the snapshot: ' + json.dumps(summary(prepared))[:4000])
+    steps = {'prepare': {'result': 'passed', 'restartRequired': prepared.get('restartRequired'),
+                         'components': (prepared.get('highlights') or {}).get('components')}}
+    standin.list_snapshots(entry | {'yanked': 'Withdrawn by the upgrade test'})
+    vm.command('cybex update apply ' + shlex.quote(prepared['transaction']) + ' ' + shlex.quote(prepared['reviewToken']) + ' || true')
+    harness.wait_state(vm, ('stale',), timeout=300)
+    refused = status(vm)
+    if 'withdrawn' not in (refused.get('error') or '') or machine_inputs(vm) != before:
+        raise RuntimeError('A withdrawn snapshot was not refused: ' + json.dumps(summary(refused))[:2000])
+    steps['withdrawn'] = {'result': 'passed', 'error': refused['error']}
+    standin.list_snapshots(entry)
+    prepared = prepare(harness, vm, 'upstream')
+    if prepared.get('state') != 'ready':
+        raise RuntimeError('The updater could not prepare the snapshot again: ' + json.dumps(summary(prepared))[:4000])
+    steps.update(apply_update(harness, vm, prepared))
+    after = machine_inputs(vm)
+    release = json.loads(vm.command('cat /etc/cybexos/release.json').strip())
+    if after['nixpkgs']['locked'].get('rev') != entry['rev'] or after['cybexos'] != before['cybexos'] \
+            or release.get('revision') != target['revision']:
+        raise RuntimeError('The machine does not run the snapshot on the same Cybex OS: ' + json.dumps(after)[:2000])
+    vm.command('cybexos-health desktop-required', timeout=180)
+    probes = guest_json(vm, 'cybexos-health baseline').get('probes')
+    if not {'audio', 'portal', 'administrator'} <= set(probes or ()):
+        raise RuntimeError('Sound, the portal or the administrator prompt does not work: ' + json.dumps(probes))
+    return {'result': 'passed', 'snapshot': entry['release'], 'kernel': vm.command('uname -r').strip(),
+            'probes': probes, 'steps': steps}
+
+
 def installation_plan(harness, source_version, applications):
     """The QA plan in the shape the source release's installer accepts."""
     plan = harness.installation_plan(False, applications)
@@ -804,7 +885,7 @@ def installation_plan(harness, source_version, applications):
     return plan
 
 
-def upgrade(harness, iso, source, target, base, evidence, *, standin, applications, memory_gib, cpus):
+def upgrade(harness, iso, source, target, base, evidence, *, standin, applications, memory_gib, cpus, snapshot=None):
     steps = evidence['steps']
     case = base / 'upgrade'
     case.mkdir()
@@ -936,6 +1017,8 @@ def upgrade(harness, iso, source, target, base, evidence, *, standin, applicatio
         steps['upgradedDiscovery'] = {'result': 'passed', 'cybexos': {key: vendor.get(key) for key in
                                       ('state', 'installed', 'available', 'channel')},
                                       'upstream': {key: upstream.get(key) for key in ('state', 'error')}}
+        if snapshot:
+            steps['snapshot'] = take_snapshot(harness, vm, standin, snapshot, target)
     except Exception:
         evidence['failureDiagnostics'] = vm.failure_diagnostics()
         raise
@@ -1041,7 +1124,8 @@ def run(args):
             started = time.monotonic()
             try:
                 upgrade(harness, iso, source, target, base, evidence, standin=standin, applications=args.applications,
-                        memory_gib=args.memory_gib, cpus=args.cpus)
+                        memory_gib=args.memory_gib, cpus=args.cpus,
+                        snapshot=snapshot_entry(args.snapshot, target['version']) if args.snapshot else None)
                 evidence['result'] = 'passed'
                 evidence['scope'] = ('the installed release\'s own updater: discovery through a GitHub API stand-in, '
                                      'preparation, application, GRUB trial boot, desktop sign-in and confirmation '
@@ -1087,6 +1171,9 @@ def build_parser():
     upgrade_command.add_argument('--from', dest='source', default='',
                                  help='The installed release (a tag such as v1.0.25); default: the previous release')
     upgrade_command.add_argument('--to', default='HEAD', help='HEAD (this pushed commit) or a published release tag')
+    upgrade_command.add_argument('--snapshot', default='', metavar='RELEASE',
+                                 help='Then let the updated machine take this newer NixOS channel release '
+                                      '(such as nixos-26.11.3468.a70507a5bf7d) as a tested package snapshot')
     upgrade_command.add_argument('--output', type=Path)
     upgrade_command.add_argument('--work-dir', type=Path, help='Parent for the disposable VM files')
     upgrade_command.add_argument('--applications', choices=('standard', 'minimal'), default='standard')

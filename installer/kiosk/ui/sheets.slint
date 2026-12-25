@@ -140,13 +140,13 @@ export component WifiSheet inherits Panel {
         // field. Keep Escape and Tab inside the surviving network panel.
         if (root.selection < 0) { root.reset-focus(); }
     }
-    property <length> list-height: 54px * Store.wifi.length + (Store.wifi-selected >= 0 ? 130px : 0px);
+    property <length> list-height: 54px * Store.wifi.length + (Store.wifi-selected >= 0 ? 160px : 0px);
     VerticalLayout {
         alignment: start;
         spacing: 12px;
         SheetTitle {
             title: @tr("Network");
-            subtitle: @tr("A cable connects by itself.");
+            subtitle: Store.network-boot ? @tr("Keep the network cable connected until installation finishes.") : @tr("A cable connects by itself.");
         }
         // Ethernet's state, not a control.
         Row {
@@ -194,7 +194,7 @@ export component WifiSheet inherits Panel {
             font-size: 14px;
             wrap: word-wrap;
         }
-        ListArea {
+        wifi-list := ListArea {
             height: 330px;
             content-height: root.list-height;
             accessible-role: list;
@@ -213,6 +213,9 @@ export component WifiSheet inherits Panel {
                         accessible-item-index: i;
                         accessible-item-count: Store.wifi.length;
                         selected: network.connected || Store.wifi-selected == i;
+                        changed has-focus => {
+                            if (self.has-focus) { wifi-list.show(parent.y, parent.y + parent.height); }
+                        }
                         clicked => { Store.wifi-select(i); }
                         HorizontalLayout {
                             padding-left: 14px;
@@ -255,7 +258,15 @@ export component WifiSheet inherits Panel {
                         }
                     }
                     if Store.wifi-selected == i && !network.connected: Rectangle {
-                        height: 130px;
+                        height: 160px;
+                        init => {
+                            wifi-list.show(parent.y, parent.y + parent.height);
+                            if (network.enterprise) {
+                                identity.focus-input();
+                            } else if (network.secure) {
+                                secret.focus-input();
+                            }
+                        }
                         VerticalLayout {
                             padding-left: 14px;
                             padding-right: 14px;
@@ -294,7 +305,7 @@ export component WifiSheet inherits Panel {
                 }
             }
         }
-        HorizontalLayout {
+        if Store.keep-network-open: HorizontalLayout {
             height: 32px;
             spacing: 14px;
             alignment: start;
@@ -333,8 +344,9 @@ component ChoiceList inherits ListArea {
     callback picked(string);
     accessible-role: list;
     accessible-label: root.name;
-    content-height: 56px * root.choices.length;
+    content-height: 56px * root.choices.length + 6px;
     VerticalLayout {
+        padding: 4px;
         alignment: start;
         spacing: 2px;
         for choice[i] in root.choices: Row {
@@ -347,6 +359,10 @@ component ChoiceList inherits ListArea {
             accessible-item-index: i;
             accessible-item-count: root.choices.length;
             selected: choice.selected;
+            init => { if (choice.selected) { root.show(i * 56px, (i + 1) * 56px + 6px); } }
+            changed has-focus => {
+                if (self.has-focus) { root.show(self.y - 3px, self.y + self.height + 3px); }
+            }
             clicked => { root.picked(choice.key); }
             HorizontalLayout {
                 padding-left: 14px;
@@ -354,6 +370,7 @@ component ChoiceList inherits ListArea {
                 spacing: 12px;
                 Text {
                     text: choice.label;
+                    overflow: elide;
                     font-weight: 700;
                     color: Theme.ink;
                     vertical-alignment: center;
@@ -376,12 +393,13 @@ component ChoiceList inherits ListArea {
 }
 
 export component KeyboardSheet inherits Panel {
+    panel-width: 540px;
     VerticalLayout {
         alignment: start;
         spacing: 12px;
         SheetTitle {
             title: @tr("Keyboard");
-            subtitle: @tr("Used for typing here, unlocking the disk at startup and on your desktop.");
+            subtitle: @tr("Test your layout before choosing a password. The code on the right is for disk unlock at startup.");
         }
         Field {
             in-sheet: true;
@@ -394,7 +412,7 @@ export component KeyboardSheet inherits Panel {
             choices: Store.layouts;
             picked(key) => { Store.choose-layout(key); }
         }
-        Help { text: @tr("Changing the layout redraws this screen and clears any password you typed, so you retype it with the new layout. The disk unlock keymap is shown on the right."); }
+        Help { text: @tr("Changing the layout restarts this screen. You’ll need to enter your password again."); }
     }
 }
 
@@ -404,7 +422,7 @@ export component LanguageSheet inherits Panel {
         spacing: 12px;
         SheetTitle {
             title: @tr("Language");
-            subtitle: @tr("Sets the system language and formats. The keyboard is chosen separately.");
+            subtitle: @tr("The installer speaks English and Dutch. Choose the system language and formats here.");
         }
         ChoiceList {
             height: 560px;
@@ -485,6 +503,8 @@ component MenuDivider inherits Rectangle {
 export component ToolsMenu inherits Rectangle {
     width: 1280px;
     height: 800px;
+    // Nothing is being written: the computer may be turned off.
+    property <bool> free: Store.screen != "installing" && !(Store.screen == "stopped" && Store.stop-action == "wait");
     PressArea {
         clicked => { Store.close-sheet(); }
     }
@@ -519,7 +539,8 @@ export component ToolsMenu inherits Rectangle {
                 text: @tr("Recovery shell (Alt+F1 returns)");
                 clicked => { Store.tool("shell"); }
             }
-            MenuItem {
+            // What the service refuses now is not offered either.
+            if root.free && !Store.restart-required: MenuItem {
                 icon: Icons.terminal;
                 text: @tr("Use the text installer");
                 clicked => { Store.tool("text-installer"); }
@@ -533,18 +554,18 @@ export component ToolsMenu inherits Rectangle {
                 on: Store.reduced-motion;
                 clicked => { Store.toggle-reduced-motion(); }
             }
-            MenuDivider { }
-            MenuItem {
+            if root.free: MenuDivider { }
+            if root.free: MenuItem {
                 icon: Icons.firmware;
                 text: @tr("Restart into firmware settings");
                 clicked => { Store.power("firmware"); }
             }
-            MenuItem {
+            if root.free: MenuItem {
                 icon: Icons.restart;
                 text: @tr("Restart");
                 clicked => { Store.power("reboot"); }
             }
-            MenuItem {
+            if root.free: MenuItem {
                 icon: Icons.power;
                 text: @tr("Power off");
                 clicked => { Store.power("poweroff"); }
@@ -588,10 +609,10 @@ export component LogSheet inherits Panel {
         spacing: 12px;
         SheetTitle {
             title: @tr("Installation details");
-            subtitle: Store.details-note;
+            subtitle: Store.report == "" ? Store.details-note : Store.report + "\n" + Store.details-note;
         }
         Rectangle {
-            height: 470px;
+            height: Store.report == "" ? 470px : 446px;
             background: Theme.bg-deep;
             border-radius: 14px;
             border-width: Theme.hair;
@@ -607,7 +628,7 @@ export component LogSheet inherits Panel {
                     width: parent.width - 8px;
                     text: Store.details-error != "" ? Store.details-error : Store.details;
                     font-family: Theme.mono;
-                    font-size: 12.5px;
+                    font-size: 14px;
                     color: Store.details-error != "" ? Theme.amber : Theme.fog;
                     wrap: char-wrap;
                 }
@@ -955,6 +976,9 @@ export component TimezoneSheet inherits Panel {
                 }
             }
         }
+        if Store.tz-results.length == 0: Help {
+            text: @tr("No matches. Try another city or search by country.");
+        }
         list := ListArea {
             content-height: 58px * Store.tz-results.length;
             // `list` alone would name this element.
@@ -973,6 +997,7 @@ export component TimezoneSheet inherits Panel {
                     accessible-item-index: i;
                     accessible-item-count: Store.tz-results.length;
                     selected: zone.selected;
+                    keyboard-focus: false;
                     clicked => { Store.tz-pick(zone.id); }
                     HorizontalLayout {
                         padding-left: 14px;
@@ -1188,17 +1213,18 @@ export component TimezoneSheet inherits Panel {
         Text {
             x: 170px;
             y: 148px;
-            width: parent.width - 330px;
+            width: parent.width - 188px - detect.width;
             text: Store.tz-pick-source;
             font-size: 15px;
             color: Theme.ink;
             overflow: elide;
         }
-        LinkButton {
+        detect := LinkButton {
             in-sheet: true;
             x: parent.width - self.width - 20px;
             y: 148px;
             text: Store.tz-detecting ? @tr("Detecting…") : Store.net-connected ? @tr("Detect again") : @tr("Detect (needs a network)");
+            enabled: Store.net-connected && !Store.tz-detecting;
             clicked => { Store.tz-detect(); }
         }
     }
@@ -1207,6 +1233,7 @@ export component TimezoneSheet inherits Panel {
         x: root.inner-width - self.width;
         y: root.inner-height - self.height;
         kind: "primary";
+        enabled: Store.tz-results.length > 0;
         text: @tr("Use this time zone");
         clicked => { Store.tz-use(); }
     }

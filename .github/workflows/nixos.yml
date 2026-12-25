@@ -17,6 +17,10 @@ on:
         description: 'Upgrade: the installed release (a tag such as v1.0.25). Default: the release before VERSION'
         required: false
         default: ''
+      snapshot:
+        description: 'Upgrade: then take this newer NixOS channel release as a package snapshot (such as nixos-26.11.3468.a70507a5bf7d)'
+        required: false
+        default: ''
       idle:
         description: 'Run in the background: one job at a time, and only while The Beast has room to spare'
         type: boolean
@@ -185,6 +189,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           FROM: ${{ inputs.from }}
+          SNAPSHOT: ${{ inputs.snapshot }}
         run: python3 -I -B scripts/image-reuse find
       - if: ${{ steps.reuse.outputs.run == '' }}
         run: python3 -B scripts/ci-nix-cache prepare
@@ -212,6 +217,7 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           CYBEXOS_UPGRADE_PROXY_TOKEN: ${{ github.token }}
           FROM: ${{ inputs.from }}
+          SNAPSHOT: ${{ inputs.snapshot }}
         run: scripts/full-check-image
       - name: Keep what this runner built
         if: ${{ !cancelled() && steps.reuse.outputs.run == '' }}

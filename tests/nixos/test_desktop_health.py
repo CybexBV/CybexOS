@@ -8,9 +8,11 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'lifecycle'))
+from cybexos import health
 from cybexos.common import Failure
 from cybexos.desktop_check import compositor_command, verify_compositor
 from cybexos.health import (LIVE_BEGIN, LIVE_END, USER_UNIT, baseline, desktop, desktop_sessions,
@@ -126,12 +128,63 @@ class SystemHealthTests(unittest.TestCase):
         declaration = {'schema': 1, 'units': ['NetworkManager.service', 'xps-ipu7-abi.service'],
                        'userUnits': ['hypridle.service', 'xps-speaker-tuning.service']}
         def run(*args):
+            # Desktop b's portal is broken, and nobody's sound works.
+            if 'wpctl' in args or 'busctl' in args and args[2] == 'b':
+                raise subprocess.CalledProcessError(1, args)
             missing = {'xps-ipu7-abi.service'} | ({'xps-speaker-tuning.service'} if args[:3] == ('runuser', '-u', 'b') else set())
             return 'failed\n' if args[-1] in missing else 'active\n'
+        self.patch_probes('keyring', 'administrator')
         sessions = [('a', ['runuser', '-u', 'a', '--']), ('b', ['runuser', '-u', 'b', '--'])]
         self.assertEqual(baseline(run, declaration, sessions),
-                         {'units': ['xps-ipu7-abi.service'], 'userUnits': ['xps-speaker-tuning.service']})
+                         {'units': ['xps-ipu7-abi.service'], 'userUnits': ['xps-speaker-tuning.service'],
+                          'probes': ['administrator', 'keyring']})
+        self.assertEqual(baseline(run, declaration, sessions[:1])['probes'], ['portal', 'administrator', 'keyring'])
         self.assertEqual(baseline(run, declaration, [])['userUnits'], [])
+        self.assertEqual(baseline(run, declaration, [])['probes'], [], 'nothing was looked at')
+
+    def patch_probes(self, *working):
+        found = {name: (((lambda prefix, run: None), title) if name in working else (probe, title))
+                 for name, (probe, title) in health.PROBES.items()}
+        patched = mock.patch.dict(health.PROBES, found)
+        patched.start()
+        self.addCleanup(patched.stop)
+
+    def test_only_what_worked_before_can_reject_an_update(self):
+        def broken(*args):
+            raise subprocess.CalledProcessError(1, args)
+        with mock.patch.object(health.time, 'sleep'):
+            health.probe_desktop([], broken, [])
+            with self.assertRaisesRegex(Failure, 'The desktop portal stopped working'):
+                health.probe_desktop([], broken, ['portal'])
+            # Activation runs in the session that is open: its login says nothing.
+            health.probe_desktop([], broken, ['keyring'])
+            with self.assertRaisesRegex(Failure, 'The login keyring stopped working'):
+                health.probe_desktop([], broken, ['keyring'], login=True)
+
+    def test_a_service_that_just_restarted_gets_another_try(self):
+        answers = iter([subprocess.CalledProcessError(1, 'busctl'), 'u 4'])
+        def run(*args):
+            answer = next(answers)
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+        with mock.patch.object(health.time, 'sleep') as slept:
+            health.probe_desktop([], run, ['portal'])
+        slept.assert_called_once()
+
+    def test_a_locked_keyring_counts_only_after_automatic_login(self):
+        def session(service, locked):
+            def run(*args):
+                if args[:2] == ('loginctl', 'list-sessions'):
+                    return json.dumps([{'session': '1', 'uid': 0}, {'session': 'c2', 'uid': 1000}])
+                if args[:2] == ('loginctl', 'show-session'):
+                    return service + '\n' if args[2] == 'c2' else 'sshd\n'
+                return '1000\n' if args[-2:] == ('id', '-u') else f'b {locked}\n'
+            return run
+        health.keyring([], session('sddm', 'true'))
+        health.keyring([], session('sddm-autologin', 'false'))
+        with self.assertRaisesRegex(Failure, 'keyring is locked'):
+            health.keyring([], session('sddm-autologin', 'true'))
 
     def test_reported_devices_are_listed_never_required(self):
         declaration = {'schema': 1, 'units': ['NetworkManager.service'], 'userUnits': ['hypridle.service'],
@@ -197,7 +250,9 @@ class SystemHealthTests(unittest.TestCase):
             self.assertIn('Invalid health argument', health('--preexisting=--all').stderr)
             recorded = health(mode='baseline')
             self.assertEqual(recorded.returncode, 0, recorded.stderr)
-            self.assertEqual(json.loads(recorded.stdout), {'units': ['xps-ipu7-abi.service'], 'userUnits': []})
+            self.assertEqual(json.loads(recorded.stdout), {'units': ['xps-ipu7-abi.service'], 'userUnits': [], 'probes': []})
+            self.assertEqual(health('--probe=portal', mode='desktop').returncode, 0)
+            self.assertIn('Invalid health argument', health('--probe=--all', mode='desktop').stderr)
             self.assertEqual(health('--preexisting=xps-speaker-tuning.service', mode='desktop').returncode, 0)
             self.assertIn('Invalid health argument', health('--preexisting=multi-user.target', mode='desktop').stderr)
             shown = health(mode='report')
