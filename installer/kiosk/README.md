@@ -46,6 +46,7 @@ nix-shell -p cargo rustc pkg-config fontconfig libinput libxkbcommon udev seatd
 cargo test
 ../cybexos-installerd --dump-static > /tmp/static.json   # PYTHONPATH=../../lifecycle
 cargo run --features preview --bin installer-preview -- /tmp/static.json /tmp/renders
+cargo run --features preview --bin installer-preview -- /tmp/static.json /tmp/klein 1024x600 0.75 locale=nl_NL.UTF-8 --reduce-motion
 ```
 
 Dump the static message from a full checkout: the daemon reads the Apps
@@ -54,7 +55,9 @@ step's groups from `desktop/software/catalogue.json` (or
 Apps renders rather than show an empty step.
 
 Renders use fixture snapshots at a fixed moment (2026-10-23 19:00 UTC), after
-every movement has ended; `locale=nl_NL.UTF-8` renders them in Dutch. The time
+every movement has ended; `locale=nl_NL.UTF-8` renders them in Dutch, `--reduce-motion` with the menu's switch on, and a
+scenario's name (`11-review`, `15`) only those. Check a changed screen in both languages and at both sizes above: Dutch is
+the longer one, and 1024×600 the smallest display the canvas is meant for. The time
 zone tests read the host's TZif files (`TZDIR`).
 
 ## The look (John's decision, 2026-12-23)
@@ -66,6 +69,20 @@ except Base, where the two systems' logos are, and Apps, where the beams are.
 Slint has no line height, letter-spacing per line or rounded clipping in its
 software renderer: `Heading` places its lines itself, and shapes get their
 round corners from their own background.
+
+The words are plain and say what is certain (John's decision, 2026-12-24:
+[before and after](../../docs/measurements/installer-2026-12-24/README.md)):
+
+- The large line names the step or its question: **Install Cybex OS.**, **Pick a disk.**, **Erase this disk?**,
+  **Installation stopped.** The line above it says what it is about.
+- Text a person needs is `Theme.fog` or brighter and at least 15 px on a screen; `Theme.faint` is for a placeholder and
+  for words that repeat something.
+- A disk is always shown with what tells it from another one: size, model, path and serial number.
+- What was found is evidence, never proof: "Nothing on this disk was recognised", not "Empty".
+- Only a certain "no" from the service lets a screen say that nothing was written (`disk_touched == Some(false)`).
+- A control that can't do anything now is not there: no keyboard or power while something is written, no **Start over** when
+  only a restart helps.
+- While a request is on its way everything it depends on is locked, and **Back** is the way out.
 
 The pictures are ready-made, because there is no GPU: a thread unpacks, scales
 and blends them, so typing never waits. A camera move follows the clock and
@@ -94,8 +111,13 @@ and rewrites `ui/icons.slint` and `assets/tabler/LICENSE`.
 - Socket: `CYBEXOS_INSTALLER_SOCKET`, default `/run/cybexos-installer/control.sock`.
   On every connection the screen sends `{"action":"hello","client":"screen"}`;
   snapshots count the attached screens in `screens`, which automation waits for.
+- Confirming: `{"action":"install","review":ID}` repeats the snapshot's `reviewId`, taken when the hold or the first of
+  two presses began. `ui/mod.rs` owns both ways (`press_erase`, `confirm_by_presses`); a changed identifier, a sheet, a
+  lost service or switching between them ends what was under way. The service refuses any other identifier.
+- Passwords: the fields are emptied when the service's `passwordReset` goes up, when an installation starts or ends, and
+  when the connection is lost.
 - Zoom: `CYBEXOS_INSTALLER_ZOOM` (a number, or `auto`). `auto` fits the canvas
-  to the output the screen opened, never to another connected monitor;
+  to the output the screen opened, from 0.625 (800×600) to 3, never to another connected monitor;
   `CYBEXOS_INSTALLER_RESOLUTION` (`WIDTHxHEIGHT`) overrides that size for
   previews. `SLINT_SCALE_FACTOR` wins.
 - Pictures: `CYBEXOS_INSTALLER_ART`, the folder with `assets/art`; without it
@@ -159,7 +181,13 @@ and rewrites `ui/icons.slint` and `assets/tabler/LICENSE`.
   long as the process.
 - Socket writes run on a background writer and cannot stall the UI. Queued
   requests belong to one connection and are discarded after reconnecting.
-  Diagnostics and USB discovery run independently of draft edits; duplicate
+  Losing the connection clears the typed passwords: nobody knows whether the
+  last request arrived.
+- A review request, and a choice changed on Review, carries a number the
+  service repeats in `reviewRequest`. Until then snapshots neither unlock the
+  fields nor show the review; the worker's single-use token never leaves the
+  service.
+- Diagnostics and USB discovery run independently of draft edits; duplicate
   diagnostics are coalesced and disconnected clients cancel their queries.
 - Log scrolling works with arrows, Page Up/Down, Home and End. Updates follow
   new output only while the reader is at the end; scrolling up preserves the

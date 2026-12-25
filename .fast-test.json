@@ -82,6 +82,7 @@
         "desktop/hypr/tile_marks.lua", "desktop/hypr/tile_moves.lua", "desktop/hypr/window_flight.lua", "desktop/quickshell/Common/WindowFlights.qml",
         "desktop/hypr/titlebars-native-057.patch", "nix/packages/titlebars.nix",
         "installer/power-ignore-inhibitors.rules",
+        "installer/cybexos-install",
         "nix/modules/power.nix", "nix/packages/lid-guard.nix", "nix/modules/sudo.nix",
         "assets/EDM115-newline2.omp.json", "desktop/defaults/fish-config.fish", "desktop/defaults/kitty.conf",
         "desktop/defaults/fastfetch.jsonc", "desktop/quickshell/scripts/theme_kitty.py",

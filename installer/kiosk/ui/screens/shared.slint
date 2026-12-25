@@ -11,21 +11,21 @@ export component Next inherits Btn {
     in property <string> to;
     in property <bool> ready: true;
     // A changed plan is checked again, and that takes the internet.
-    property <bool> stranded: Store.editing && Store.offline;
+    property <bool> stranded: Store.offline && (Store.editing || root.to == "review");
     enabled: root.ready && !root.stranded && !Store.review-busy;
     x: 1224px - self.width;
     y: 622px;
     kind: "primary";
-    text: Store.review-busy ? @tr("Checking…") : Store.editing ? @tr("Back to Review") : @tr("Continue");
+    text: Store.review-busy ? @tr("Checking…") : Store.editing ? @tr("Back to Review") : root.to == "review" ? @tr("Review") : @tr("Continue");
     icon: Icons.right;
     icon-right: true;
     clicked => { Store.finish-step(self.to); }
-    if root.stranded: Text {
+    if root.stranded && Store.editing: Text {
         x: parent.width - self.width;
         y: -32px;
         width: 480px;
         text: @tr("Connect to the internet to go back to Review.");
-        font-size: 16px;
+        font-size: 18px;
         color: Theme.amber;
         horizontal-alignment: right;
     }
@@ -117,7 +117,7 @@ export component CheckLine inherits Rectangle {
         if root.data.detail != "": Text {
             text: root.data.detail;
             color: Theme.faint;
-            font-size: 13px;
+            font-size: 15px;
             wrap: word-wrap;
         }
     }

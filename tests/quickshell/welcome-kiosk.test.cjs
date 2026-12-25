@@ -79,13 +79,13 @@ test('the canvas zoom follows installer/kiosk/src/zoom.rs', () => {
     // The guide rounds down so the canvas always fits: 1.125 is 1.12, not 1.13.
     assert.equal(zoomFor(1440, 900, 1), 1.12);
     assert.ok(zoomFor(1366, 768, 1) * 800 <= 768 && zoomFor(1366, 768, 1) * 1280 <= 1366);
-    // The guide fits small screens down to 0.6 rather than the installer's 0.8.
+    // The guide fits small screens down to 0.6, the installer to 0.625.
     assert.equal(zoomFor(1024, 600, 1), 0.75);
     assert.equal(zoomFor(640, 400, 1), 0.6);
     assert.equal(zoomFor(0, 0, 1), 1);
     const rust = fs.readFileSync(path.join(root, 'installer/kiosk/src/zoom.rs'), 'utf8');
     assert.match(rust, /pub const CANVAS: \(f32, f32\) = \(1280\.0, 800\.0\);/);
-    assert.match(rust, /fit\.clamp\(0\.8, 3\.0\) \* 100\.0\)\.round\(\) \/ 100\.0/);
+    assert.match(rust, /fit\.clamp\(0\.625, 3\.0\)/);
 });
 
 test('the guide is a full-screen overlay that steps aside and leaves a resume pill', () => {

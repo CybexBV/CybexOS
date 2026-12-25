@@ -1,7 +1,7 @@
 //! Display zoom: the 1280×800 design canvas fitted to the panel.
 //!
 //! The same rule as the Tiaris kiosk, applied to the output the screen draws
-//! on: 1920×1200 → 1.5, 2880×1800 → 2.25, 3840×2160 → 2.7, never below 0.8.
+//! on: 1920×1200 → 1.5, 2880×1800 → 2.25, 3840×2160 → 2.7, 1024×600 → 0.75.
 //! Other connected outputs never count: a larger external monitor beside a
 //! laptop panel would zoom the canvas past the panel's edges.
 
@@ -39,7 +39,7 @@ pub fn zoom_for(resolution: Option<(u32, u32)>) -> f32 {
         return 1.0;
     };
     let fit = (width as f32 / CANVAS.0).min(height as f32 / CANVAS.1);
-    (fit.clamp(0.8, 3.0) * 100.0).round() / 100.0
+    fit.clamp(0.625, 3.0)
 }
 
 #[cfg(test)]
@@ -53,7 +53,11 @@ mod tests {
         assert_eq!(zoom_for(Some((1920, 1080))), 1.35);
         assert_eq!(zoom_for(Some((2880, 1800))), 2.25);
         assert_eq!(zoom_for(Some((3840, 2160))), 2.7);
-        assert_eq!(zoom_for(Some((1024, 600))), 0.8);
+        assert_eq!(zoom_for(Some((1024, 600))), 0.75);
+        for (w, h) in [(800, 600), (1024, 600), (1280, 720), (1366, 768)] {
+            let scale = zoom_for(Some((w, h)));
+            assert!(scale * CANVAS.0 <= w as f32 && scale * CANVAS.1 <= h as f32);
+        }
         assert_eq!(zoom_for(None), 1.0);
     }
 
@@ -75,6 +79,6 @@ mod tests {
         assert_eq!(rotated(Some((1920, 1080)), 90), Some((1080, 1920)));
         assert_eq!(rotated(Some((1920, 1080)), 180), Some((1920, 1080)));
         // The landscape design canvas fits the panel's portrait width.
-        assert_eq!(zoom_for(rotated(Some((1920, 1200)), 270)), 0.94);
+        assert_eq!(zoom_for(rotated(Some((1920, 1200)), 270)), 0.9375);
     }
 }

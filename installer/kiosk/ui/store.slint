@@ -43,6 +43,13 @@ export global Store {
     // the activity marks stop blinking.
     in-out property <bool> reduced-motion;
 
+    // Facts from the service that decide what the screens may say.
+    in-out property <bool> network-boot;         // the medium comes over the network
+    in-out property <bool> on-battery;
+    in-out property <bool> disk-untouched;       // certain that nothing was written; unsure is false
+    in-out property <bool> restart-required;     // a failure left the disk in use, or nobody knows
+    in-out property <bool> scanning;             // the disks are being read
+
     // Welcome.
     in-out property <[Check]> checks;
     in-out property <string> hardware-identity;
@@ -55,8 +62,13 @@ export global Store {
     // The medium is fine and only the connection is missing.
     in-out property <bool> needs-network;
     in-out property <bool> keep-network: true;
+    // The choice still reaches the installation.
+    in-out property <bool> keep-network-open: true;
     // What asks for attention, in one line; empty when nothing does.
     in-out property <string> check-line;
+    // Why this computer can't be installed at all.
+    in-out property <string> hardware-blocker;
+    in-out property <bool> unreleased;           // an unreleased build, accepted or not
     in-out property <bool> development;
     in-out property <string> development-message;
     in-out property <string> preflight-error;
@@ -80,15 +92,15 @@ export global Store {
     in-out property <string> esp-gib: "16";
     in-out property <string> minimum-gib: "64";
     in-out property <string> disk-error;
-    // The chosen disk, large, and the one other disk that could be used.
+    in-out property <bool> disk-stale;             // the chosen disk changed: look again first
+    in-out property <string> disk-contents;        // what was found on it
+    // The chosen disk, large, and how many others could be used.
     in-out property <string> disk-size;
     in-out property <string> disk-name;
     in-out property <string> disk-bus;
     in-out property <[DiskPart]> disk-parts;
     in-out property <string> disk-takes;           // what happens to it, after "Cybex OS"
     in-out property <int> other-disks;
-    in-out property <string> other-disk;
-    in-out property <string> other-disk-path;
 
     // Account. Passwords stay in these two properties until Continue.
     in-out property <string> full-name;
@@ -97,6 +109,7 @@ export global Store {
     in-out property <string> password;
     in-out property <string> confirm;
     in-out property <bool> show-password;
+    in-out property <bool> password-too-long;
     in-out property <string> name-help;
     in-out property <string> username-help;
     in-out property <int> username-tone;          // 0 neutral, 1 ok, 2 problem, 3 note
@@ -109,6 +122,7 @@ export global Store {
     in-out property <string> unlock-note;
     in-out property <bool> caps-lock;
     in-out property <string> zone-line;
+    in-out property <bool> zone-default;          // nobody chose or detected a time zone
 
     // Software. Profiles are cards; the Customize sheet lists their apps and
     // the system features. The note sits in the footer, its first part bold.
@@ -142,6 +156,7 @@ export global Store {
     in-out property <string> plan-base;
     in-out property <string> plan-name;
     in-out property <string> plan-apps;
+    in-out property <string> plan-device;          // the disk's path and serial number
     in-out property <string> plan-facts;
     in-out property <string> erase-detail;
     in-out property <[SummaryRow]> summary-left;
@@ -149,6 +164,8 @@ export global Store {
     in-out property <bool> review-busy;
     // The red button is being held (App::press_erase).
     in-out property <bool> erase-held;
+    // Pressing twice instead of holding is open (App::confirm_by_presses).
+    in-out property <bool> two-step;
     in-out property <string> review-error;
 
     // Installing.
@@ -158,6 +175,7 @@ export global Store {
     in-out property <string> count-what;
     in-out property <string> count-name;
     in-out property <string> stage-title;
+    in-out property <string> stage-step;           // "Step 2 of 6"
     in-out property <float> share;
     in-out property <string> elapsed;
     in-out property <[string]> tip-keys;
@@ -173,13 +191,14 @@ export global Store {
     in-out property <string> stop-title;
     in-out property <string> stop-body;
     in-out property <[string]> stop-steps;
-    in-out property <string> stop-action;           // firmware, restart or retry
+    in-out property <string> stop-action;           // firmware, restart, retry or wait
     in-out property <string> fail-reason;
     in-out property <string> fail-next;
     in-out property <bool> fail-retry;
     in-out property <bool> retrying;
     in-out property <string> fail-where;
     in-out property <string> fail-message;
+    in-out property <string> report;                // the facts for whoever helps, beside the log
 
     // Network sheet.
     in-out property <bool> net-connected;
@@ -230,6 +249,7 @@ export global Store {
     callback hostname-done();
     callback erase-press();
     callback erase-release();
+    callback confirm-by-presses(bool);
     callback passwords-edited();
     callback tz-query-edited(string);
     callback tz-pick(string);

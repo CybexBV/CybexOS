@@ -16,3 +16,17 @@ def validate_password(value):
     if size > 4096 or any(c in value for c in ('\x00', '\n', '\r')):
         raise Failure('The password contains unsupported characters or is too long')
     return value
+
+
+# `openssl passwd` hashes a new machine's login password and silently drops
+# whatever follows byte 256. The disk key keeps all of it, so a longer password
+# would unlock the disk and then never sign in.
+MAX_INSTALL_PASSWORD_BYTES = 256
+
+
+def validate_install_password(value):
+    """The one password of a fresh installation: disk unlock and login must both use the whole of it."""
+    password = validate_password(value)
+    if len(password.encode('utf-8')) > MAX_INSTALL_PASSWORD_BYTES:
+        raise Failure('Use a shorter password: 256 characters at most, fewer with accents or symbols')
+    return password
