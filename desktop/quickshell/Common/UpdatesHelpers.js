@@ -277,6 +277,14 @@ function page(m) {
     return m.sourcesLoaded ? "current" : "checking";
 }
 
+// A preparation refused because this computer went back from the very same
+// system before: {id, chosen, reason}, or null. `chosen`: the person did.
+function wentBack(deployment) {
+    const value = (deployment || {}).wentBack;
+    return (deployment || {}).state === "failed" && value && /^[a-f0-9]{32}$/.test(value.id || "")
+        ? { id: value.id, chosen: value.chosen === true, reason: String(value.reason || "") } : null;
+}
+
 function confirmFailed(state, request) {
     return state === "awaiting-login" && (request || {}).action === "confirm" && (request || {}).state === "failed";
 }
@@ -581,7 +589,7 @@ function downloadSize(bytes) {
 
 if (typeof module !== "undefined") module.exports = {
     active, pending, statusPollInterval, validSources, validDeployment, channel, packages, scope, scopeLabel, capabilities, firmwareRestart, restartSuggested,
-    overviewVisible, indicator, waitingPackages, incompatible, held, quietHold, holdTarget, repoHold, holdCleared, COMPONENTS, component, page, confirmFailed, problem, statusIcon, keptRelease,
+    overviewVisible, indicator, waitingPackages, incompatible, held, quietHold, holdTarget, repoHold, holdCleared, COMPONENTS, component, page, wentBack, confirmFailed, problem, statusIcon, keptRelease,
     announce, releaseNotes, versionParts, releaseOrder, newerRelease, IDENTITY_ORDER, trialVersions,
     summary, noteItems, sizeChange, targetKey, autoPrepare, preparedUpdate, replacement, replacementRequest, PREPARATION_LABELS, preparation, elapsed, downloadSize
 };

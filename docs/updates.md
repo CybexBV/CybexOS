@@ -622,8 +622,17 @@ version** and **Previous version**: the Cybex OS release, else the NixOS build,
 else the kernel, from `UpdatesHelpers.trialVersions`) and asks you to try what
 you use every day before keeping it. Buttons and labels are in sentence case.
 
-A failed deployment is quarantined by complete system identity. Inspect the
-cause before using `cybex update retry-failed ID` to explicitly allow another
+Before it changes anything, the updater makes the running system the boot
+default. Only the updater and `nixos-rebuild switch` give a system its boot
+entry; one started with `nixos-rebuild test` has none, so the updater adds it
+first (`select_running`).
+
+A failed deployment is quarantined by complete system identity. An update that
+stopped before its own system started is not: nothing is known against it, the
+status says `failed` with `notStarted`, and it can be prepared again. Preparing
+a quarantined system is refused with what went wrong the last time (`wentBack`
+in the status); the app then offers **Allow once more**. Inspect the
+cause before using that, or `cybex update retry-failed ID`, to explicitly allow another
 preview of it. Retry permission covers prior failures of that exact system and
 is consumed only after a successful preview. Recovery is separate from
 normal updates; a channel

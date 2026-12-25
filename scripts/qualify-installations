@@ -1559,6 +1559,19 @@ def qualify_boot_update(vm, encrypted):
                 'rollback booted previous parameters', 'deliberate retry authorized']}
 
 
+def start_unlisted_system(vm, filename):
+    """Start a changed system as `nixos-rebuild test` does: no generation, no boot entry."""
+    edit_import(vm, filename, '{ ... }: { environment.etc."cybexos-qualification-unlisted".text = "unlisted"; }')
+    built = vm.command('nix build --no-link --print-out-paths --no-update-lock-file '
+                       '"path:$(readlink -f /etc/nixos)#nixosConfigurations.cybexos.config.system.build.toplevel" 2>/dev/null')
+    system = re.findall(r'/nix/store/[a-z0-9]{32}-nixos-system-\S+', built)[-1]
+    # Exit 4 only warns of units that had failed before.
+    vm.command(f'{system}/bin/switch-to-configuration test >/run/qa-switch.log 2>&1 || test $? = 4', timeout=600)
+    vm.command(f'test "$(readlink -f /run/current-system)" = {system}\n'
+               f'! grep -qF {system[len("/nix/store/"):][:32]} /boot/grub/grub.cfg')
+    return system
+
+
 def qualify_lifecycle(vm, encrypted, checks=None):
     """Deploy a personal known-good baseline before testing candidate rollback.
 
@@ -1734,6 +1747,9 @@ cybexos-health desktop-required
     checks['unconfirmedTrialFallback'] = {'result': 'passed', 'transaction': unconfirmed['transaction']}
     vm.command('cybex update automatic confirm on --json')
 
+    # The running system has no boot entry to go back to (John's laptop,
+    # 2026-12-25): the updater adds one, then installs the update as usual.
+    unlisted = start_unlisted_system(vm, 'qualification-unlisted.nix')
     edit_import(vm, 'qualification-candidate.nix', '{ ... }: { environment.etc."cybexos-qualification-candidate".text = "candidate"; }')
     candidate = stage(vm)
     apply(vm, candidate)
@@ -1743,6 +1759,8 @@ cybexos-health desktop-required
     vm.command(preserve.replace('    assert hashlib', "    if path.endswith('/local/default.nix'): continue\n    assert hashlib"))
     vm.command('test "$(cat /etc/cybexos-qualification-candidate)" = candidate')
     checks['localApplyBootConfirm'] = {'result': 'passed', 'transaction': candidate['transaction']}
+    vm.command('grep -qF cybexos-system-' + unlisted[len('/nix/store/'):][:32] + ' /boot/grub/grub.cfg')
+    checks['runningSystemWithoutBootEntry'] = {'result': 'passed', 'transaction': candidate['transaction']}
     vm.command('cybex update rollback ' + candidate['transaction'] + ' --json')
     wait_state(vm, ('rolled-back',), timeout=180)
     vm.reboot(encrypted)

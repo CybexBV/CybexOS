@@ -94,6 +94,15 @@ test("the release channel comes from status and is never guessed", () => {
         assert.equal(H.channel(value), "", JSON.stringify(value));
 });
 
+test("an update the computer went back from is named only while its refusal stands", () => {
+    const refused = {state: "failed", wentBack: {id: "e".repeat(32), chosen: false, reason: "The desktop check failed"}};
+    assert.deepEqual(H.wentBack(refused), refused.wentBack);
+    assert.equal(H.wentBack({...refused, wentBack: {...refused.wentBack, chosen: true}}).chosen, true);
+    for (const value of [null, {}, {...refused, state: "ready"}, {...refused, wentBack: null},
+        {...refused, wentBack: {id: "../../etc"}}])
+        assert.equal(H.wentBack(value), null, JSON.stringify(value));
+});
+
 test("failed discovery, zero updates and completed history create no update badge", () => {
     for (const state of ["idle", "done", "failed", "interrupted", "ready", "recovery-failed"]) {
         assert.equal(H.indicator(false, state), false, state);

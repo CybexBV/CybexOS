@@ -183,6 +183,15 @@ Item {
         case "failed":
             if (firmware.state === "failed")
                 return { tone: "error", busy: false, title: I18n.tr("Some firmware updates did not finish"), body: I18n.tr(firmware.error || "Check the device and try again.") };
+            if (service.wentBack)
+                return { tone: "warn", busy: false,
+                    title: service.wentBack.chosen ? I18n.tr("You went back from this update before") : I18n.tr("This update didn't work last time"),
+                    body: (service.wentBack.chosen ? "" : I18n.tr("Your computer went back to the version you have now.") + " ")
+                        + I18n.tr("The same update is only installed again if you allow it. You can also wait for a newer one.") };
+            if (deployment.notStarted === true)
+                return { tone: "error", busy: false,
+                    title: update ? I18n.tr("The update couldn't be installed") : I18n.tr("The system change couldn't be installed"),
+                    body: I18n.tr("It stopped before the new version started. Your computer still runs the version you had.") };
             return { tone: "error", busy: false,
                 title: update ? I18n.tr("The update couldn't be prepared") : I18n.tr("The system change couldn't be prepared"),
                 body: I18n.tr("Nothing on your computer was changed.") };
@@ -770,6 +779,7 @@ Item {
                     : root.problem === "rolled-back" ? I18n.tr("OK")
                     : root.problem === "recovery-failed" ? I18n.tr("Try restoring again")
                     : root.problem === "stale" ? I18n.tr("Prepare again")
+                    : root.service.wentBack ? I18n.tr("Allow once more")
                     : I18n.tr("Try again")
                 onTriggered: {
                     if (root.page === "restart") {
@@ -780,6 +790,7 @@ Item {
                     else if (root.problem === "rolled-back") root.service.discard();
                     else if (root.problem === "recovery-failed") root.service.rollback();
                     else if (root.problem === "status") root.service.refreshStatus();
+                    else if (root.service.wentBack) root.service.allowAgain();
                     else root.service.prepare();
                 }
             }

@@ -8,6 +8,7 @@ import time
 import uuid
 
 from . import app_pins, closure, compatibility, firmware, inputs, prebuilt, review, snapshots
+from .activation import EXPLICIT_ROLLBACK
 from .common import CommandFailure, Failure, atomic, locked, parse, read
 from .config_tree import config_digest, copy_config
 from .trust import FORMER_REPOS, REPO
@@ -82,6 +83,29 @@ class IncompatibleNixpkgs(Failure):
     def held(self):
         """Waiting for a Cybex OS release, rather than for the person."""
         return self.details['origin'] != 'personal'
+
+
+class WentBack(Failure):
+    """The candidate is a system this computer already went back from.
+
+    `details` is safe to publish: the deployment, whether the person chose to
+    go back, and otherwise the check that failed.
+    """
+    def __init__(self, tx, identifier):
+        def recorded(name, key):
+            try:
+                value = (read(tx / name, {}) or {}).get(key)
+            except Failure:
+                return ''
+            return value.rstrip('.') if isinstance(value, str) else ''
+        ended = recorded('failed.json', 'reason')
+        chosen = ended == EXPLICIT_ROLLBACK
+        reason = '' if chosen else recorded('activation-error.json', 'error') or ended
+        self.details = {'id': identifier, 'chosen': chosen, 'reason': reason}
+        super().__init__('This update was installed here before and '
+                         + ('you went back from it' if chosen else 'the computer went back from it')
+                         + (f': {reason}' if reason else '')
+                         + '. Nothing was changed. To allow this same update once more: cybex update retry-failed ' + identifier)
 
 
 class StagingMixin:
@@ -179,7 +203,9 @@ class StagingMixin:
                     self.keep_prepared(previous, scope, request_id, candidate, error)
                     raise
                 self.status(state='failed', phase='Staging failed; working system retained', error=str(error),
-                            retry='Stage cybexos to install the release on the NixOS packages in use.' if scope == 'both'
+                            wentBack=error.details if isinstance(error, WentBack) else None,
+                            retry='Allow this update once more, or wait for a newer one.' if isinstance(error, WentBack)
+                                else 'Stage cybexos to install the release on the NixOS packages in use.' if scope == 'both'
                                 else 'Correct the failure and stage again.')
                 raise
             finally:
@@ -523,7 +549,7 @@ class StagingMixin:
             if prior.get('system') == system:
                 authorization = failed.parent / 'retry-authorized.json'
                 if not authorization.exists():
-                    raise Failure('This exact system previously failed health checks. Inspect recovery history and explicitly authorize retry with cybex update retry-failed ' + prior['id'])
+                    raise WentBack(failed.parent, prior['id'])
                 retry_authorizations.append(authorization)
         self.root(system, 'system', tx)
         previous_system = str(self.current_system.resolve())

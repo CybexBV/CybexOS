@@ -78,6 +78,9 @@ else:
         (root / 'status.json').write_text(json.dumps(state))
         print(json.dumps({'channel': state['channel']}))
         sys.exit(0)
+    if args[1] == 'retry-failed':
+        print(json.dumps({'retryAuthorized': args[2], 'sameSystemDeployments': [args[2]]}))
+        sys.exit(0)
     request = {'id':'c'*32, 'state':'done', 'action':args[1], 'createdAt':time.time()}
     if fixture.get('reject'):
         request.update(state='failed',error='The worker rejected this request before starting.')
@@ -454,6 +457,26 @@ def main():
             session.call('updates','open')
             session.wait(lambda:'worker rejected' in (session.state().get('failureText') or ''),'durable failure in the app')
 
+            # The computer went back from this very update before: preparing it
+            # again would be refused, so the button allows it once more first.
+            session.fixture(reject=False)
+            blocked = {'state':'failed', 'transaction':'a'*32, 'changeKind':'update', 'scope':'both',
+                'error':'This update was installed here before and the computer went back from it: The desktop check failed.',
+                'wentBack':{'id':'e'*32, 'chosen':False, 'reason':'The desktop check failed'}}
+            session.status(**blocked)
+            session.wait(lambda:session.state().get('title',{}).get('text')=="This update didn't work last time", 'an update that went back')
+            assert session.state()['primary']['label']=='Allow once more' and session.icon()==('alert-circle','warn'), session.state()
+            shot('software-update-went-back.png')
+            session.trigger('updatePrimary')
+            session.wait(lambda:session.state().get('page')=='ready', 'prepared after allowing it')
+            assert session.calls()[-2:]==[['retry-failed','e'*32],['stage','both']], session.calls()
+            # The update never started: that says nothing about it, so trying again is enough.
+            session.status(state='failed', transaction='a'*32, changeKind='update', scope='both', notStarted=True,
+                error='cybexos-boot-trial failed (exit 1).')
+            session.wait(lambda:session.state().get('title',{}).get('text')=="The update couldn't be installed", 'an update that never started')
+            assert session.state()['primary']['label']=='Try again', session.state()
+            shot('software-update-not-started.png')
+
             # A prebuilt refusal of newer NixOS packages alone needs nothing
             # from the person: up to date, with one quiet line and no
             # indicator, package names or red request error, also after a
@@ -462,7 +485,6 @@ def main():
                 'requestId':'d'*32, 'notPrebuilt':['opencode-2.2.5'],
                 'inputs':{'nixpkgs':{'rev':'new-revision'}},
                 'request':{'id':'d'*32, 'action':'stage', 'state':'failed', 'error':'Package not prebuilt'}}
-            session.fixture(reject=False)
             session.status(**held, automatic={'prepare':True, 'confirm':True})
             session.wait(lambda:session.state().get('page')=='current' and session.state().get('title',{}).get('text')=='Your system is up to date',
                 'quiet package wait')
