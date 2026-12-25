@@ -494,6 +494,7 @@ def main():
                 'inputs':{'nixpkgs':{'rev':'release-revision'}}, 'automatic':{'prepare':False,'confirm':True}}))
             session.call('update-test', 'statusOnly')
             session.wait(lambda:session.state().get('page')=='current', 'the refusal compared with a new check')
+            session.fixture(sources=sources)
 
             # A prebuilt refusal of newer NixOS packages alone needs nothing
             # from the person: up to date, with one quiet line and no
