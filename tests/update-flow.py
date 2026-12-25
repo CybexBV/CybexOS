@@ -460,7 +460,7 @@ def main():
             # The computer went back from this very update before: preparing it
             # again would be refused, so the button allows it once more first.
             session.fixture(reject=False)
-            blocked = {'state':'failed', 'transaction':'a'*32, 'changeKind':'update', 'scope':'both',
+            blocked = {'state':'failed', 'transaction':'a'*32, 'changeKind':'update', 'scope':'upstream',
                 'error':'This update was installed here before and the computer went back from it: The desktop check failed.',
                 'wentBack':{'id':'e'*32, 'chosen':False, 'reason':'The desktop check failed'}}
             session.status(**blocked)
@@ -469,9 +469,9 @@ def main():
             shot('software-update-went-back.png')
             session.trigger('updatePrimary')
             session.wait(lambda:session.state().get('page')=='ready', 'prepared after allowing it')
-            assert session.calls()[-2:]==[['retry-failed','e'*32],['stage','both']], session.calls()
+            assert session.calls()[-2:]==[['retry-failed','e'*32],['stage','upstream']], session.calls()
             # The update never started: that says nothing about it, so trying again is enough.
-            session.status(state='failed', transaction='a'*32, changeKind='update', scope='both', notStarted=True,
+            session.status(state='failed', transaction='a'*32, changeKind='update', scope='upstream', notStarted=True,
                 error='cybexos-boot-trial failed (exit 1).')
             session.wait(lambda:session.state().get('title',{}).get('text')=="The update couldn't be installed", 'an update that never started')
             assert session.state()['primary']['label']=='Try again', session.state()
