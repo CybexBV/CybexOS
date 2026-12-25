@@ -36,12 +36,12 @@ concurrency:
   group: ${{ inputs.idle && format('nixos-idle-{0}', github.ref) || format('nixos-{0}', github.run_id) }}
   cancel-in-progress: true
 jobs:
-  # Three jobs, started at once, each in a runner lane of its own on The Beast
+  # Four jobs, started at once, each in a runner lane of its own on The Beast
   # (ci-platform's github-runners): the source tests, the flake checks with the
-  # VM tests, and the image job, which also runs the upgrade from the previous
-  # release. A lane has one slot, so a job always finds the Nix cache its last
-  # run filled; until 2026-12-22 the jobs shared three slots and met it one
-  # time in three. With `idle` all three take turns in one lane that waits for
+  # VM tests, this commit's image with two installations of it, and the upgrade
+  # from the previous release. The first three lanes have one slot, so a job
+  # always finds the Nix cache its last run filled; until 2026-12-22 the jobs
+  # shared three slots and met it one time in three. With `idle` all four take turns in one lane that waits for
   # a quiet host.
   # Each job starts on a fresh disposable runner; only the slot's Nix cache at
   # /cache outlives it (scripts/ci-nix-cache, owner's decision 2026-11-26), so
@@ -182,18 +182,18 @@ jobs:
         with:
           ref: ${{ github.sha }}
       - run: test "$(git rev-parse HEAD)" = "${{ github.sha }}"
-      # An earlier run's installations and upgrade stand when only tests, notes
-      # or documentation changed since (owner's decision, 2026-12-22).
+      # An earlier run's installations stand when only tests, notes or
+      # documentation changed since (owner's decision, 2026-12-22).
       - name: Look for the same Cybex OS in an earlier run
         id: reuse
         env:
           GITHUB_TOKEN: ${{ github.token }}
           FROM: ${{ inputs.from }}
           SNAPSHOT: ${{ inputs.snapshot }}
-        run: python3 -I -B scripts/image-reuse find
-      - if: ${{ steps.reuse.outputs.run == '' || !inputs.idle }}
+        run: python3 -I -B scripts/image-reuse find image
+      - if: ${{ steps.reuse.outputs.run == '' }}
         run: python3 -B scripts/ci-nix-cache prepare
-      - if: ${{ steps.reuse.outputs.run == '' || !inputs.idle }}
+      - if: ${{ steps.reuse.outputs.run == '' }}
         uses: cachix/install-nix-action@75c75c31ebece974e48ebc36b4ad125bd97bd97b
         with:
           extra_nix_config: |
@@ -201,14 +201,60 @@ jobs:
             cores = 0
             extra-substituters = ${{ env.CI_NIX_SUBSTITUTER }}
             fallback = true
-      # Two installation VMs of 12 GiB side by side, or one beside the upgrade's of 16.
+            # Thousands of store paths come from the cache, and the runner is thrown away afterwards.
+            fsync-metadata = false
+      # Two installation VMs of 12 GiB side by side.
       - if: ${{ steps.reuse.outputs.run == '' }}
         run: python3 -B scripts/check-ci-capacity --vm --memory-gib 28
       # This commit's ISO, checked against the source and installed plain and
-      # encrypted; while it builds, a machine on the previous release moves to
-      # this commit with its own updater (docs/releasing.md#the-upgrade). See
-      # the script.
-      - name: Build, install and upgrade to the exact source image in isolated VMs
+      # encrypted. See the script.
+      - name: Build and install the exact source image in isolated VMs
+        if: ${{ steps.reuse.outputs.run == '' }}
+        env:
+          # Raises the API rate limit for the runner's own GitHub requests.
+          GITHUB_TOKEN: ${{ github.token }}
+        run: scripts/full-check-image install
+      - name: Keep what this runner built
+        if: ${{ !cancelled() && steps.reuse.outputs.run == '' }}
+        continue-on-error: true
+        timeout-minutes: 20
+        run: python3 -B scripts/ci-nix-cache save
+  # Beside the image job, not in it: its VM of 16 GiB left the second installation
+  # there waiting. The lane is the Arch workflows', idle most of the day.
+  upgrade:
+    runs-on: [self-hosted, linux, x64, "${{ inputs.idle && 'cybexos-idle' || 'cybexos-isolated' }}"]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+      - run: test "$(git rev-parse HEAD)" = "${{ github.sha }}"
+      # An earlier run's upgrade stands when only tests, notes or
+      # documentation changed since (owner's decision, 2026-12-22).
+      - name: Look for the same Cybex OS in an earlier run
+        id: reuse
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          FROM: ${{ inputs.from }}
+          SNAPSHOT: ${{ inputs.snapshot }}
+        run: python3 -I -B scripts/image-reuse find upgrade
+      - if: ${{ steps.reuse.outputs.run == '' }}
+        run: python3 -B scripts/ci-nix-cache prepare
+      - if: ${{ steps.reuse.outputs.run == '' }}
+        uses: cachix/install-nix-action@75c75c31ebece974e48ebc36b4ad125bd97bd97b
+        with:
+          extra_nix_config: |
+            max-jobs = 4
+            cores = 0
+            extra-substituters = ${{ env.CI_NIX_SUBSTITUTER }}
+            fallback = true
+            # Thousands of store paths come from the cache, and the runner is thrown away afterwards.
+            fsync-metadata = false
+      # One VM of 16 GiB.
+      - if: ${{ steps.reuse.outputs.run == '' }}
+        run: python3 -B scripts/check-ci-capacity --vm --memory-gib 20
+      # A machine on the previous release moves to this commit with its own
+      # updater (docs/releasing.md#the-upgrade). See the script.
+      - name: Upgrade the previous release to this commit in an isolated VM
         if: ${{ steps.reuse.outputs.run == '' }}
         env:
           # Raises the API rate limit for the runner's own GitHub requests,
@@ -218,17 +264,9 @@ jobs:
           CYBEXOS_UPGRADE_PROXY_TOKEN: ${{ github.token }}
           FROM: ${{ inputs.from }}
           SNAPSHOT: ${{ inputs.snapshot }}
-        run: scripts/full-check-image
-      # The last round of a release often changed only a test and gets here.
-      # The next release upgrades from this commit's image, and without it that
-      # upgrade starts minutes later and keeps the second installation waiting.
-      # The other jobs take longer than this, so nobody waits for it.
-      - name: Build the image the next release upgrades from
-        if: ${{ steps.reuse.outputs.run != '' && !inputs.idle }}
-        continue-on-error: true
-        run: nix build .#iso -L --no-link
+        run: scripts/full-check-image upgrade
       - name: Keep what this runner built
-        if: ${{ !cancelled() && (steps.reuse.outputs.run == '' || !inputs.idle) }}
+        if: ${{ !cancelled() && steps.reuse.outputs.run == '' }}
         continue-on-error: true
         timeout-minutes: 20
         run: python3 -B scripts/ci-nix-cache save

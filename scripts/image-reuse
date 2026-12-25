@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
-"""Whether the full check's image job may keep an earlier run's result.
+"""Whether the full check's image or upgrade job may keep an earlier run's result.
 
-    scripts/image-reuse find          the image job's first step (.github/workflows/nixos.yml)
-    scripts/image-reuse key [COMMIT]  what the image job checks, as one hash
+    scripts/image-reuse find image|upgrade  the job's first step (.github/workflows/nixos.yml)
+    scripts/image-reuse key [COMMIT]        what both jobs check, as one hash
 
-The image job builds the ISO, installs it twice and upgrades the previous
-release. A round of the full check that only fixed a test, the notes or the
+The image job builds the ISO and installs it twice; the upgrade job upgrades
+the previous release. A round of the full check that only fixed a test, the notes or the
 documentation checks the same Cybex OS again, so it keeps the earlier result
 (owner's decision, 2026-12-22). `find` looks for a run of nixos.yml whose
 
-  * commit has the same product files and the same image job (release/product.json),
-  * image job itself built, installed and upgraded, and passed: a reused result is
+  * commit has the same product files and the same two jobs (release/product.json),
+  * job of that name did the work itself, and passed: a reused result is
     never reused again, so no result gets older than MAX_AGE,
   * upgrade started from the same release: no newer one came out since.
 
@@ -32,7 +32,9 @@ import urllib.request
 ROOT = Path(__file__).resolve().parent.parent
 REPO = os.environ.get('GITHUB_REPOSITORY') or 'CybexBV/CybexOS'
 TITLE = 'NixOS qualification'  # a run whose upgrade starts elsewhere (`from`) has another
-JOB, STEP = 'image', 'Build, install and upgrade to the exact source image in isolated VMs'
+# Each job's step that does its work.
+STEPS = {'image': 'Build and install the exact source image in isolated VMs',
+         'upgrade': 'Upgrade the previous release to this commit in an isolated VM'}
 MAX_AGE = timedelta(days=2)
 
 
@@ -87,10 +89,10 @@ def when(stamp):
     return datetime.fromisoformat(stamp.replace('Z', '+00:00'))
 
 
-def worked(jobs):
-    """The image job passed, and did the work itself."""
-    return any(job['name'] == JOB and job['conclusion'] == 'success'
-               and any(step['name'] == STEP and step['conclusion'] == 'success' for step in job.get('steps') or ())
+def worked(jobs, name):
+    """The job of this name passed, and did the work itself."""
+    return any(job['name'] == name and job['conclusion'] == 'success'
+               and any(step['name'] == STEPS[name] and step['conclusion'] == 'success' for step in job.get('steps') or ())
                for job in jobs)
 
 
@@ -103,8 +105,8 @@ def previous_release_time():
     return when(release['published_at'])
 
 
-def find(key, now, since, own_run=None):
-    """The newest run whose image result stands for `key`, or None."""
+def find(job, key, now, since, own_run=None):
+    """The newest run whose result of this job stands for `key`, or None."""
     product = product_files()
     for run in api('actions/workflows/nixos.yml/runs?event=workflow_dispatch&per_page=60')['workflow_runs']:
         created = when(run['created_at'])
@@ -113,7 +115,7 @@ def find(key, now, since, own_run=None):
             continue
         if image_key(remote_entries(run['head_sha']), product) != key:
             continue
-        if worked(api(f'actions/runs/{run["id"]}/jobs?per_page=100')['jobs']):
+        if worked(api(f'actions/runs/{run["id"]}/jobs?per_page=100')['jobs'], job):
             return run
     return None
 
@@ -122,14 +124,14 @@ def main(argv):
     if argv[:1] == ['key'] and len(argv) <= 2:
         print(image_key(commit_entries(*argv[1:]), product_files()))
         return 0
-    if argv != ['find']:
+    if len(argv) != 2 or argv[0] != 'find' or argv[1] not in STEPS:
         print(__doc__, file=sys.stderr)
         return 2
     if os.environ.get('FROM') or os.environ.get('SNAPSHOT'):
         print('This run upgrades from a release, or to a package snapshot, of its own choice: nothing to reuse.')
         return 0
     try:
-        run = find(image_key(commit_entries(), product_files()), datetime.now(UTC), previous_release_time(),
+        run = find(argv[1], image_key(commit_entries(), product_files()), datetime.now(UTC), previous_release_time(),
                    os.environ.get('GITHUB_RUN_ID'))
     except (OSError, ValueError, KeyError, urllib.error.URLError) as error:
         print(f'Could not look for an earlier result ({error}); the job does its work.')
@@ -137,8 +139,8 @@ def main(argv):
     if run is None:
         print('No earlier run checked the same Cybex OS: the job does its work.')
         return 0
-    print(f'::notice title=Image result reused::Only tests, notes or documentation changed since '
-          f'{run["head_sha"][:12]}; its installations and upgrade passed in {run["html_url"]}')
+    print(f'::notice title=Result reused::Only tests, notes or documentation changed since '
+          f'{run["head_sha"][:12]}; its {argv[1]} job passed in {run["html_url"]}')
     if os.environ.get('GITHUB_OUTPUT'):
         with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
             output.write(f'run={run["html_url"]}\n')

@@ -81,21 +81,22 @@ class ProductFilesTests(unittest.TestCase):
                          {'tests/nixos/test_boot.py', 'release/notes.md', 'scripts/vm-test', 'docs/arch.md'})
         self.assertNotEqual(reuse.image_key([(p, '100755' if p == 'VERSION' else m, s) for p, m, s in base], PRODUCT), key)
 
-    def test_the_image_job_never_runs_more_than_28_gib_of_vms(self):
-        # The upgrade (16) and one installation (12), or two installations.
-        script = (ROOT / 'scripts/full-check-image').read_text()
-        order = [script.index(line) for line in ('\nqualify_upgrade &\n', '\nif ! build_iso . ', '\nqualify_installation plain &\n',
-                                                 '\nwait "$upgrade" ||', '\nqualify_installation encrypted ||')]
-        self.assertEqual(order, sorted(order))
-
     def test_every_part_of_the_image_job_counts(self):
         # Each runs in the background, so each needs its own `wait` that sets the result.
         script = (ROOT / 'scripts/full-check-image').read_text()
-        for part in ('upgrade', 'plain', 'parity'):
+        for part in ('plain', 'encrypted', 'parity'):
             with self.subTest(part):
                 self.assertIn(f'\n{part}=$!\n', script)
                 self.assertRegex(script, rf'\nwait "\${part}" \|\| .*failed=1')
         self.assertTrue(script.rstrip().endswith('exit "$failed"'))
+
+    def test_both_parts_of_the_script_run_in_a_job_of_their_own(self):
+        for job, part in (('image', 'install'), ('upgrade', 'upgrade')):
+            text = re.split(r'\n  \w+:\n', WORKFLOW.split(f'\n  {job}:\n', 1)[1])[0]
+            with self.subTest(job):
+                self.assertIn(f'run: scripts/full-check-image {part}\n', text)
+                self.assertIn(f'- name: {reuse.STEPS[job]}\n        if: ${{{{ steps.reuse.outputs.run == \'\' }}}}', text)
+                self.assertIn(f'run: python3 -I -B scripts/image-reuse find {job}\n', text)
 
     def test_what_the_image_job_runs_counts(self):
         script = (ROOT / 'scripts/full-check-image').read_text()
@@ -104,7 +105,7 @@ class ProductFilesTests(unittest.TestCase):
 
 
 class ImageReuseTests(unittest.TestCase):
-    def find(self, runs, trees, jobs, since=NOW - timedelta(days=30)):
+    def find(self, runs, trees, jobs, since=NOW - timedelta(days=30), job='image'):
         def api(path):
             if path.startswith('actions/workflows/'):
                 return {'workflow_runs': runs}
@@ -113,7 +114,7 @@ class ImageReuseTests(unittest.TestCase):
                                  {'path': 'tests', 'mode': '040000', 'type': 'tree', 'sha': 'x'}]}
             return {'jobs': jobs[int(path.split('/')[2])]}
         with mock.patch.object(reuse, 'api', api):
-            return reuse.find(reuse.image_key([('VERSION', '100644', 'same')], PRODUCT), NOW, since, own_run=9)
+            return reuse.find(job, reuse.image_key([('VERSION', '100644', 'same')], PRODUCT), NOW, since, own_run=9)
 
     @staticmethod
     def run_of(number, hours, title=reuse.TITLE):
@@ -123,11 +124,13 @@ class ImageReuseTests(unittest.TestCase):
     @staticmethod
     def image(conclusion='success', step='success'):
         return [{'name': 'checks', 'conclusion': 'failure', 'steps': []},
-                {'name': 'image', 'conclusion': conclusion, 'steps': [{'name': reuse.STEP, 'conclusion': step}]}]
+                {'name': 'image', 'conclusion': conclusion, 'steps': [{'name': reuse.STEPS['image'], 'conclusion': step}]}]
 
     def test_the_result_of_the_same_product_is_kept_although_its_run_failed(self):
         found = self.find([self.run_of(9, 0), self.run_of(8, 1)], {'c8': 'same'}, {8: self.image()})
         self.assertEqual(found['id'], 8)
+        # Each job looks for its own result: this run has no upgrade to keep.
+        self.assertIsNone(self.find([self.run_of(8, 1)], {'c8': 'same'}, {8: self.image()}, job='upgrade'))
 
     def test_other_results_are_not(self):
         cases = {'another product': (self.run_of(8, 1), 'other', self.image(), {}),
@@ -140,15 +143,10 @@ class ImageReuseTests(unittest.TestCase):
             with self.subTest(name):
                 self.assertIsNone(self.find([run], {'c8': tree}, {8: jobs}, **options))
 
-    def test_the_workflow_has_the_job_and_step_it_looks_for(self):
-        image = WORKFLOW.split('\n  image:\n', 1)[1]
-        self.assertIn(f'- name: {reuse.STEP}\n        if: ${{{{ steps.reuse.outputs.run == \'\' }}}}', image)
-        self.assertIn('run: python3 -I -B scripts/image-reuse find', image)
-
     def test_an_unreachable_github_never_stops_the_job(self):
         with mock.patch.object(reuse, 'previous_release_time', side_effect=OSError('no network')), \
                 mock.patch.dict('os.environ', {'FROM': ''}), contextlib.redirect_stdout(io.StringIO()) as out:
-            self.assertEqual(reuse.main(['find']), 0)
+            self.assertEqual(reuse.main(['find', 'image']), 0)
         self.assertIn('the job does its work', out.getvalue())
 
 
@@ -295,7 +293,7 @@ class IdleCheckTests(unittest.TestCase):
         self.assertEqual(self.start(checked, minutes=10, branches=('main', 'vendor-update'), ahead=0), [])
 
     def test_background_runs_use_the_patient_lane(self):
-        for lane in ('source', 'checks', 'image'):
+        for lane in ('source', 'checks', 'image', 'isolated'):
             self.assertIn(f"runs-on: [self-hosted, linux, x64, \"${{{{ inputs.idle && 'cybexos-idle' || 'cybexos-{lane}' }}}}\"]", WORKFLOW)
         for name in ('nixpkgs-update.yml', 'vendor-updates.yml'):
             text = (ROOT / '.github/workflows' / name).read_text()

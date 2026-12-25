@@ -1901,7 +1901,7 @@ def qualify_arch(iso, encrypted, base_dir, lifecycle=True, evidence=None, *, app
 
 
 def qualify(iso, encrypted, base, lifecycle=True, evidence=None, *, interactive=False, applications='minimal', screenshots=None,
-            display=(1280, 800), target='virtio'):
+            display=(1280, 800), target='virtio', cpus=4):
     evidence = {} if evidence is None else evidence
     milestones = evidence.setdefault('milestones', Steps())
     case=base/('encrypted' if encrypted else 'plain');case.mkdir()
@@ -1910,7 +1910,7 @@ def qualify(iso, encrypted, base, lifecycle=True, evidence=None, *, interactive=
     plan = installation_plan(encrypted, applications)
     if target != 'virtio' and not interactive:
         raise RuntimeError('A target without the fixed QA serial needs --interactive: the screen reads its identity')
-    vm=VM(case,disk,iso,display=display,target=target)
+    vm=VM(case,disk,iso,display=display,target=target,cpus=cpus)
     vm.autologin = encrypted
     try:
         vm.start();vm.login(live=True)
@@ -2110,6 +2110,7 @@ def build_parser():
     parser.add_argument('--disk', choices=tuple(VM.TARGETS), default='virtio',
                         help='Target disk: virtio with a serial number, virtio without one (like most virtual '
                              'machines), or eMMC on an SD host controller')
+    parser.add_argument('--cpus', type=int, default=4, help='Cores of each VM')
     parser.add_argument('--scenario', choices=('install', 'lifecycle'), default='lifecycle',
                         help='install stops after actual installed desktop login; lifecycle additionally exercises local deployments and recovery')
     return parser
@@ -2143,7 +2144,7 @@ def main(argv=None):
                     if os_base == 'nixos':
                         qualify(iso, encrypted, Path(temporary), args.scenario == 'lifecycle', evidence,
                                 interactive=args.interactive, applications=args.applications,
-                                screenshots=screenshots, display=args.display, target=args.disk)
+                                screenshots=screenshots, display=args.display, target=args.disk, cpus=args.cpus)
                     else:
                         qualify_arch(iso, encrypted, Path(temporary), args.scenario == 'lifecycle', evidence,
                                      applications=args.applications, screenshots=screenshots,

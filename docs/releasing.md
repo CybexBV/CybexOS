@@ -346,7 +346,7 @@ whichever paths they touch; pushes to `main` and pull requests don't start it.
 Start it by hand with
 `gh workflow run nixos.yml --repo CybexBV/CybexOS --ref <branch>`.
 
-It has three jobs, which start at once, each in a runner lane of its own on
+It has four jobs, which start at once, each in a runner lane of its own on
 The Beast (since 2026-12-22; two jobs before that, which took about 40 minutes):
 
 - **source**, without VMs: the source tests (`tests/run`, which includes the
@@ -367,14 +367,15 @@ The Beast (since 2026-12-22; two jobs before that, which took about 40 minutes):
   rather than after the driver's hour and its retry. The Settings audit is two
   tests with half of the pages each: whole, it took eight minutes, twice as
   long as any other.
-- **image** (`scripts/full-check-image`): builds this commit's ISO, and
-  meanwhile takes the path people take, from the previous release's ISO
-  ([below](#the-upgrade)). Then it checks this ISO against the source (`fast-test`
+- **image** (`scripts/full-check-image install`): builds this commit's ISO, then
+  installs it twice, plain and encrypted, in two VMs at once, and checks it
+  against the source meanwhile (`fast-test`
   compares the packages alone when how they are built changes:
-  `scripts/check-image-parity --packages`) and meanwhile installs it twice, plain and
-  encrypted, in two VMs at once; a failed installation runs once more in fresh
-  VMs before it counts. The log says when each step of an installation and of
-  the upgrade ended.
+  `scripts/check-image-parity --packages`); a failed installation runs once more in fresh
+  VMs before it counts. The log says when each step of an installation ended.
+- **upgrade** (`scripts/full-check-image upgrade`): the path people take, from
+  the previous release's ISO ([below](#the-upgrade)). It ran in the image job
+  until 2026-12-25, where its VM left no memory for the second installation.
 
 Every step runs after a failed one too, so one run reports every failure. A
 failing test step or check runs once more before it counts, as with `fast-test`
@@ -397,12 +398,11 @@ run). `release/product.json` lists which files are the product:
   product's files alone, so such a commit gives the same derivations and the
   lane's Nix cache has their results. The lifecycle test and `checks.system`
   use the exact source, whose identity the updater compares, and always run.
-- **Installations and the upgrade.** The image job asks GitHub for a run whose
-  image job did the work itself and passed, at most two days ago, on a commit
-  with the same product files and the same image job, and since when no other
+- **Installations and the upgrade.** The image and upgrade jobs each ask GitHub for a run whose
+  job of that name did the work itself and passed, at most two days ago, on a commit
+  with the same product files and the same two jobs, and since when no other
   release came out (`scripts/image-reuse`). It then keeps that result; a notice
-  on the run links to it. The job still builds this commit's ISO, without
-  testing it: the next release upgrades from it, and finds it in the lane's cache.
+  on the run links to it.
 
 Measured on 2026-12-22: a round that changed eight VM tests took 14.5 minutes,
 12 seconds of it for the image job. The round before it, with a new `VERSION`,
@@ -438,7 +438,7 @@ again.
 
 ### The upgrade
 
-The image job also installs the previous published release from its
+The upgrade job installs the previous published release from its
 own ISO and lets that release's own updater move the machine to this commit, as if it
 were published as the next release (`scripts/qualify-upgrade`). The previous
 release is the newest published one older than `VERSION`: on a release
@@ -482,16 +482,16 @@ installation in one VM of 16 GiB and 12 cores.
 ### The runners
 
 The jobs run on self-hosted runners (`cybexos-source`, `cybexos-checks`,
-`cybexos-image`, and `cybexos-idle` for background runs; the Arch workflows use
-`cybexos-isolated`): ci-platform's `github-runners` starts them on The Beast.
+`cybexos-image`, `cybexos-isolated` for the upgrade, which it shares with the
+Arch workflows, and `cybexos-idle` for background runs): ci-platform's `github-runners` starts them on The Beast.
 Standard hosted runners do not provide enough space for the complete desktop,
 build dependencies, ISO copies and installation VMs. Provision a fresh,
 single-job disposable x86_64 Linux VM with at least 256 GiB of disk, 32 GiB
 RAM, four CPU cores and accessible nested KVM; for the source job 120 GiB, 16 GiB
 and no KVM do. The preflight (`scripts/check-ci-capacity`) requires 160 GiB
 free for the Nix store plus 32 GiB for work (192 GiB when they share a
-filesystem), at least 24 GiB available memory (28 GiB for the image job: the
-upgrade's VM of 16 GiB beside an installation's of 12 GiB), and KVM.
+filesystem), at least 24 GiB available memory (28 GiB for the image job, for its
+two VMs of 12 GiB; 20 GiB for the upgrade's one of 16), and KVM.
 Nix runs up to four builds at once and lets each use every core of the
 runner (16 on The Beast's).
 Discard the runner, workspace and attached disks after each job, except the
@@ -499,8 +499,8 @@ runner slot's cache volume at `/cache`. Since 2026-11-26 (owner's decision) the
 full check keeps a Nix binary cache there (`scripts/ci-nix-cache`): each job
 saves what it built, also after a failure, and the next job on that slot
 substitutes it instead of building it again. That covers Cybex OS's own
-packages, kernel modules, the previous release's ISO (the previous release's
-image job built it; this one builds it again for the upgrade) and checks that
+packages, kernel modules, the previous release's ISO (the first round of
+a release builds it for the upgrade, the next rounds find it) and checks that
 passed: a check whose inputs did not change since a passing run is not run
 again. When a slot volume reaches
 70% full, `ci-nix-cache` prunes the oldest unreferenced cache entries down to
@@ -510,7 +510,8 @@ on entries used by each run so recent builds stay warm; a cache never fails the
 job.
 
 A runner boots only into memory The Beast really has free, so on a busy day a
-job can wait: both big jobs together need 64 GiB, with 32 GiB left over. On
+job can wait: the three big jobs together need 96 GiB. Nothing
+goes wrong when one waits: it only ends later. On
 2026-12-22 the image job once waited 54 minutes that way.
 
 Each lane has one slot, so a job always finds the cache its last run filled.

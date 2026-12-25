@@ -1,23 +1,24 @@
 #!/usr/bin/env bash
-# The full check's image job (.github/workflows/nixos.yml), run from the
-# checkout's root:
+# The full check's image and upgrade jobs (.github/workflows/nixos.yml), run
+# from the checkout's root, each on a runner of its own:
 #
-# 1. The path people take: install the previous release (its ISO, from its tag)
+# scripts/full-check-image install
+#    Build this commit's ISO. Then check it against the source
+#    (scripts/check-image-parity) and install it twice, plain and encrypted,
+#    in two VMs of 12 GiB and 8 cores at once (scripts/qualify-installations).
+#    A failed installation runs once more, in fresh VMs, before it counts; a
+#    warning on the run names it. Each part runs whatever the others' result,
+#    so one run reports every failure.
+#
+# scripts/full-check-image upgrade
+#    The path people take: install the previous release (its ISO, from its tag)
 #    in a VM of 16 GiB and let its own updater discover, prepare, apply,
 #    trial-boot and confirm this commit as the next release
 #    (scripts/qualify-upgrade; that updater asks api.github.com for the newest
 #    release, and a stand-in on the runner answers with this commit). It needs
-#    nothing from this commit's ISO, so it runs while that builds; until
-#    2026-12-22 it came last and took six minutes more.
-# 2. Build this commit's ISO.
-# 3. Check it against the source (scripts/check-image-parity) and install it
-#    twice, plain and encrypted, in two VMs of 12 GiB at once
-#    (scripts/qualify-installations). The second one waits for the upgrade to
-#    end, so the runner's 32 GiB never hold more than 28 GiB of VMs. A failed
-#    installation runs once more, in fresh VMs, before it counts; a warning on
-#    the run names it.
-#
-# Each part runs whatever the others' result, so one run reports every failure.
+#    nothing from this commit's ISO. In the image job, where it ran until
+#    2026-12-25, its VM left no memory for the second installation, which
+#    waited a quarter of an hour for it.
 #
 # FROM names the installed release (a tag such as v1.0.25); by default it is
 # the release before VERSION. GITHUB_TOKEN, when set, raises the API rate
@@ -29,12 +30,11 @@
 # reach PXE only by hand.
 set -euo pipefail
 
+part=${1:-}
+[[ $part == install || $part == upgrade ]] || { echo "Usage: scripts/full-check-image install|upgrade" >&2; exit 2; }
+
 staging=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/cybexos-image-XXXXXX")
 trap 'rm -rf "$staging"' EXIT
-
-from=${FROM:-$(python3 -I -B scripts/qualify-upgrade previous)}
-[[ $from =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-(beta|rc)\.[0-9]+)?$ ]] || { echo "Not a release tag: $from" >&2; exit 1; }
-echo "Qualifying $(cat VERSION) ($(git rev-parse HEAD)) and the upgrade from $from"
 
 nix_config=${NIX_CONFIG:-}
 if [ -n "${GITHUB_TOKEN:-}" ]; then
@@ -44,40 +44,36 @@ build_iso() { # FLAKE LINK
   NIX_CONFIG=$nix_config nix build "$1#iso" -L --out-link "$2"
 }
 
-# Minimal applications: the proprietary ones download from their vendors
-# (Chrome's .deb, gone once superseded), which would tie the gate to their
-# servers; the updater path is the same.
-qualify_upgrade() {
-  local previous
-  build_iso "github:CybexBV/CybexOS/$from" "$staging/previous" || return 1
+if [ "$part" = upgrade ]; then
+  from=${FROM:-$(python3 -I -B scripts/qualify-upgrade previous)}
+  [[ $from =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-(beta|rc)\.[0-9]+)?$ ]] || { echo "Not a release tag: $from" >&2; exit 1; }
+  echo "Qualifying the upgrade from $from to $(cat VERSION) ($(git rev-parse HEAD))"
+  build_iso "github:CybexBV/CybexOS/$from" "$staging/previous"
   previous=$(echo "$staging"/previous/iso/*.iso)
-  test -f "$previous" || return 1
+  test -f "$previous"
+  # Minimal applications: the proprietary ones download from their vendors
+  # (Chrome's .deb, gone once superseded), which would tie the gate to their
+  # servers; the updater path is the same.
   nix develop -c scripts/qualify-upgrade run "$previous" --from "$from" \
     ${SNAPSHOT:+--snapshot "$SNAPSHOT"} \
-    --applications minimal --work-dir "$staging" --output "$staging/upgrade.json" 2>&1 \
-    | sed -u 's/^/[upgrade] /'
-}
-
-failed=0
-qualify_upgrade &
-upgrade=$!
-if ! build_iso . "$staging/result"; then
-  echo "This commit's ISO did not build" >&2
-  wait "$upgrade" || true
-  exit 1
+    --applications minimal --work-dir "$staging" --output "$staging/upgrade.json"
+  exit
 fi
+
+echo "Qualifying $(cat VERSION) ($(git rev-parse HEAD))"
+build_iso . "$staging/result"
 image=$(echo "$staging"/result/iso/*.iso)
-test -f "$image" || { wait "$upgrade" || true; exit 1; }
+test -f "$image"
 
 # Reads the image for a minute or two, beside the installations.
 nix develop -c scripts/check-image-parity "$image" . --output "$staging/image-parity.json" 2>&1 | sed -u 's/^/[parity] /' &
 parity=$!
 
-# Each line of output names its installation or the upgrade.
+# Each line of output names its installation or the parity check.
 qualify_installation() { # plain|encrypted
   local attempt
   for attempt in 1 2; do
-    nix develop -c scripts/qualify-installations "$image" --case "$1" \
+    nix develop -c scripts/qualify-installations "$image" --case "$1" --cpus 8 \
       --output "$staging/installations-$1.json" 2>&1 | sed -u "s/^/[$1] /" && return 0
     if [ "$attempt" = 1 ]; then
       echo "::warning title=Installation retried::The $1 installation failed and runs once more"
@@ -87,8 +83,10 @@ qualify_installation() { # plain|encrypted
 }
 qualify_installation plain &
 plain=$!
-wait "$upgrade" || { echo "The upgrade from $from failed" >&2; failed=1; }
-qualify_installation encrypted || failed=1
+qualify_installation encrypted &
+encrypted=$!
+failed=0
 wait "$plain" || failed=1
+wait "$encrypted" || failed=1
 wait "$parity" || { echo "The image differs from the source" >&2; failed=1; }
 exit "$failed"
