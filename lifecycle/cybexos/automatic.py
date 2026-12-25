@@ -125,6 +125,14 @@ def target(config, discovery):
     return scope, identity
 
 
+def alone(discovery):
+    """The discovery with its app updates only, when a system update came along; else None."""
+    if ((discovery.get('apps') or {}).get('state') != 'available'
+            or not any((discovery.get(name) or {}).get('state') == 'available' for name in ('upstream', 'cybexos'))):
+        return None
+    return discovery | {name: (discovery.get(name) or {}) | {'state': 'left-out'} for name in ('upstream', 'cybexos')} | {'firmware': {}}
+
+
 def later(available, prepared):
     try:
         return version(available) > version(prepared)
@@ -214,6 +222,12 @@ def prepare(engine, enqueue, status, config_digest, discover=None, is_metered=me
         if discovery is None:
             return {'skipped': 'ready'}
     resolve_target = target_fn or getattr(engine, 'target_identity', None) or target
+    if not prepared and policy(state).get('apps') and alone(discovery):
+        # Apps that may install themselves go first. Together with a system
+        # update, almost every day, they would wait for that one's review.
+        scope, identity = resolve_target(configuration, alone(discovery))
+        if scope == 'apps' and last.get('apps') != identity:
+            return submit(state, enqueue, last, scope, identity, now, apps=identity)
     scope, identity = resolve_target(configuration, discovery)
     if not scope:
         return {'skipped': 'current'}
@@ -243,11 +257,13 @@ def submitted(last):
     return [value for value in values if isinstance(value, str) and value]
 
 
-def submit(state, enqueue, last, scope, identity, now):
+def submit(state, enqueue, last, scope, identity, now, apps=None):
+    # `apps` names the app updates that had their turn alone: once each.
     accepted = enqueue(state, 'stage', [scope])
     requests = submitted(last)[-(REMEMBERED - 1):]
     atomic(state / LAST_RUN, {'target': identity, 'scope': scope, 'requestId': accepted['requestId'],
-                              'requests': requests + [accepted['requestId']], 'at': now()}, 0o644)
+                              'requests': requests + [accepted['requestId']], 'at': now(),
+                              'apps': apps or last.get('apps')}, 0o644)
     return accepted | {'scope': scope}
 
 

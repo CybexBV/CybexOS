@@ -421,7 +421,9 @@ with this account's own choice for Claude Code and Codex as `tools`.
 preparation is on. Only upgrades of pinned apps qualify whose makers vouch for
 the download with a signature or a published checksum. Files, Omasnap and
 Omawrite always wait for a click; when both kinds are available, the others
-are prepared and installed first. The supervised worker checks the built package changes
+are prepared and installed first. They also go before new NixOS packages or a
+Cybex OS release, once for each set of versions, so that they never wait for
+that review. The supervised worker checks the built package changes
 against the verified [pins](#machine-managed-app-updates), and then compares the
 two built systems themselves (`lifecycle/cybexos/closure.py`). One new version renames
 many store paths, among them units that only mention the app, so every changed

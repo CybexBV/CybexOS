@@ -124,6 +124,27 @@ class Automation(unittest.TestCase):
         upstream_only = self.prepare(self.discovery())
         self.assertEqual(upstream_only['scope'], 'upstream')
 
+    def test_apps_that_install_themselves_go_before_a_system_update(self):
+        both = self.discovery() | {'apps': {'state': 'available', 'available': 'google-chrome=2.0'}}
+        # Without the choice they arrive together, for one review.
+        together = self.prepare(both)
+        self.assertEqual(together['scope'], 'upstream')
+        self.finish(together)
+        automatic.choose(self.engine.state, 'apps', True)
+        first = self.prepare(both)
+        self.assertEqual(first['scope'], 'apps')
+        # They had their turn: a failure doesn't hold the system update back.
+        self.finish(first, 'failed')
+        atomic(self.engine.status_path, {'state': 'failed', 'requestId': first['requestId']})
+        newer = both | {'upstream': both['upstream'] | {'available': '4' * 40}}
+        second = self.prepare(newer)
+        self.assertEqual(second['scope'], 'upstream')
+        self.finish(second)
+        atomic(self.engine.status_path, {'state': 'idle'})
+        self.assertEqual(self.prepare(newer), {'skipped': 'prepared'}, 'neither is tried again')
+        later = newer | {'apps': {'state': 'available', 'available': 'google-chrome=3.0'}}
+        self.assertEqual(self.prepare(later)['scope'], 'apps')
+
     def test_a_release_whose_nixpkgs_is_unknown_is_prepared_with_it(self):
         # Staging reads the release's Nixpkgs from its own source; leaving it
         # out would make the new packages a second update.
