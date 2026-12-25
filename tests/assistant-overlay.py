@@ -602,9 +602,9 @@ class Session:
 
     def frames(self, seconds):
         """How many frames the assistant's window draws in that long."""
-        self.ipc("frames", "true")
+        assert self.ipc("frames", "true").isdigit(), "frame counter did not start"
         time.sleep(seconds)
-        return int(self.ipc("frames", "false") or 0)
+        return int(self.ipc("frames", "false"))
 
 
 def main():

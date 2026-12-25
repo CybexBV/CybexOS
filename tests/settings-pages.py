@@ -30,6 +30,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import shell_native
 import tempfile
 import time
 
@@ -102,10 +103,12 @@ def cancelled(*_):
     print(json.dumps({"result": "cancelled"}), flush=True); sys.exit(3)
 if args == ["add", "ms_graph"]:
     signal.signal(signal.SIGTERM, cancelled)
+    (Path(os.environ["HOME"]) / "ms_graph-ready").touch()
     while True:
         time.sleep(0.2)
 if args == ["add", "exchange"]:
     signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    (Path(os.environ["HOME"]) / "exchange-ready").touch()
     while True:
         time.sleep(0.2)
 answers = {"owncloud": ({"result": "added", "id": "account_9"}, 0),
@@ -204,6 +207,9 @@ TEST_IPC = '''
             const picker = shell.findNamed(shell.settingsRoot(), "accountPicker");
             return JSON.stringify({ picker: SystemSettings.accountPickerOpen, shown: !!(picker && picker.visible),
                 loaded: SystemSettings.accountProvidersLoaded,
+                available: SystemSettings.accounts.snapshot.available,
+                requested: SystemSettings.accountPickerRequested,
+                rows: (SystemSettings.accounts.snapshot.accounts || []).length,
                 leading: picker ? picker.leading.map(p => p.type) : [], others: picker ? picker.others.map(p => p.type) : [],
                 running: SystemSettings.accountTaskRunning, notice: SystemSettings.accountNotice,
                 tone: SystemSettings.accountNoticeTone,
@@ -211,11 +217,7 @@ TEST_IPC = '''
                 stops: picker && picker.visible ? picker.stops().length : 0 });
         }
         function openAccountPicker(): void { SystemSettings.accountPickerOpen = true; }
-        // Accounts as goa-daemon would list them; the next refresh replaces them.
-        function fakeAccounts(json: string): void {
-            SystemSettings.accounts.snapshot = JSON.parse(json);
-            SystemSettings.accounts.loaded = true;
-        }
+        function refreshAccounts(): void { SystemSettings.accounts.refresh(); }
         function startAccount(type: string, label: string): string { return String(SystemSettings.addAccount(type, label)); }
         function cancelAccount(): void { SystemSettings.cancelAccountTask(); }
         // What Tab (forward) or Shift+Tab does from the focused stop in the picker.
@@ -293,12 +295,7 @@ def main():
         (home / 'maintenance.json').write_text(json.dumps(MAINTENANCE))
         shell = base / 'runtime/quickshell'
         shutil.copytree(ROOT / 'desktop/quickshell', shell)
-        native = base / 'native'
-        with (base / 'native.log').open('w') as build_log:
-            subprocess.run(['cmake', '-S', str(ROOT / 'desktop/notification-images'), '-B', str(native),
-                            '-DBUILD_TESTING=OFF'], stdout=build_log, stderr=subprocess.STDOUT, check=True)
-            subprocess.run(['cmake', '--build', str(native), '--parallel', '2'],
-                           stdout=build_log, stderr=subprocess.STDOUT, check=True)
+        imports = shell_native.imports(base)
         entry = shell / 'shell.qml'
         source = entry.read_text().replace('SettingsWindow {}', 'SettingsWindow { id: pagesSettings }')
         source = source.replace('import "Common"\n', 'import "Common"\nimport "Settings" as SettingsUi\n', 1)
@@ -347,7 +344,7 @@ def main():
                'CYBEXOS_TEST_LUA': shutil.which(lua), 'CYBEXOS_TEST_RESOLVER': str(resolver),
                'PATH': str(base / 'bin') + os.pathsep + os.environ['PATH'],
                'QT_PLUGIN_PATH': subprocess.check_output(['qtpaths', '--query', 'QT_INSTALL_PLUGINS'], text=True).strip(),
-               'QML_IMPORT_PATH': str(native / 'qml') + ':' + os.environ.get('CYBEXOS_QML_IMPORT_PATH', ''),
+               'QML_IMPORT_PATH': str(imports) + ':' + os.environ.get('CYBEXOS_QML_IMPORT_PATH', ''),
                'PYTHONDONTWRITEBYTECODE': '1', 'XCURSOR_PATH': f'~/.icons:~/.local/share/icons:{icons}',
                'CYBEXOS_POINTER_MACHINE': str(machine), 'GSETTINGS_BACKEND': 'memory',
                **shell_fonts.fontconfig(base)}
@@ -395,6 +392,8 @@ def main():
 
         def screenshot(name):
             ipc('settings-test', 'mark', name)
+            if not KEEP:
+                return
             time.sleep(0.8)
             target = OUTPUT / name
             subprocess.run(['grim', str(target)], env=env, check=True, timeout=10)
@@ -523,7 +522,8 @@ def main():
             show('plugins')
             ipc('settings-test', 'requestAccountPicker')
             wait(lambda: state()['page'] == 'accounts', 'the calendar request lands on Online accounts')
-            time.sleep(1)
+            wait(lambda: (a := accounts()).get('available') is False and not a['requested'],
+                 'account request answered without GOA')
             assert not accounts()['picker'], accounts()
             ipc('settings-test', 'openAccountPicker')
             wait(lambda: accounts()['shown'], 'the picker again')
@@ -536,14 +536,20 @@ def main():
             screenshot('20-account-result.png')
             # Accounts on the page: the provider's logo, Reconnect for one that
             # needs attention, the calendar switch.
-            ipc('settings-test', 'fakeAccounts', json.dumps({'success': True, 'available': True, 'accounts': [
+            # Supply GOA's answer at the backend boundary. A refresh from
+            # returning to Settings used to overwrite a direct QML assignment.
+            rows = [
                 {'id': 'a1', 'path': '/a1', 'provider': 'Google', 'providerType': 'google', 'identity': 'person@example.com',
                  'attention': False, 'locked': False, 'calendar': True, 'calendarDisabled': False},
                 {'id': 'a2', 'path': '/a2', 'provider': 'Microsoft 365', 'providerType': 'ms_graph', 'identity': 'work@example.com',
                  'attention': True, 'locked': False, 'calendar': True, 'calendarDisabled': True},
                 {'id': 'a3', 'path': '/a3', 'provider': 'IMAP and SMTP', 'providerType': 'imap_smtp', 'identity': 'mail@example.com',
-                 'attention': False, 'locked': True, 'calendar': False, 'calendarDisabled': True}]}))
-            time.sleep(0.5)
+                 'attention': False, 'locked': True, 'calendar': False, 'calendarDisabled': True}]
+            backend = shell / 'scripts/system_settings_accounts.py'
+            with backend.open('a') as module:
+                module.write(f'\nAccountSettings.accounts = lambda self: {rows!r}\n')
+            ipc('settings-test', 'refreshAccounts')
+            wait(lambda: accounts()['rows'] == len(rows), 'account list refreshed')
             screenshot('21-account-rows.png')
             # On the open page, with accounts available, the calendar's Add
             # account opens the picker straight away.
@@ -558,6 +564,7 @@ def main():
             show('accounts')
             wait(lambda: accounts()['running'], 'the sign-in still running')
             screenshot('22-account-signing-in.png')
+            wait(lambda: (home / 'ms_graph-ready').exists(), 'ms_graph cancellation handler ready')
             ipc('settings-test', 'cancelAccount')
             cancelled = wait(lambda: (a := accounts())['notice'] and not a['running'] and a, 'Cancel answered')
             assert cancelled['notice'] == 'The sign-in was cancelled.', cancelled
@@ -568,6 +575,7 @@ def main():
             # A helper that ignores Cancel is stopped by Settings itself.
             assert ipc('settings-test', 'startAccount', 'exchange', 'Microsoft Exchange') == 'true'
             wait(lambda: not state()['open'] and accounts()['running'], 'Settings out of the way for Exchange')
+            wait(lambda: (home / 'exchange-ready').exists(), 'exchange cancellation handler ready')
             ipc('settings-test', 'cancelAccount')
             stopped = wait(lambda: (a := accounts())['notice'] and not a['running'] and a,
                            'Settings ended a helper that ignored Cancel', seconds=30)

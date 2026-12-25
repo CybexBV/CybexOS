@@ -57,6 +57,10 @@ run_checks() {
   statuses=() started=() took=() failed=()
   running=0
   begun=$(now)
+  # Optional shared setup uses the same lifetime and timer as the checks.
+  if (($# > 1)); then
+    "$2" "$work" || return 1
+  fi
 
   launch() {
     local index=$1

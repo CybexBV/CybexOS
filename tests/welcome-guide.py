@@ -25,6 +25,7 @@ import signal
 import socket
 import sqlite3
 import subprocess
+import shell_native
 import sys
 import tempfile
 import time
@@ -498,9 +499,9 @@ print('done ' + name, flush=True)
 
     def frames(self, seconds):
         """How many frames the guide's window draws in that long."""
-        self.call('welcome-test', 'frames', 'true')
+        assert self.call('welcome-test', 'frames', 'true').isdigit(), 'frame counter did not start'
         time.sleep(seconds)
-        return int(self.call('welcome-test', 'frames', 'false') or 0)
+        return int(self.call('welcome-test', 'frames', 'false'))
 
     def wait(self, predicate, label, timeout=30):
         deadline = time.monotonic() + timeout
@@ -533,6 +534,8 @@ print('done ' + name, flush=True)
         time.sleep(.25)
 
     def capture(self, directory, name, settle=.8):
+        if not directory:
+            return
         # Let async wallpaper thumbnails and the short step fade settle.
         time.sleep(settle)
         path = directory / name
@@ -541,6 +544,8 @@ print('done ' + name, flush=True)
 
     def capture_guide(self, directory, name, settle=1.0):
         """A screenshot cropped to the guide's canvas, for reviewing its layout."""
+        if not directory:
+            return
         path = self.capture(directory, name, settle)
         rect = self.guide_rect()
         Image.open(path).crop((rect['x'], rect['y'], rect['x'] + rect['width'], rect['y'] + rect['height'])).save(path)
@@ -581,8 +586,7 @@ def inset(rect, margin):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--screenshots', type=Path,
-                        help='keep the screenshots here (default: a temporary directory, removed '
-                             'afterwards); image comparisons need real frames either way')
+                        help='also capture the full layout tour and keep all review images here')
     args = parser.parse_args()
     for executable in ('qs', 'sway', 'grim', 'wtype', 'cmake', 'git'):
         if not shutil.which(executable):
@@ -591,13 +595,13 @@ def main():
     # even when requested screenshots live under a long task output path.
     with tempfile.TemporaryDirectory(prefix='cxw-') as temporary:
         base = Path(temporary)
-        shots = args.screenshots or base / 'screenshots'
-        shots.mkdir(parents=True, exist_ok=True)
-        native = base / 'native'
-        subprocess.run(['cmake', '-S', str(ROOT / 'desktop/notification-images'), '-B', str(native),
-                        '-DCMAKE_BUILD_TYPE=Release', '-DBUILD_TESTING=OFF'], check=True, capture_output=True)
-        subprocess.run(['cmake', '--build', str(native), '--parallel', '2'], check=True, capture_output=True)
-        session = Session(base, native / 'qml')
+        # Always capture the six frames compared below. The rest are
+        # review material only, including the cropped two-language tour.
+        shots = args.screenshots
+        if shots:
+            shots.mkdir(parents=True, exist_ok=True)
+        imports = shell_native.imports(base)
+        session = Session(base, imports)
         assert not own_processes(session.runtime)
         try:
             conf = base / 'sway.conf'
@@ -623,7 +627,7 @@ def main():
             probe = session.probe()
             assert abs(probe['zoom'] - 1.12) < 1e-6, probe['zoom']
             assert (rect['width'], rect['height']) == (1434, 896) and (rect['x'], rect['y']) == (3, 2), rect
-            first = session.capture(shots, 'welcome-hello-en.png', settle=.3)
+            first = session.capture(shots or base, 'welcome-hello-en.png', settle=.3)
 
             # Hello says where Ask Cybex is once the guide is done, with the
             # assistant's key as Keybindings has it (remapped here). Nothing
@@ -647,7 +651,7 @@ def main():
             session.wait(lambda: session.state().get('aside') and not session.probe().get('mapped'), 'guide steps aside')
             # Aside, nothing covers the assistant's surfaces.
             assert not session.state()['coversAssistant']
-            behind = session.capture(shots, 'welcome-aside-en.png')
+            behind = session.capture(shots or base, 'welcome-aside-en.png')
             width, height = Image.open(behind).size
             strip = (8, int(height * .3), int(width * .25), int(height * .7))
             # No wallpaper yet: the plain background is the default look's, Obsidian Glass's.
@@ -1035,7 +1039,7 @@ def main():
             # pairs have arrived and must not have ended the peek.
             time.sleep(1.2)
             assert session.probe()['peeking'], 'holding Space peeks'
-            peeked = session.capture(shots, 'welcome-wallpaper-peek-en.png', settle=.3)
+            peeked = session.capture(shots or base, 'welcome-wallpaper-peek-en.png', settle=.3)
             assert peek.wait(timeout=10) == 0, 'wtype failed'
             session.wait(lambda: not session.probe().get('peeking'), 'release ends the peek')
             assert session.state()['open'], 'Space keeps the guide open'

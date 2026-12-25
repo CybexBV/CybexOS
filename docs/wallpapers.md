@@ -133,12 +133,11 @@ wallpaper IPC remains `browse`, `list`, `set` and `status`.
 Node fixtures exercise URL/id/colour validation, details sanitization and
 rate windows. Python tests cover metering.
 `tests/wallpaper-picker.py` runs the actual shell under private headless Sway,
-with isolated HOME/XDG directories, and captures both Settings tabs. Set
-`CYBEXOS_WALLPAPER_SCREENSHOTS=DIR` to keep the captures; otherwise they are
-removed with the run's private directory. It exercises the plain default,
-local preview and apply, cached online details, arrow/Enter selection, Tab/Enter apply, Escape,
-metered gating and selection without downloading. It needs the Nix dev shell with `grim`, `wtype` and ImageMagick on PATH; it
-builds the native notification-image QML module in its private workspace. It makes one live listing
-and one detail request; ordinary fixture tests never contact Wallhaven.
+with isolated HOME/XDG directories. It exercises the plain default, local preview
+and apply, cached online details, arrow/Enter selection, Tab/Enter apply, Escape,
+metered gating and selection without downloading. A loopback HTTP server supplies
+a listing, details and a thumbnail to Qt. Set `CYBEXOS_WALLHAVEN_LIVE=1` for
+a separate check against Wallhaven and `CYBEXOS_WALLPAPER_SCREENSHOTS=DIR`
+to capture both tabs. Run in the Nix dev shell with `grim`, `wtype` and ImageMagick.
 This does not qualify installation, Hyprland runtime, physical displays or
 a live hyprlock session.

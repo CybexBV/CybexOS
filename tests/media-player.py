@@ -26,6 +26,7 @@ import re
 import shutil
 import struct
 import subprocess
+import shell_native
 import tempfile
 import time
 
@@ -305,12 +306,7 @@ def main():
             'themeMode': os.environ.get('CYBEXOS_MEDIA_THEME', 'dark')}))
         shell = base / 'runtime/quickshell'
         shutil.copytree(ROOT / 'desktop/quickshell', shell)
-        native = base / 'native'
-        with (base / 'native.log').open('w') as build_log:
-            subprocess.run(['cmake', '-S', str(ROOT / 'desktop/notification-images'), '-B', str(native),
-                            '-DBUILD_TESTING=OFF'], stdout=build_log, stderr=subprocess.STDOUT, check=True)
-            subprocess.run(['cmake', '--build', str(native), '--parallel', '2'],
-                           stdout=build_log, stderr=subprocess.STDOUT, check=True)
+        imports = shell_native.imports(base)
         entry = shell / 'shell.qml'
         source = entry.read_text()
         source = source.replace('    id: shell', '    id: shell' + TEST_IPC, 1)
@@ -364,7 +360,7 @@ def main():
                'CYBEXOS_TEST_LUA': shutil.which(lua), 'CYBEXOS_TEST_RESOLVER': str(resolver),
                'PATH': str(base / 'bin') + os.pathsep + os.environ['PATH'],
                'QT_PLUGIN_PATH': subprocess.check_output(['qtpaths', '--query', 'QT_INSTALL_PLUGINS'], text=True).strip(),
-               'QML_IMPORT_PATH': str(native / 'qml') + ':' + os.environ.get('CYBEXOS_QML_IMPORT_PATH', ''),
+               'QML_IMPORT_PATH': str(imports) + ':' + os.environ.get('CYBEXOS_QML_IMPORT_PATH', ''),
                'PYTHONDONTWRITEBYTECODE': '1', 'GSETTINGS_BACKEND': 'memory',
                **shell_fonts.fontconfig(base),
                # OpenGL on llvmpipe: the software backend draws no MultiEffect,
@@ -482,13 +478,15 @@ def main():
             play = (ax + aw - 3 - 12, chip_y)
             body = (ax + 40, chip_y)
             hover(700, 600)
-            time.sleep(1)
-            grab('01-chip-playing.png', f'0,0 {round(ax + aw + 80)}x40')
+            if KEEP:
+                time.sleep(1)
+                grab('01-chip-playing.png', f'0,0 {round(ax + aw + 80)}x40')
             # The chip never changes width under the pointer.
             hover(*body)
             ipc('popouts', 'close')
-            time.sleep(0.6)
-            grab('02-chip-hover.png', f'0,0 {round(ax + aw + 80)}x40')
+            if KEEP:
+                time.sleep(0.6)
+                grab('02-chip-hover.png', f'0,0 {round(ax + aw + 80)}x40')
             hover(700, 600)
 
             # Its button plays and pauses without opening the panel.
@@ -496,21 +494,24 @@ def main():
             wait(lambda: called('spotify', 'Pause') and not state()['playing'], 'paused from the chip')
             assert state()['popout'] == '', 'the play button opened the panel'
             hover(700, 600)
-            time.sleep(1)
-            grab('03-chip-paused.png', f'0,0 {round(ax + aw + 80)}x40')
+            if KEEP:
+                time.sleep(1)
+                grab('03-chip-paused.png', f'0,0 {round(ax + aw + 80)}x40')
             # A middle click skips, and the next track plays.
             click(*body, button='middle')
             wait(lambda: called('spotify', 'Next') and state()['title'].startswith('Paper Satellites'),
                  'next track from a middle click')
             assert state()['playing'] and state()['popout'] == ''
-            time.sleep(0.8)
-            grab('04-chip-next-long-title.png', f'0,0 {round(ax + aw + 160)}x40')
+            if KEEP:
+                time.sleep(0.8)
+                grab('04-chip-next-long-title.png', f'0,0 {round(ax + aw + 160)}x40')
             # The wheel sets this player's own volume and shows whose it is.
             hover(*body)
             pointer.scroll(-1)
             wait(lambda: called('spotify', 'Set', name='Volume', value=0.65), 'volume up from the wheel')
             wait(lambda: state()['osd'] == 'player', 'the player volume OSD')
-            grab('05-osd-player-volume.png')
+            if KEEP:
+                grab('05-osd-player-volume.png')
 
             # A click on the chip opens the panel.
             hover(700, 600)
@@ -525,12 +526,14 @@ def main():
             left, top, right, bottom = box[0], box[1] + 40, box[2], box[3] + 40
             width = right - left
             centre = left + width / 2
-            shot.crop((max(0, left - 20), 0, min(1440, right + 20), min(900, bottom + 20))).save(OUTPUT / '06-panel.png')
+            if KEEP:
+                shot.crop((max(0, left - 20), 0, min(1440, right + 20), min(900, bottom + 20))).save(OUTPUT / '06-panel.png')
 
             # Seek: hovering shows the time, a click seeks there.
             track_y = top + 44 + 104 + 24
             hover(left + 14 + (width - 28) * 0.5, track_y)
-            grab('07-panel-seek-hover.png', f'{left - 20},0 {width + 40}x{bottom + 20}')
+            if KEEP:
+                grab('07-panel-seek-hover.png', f'{left - 20},0 {width + 40}x{bottom + 20}')
             click(left + 14 + (width - 28) * 0.5, track_y)
             wait(lambda: any(c['call'] == 'SetPosition' and abs(c['position'] - 150) <= 4 for c in calls()),
                  'a seek to the middle of the track')
@@ -547,8 +550,9 @@ def main():
             wait(lambda: any(c['call'] == 'Set' and c.get('name') == 'Volume' and c['value'] < 0.2
                              for c in calls()), 'the volume slider')
             hover(centre, transport_y)
-            time.sleep(0.6)
-            grab('08-panel-modifiers.png', f'{left - 20},0 {width + 40}x{bottom + 20}')
+            if KEEP:
+                time.sleep(0.6)
+                grab('08-panel-modifiers.png', f'{left - 20},0 {width + 40}x{bottom + 20}')
 
             # The keyboard: arrows seek, Shift skips, Space plays and pauses.
             # The volume slider took focus with the click and keeps its own
@@ -587,9 +591,10 @@ def main():
             time.sleep(1.5)
             assert state()['player'] == 'Google Chrome', 'the pick did not hold while Spotify played'
             assert state()['others'][0] == 'Spotify', state()
-            time.sleep(0.6)
-            shot = Image.open(grab()).convert('RGB')
-            shot.crop((max(0, left - 20), 0, min(1440, right + 20), 900)).save(OUTPUT / '09-panel-live-pinned.png')
+            if KEEP:
+                time.sleep(0.6)
+                shot = Image.open(grab()).convert('RGB')
+                shot.crop((max(0, left - 20), 0, min(1440, right + 20), 900)).save(OUTPUT / '09-panel-live-pinned.png')
             # Its row button plays another player where it is.
             hover(700, 860)
             time.sleep(0.3)
@@ -605,8 +610,9 @@ def main():
             # Pause everything except mpv, which has no cover: the chip shows its mark.
             player_call('spotify', 'Pause')
             wait(lambda: (s := state())['player'] == 'mpv' and s['playing'], 'the video player alone playing')
-            time.sleep(1)
-            grab('10-chip-no-cover-two-players.png', f'0,0 {round(ax + aw + 160)}x40')
+            if KEEP:
+                time.sleep(1)
+                grab('10-chip-no-cover-two-players.png', f'0,0 {round(ax + aw + 160)}x40')
 
             log = (base / 'qs.log').read_text()
             problems = [line for line in log.splitlines() if QML_ERRORS.search(line)]

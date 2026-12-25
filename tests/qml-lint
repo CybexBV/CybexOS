@@ -147,11 +147,10 @@ done
 
 # Analyze the same public-Qt module the installed shell loads. Its CTest suite
 # also checks real QML registration/provider access before linting consumers.
-native_build="$work/notification-images"
-if ! { cmake -S "$repo_root/desktop/notification-images" \
-    -B "$native_build" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON &&
-    cmake --build "$native_build" --parallel 2 &&
-    ctest --test-dir "$native_build" --output-on-failure; } >"$work/native.out" 2>&1; then
+native_build=${CYBEXOS_TEST_NATIVE_BUILD:-"$work/notification-images"}
+if ! { { [[ -n ${CYBEXOS_TEST_NATIVE_BUILD:-} ]] ||
+    python3 -B "$repo_root/tests/shell_native.py" "$native_build"; } &&
+    ctest --test-dir "$native_build" --no-tests=error --output-on-failure; } >"$work/native.out" 2>&1; then
   cat "$work/native.out" >&2
   exit 1
 fi

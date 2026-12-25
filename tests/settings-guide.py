@@ -31,6 +31,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import shell_native
 import tempfile
 import time
 
@@ -69,6 +70,16 @@ TEST_IPC = '''
         return false;
     }
     property var toolAnswer: null
+    // Run each real tool call after the last callback has unwound. A new
+    // qs process per row used to spend more time polling than showing rows.
+    function pointNext(rows, replies) {
+        const row = rows[replies.length];
+        AssistantTools.handle("settings_show", { row: row }, result => {
+            replies.push({ ok: true, result: result });
+            if (replies.length < rows.length)
+                Qt.callLater(() => shell.pointNext(rows, replies));
+        }, error => replies.push({ ok: false, error: error }));
+    }
     IpcHandler {
         target: "guide-test"
         function point(row: string): void {
@@ -76,6 +87,10 @@ TEST_IPC = '''
             AssistantTools.handle("settings_show", { row: row },
                 result => shell.toolAnswer = { ok: true, result: result },
                 error => shell.toolAnswer = { ok: false, error: error });
+        }
+        function survey(json: string): void {
+            shell.toolAnswer = [];
+            shell.pointNext(JSON.parse(json), shell.toolAnswer);
         }
         function answer(): string { return JSON.stringify(shell.toolAnswer); }
         function state(): string {
@@ -89,7 +104,7 @@ TEST_IPC = '''
             const row = guide && guide.row ? guide.row : null;
             const control = guide ? guide.focusedControl : null;
             return JSON.stringify({
-                key: Settings.guideKey, state: Settings.guideState, ended: Settings.guideEnded,
+                timeout: Settings.guideTimeout, key: Settings.guideKey, state: Settings.guideState, ended: Settings.guideEnded,
                 page: Settings.page, tab: Settings.tab, open: Settings.panelOpen,
                 shown: guide ? guide.shown : false, leaving: guide ? guide.leaving : false,
                 inView: guide ? guide.inView : false, inOverlay: guide ? guide.parent === guide.overlay : false,
@@ -150,12 +165,7 @@ def main():
         (home / 'maintenance.json').write_text(json.dumps(PAGES.MAINTENANCE))
         shell = base / 'runtime/quickshell'
         shutil.copytree(ROOT / 'desktop/quickshell', shell)
-        native = base / 'native'
-        with (base / 'native.log').open('w') as build_log:
-            subprocess.run(['cmake', '-S', str(ROOT / 'desktop/notification-images'), '-B', str(native),
-                            '-DBUILD_TESTING=OFF'], stdout=build_log, stderr=subprocess.STDOUT, check=True)
-            subprocess.run(['cmake', '--build', str(native), '--parallel', '2'],
-                           stdout=build_log, stderr=subprocess.STDOUT, check=True)
+        imports = shell_native.imports(base)
         entry = shell / 'shell.qml'
         source = entry.read_text().replace('SettingsWindow {}', 'SettingsWindow { id: guideSettings }')
         assert 'guideSettings' in source
@@ -200,7 +210,7 @@ def main():
                'CYBEXOS_LANG': 'en', 'CYBEXOS_TEST_LUA': shutil.which(lua), 'CYBEXOS_TEST_RESOLVER': str(resolver),
                'PATH': str(base / 'bin') + os.pathsep + os.environ['PATH'],
                'QT_PLUGIN_PATH': subprocess.check_output(['qtpaths', '--query', 'QT_INSTALL_PLUGINS'], text=True).strip(),
-               'QML_IMPORT_PATH': str(native / 'qml') + ':' + os.environ.get('CYBEXOS_QML_IMPORT_PATH', ''),
+               'QML_IMPORT_PATH': str(imports) + ':' + os.environ.get('CYBEXOS_QML_IMPORT_PATH', ''),
                'PYTHONDONTWRITEBYTECODE': '1', 'GSETTINGS_BACKEND': 'memory',
                **shell_fonts.fontconfig(base)}
         for name in ('DISPLAY', 'WAYLAND_DISPLAY', 'HYPRLAND_INSTANCE_SIGNATURE', 'SWAYSOCK', 'DBUS_SESSION_BUS_ADDRESS',
@@ -251,6 +261,8 @@ def main():
 
         def screenshot(name):
             ipc('guide-test', 'mark', name)
+            if not KEEP:
+                return
             time.sleep(0.6)
             target = OUTPUT / name
             subprocess.run(['grim', str(target)], env=env, check=True, timeout=10)
@@ -316,6 +328,7 @@ def main():
             assert failed == {'ok': False, 'error': 'There is no setting called assistantShown. '
                                                     'Use settings_search to find one.'}, failed
             assert state()['open'] is False, 'nothing opened for them'
+            assert state()['timeout'] == 30000, 'default guide timeout'
 
             # A row on a tabbed page opens on its own tab, not the page's first:
             # an anchor on Keyboard's second tab and a switch on Backup's
@@ -332,9 +345,15 @@ def main():
             # Every row of the index with a key or an anchor is found and
             # marked, on whichever page, tab or dialog holds it (the
             # Wallpaper page among them, which does not scroll).
-            for handle in pointable:
-                reply = show(handle)
-                assert reply['ok'] and reply['result']['shown'] is True and reply['result']['row'] == handle, reply
+            ipc('guide-test', 'survey', json.dumps(pointable))
+            replies = []
+            while len(replies) < len(pointable):
+                start = len(replies)
+                replies = wait(lambda: (r := answer()) and len(r) > start and r,
+                               f'settings_show {pointable[start]} answered')
+                for i, reply in enumerate(replies[start:], start):
+                    assert reply['ok'] and reply['result']['shown'] is True, (pointable[i], reply)
+                    assert reply['result']['row'] == pointable[i], (pointable[i], reply)
             ipc('guide-test', 'close')
             ended('closed')
             for handle in ('wall', 'shuffle', 'notifDnd', 'controlIcon'):
