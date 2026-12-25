@@ -40,18 +40,28 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  update:
+  # What is behind, and the new pins as a patch for the jobs after it.
+  pins:
     runs-on: ubuntu-latest
-    timeout-minutes: 330
+    timeout-minutes: 30
+    permissions:
+      contents: read
     env:
       GH_TOKEN: ${{ github.token }}
       GITHUB_TOKEN: ${{ github.token }}
+    outputs:
+      commit: ${{ steps.commit.outputs.commit }}
+      names: ${{ steps.pins.outputs.names }}
+      review: ${{ steps.pins.outputs.review }}
+      checks: ${{ steps.plan.outputs.checks }}
     steps:
       # actions/checkout v4.4.0, as in the repository's other workflows.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           ref: main
-          fetch-depth: 0
+
+      - id: commit
+        run: echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       - name: Compare pins with upstream
         id: pins
@@ -91,28 +101,55 @@ jobs:
           print('checks=' + ' '.join('.#' + check for check in checks))
           EOF
 
-      - name: Free disk space for the VM check
-        if: steps.plan.outputs.checks != ''
+      - name: Hand the new pins to the other jobs
         run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
-          df -h /
+          mkdir "$RUNNER_TEMP/pins"
+          git diff --binary > "$RUNNER_TEMP/pins/pins.patch"
+          cp "$RUNNER_TEMP/report.md" "$RUNNER_TEMP/pins/"
+          if [ -f "$RUNNER_TEMP/changes.json" ]; then cp "$RUNNER_TEMP/changes.json" "$RUNNER_TEMP/pins/"; fi
 
-      - name: Allow KVM for the VM check
-        if: steps.plan.outputs.checks != ''
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: pins
+          path: ${{ runner.temp }}/pins/
+          if-no-files-found: error
+          retention-days: 7
+
+  # The source and the package checks need nothing from each other, and each
+  # needs a runner's memory for itself: evaluating the whole flake takes
+  # more than the 16 GB these runners have, so this one gets swap.
+  source:
+    needs: pins
+    if: needs.pins.outputs.checks != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    steps:
+      # actions/checkout v4.4.0, as in the repository's other workflows.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ needs.pins.outputs.commit }}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: pins
+          path: ${{ runner.temp }}/pins
+
+      # The commit whose pins were compared, with the new pins.
+      - name: Apply the new pins
+        run: if [ -s "$RUNNER_TEMP/pins/pins.patch" ]; then git apply "$RUNNER_TEMP/pins/pins.patch"; fi
+
+      - name: Add swap for the evaluation
         run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
+          sudo fallocate -l 16G /evaluation.swap
+          sudo chmod 600 /evaluation.swap
+          sudo mkswap /evaluation.swap
+          sudo swapon /evaluation.swap
 
       # cachix/install-nix-action, as in the repository's other workflows.
       - uses: cachix/install-nix-action@75c75c31ebece974e48ebc36b4ad125bd97bd97b
-        if: steps.plan.outputs.checks != ''
-        with:
-          extra_nix_config: |
-            system-features = nixos-test benchmark big-parallel kvm
 
       - name: Source checks
-        if: steps.plan.outputs.checks != ''
         run: |
           # The installer's Cargo.lock comes from a generated source path,
           # which --no-build cannot create; evaluating it once creates it.
@@ -120,59 +157,161 @@ jobs:
           nix flake check --no-build
           nix develop -c tests/run
 
+  packages:
+    needs: pins
+    if: needs.pins.outputs.checks != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    permissions:
+      # actions: drop the caches this run replaces.
+      actions: write
+      contents: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GITHUB_TOKEN: ${{ github.token }}
+      CHECKS: ${{ needs.pins.outputs.checks }}
+    steps:
+      # It takes two minutes and the room is needed later on: nothing waits for it.
+      - name: Free disk space for the VM check
+        run: |
+          nohup sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost \
+            > /dev/null 2>&1 &
+
+      # actions/checkout v4.4.0, as in the repository's other workflows.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ needs.pins.outputs.commit }}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: pins
+          path: ${{ runner.temp }}/pins
+
+      # The commit whose pins were compared, with the new pins.
+      - name: Apply the new pins
+        run: if [ -s "$RUNNER_TEMP/pins/pins.patch" ]; then git apply "$RUNNER_TEMP/pins/pins.patch"; fi
+
+      - name: Allow KVM for the VM check
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      # Cybex OS's own packages from an earlier run (scripts/built-packages);
+      # Nix takes one from here only when nothing it is made from changed.
+      # actions/cache/restore v5.1.0.
+      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25
+        with:
+          path: ${{ runner.temp }}/built-packages
+          key: built-packages-newest
+          restore-keys: built-packages-
+
+      - run: mkdir -p "$RUNNER_TEMP/built-packages/nar"
+
+      # cachix/install-nix-action, as in the repository's other workflows.
+      - uses: cachix/install-nix-action@75c75c31ebece974e48ebc36b4ad125bd97bd97b
+        with:
+          extra_nix_config: |
+            system-features = nixos-test benchmark big-parallel kvm
+            extra-substituters = file://${{ runner.temp }}/built-packages?trusted=true&priority=10
+            fallback = true
+
       # Unfree vendor downloads in the checks' systems come from the vendors,
       # whose hosts GitHub's runners cannot always reach: fetch them first,
       # from this workflow's cache when it has them, else with spaced
       # attempts (scripts/vendor-downloads).
       - name: Plan the vendor downloads
         id: downloads
-        if: steps.plan.outputs.checks != ''
-        run: python3 -I -B scripts/vendor-downloads plan --out "$RUNNER_TEMP/downloads.json" ${{ steps.plan.outputs.checks }} >> "$GITHUB_OUTPUT"
+        run: |
+          read -ra checks <<< "$CHECKS"
+          python3 -I -B scripts/vendor-downloads plan --out "$RUNNER_TEMP/downloads.json" "${checks[@]}" >> "$GITHUB_OUTPUT"
 
       # actions/cache/restore v5.1.0.
       - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25
         id: downloads-cache
-        if: steps.plan.outputs.checks != ''
         with:
           path: ${{ runner.temp }}/vendor-downloads
           key: ${{ steps.downloads.outputs.key }}
           restore-keys: vendor-downloads-
 
       - name: Fetch the vendor downloads
-        if: steps.plan.outputs.checks != ''
         run: python3 -I -B scripts/vendor-downloads fetch --plan "$RUNNER_TEMP/downloads.json" --cache "$RUNNER_TEMP/vendor-downloads"
 
       # actions/cache/save v5.1.0.
       - uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25
-        if: steps.plan.outputs.checks != '' && steps.downloads-cache.outputs.cache-hit != 'true'
+        if: steps.downloads-cache.outputs.cache-hit != 'true'
         with:
           path: ${{ runner.temp }}/vendor-downloads
           key: ${{ steps.downloads.outputs.key }}
 
       # One set of vendor downloads is a few gigabytes: keep only the newest.
       - name: Drop superseded vendor-download caches
-        if: steps.plan.outputs.checks != '' && steps.downloads-cache.outputs.cache-hit != 'true'
+        if: steps.downloads-cache.outputs.cache-hit != 'true'
         run: python3 -I -B scripts/vendor-downloads prune --keep "${{ steps.downloads.outputs.key }}"
 
       - name: Package checks
-        if: steps.plan.outputs.checks != ''
-        run: nix build --no-link -L ${{ steps.plan.outputs.checks }}
+        run: |
+          read -ra checks <<< "$CHECKS"
+          nix build --no-link -L "${checks[@]}"
+
+      # Kept after a failure too: what did build is right whatever failed.
+      - name: Keep the compiled packages
+        id: built
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        run: python3 -I -B scripts/built-packages save "$RUNNER_TEMP/built-packages" >> "$GITHUB_OUTPUT"
+
+      # actions/cache/save v5.1.0.
+      - uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25
+        if: ${{ !cancelled() && steps.built.outputs.changed == 'true' }}
+        with:
+          path: ${{ runner.temp }}/built-packages
+          key: ${{ steps.built.outputs.key }}
+
+      - name: Drop superseded caches of compiled packages
+        if: ${{ !cancelled() && steps.built.outputs.changed == 'true' }}
+        run: python3 -I -B scripts/built-packages prune "${{ steps.built.outputs.key }}"
+
+  # Pushes the update once both passed, and reports whatever happened.
+  update:
+    needs: [pins, source, packages]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GITHUB_TOKEN: ${{ github.token }}
+    steps:
+      # actions/checkout v4.4.0, as in the repository's other workflows.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: main
+          fetch-depth: 0
+      - if: needs.pins.result == 'success'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: pins
+          path: ${{ runner.temp }}/pins
+
+      # On the commit that was checked, although main may have moved since.
+      - name: Apply the new pins
+        if: needs.pins.outputs.names != ''
+        run: |
+          git reset --quiet --hard "${{ needs.pins.outputs.commit }}"
+          git apply "$RUNNER_TEMP/pins/pins.patch"
 
       - name: Push the update branch
         id: branch
-        if: steps.pins.outputs.names != '' && (github.event_name == 'schedule' || inputs.push)
+        if: needs.pins.outputs.names != '' && needs.source.result == 'success' && needs.packages.result == 'success' && (github.event_name == 'schedule' || inputs.push)
         run: |
-          # The checks may leave untracked files; this checkout is disposable.
-          git clean -ffdxq
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          branch=$(release/vendor-branch "$RUNNER_TEMP/changes.json")
+          branch=$(release/vendor-branch "$RUNNER_TEMP/pins/changes.json")
           echo "branch=$branch" >> "$GITHUB_OUTPUT"
           gh workflow run nixos.yml --repo "$GITHUB_REPOSITORY" --ref "$branch" -f idle=true
           {
             echo "Verified vendor updates are on \`$branch\`:"
             echo
-            python3 -I - "$RUNNER_TEMP/changes.json" <<'EOF'
+            python3 -I - "$RUNNER_TEMP/pins/changes.json" <<'EOF'
           import json, sys
           for change in json.load(open(sys.argv[1])):
               print(f"- {change['title']} {change['from']} → {change['to']}")
@@ -184,14 +323,15 @@ jobs:
           } > "$RUNNER_TEMP/branch.md"
           python3 -I -B scripts/github-issue open --label vendor-update \
             --title "Vendor updates ready for their full check" --body-file "$RUNNER_TEMP/branch.md"
+
       - name: Report pins that need review
-        if: always() && steps.pins.outcome == 'success'
+        if: always() && needs.pins.result == 'success'
         run: |
-          if [ -n "${{ steps.pins.outputs.review }}" ]; then
+          if [ -n "${{ needs.pins.outputs.review }}" ]; then
             {
               echo "These vendor packages are pinned in Cybex OS and behind upstream. They are not updated automatically:"
               echo
-              cat "$RUNNER_TEMP/report.md"
+              cat "$RUNNER_TEMP/pins/report.md"
               echo
               echo "Updated by the [vendor-updates workflow]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/workflows/vendor-updates.yml); see \`scripts/vendor-pins\`."
             } > "$RUNNER_TEMP/review.md"
@@ -204,15 +344,17 @@ jobs:
       - name: Report the result
         if: always()
         run: |
-          if [ "${{ job.status }}" = success ]; then
+          # A check that had nothing to do is skipped; anything else but a pass is a failure.
+          if [ "${{ job.status }}" = success ] && [ "${{ needs.pins.result }}" = success ] \
+              && [[ "${{ needs.source.result }} ${{ needs.packages.result }}" =~ ^(success\ success|skipped\ skipped)$ ]]; then
             python3 -I -B scripts/github-issue close --label vendor-updates --comment "The vendor-updates workflow passes again."
             exit 0
           fi
           {
             echo "The vendor-updates workflow failed: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
             echo
-            if [ -f "$RUNNER_TEMP/changes.json" ]; then
-              echo "Attempted updates:"; echo; echo '```json'; cat "$RUNNER_TEMP/changes.json"; echo '```'; echo
+            if [ -f "$RUNNER_TEMP/pins/changes.json" ]; then
+              echo "Attempted updates:"; echo; echo '```json'; cat "$RUNNER_TEMP/pins/changes.json"; echo '```'; echo
             fi
             echo "Nothing was released. Beta and stable machines keep the current pins."
           } > "$RUNNER_TEMP/failure.md"
