@@ -159,8 +159,7 @@ def walk(root, expected, vendor, declared):
     for wait in (*ASK_AGAIN, None):
         with ThreadPoolExecutor(32) as pool:
             missing = plan(graph, root, cached, pool, known)
-        builds = {drv: graph[drv] for drv in missing}
-        found = compiles(lambda *arguments, **options: json.dumps({d: builds[d] for d in arguments[3:]}),
+        found = compiles(lambda *arguments, **options: json.dumps({d: graph[d] for d in arguments[3:]}),
                          sorted(missing), root=root, expected=expected, vendor=vendor, declared=declared)
         if not found or wait is None:
             break
