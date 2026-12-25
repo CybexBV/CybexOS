@@ -155,12 +155,11 @@ class ChecksJobTests(unittest.TestCase):
         checks, vms = self.checks('a-new-check')
         parts = ci.plan(checks)
         run = {checks[name]['drv'] for name in [*parts['tests'], *parts['alone']]}
-        self.assertEqual({name for name, check in checks.items() if check['drv'] not in run | set(parts['build'])}, ci.SOURCE_JOB)
+        self.assertEqual({name for name, check in checks.items() if check['drv'] not in run | set(parts['drivers'] + parts['others'])}, ci.SOURCE_JOB)
         self.assertEqual(sorted([*parts['tests'], *parts['alone']]), sorted(vms))
         self.assertEqual(parts['alone'], ['shell-startup'])
-        # The machines are built with the packages, those of the test that runs alone too.
-        self.assertEqual({path for path in parts['build'] if path.endswith('-driver.drv')},
-                         {f'/nix/store/{name}-driver.drv' for name in vms})
+        # Every test's machine is built, that of the test that runs alone too.
+        self.assertEqual(sorted(parts['drivers']), sorted(f'/nix/store/{name}-driver.drv' for name in vms))
         self.assertEqual(parts['tests'][:2], ['boot', 'tiling-motion'])
 
     def test_a_check_the_flake_lost_is_an_error(self):
@@ -204,7 +203,7 @@ class ChecksJobTests(unittest.TestCase):
 
     def main(self, failures, flake=True):
         """Runs the whole job with a nix whose builds fail as often as `failures` says; its exit code, log and builds."""
-        checks, built = self.checks()[0], []
+        checks, built = self.checks('a-new-check')[0], []
 
         def run(command, **_):
             if command[:3] == ['nix', 'flake', 'check']:
@@ -212,7 +211,7 @@ class ChecksJobTests(unittest.TestCase):
             if command[0] != 'nix':
                 return True
             wanted = [item for item in command if item.endswith('^*')]
-            name = 'everything' if len(wanted) > 1 else Path(wanted[0].removesuffix('.drv^*')).name
+            name = ('drivers' if '-driver.drv' in wanted[0] else 'others') if len(wanted) > 1 else Path(wanted[0].removesuffix('.drv^*')).name
             built.append(name)
             failures[name] = failures.get(name, 0) - 1
             return failures[name] < 0
@@ -228,7 +227,7 @@ class ChecksJobTests(unittest.TestCase):
         self.assertEqual(len(built), len(set(built)))
 
     def test_a_failure_runs_once_more_before_it_counts(self):
-        for name in ('everything', 'boot', 'shell-startup'):
+        for name in ('drivers', 'others', 'boot', 'shell-startup'):
             with self.subTest(name):
                 code, out, built = self.main({name: 1})
                 self.assertEqual((code, built.count(name)), (0, 2))

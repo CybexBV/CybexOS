@@ -131,6 +131,8 @@ jobs:
             cores = 0
             extra-substituters = ${{ env.CI_NIX_SUBSTITUTER }}
             fallback = true
+            # Thousands of store paths come from the cache, and the runner is thrown away afterwards.
+            fsync-metadata = false
       - run: python3 -B scripts/check-ci-capacity --vm
       # Every flake check the source job doesn't build (scripts/ci-checks): the
       # evaluation and `nix flake check --no-build` side by side, then the

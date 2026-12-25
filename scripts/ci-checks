@@ -8,8 +8,9 @@ It runs whatever can run already, instead of one kind of work after the other:
  1. `nix flake check --no-build` and the evaluation of checks.x86_64-linux,
     side by side; the checks are evaluated in several processes, because Nix
     evaluates on one core.
- 2. One `nix build` of everything that isn't a VM test, with the machines and
-    disk images the VM tests run (their drivers).
+ 2. The machines and disk images the VM tests run (their drivers), then
+    everything else that isn't a VM test: Voxtype's own test suite compiles
+    for minutes, and no VM test should wait for it.
  3. Each VM test as soon as its own driver is there, the longest first, as
     many as fit in the memory given to VMs.
  4. While they run, what was built so far goes into the runner's Nix cache
@@ -116,7 +117,8 @@ def plan(checks):
     mine = {name: check for name, check in checks.items() if name not in SOURCE_JOB}
     tests = sorted((name for name, check in mine.items() if check['driver'] and name not in ALONE),
                    key=lambda name: (-SECONDS.get(name, 0), name))
-    return {'build': [check['driver'] or check['drv'] for check in mine.values()],
+    return {'drivers': [check['driver'] for check in mine.values() if check['driver']],
+            'others': [check['drv'] for check in mine.values() if not check['driver']],
             'tests': tests, 'alone': sorted(ALONE)}
 
 
@@ -171,9 +173,9 @@ def build(installables, *options):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('--vm-memory', type=int, default=40, metavar='GIB', help='the sizes of the VMs that run at once, added up')
-    parser.add_argument('--vms', type=int, default=6, help='VM tests at once, whatever their size')
-    parser.add_argument('--evaluators', type=int, default=6)
+    parser.add_argument('--vm-memory', type=int, default=30, metavar='GIB', help='the sizes of the VMs that run at once, added up')
+    parser.add_argument('--vms', type=int, default=5, help='VM tests at once, whatever their size')
+    parser.add_argument('--evaluators', type=int, default=4, help='each takes up to 7 GiB, and the flake check 16')
     args = parser.parse_args()
 
     def flake():
@@ -191,17 +193,21 @@ def main():
          f'{len(SOURCE_JOB)} in the source job')
 
     failed = []
-    everything = [f'{drv}^*' for drv in parts['build']]
-
     built = threading.Event()
 
     def packages():
-        if not build(everything):
-            say('::warning title=Checks retried::Some builds failed and run once more')
-            if not build(everything):
-                failed.append('the builds')
-        built.set()
-        note('everything but the VM tests is built')
+        for part, what in (('drivers', "the VM tests' machines"), ('others', 'the systems, packages and other checks')):
+            wanted = [f'{drv}^*' for drv in parts[part]]
+            # Many of these are small files that wait for the disk, not for a processor.
+            passed = build(wanted, '--max-jobs', '8')
+            if not passed:
+                say(f'::warning title=Checks retried::Some of {what} failed to build and build once more')
+                passed = build(wanted)
+            if not passed:
+                failed.append(what)
+            if part == 'drivers':
+                built.set()
+            note(f'{what}: {"built" if passed else "FAILED"}')
         run(['nice', '-n', '19', 'python3', '-B', 'scripts/ci-nix-cache', 'save'])
         note('kept what was built so far')
 
