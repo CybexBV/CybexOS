@@ -1,0 +1,100 @@
+#!/usr/bin/env python3
+"""Keep Cybex OS's own compiled packages between runs of a workflow on a GitHub-hosted runner.
+
+    scripts/built-packages save DIR    make DIR a Nix binary cache of them; prints `key=` and
+                                       `changed=` for $GITHUB_OUTPUT
+    scripts/built-packages prune KEY   delete the workflow's other built-packages caches (gh)
+
+The vendor-updates workflow builds a whole desktop to test one new browser in
+it. Everything NixOS has built comes from its cache, but Voxtype, mdview,
+Folio and a few more are compiled here, a quarter of an hour on a hosted
+runner, and hardly ever change between two days. The workflow keeps DIR in its
+Actions cache, and Nix substitutes from it (extra-substituters). A store path
+follows from everything a build reads, so a package that did change is
+compiled as before. The vendor's own downloads are never kept here, and
+neither is anything cache.nixos.org has.
+"""
+import hashlib
+import importlib.machinery
+import importlib.util
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+
+ROOT = Path(__file__).resolve().parent.parent
+loader = importlib.machinery.SourceFileLoader('ci_nix_cache', str(ROOT / 'scripts/ci-nix-cache'))
+nix_cache = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+loader.exec_module(nix_cache)
+
+# What takes longest to compile. A name that no longer exists costs nothing.
+PACKAGES = ('voxtype', 'mdview', 'folio', 'omasnap', 'omawrite', 'cybexos-titlebars', 'cybexos-notification-images',
+            'networkmanager-libreswan')
+UPSTREAM = 'cache.nixos.org-1:'
+PREFIX = 'built-packages-'
+
+
+def chosen(listing):
+    """The store paths to keep, from `nix path-info --all --json`."""
+    names = re.compile(r'/nix/store/[a-z0-9]{32}-(' + '|'.join(PACKAGES) + r')-(?!.*\.drv$)', re.IGNORECASE)
+    return sorted(path for path, info in nix_cache.store_entries(listing)
+                  if isinstance(info, dict) and names.match(path)
+                  and not any(str(signature).startswith(UPSTREAM) for signature in info.get('signatures') or ()))
+
+
+def drop_upstream(cache):
+    """`nix copy` takes whole closures along; what cache.nixos.org has is fetched from there."""
+    kept = set()
+    for info in cache.glob('*.narinfo'):
+        text = info.read_text()
+        if f'Sig: {UPSTREAM}' in text:
+            info.unlink()
+        else:
+            kept.add(re.search(r'^URL: (.+)$', text, re.M)[1])
+    for nar in (cache / 'nar').glob('*'):
+        if f'nar/{nar.name}' not in kept:
+            nar.unlink()
+
+
+def save(directory):
+    listing = subprocess.run(['nix', 'path-info', '--all', '--json'], check=True, stdout=subprocess.PIPE, text=True).stdout
+    paths = chosen(listing)
+    digest = hashlib.sha256('\n'.join(paths).encode()).hexdigest()[:20]
+    record = directory / 'paths'
+    changed = bool(paths) and not (record.exists() and record.read_text().split() == paths)
+    print(f'key={PREFIX}{digest}')
+    print(f'changed={"true" if changed else "false"}')
+    if changed:
+        fresh = directory.with_name(directory.name + '.new')
+        subprocess.run(['nix', 'copy', '--to', nix_cache.copy_url(fresh), *paths], check=True)
+        drop_upstream(fresh)
+        (fresh / 'paths').write_text('\n'.join(paths) + '\n')
+        # Nix's daemon may have written into the old one as root.
+        subprocess.run(['sudo', '-n', 'rm', '-rf', str(directory)] if os.geteuid() else ['rm', '-rf', str(directory)], check=True)
+        shutil.move(fresh, directory)
+    return 0
+
+
+def prune(key):
+    listing = subprocess.run(['gh', 'cache', 'list', '--key', PREFIX, '--limit', '100', '--json', 'key', '--jq', '.[].key'],
+                             text=True, stdout=subprocess.PIPE)
+    if listing.returncode:
+        print('::warning::The built-packages caches could not be listed.', file=sys.stderr)
+        return 0
+    for old in sorted(set(listing.stdout.split()) - {key}):
+        if subprocess.run(['gh', 'cache', 'delete', old]).returncode:
+            print(f'::warning::The superseded cache {old} was not removed.', file=sys.stderr)
+    return 0
+
+
+def main(argv):
+    if len(argv) != 2 or argv[0] not in ('save', 'prune'):
+        print(__doc__, file=sys.stderr)
+        return 2
+    return save(Path(argv[1]).absolute()) if argv[0] == 'save' else prune(argv[1])
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))

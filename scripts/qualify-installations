@@ -348,7 +348,8 @@ class VM:
     # The target disk: QEMU device arguments and the guest's device name.
     TARGETS = {'virtio': (['virtio-blk-pci,drive=systemdisk,serial=CYBEXOS-QA-DISK'], '/dev/vda'),
                'virtio-without-serial': (['virtio-blk-pci,drive=systemdisk'], '/dev/vda'),
-               'emmc': (['sdhci-pci,sd-spec-version=3', 'emmc,drive=systemdisk'], '/dev/mmcblk0')}
+               # QEMU's card gets stuck on large writes from a controller of version 3.
+               'emmc': (['sdhci-pci,sd-spec-version=2', 'emmc,drive=systemdisk'], '/dev/mmcblk0')}
 
     def __init__(self, directory, disk, iso=None, *, extra_qemu_args=(), display=(1280, 800), target='virtio',
                  memory_mib=12288, cpus=4):
