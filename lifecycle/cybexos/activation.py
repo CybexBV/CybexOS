@@ -3,7 +3,7 @@ from pathlib import Path
 import re
 import time
 
-from . import app_pins, firmware, snapshots
+from . import app_pins, boot, firmware, snapshots
 from .common import CommandFailure, Failure, atomic, link, locked, parse, read
 from .config_tree import boot_path, config_digest, configuration_paths, copy_config
 
@@ -112,7 +112,9 @@ class ActivationMixin:
         """
         try:
             self.run('cybexos-boot-trial', '--restore', system)
-        except Failure:
+        except CommandFailure as error:
+            if error.returncode != 1 or boot.MISSING_ENTRY not in error.output:
+                raise
             self.profile(system)
             self.run('cybexos-boot-trial', '--restore', system)
 
@@ -309,6 +311,11 @@ class ActivationMixin:
             raise Failure(f'An interrupted storage cleanup could not finish ({reason}). '
                           'Cybex OS tries again on its own; try again later.') from error
 
+    def preserve_working(self, pending):
+        selected = self.state / 'working' / pending['id']
+        return pending.get('preserveWorking', pending['phase'] == 'activation'
+                           and self.working.resolve() != selected.resolve())
+
     def recover(self):
         # Activation may restart a previously failed recovery unit while a
         # supervised worker owns the lock. That worker owns durable recovery.
@@ -344,10 +351,7 @@ class ActivationMixin:
             current = str(self.current_system.resolve())
             boot_id = self.boot_id()
             if pending['phase'] != 'boot':
-                selected = self.state / 'working' / pending['id']
-                preserve = pending.get('preserveWorking', pending['phase'] == 'activation'
-                                       and self.working.resolve() != selected.resolve())
-                self.restore(pending, 'Interrupted application', preserve_working=preserve)
+                self.restore(pending, 'Interrupted application', preserve_working=self.preserve_working(pending))
                 return
             if boot_id == pending['bootId']:
                 return
@@ -452,12 +456,14 @@ class ActivationMixin:
                 # deployment awaiting its boot or recovery would lose its own.
                 raise Failure('Another deployment awaits boot confirmation or recovery. '
                               'Confirm or roll back that one first.')
-            record = pending if identifier is None else read(self.tx(identifier) / 'deployment.json')
+            # A named retry must resume the same journal as recover(): the
+            # original preview knows neither notStarted nor preserveWorking.
+            record = pending if pending or identifier is None else read(self.tx(identifier) / 'deployment.json')
             if not record:
                 raise Failure('Select a retained deployment from cybex update history')
             if record.get('scope') == 'firmware':
                 raise Failure('Device firmware cannot be reverted by a NixOS generation rollback.')
-            self.restore(record, EXPLICIT_ROLLBACK)
+            self.restore(record, EXPLICIT_ROLLBACK, preserve_working=self.preserve_working(pending) if pending else False)
 
     def discard(self, identifier):
         with locked(self.state / 'operation.lock'):
