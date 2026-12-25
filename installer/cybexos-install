@@ -52,11 +52,17 @@ STARTED = {'stage': 0, 'base': 'nixos'}
 # The disks as the list last showed them, by path: a review and an erase are
 # only valid for a disk that still looks like that.
 SHOWN = {}
-# The disk this process writes to, once it does.
-WRITING = {'disk': ''}
+# What the same look read from each disk itself (probe_disk). lsblk repeats
+# what udev noted when the disk was attached.
+PROBED = {}
+# The disk this process writes to, once it does, and what names that
+# installation in the record (WRITTEN).
+WRITING = {'id': '', 'disk': ''}
 # The kernel's sequence number of an open disk (linux/fs.h). Every disk that is
 # attached and every medium put in a drive gets the next one.
 BLKGETDISKSEQ = 0x80081280
+# Forget what is in memory of a disk, so that it is read again.
+BLKFLSBUF = 0x1261
 BLOCK = Path('/sys/dev/block')
 
 
@@ -106,21 +112,26 @@ def boot_loader_step(output):
 
 
 def begin_writing(plan):
-    """Say that the disk is about to change, on record first: without the record nothing is written."""
+    """Say that the disk is about to change, on record first: without the record nothing is written.
+
+    The record names this one installation, so the screen's service can tell
+    one it has shown from one it has not.
+    """
+    record = {'id': random_secrets.token_hex(8), 'disk': plan['disk']}
     try:
-        atomic(WRITTEN, {'disk': plan['disk'], 'outcome': 'writing'}, 0o600)
+        atomic(WRITTEN, {**record, 'outcome': 'writing'}, 0o600)
     except OSError as error:
         raise coded('space' if error.errno in (errno.ENOSPC, errno.EDQUOT) else 'unknown',
                     'The installer could not record that it starts writing. Nothing has been erased.') from error
-    WRITING['disk'] = plan['disk']
-    event('disk-writing')
+    WRITING.update(record)
+    event('disk-writing', id=record['id'])
 
 
 def end_writing(outcome, **values):
     """How the installation that wrote to the disk ended. A worker that is killed leaves "writing": nobody knows."""
     if WRITING['disk']:
         with contextlib.suppress(OSError):
-            atomic(WRITTEN, {'disk': WRITING['disk'], 'outcome': outcome, **values}, 0o600)
+            atomic(WRITTEN, {**WRITING, 'outcome': outcome, **values}, 0o600)
 
 
 def told(message):
@@ -637,20 +648,102 @@ def layout():
     return policy
 
 
+def mounted(node):
+    return any(node.get('mountpoints') or []) or any(map(mounted, node.get('children') or []))
+
+
+def mapped(node):
+    return node.get('type', 'part') not in ('disk', 'part') or any(map(mapped, node.get('children') or []))
+
+
+def probe_disk(descriptor, disk):
+    """What an open disk holds, read from the disk: its partition table, and what each partition starts with.
+
+    A drive bay or a USB bridge can swap the disk behind it without a word.
+    udev, and lsblk with it, then goes on about the one before. None when the
+    disk can't be read.
+    """
+    answers = []
+    try:
+        fcntl.ioctl(descriptor, BLKFLSBUF)
+        for node in (disk, *(child for child in disk.get('children') or [] if child.get('type') == 'part')):
+            part = () if node is disk else ('--offset', str(int(node['start']) * 512), '--size', str(int(node['size'])))
+            # Through the descriptor: this is the disk that is held, whatever its path leads to.
+            answer = subprocess.run(['blkid', '--probe', '--output', 'udev', *part, f'/proc/self/fd/{descriptor}'],
+                                    stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                    text=True, errors='replace', timeout=30, pass_fds=(descriptor,))
+            if answer.returncode not in (0, 2, 8):  # Found, nothing found, more than one answer.
+                return None
+            answers.append(dict(line.split('=', 1) for line in answer.stdout.splitlines() if '=' in line))
+    except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError):
+        return None
+    return answers
+
+
+def look_at_disks():
+    """The installation disks as they are now. Everything that follows is compared with this look.
+
+    What lsblk says is checked against the disks themselves. Where that
+    differs, the kernel and udev read the disk again first, so the person
+    judges what is there.
+    """
+    def quiet(*command):
+        with contextlib.suppress(OSError, subprocess.SubprocessError):
+            subprocess.run(command, check=False, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL, timeout=30)
+
+    def look():
+        # What a disk holds is known once udev has looked at it. Listed before
+        # that, it would seem to change afterwards.
+        quiet('udevadm', 'settle', '--timeout=10')
+        found = [disk for disk in disks() if disk['type'] == 'disk' and re.fullmatch(DISK_PATTERN, disk['path'])]
+        return [(disk, probe(disk)) for disk in found]
+
+    def probe(disk):
+        if mounted(disk) or mapped(disk):
+            return None  # In use, so never installed on; the medium itself is one of these.
+        try:
+            descriptor = os.open(disk['path'], os.O_RDONLY | os.O_CLOEXEC)
+        except OSError:
+            return None
+        try:
+            return probe_disk(descriptor, disk)
+        finally:
+            os.close(descriptor)
+
+    def outdated(disk, answers):
+        nodes = [disk, *(child for child in disk.get('children') or [] if child.get('type') == 'part')]
+        return answers is not None and (
+            (disk.get('ptuuid') or '') != answers[0].get('ID_PART_TABLE_UUID', '')
+            or any((node.get('uuid') or '') != answer.get('ID_FS_UUID', '') for node, answer in zip(nodes, answers)))
+
+    found = look()
+    if again := [disk['path'] for disk, answers in found if outdated(disk, answers)]:
+        for path in again:
+            quiet('blockdev', '--rereadpt', path)
+            quiet('udevadm', 'trigger', '--action=change', path)
+        found = look()
+    forget_disks()
+    for disk, answers in found:
+        SHOWN[disk['path']], PROBED[disk['path']] = disk_contents(disk), answers
+    return [disk for disk, _ in found]
+
+
+def forget_disks():
+    SHOWN.clear()
+    PROBED.clear()
+
+
 def disk_guard(plan):
     """Refuse a disk that is not the one of the plan and the list, or that is in use. What lsblk says of it comes back."""
     minimum = layout()['minimumDiskGiB']
     found = next((d for d in disks() if d['path'] == plan['disk'] and d['type'] == 'disk'), None)
     if not found or found['ro'] or not disk_identity(found) or disk_identity(found) != plan['serial']:
         raise coded('disk', 'Disk identity changed or is unavailable. Nothing has been erased.')
-    def mounted(node):
-        return any(node.get('mountpoints', [])) or any(mounted(c) for c in node.get('children', []))
     if found['size'] < minimum * 1024**3:
         raise coded('disk', f'This disk is smaller than {minimum} GiB. Nothing has been erased.')
     if mounted(found):
         raise coded('disk', 'This disk is in use: something on it is mounted. Nothing has been erased.')
-    def mapped(node):
-        return node.get('type', 'part') not in ('disk', 'part') or any(mapped(c) for c in node.get('children', []))
     if mapped(found):
         raise coded('disk', 'This disk has active device mappings. Close its encryption, LVM or RAID mappings first. Nothing has been erased.')
     swap_devices = {os.path.realpath(s.split()[0]) for s in Path('/proc/swaps').read_text().splitlines()[1:]}
@@ -681,10 +774,15 @@ class HeldDisk:
 
     A path says nothing about the disk behind it a moment later: a USB disk can
     be pulled out and another put in its place. While this one is open, the
-    kernel gives its number to no other disk. Right before every command that
-    writes, `check` makes sure that the path still leads to this disk, that the
-    disk is still attached with the same medium in it, and that every partition
-    or mapping the command names lies on it.
+    kernel gives its number to no other disk. Before the first write it is
+    compared once with what was reviewed, read from the disk itself. Around
+    every command that writes, `check` makes sure that the path still leads to
+    this disk, that the disk is still attached with the same medium in it, and
+    that every partition or mapping the command names lies on it.
+
+    A card swapped in its reader between a check and the command's own first
+    look is the one thing this can't prevent: the check right after that
+    command then stops everything.
     """
 
     def __init__(self, plan):
@@ -699,8 +797,12 @@ class HeldDisk:
             except OSError as error:
                 raise coded('disk', 'Disk identity changed or is unavailable. Nothing has been erased.') from error
             # lsblk looks at the path: its answer counts only when it is about the disk held here.
-            if disk_guard(plan).get('disk-seq') != self.sequence:
+            found = disk_guard(plan)
+            if found.get('disk-seq') != self.sequence:
                 self.refuse()
+            # Without an earlier look there is nothing it could be the same as.
+            if PROBED.get(self.path) is None or probe_disk(self.descriptor, found) != PROBED[self.path]:
+                raise coded('disk', 'What is on this disk changed since it was shown. Nothing has been erased.')
             self.check()
         except BaseException:
             os.close(self.descriptor)
@@ -720,10 +822,13 @@ class HeldDisk:
         folder = (BLOCK / number).resolve(strict=True)
         if (folder.parent / 'dev').read_text().strip() != self.number:
             self.refuse()
-        return self.path + ('p' if self.path[-1].isdigit() else '') + (folder / 'partition').read_text().strip()
+        return (folder / 'partition').read_text().strip()
 
     def check(self, *devices):
+        """Refuse when the disk, or a device on it that a command names, is not what it was."""
         try:
+            # The kernel asks a card reader for its card now and then, and whenever somebody opens it.
+            os.close(os.open(self.path, os.O_RDONLY | os.O_CLOEXEC))
             if (device_number(self.path) != self.number or disk_sequence(self.descriptor) != self.sequence
                     or (BLOCK / self.number / 'diskseq').read_text().strip() != str(self.sequence)):
                 self.refuse()
@@ -731,18 +836,24 @@ class HeldDisk:
                 number = device_number(device)
                 if device.startswith('/dev/mapper/'):  # The encryption of the second partition, and nothing else.
                     below = [(slave / 'dev').read_text().strip() for slave in (BLOCK / number / 'slaves').iterdir()]
-                    if len(below) != 1 or not self.partition(below[0]).endswith('2'):
+                    if len(below) != 1 or self.partition(below[0]) != '2':
                         self.refuse()
-                elif self.partition(number) != device:
+                elif device != self.path + ('p' if self.path[-1].isdigit() else '') + self.partition(number):
                     self.refuse()
         except OSError:
             self.refuse()
 
     def guarded(self, run):
-        """`run` for commands on the disk: each one right after the check of the disk and of every device it names."""
+        """`run` for commands on the disk: each between two checks, the first also of every device it names."""
         def write(*arguments, **options):
             self.check(*(argument for argument in map(str, arguments) if argument.startswith('/dev/') and argument != self.path))
-            return run(*arguments, **options)
+            try:
+                result = run(*arguments, **options)
+            except CommandFailure:
+                self.check()  # A disk that went explains more than the command that broke on it.
+                raise
+            self.check()
+            return result
         return write
 
 
@@ -850,13 +961,14 @@ def interactive(release, base='nixos'):
     chosen_keyboard = desktop = None
     wifi = wifi_joined()
     consoles = {key: console for key, _, console in install_features.LAYOUTS}
+    chosen = None
     while True:
         print('\n1 of 5 · Choose a disk\n')
-        with contextlib.suppress(OSError, subprocess.SubprocessError):  # As the screen's list: once udev has looked at every disk.
-            subprocess.run(['udevadm', 'settle', '--timeout=10'], check=False)
-        available = [disk for disk in disks() if disk['type'] == 'disk' and re.fullmatch(DISK_PATTERN, disk['path'])]
-        SHOWN.clear()
-        SHOWN.update({disk['path']: disk_contents(disk) for disk in available})
+        available = look_at_disks()
+        if 'disk' in plan and (SHOWN.get(plan['disk']), PROBED.get(plan['disk'])) != chosen:
+            # Only its path is the same: it is no answer to "which disk" any more.
+            del plan['disk']
+            print('The disk you chose is gone or was replaced. Choose a disk again.\n')
         if not available:
             raise Failure(f'No installation disks found. Attach a writable disk of at least {layout()["minimumDiskGiB"]} GiB and restart the installer')
         for index, disk in enumerate(available, 1):
@@ -874,6 +986,7 @@ def interactive(release, base='nixos'):
             print(f'  {told(str(error)).rstrip(".")}. Please choose again.')
             continue
         plan.update(disk=disk['path'], serial=disk_identity(disk))
+        chosen = SHOWN[disk['path']], PROBED[disk['path']]
         print('\n2 of 5 · Make it yours\n')
         for key, label in (('username', 'Your username'), ('hostname', 'Computer name'),
                            ('timezone', 'Timezone (for example Europe/Amsterdam)'), ('locale', 'System language / locale')):
@@ -2537,11 +2650,11 @@ def ui_request():
 @contextmanager
 def shown_disks():
     """What one session showed says nothing to another."""
-    SHOWN.clear()
+    forget_disks()
     try:
         yield
     finally:
-        SHOWN.clear()
+        forget_disks()
 
 
 @shown_disks()
@@ -2572,15 +2685,7 @@ def graphical_session(args, runner):
 
     def snapshot():
         choices = []
-        # What a disk holds is known once udev has looked at it. Listed before
-        # that, it would seem to change afterwards.
-        with contextlib.suppress(Failure, OSError):
-            runner('udevadm', 'settle', '--timeout=10')
-        SHOWN.clear()
-        for disk in disks():
-            if disk['type'] != 'disk' or not re.fullmatch(DISK_PATTERN, disk['path']):
-                continue
-            SHOWN[disk['path']] = disk_contents(disk)
+        for disk in look_at_disks():
             reason = ''
             try:
                 disk_guard({'disk': disk['path'], 'serial': disk_identity(disk)})
@@ -2657,18 +2762,24 @@ def run_installation(args, runner):
     source, revision, nar_hash, channel, label = resolve_source(args, runner)
     plan = read(args.plan_file) if args.plan_file else None
     base = plan_base(plan, getattr(args, 'base', None))
+    if args.plan_file:
+        if args.secrets_fd is None:
+            raise Failure('Automation requires passwords over a private file descriptor')
+        print(label)
+        if base == 'arch' and isinstance(plan, dict):
+            plan['base'] = 'arch'
+        # Nobody looks at a list here. The disk that has this path and identity
+        # now is the one the plan means, and it must still be there after the downloads.
+        validate(plan)
+        look_at_disks()
+        disk_guard(plan)
     if base == 'arch':
         ensure_network(runner, base='arch', mirror=arch_mirror(), channel=channel)
     else:
         ensure_network(runner)
     if args.plan_file:
-        if args.secrets_fd is None:
-            raise Failure('Automation requires passwords over a private file descriptor')
-        print(label)
         with os.fdopen(args.secrets_fd) as stream:
             secrets = parse(stream.read(16384))
-        if base == 'arch' and isinstance(plan, dict):
-            plan['base'] = 'arch'
     else:
         plan, secrets = interactive(label, base)
     if args.serial_console:
