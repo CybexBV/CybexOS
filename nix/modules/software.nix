@@ -1,7 +1,7 @@
 { config, options, lib, pkgs, modulesPath, ... }:
 let
   cfg = config.cybexos;
-  waylandApps = import ../packages/wayland-apps.nix { inherit pkgs; };
+  waylandApps = import ../packages/wayland-apps.nix { inherit pkgs; pins = cfg.apps.pins; };
   selected = map (name: {
     attribute = name;
     package = lib.attrByPath (lib.splitString "." name)
@@ -65,7 +65,8 @@ in {
     };
     # Schema 1 grows only by fields: `origins` lists "software", "cybexos",
     # "nixos" and/or "personal"; `managedElsewhere` (any origin but Software)
-    # stays for older readers.
+    # stays for older readers. `pin` names the machine pin that decides a
+    # Nixpkgs package's version (nix/packages/vendor-apps.nix).
     environment.etc."cybexos/software.json".text = builtins.toJSON {
       schema = 1;
       selected = cfg.software.packages;
@@ -78,7 +79,7 @@ in {
           (builtins.filter (entry: toString entry.package == path) selected);
         origins = from;
         managedElsewhere = builtins.any (value: value != "software") from;
-      }) config.environment.systemPackages);
+      } // lib.optionalAttrs (package ? cybexosPin) { pin = package.cybexosPin; }) config.environment.systemPackages);
     };
   };
 }

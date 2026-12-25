@@ -3,8 +3,8 @@
 Both run as root from fixed system units the signed-in desktop may start.
 They take no input: each reads the machine policy and the updater's own state,
 then submits an ordinary supervised request or does nothing. Preparation
-downloads and builds. Only verified coding tool updates may also install,
-with prior administrator consent.
+downloads and builds. Only verified app updates that need no restart may also
+install, with prior administrator consent.
 """
 import hashlib
 import json
@@ -19,7 +19,7 @@ from .trust import version
 
 POLICY = 'update-automatic.json'
 LAST_RUN = 'update-automatic-run.json'
-DEFAULTS = {'prepare': True, 'tools': False, 'confirm': True}
+DEFAULTS = {'prepare': True, 'apps': False, 'confirm': True}
 # A failed automatic preparation of the same target is retried at most daily.
 RETRY_SECONDS = 24 * 3600
 # Default background update cadence per OS base.
@@ -27,11 +27,13 @@ NIXOS_CADENCE_SECONDS = 6 * 3600
 ARCH_CADENCE_SECONDS = 7 * 24 * 3600
 # Tolerance subtracted from >=24h cadences so RandomizedDelaySec=2h does not skip runs.
 CADENCE_JITTER_SECONDS = 3 * 3600
-# A prepared update is prepared again for newer NixOS packages alone (the
-# Nixpkgs revision a release was checked with, left out of a preview) only
-# once it is this old, so a review doesn't keep being rebuilt. A new Cybex OS
-# release replaces it straight away.
+# A prepared update is prepared again for newer apps alone, and on Arch for
+# newer packages alone, only once it is this old, so a review doesn't keep
+# being rebuilt. A new Cybex OS release replaces it straight away.
 OUTDATED_SECONDS = 3 * 24 * 3600
+# NixOS packages come almost daily (snapshots.py): one that waits for its
+# review is brought up to date once a day.
+OUTDATED_PACKAGES_SECONDS = 24 * 3600
 # The requests background preparation submitted, newest last; their previews
 # may take in every available source, the person's own keep their sources.
 REMEMBERED = 8
@@ -123,6 +125,14 @@ def target(config, discovery):
     return scope, identity
 
 
+def alone(discovery):
+    """The discovery with its app updates only, when a system update came along; else None."""
+    if ((discovery.get('apps') or {}).get('state') != 'available'
+            or not any((discovery.get(name) or {}).get('state') == 'available' for name in ('upstream', 'cybexos'))):
+        return None
+    return discovery | {name: (discovery.get(name) or {}) | {'state': 'left-out'} for name in ('upstream', 'cybexos')} | {'firmware': {}}
+
+
 def later(available, prepared):
     try:
         return version(available) > version(prepared)
@@ -134,7 +144,7 @@ def refresh(current, discovery, automatic, now):
     """The discovery a prepared update is prepared again for, or None.
 
     A newer Cybex OS release replaces the prepared update; newer NixOS
-    packages alone do once it is OUTDATED_SECONDS old. A preview the person
+    packages alone do once it is a day old (OUTDATED_PACKAGES_SECONDS). A preview the person
     prepared keeps its sources (they may have left one out); one background
     preparation made takes in every available source.
     """
@@ -156,7 +166,7 @@ def refresh(current, discovery, automatic, now):
         staged_upstream = ((current.get('inputs') or {}).get('nixpkgs') or {}).get('rev')
     packages = ('upstream' in wanted and upstream.get('state') == 'available'
                 and upstream.get('available') != staged_upstream
-                and now - prepared_at >= OUTDATED_SECONDS)
+                and now - prepared_at >= (OUTDATED_SECONDS if is_arch_target else OUTDATED_PACKAGES_SECONDS))
     app_updates = ('apps' in wanted and apps.get('state') == 'available'
                    and apps.get('available') != (current.get('appUpdates') or '')
                    and now - prepared_at >= OUTDATED_SECONDS)
@@ -212,6 +222,12 @@ def prepare(engine, enqueue, status, config_digest, discover=None, is_metered=me
         if discovery is None:
             return {'skipped': 'ready'}
     resolve_target = target_fn or getattr(engine, 'target_identity', None) or target
+    if not prepared and policy(state).get('apps') and alone(discovery):
+        # Apps that may install themselves go first. Together with a system
+        # update, almost every day, they would wait for that one's review.
+        scope, identity = resolve_target(configuration, alone(discovery))
+        if scope == 'apps' and last.get('apps') != identity:
+            return submit(state, enqueue, last, scope, identity, now, apps=identity)
     scope, identity = resolve_target(configuration, discovery)
     if not scope:
         return {'skipped': 'current'}
@@ -241,11 +257,13 @@ def submitted(last):
     return [value for value in values if isinstance(value, str) and value]
 
 
-def submit(state, enqueue, last, scope, identity, now):
+def submit(state, enqueue, last, scope, identity, now, apps=None):
+    # `apps` names the app updates that had their turn alone: once each.
     accepted = enqueue(state, 'stage', [scope])
     requests = submitted(last)[-(REMEMBERED - 1):]
     atomic(state / LAST_RUN, {'target': identity, 'scope': scope, 'requestId': accepted['requestId'],
-                              'requests': requests + [accepted['requestId']], 'at': now()}, 0o644)
+                              'requests': requests + [accepted['requestId']], 'at': now(),
+                              'apps': apps or last.get('apps')}, 0o644)
     return accepted | {'scope': scope}
 
 

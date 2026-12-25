@@ -35,6 +35,7 @@ import urllib.error
 import urllib.request
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'lifecycle'))  # for the updater's own check of Codex's signature
 API = 'https://api.github.com'
 
 
@@ -264,6 +265,14 @@ class Codex(ReleaseJson):
         url = f'https://github.com/openai/codex/releases/download/rust-v{version}/{self.asset}'
         if asset.get('browser_download_url') != url:
             raise SystemExit(f'vendor-pins: unexpected download location for {self.asset}')
+        # Both statements come from the release itself; the signature only
+        # OpenAI's release workflow can have made.
+        from cybexos import app_pins, sigstore
+        from cybexos.common import Failure
+        try:
+            sigstore.verify(fetch(url + '.sigstore'), digest, app_pins.Codex.signer.format(f'rust-v{version}'))
+        except Failure as error:
+            raise SystemExit(f"vendor-pins: {self.asset} is not signed by OpenAI's release workflow: {error}") from None
         return {'record': {'version': version, 'url': url, 'hash': sri(digest)},
                 'notes': f"Codex, the coding agent in the terminal and in Ask Cybex, moves to {version}, "
                          "OpenAI's current stable release."}

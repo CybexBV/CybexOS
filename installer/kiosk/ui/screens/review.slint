@@ -15,6 +15,11 @@ component Say inherits Text {
 
 // A part of the plan inside the sentence. It opens the place to change it.
 component Part inherits LinkButton {
+    enabled: !Store.review-busy;
+    // Keep the plan readable while its edit links are unavailable.
+    opacity: 1;
+    quiet: Store.review-busy;
+    color: Theme.ink;
     in property <string> about;
     accessible-label: @tr("{}: {}. Change", root.about, root.text);
     font-size: 33px;
@@ -32,6 +37,11 @@ component HoldToErase inherits Rectangle {
     in property <bool> enabled: true;
     property <bool> active: root.enabled && Store.sheet == "";
     property <float> full: Store.erase-held ? 1 : 0;
+    callback hint();
+    function release() {
+        if (Store.erase-held) { root.hint(); }
+        Store.erase-release();
+    }
     accessible-role: button;
     accessible-label: @tr("Hold to erase and install");
     accessible-description: @tr("Hold the button, or the space bar, for a second.");
@@ -65,7 +75,7 @@ component HoldToErase inherits Rectangle {
             return reject;
         }
         // Any key let go ends it: with AltGr down a space is another character.
-        key-released(event) => { Store.erase-release(); return accept; }
+        key-released(event) => { root.release(); return accept; }
         focus-lost => { Store.erase-release(); }
     }
     if focus.ring: Rectangle {
@@ -85,7 +95,7 @@ component HoldToErase inherits Rectangle {
                 Store.keyboard-modality = false;
                 if (event.button == PointerEventButton.left) { Store.erase-press(); }
             } else if (event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) {
-                Store.erase-release();
+                root.release();
             }
         }
         // Sliding off the button is a way out.
@@ -100,7 +110,12 @@ component HoldToErase inherits Rectangle {
 export component ReviewScreen inherits Rectangle {
     width: 1280px;
     height: 800px;
-    property <bool> two-step;
+    property <bool> released-early;
+    Timer {
+        interval: 4000ms;
+        running: root.released-early;
+        triggered => { root.released-early = false; }
+    }
     // The second way's button takes the first one's place: a double click on
     // the link must not reach it.
     property <bool> settled: true;
@@ -109,82 +124,139 @@ export component ReviewScreen inherits Rectangle {
         running: !root.settled;
         triggered => { root.settled = true; }
     }
-    property <bool> ready: !Store.review-busy && !Store.offline;
+    property <bool> ready: Store.can-confirm && !Store.review-busy && !Store.offline && Store.disk-chosen && !Store.scanning && !Store.restart-required;
     keys := FocusScope {
         enabled: Store.sheet == "";
         focus-on-tab-navigation: false;
         key-pressed(event) => {
             // Enter never erases: the button must be chosen and held.
             if (event.text == Key.Escape && Store.sheet == "") {
-                Store.back-to-software();
+                if (!event.repeat) { Store.back-to-software(); }
                 return accept;
             }
             return reject;
         }
         Heading {
             x: 50px;
-            y: 128px;
-            width: 900px;
-            size: 118px;
+            y: 130px;
+            width: 820px;
+            size: 86px;
             lines: Store.erase-heading;
         }
-        VerticalLayout {
+        Text {
             x: 56px;
-            y: 376px;
-            width: 900px;
+            y: 228px;
+            text: @tr("All files and partitions will be lost.");
+            font-size: 24px;
+            font-weight: 500;
+            color: Theme.amber;
+        }
+        HorizontalLayout {
+            x: 56px;
+            y: 282px;
+            height: 54px;
             alignment: start;
-            HorizontalLayout {
-                height: 50px;
-                spacing: 9px;
-                alignment: start;
-                Part { about: @tr("Disk"); text: Store.plan-disk; clicked => { Store.change("disk"); } }
-                Say { text: @tr("becomes Cybex OS on"); }
-                Part { about: @tr("Base system"); text: Store.plan-base; clicked => { Store.change("system"); } }
+            Part {
+                about: @tr("Disk");
+                text: Store.plan-disk;
+                font-size: 38px;
+                max-width: 780px;
+                clicked => { Store.change("disk"); }
             }
-            HorizontalLayout {
-                height: 50px;
-                spacing: 9px;
-                alignment: start;
-                Say { text: @tr("for"); }
-                HorizontalLayout {
-                    Part { about: @tr("Account"); text: Store.plan-name; clicked => { Store.change("account"); } }
-                    Say { text: ","; }
-                }
-                Say { text: @tr("with"); }
-                Part { about: @tr("Apps"); text: Store.plan-apps; clicked => { Store.change("software"); } }
+        }
+        Text {
+            x: 56px;
+            y: 348px;
+            text: Store.plan-device;
+            font-family: Theme.mono;
+            font-size: 20px;
+            color: Theme.ink;
+        }
+        Text {
+            x: 56px;
+            y: 383px;
+            width: 792px;
+            text: Store.disk-contents;
+            font-size: 20px;
+            color: Theme.fog;
+            overflow: elide;
+        }
+        HorizontalLayout {
+            x: 56px;
+            y: 431px;
+            height: 42px;
+            spacing: 10px;
+            alignment: start;
+            Part {
+                about: @tr("Disk lock");
+                text: Store.encrypted ? @tr("Encrypted with your password") : @tr("No encryption");
+                font-size: 22px;
+                color: Store.encrypted ? Theme.ink : Theme.amber;
+                clicked => { Store.change("disk"); }
             }
-            HorizontalLayout {
-                height: 50px;
-                spacing: 9px;
-                alignment: start;
-                Say { text: @tr("and a disk that"); }
-                Part {
-                    about: @tr("Disk lock");
-                    text: Store.encrypted ? @tr("only your password opens.") : @tr("anyone can read.");
-                    color: Store.encrypted ? Theme.ink : Theme.amber;
-                    clicked => { Store.change("disk"); }
-                }
+            Say { text: "·"; font-size: 22px; }
+            Say { text: @tr("Cybex OS on"); font-size: 22px; }
+            Part {
+                about: @tr("Base system");
+                text: Store.plan-base;
+                font-size: 22px;
+                clicked => { Store.change("system"); }
+            }
+            Say { text: @tr("for"); font-size: 22px; }
+            Part {
+                about: @tr("Account");
+                text: Store.plan-name;
+                max-width: 240px;
+                font-size: 22px;
+                clicked => { Store.change("account"); }
             }
         }
         HorizontalLayout {
             x: 56px;
-            y: 544px;
+            y: 471px;
+            height: 40px;
+            spacing: 10px;
+            alignment: start;
+            Say { text: @tr("Installed with"); font-size: 22px; }
+            Part {
+                about: @tr("Apps");
+                text: Store.plan-apps;
+                max-width: 640px;
+                font-size: 22px;
+                clicked => { Store.change("software"); }
+            }
+        }
+        HorizontalLayout {
+            x: 56px;
+            y: 515px;
             height: 34px;
-            spacing: 14px;
+            spacing: 18px;
             alignment: start;
             Text {
                 text: Store.plan-facts;
-                font-size: 17px;
+                max-width: 660px;
+                overflow: elide;
+                font-size: 18px;
                 color: Theme.fog;
                 vertical-alignment: center;
             }
             LinkButton {
+                enabled: !Store.review-busy;
                 text: @tr("Everything");
                 accessible-label: @tr("Show every choice");
-                font-size: 17px;
+                font-size: 18px;
                 vertical-alignment: center;
                 clicked => { Store.open-sheet("summary"); }
             }
+        }
+        if Store.network-boot || Store.on-battery: Text {
+            x: 56px;
+            y: 562px;
+            text: Store.network-boot && Store.on-battery ? @tr("Plug in the charger and keep the network cable connected until installation finishes.")
+                : Store.on-battery ? @tr("Running on battery. Plug in the charger before installing.")
+                : @tr("Keep the network cable connected until installation finishes.");
+            font-size: 18px;
+            color: Theme.amber;
         }
         HorizontalLayout {
             x: 56px;
@@ -192,12 +264,14 @@ export component ReviewScreen inherits Rectangle {
             height: 76px;
             spacing: 26px;
             alignment: start;
-            if !root.two-step: HoldToErase {
+            if !Store.two-step: HoldToErase {
                 enabled: root.ready;
+                hint => { root.released-early = true; }
             }
-            if root.two-step: VerticalLayout {
+            if Store.two-step: VerticalLayout {
                 alignment: center;
                 Btn {
+                    kind: "danger";
                     text: @tr("Yes, erase the disk and install");
                     enabled: root.ready && root.settled;
                     clicked => { Store.install(); }
@@ -205,24 +279,36 @@ export component ReviewScreen inherits Rectangle {
             }
             VerticalLayout {
                 alignment: center;
-                spacing: 6px;
+                spacing: 4px;
+                width: 640px;
                 Text {
-                    text: Store.review-error != "" ? Store.review-error : Store.offline ? @tr("Connect to the internet to install. Your choices are kept.")
-                        : Store.review-busy ? @tr("Checking your choices…") : @tr("This can't be undone.");
+                    wrap: word-wrap;
+                    text: Store.review-error != "" ? Store.review-error
+                        : Store.offline ? @tr("Connect to the internet to install. Your choices are kept.")
+                        : Store.review-busy ? @tr("Checking your choices…")
+                        : Store.two-step ? @tr("This can't be undone.")
+                        : Store.erase-held ? @tr("Keep holding to erase the disk…")
+                        : root.released-early ? @tr("Hold until the button fills to confirm.")
+                        : Store.keyboard-modality ? @tr("Focus the red button and hold Space to confirm.")
+                        : @tr("Hold the button, or the space bar, for a second.");
                     font-size: 18px;
-                    color: Store.review-error != "" || Store.offline ? Theme.amber : Theme.fog;
+                    color: Store.review-error != "" || Store.offline || root.released-early ? Theme.amber : Theme.fog;
                 }
                 LinkButton {
-                    text: root.two-step ? @tr("Hold the button instead") : @tr("I can't hold a button");
-                    quiet: true;
-                    font-size: 16px;
-                    clicked => { root.settled = false; root.two-step = !root.two-step; }
+                    text: Store.two-step ? @tr("Hold the button instead") : @tr("Confirm without holding");
+                    enabled: root.ready;
+                    font-size: 18px;
+                    height: 34px;
+                    vertical-alignment: center;
+                    clicked => { root.settled = false; Store.confirm-by-presses(!Store.two-step); }
                 }
             }
         }
         Back { clicked => { Store.back-to-software(); } }
     }
     property <string> open-sheet: Store.sheet;
-    changed open-sheet => { if (self.open-sheet == "") { keys.focus(); } }
+    changed open-sheet => {
+        if (self.open-sheet == "") { keys.focus(); }
+    }
     init => { keys.focus(); }
 }

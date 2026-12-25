@@ -6,7 +6,7 @@ import threading
 import time
 
 from . import channel as channels
-from . import app_pins, firmware, inputs, review
+from . import app_pins, firmware, inputs, review, schedule, snapshots
 from .activation import BUSY, ActivationMixin
 from .common import Failure, Runner, atomic, parse, read, syncdir
 from .config_tree import (
@@ -76,6 +76,7 @@ class Engine(ConfigTreeMixin, StagingMixin, ActivationMixin):
         self.run = run or Runner()
         self.status_path = self.state / 'status.json'
         self.pending_path = self.state / 'pending.json'
+        self.snapshot_used = False
         self.state.mkdir(parents=True, exist_ok=True)
         (self.state / 'transactions').mkdir(exist_ok=True, mode=0o700)
 
@@ -280,10 +281,77 @@ class Engine(ConfigTreeMixin, StagingMixin, ActivationMixin):
         except (Failure, KeyError, TypeError, ValueError):
             return None
 
+    def nvidia(self):
+        """Whether this system runs NVIDIA's driver, whose modules build on the machine."""
+        return 'nvidia' in self.components(str(self.current_system))
+
+    def snapshot(self, lock, pinned, release, max_age=0):
+        """The tested NixOS package snapshot this machine moves to, or None.
+
+        `pinned` and `release` are the Nixpkgs revision and version of the
+        Cybex OS release it will run. Fails when that can't be known: the list
+        can't be read or verified, or NixOS doesn't confirm the revision.
+        """
+        chosen = schedule.schedule(self.channel_state)
+        if chosen == 'release':
+            return None
+        try:
+            record = snapshots.fetch(self.state, max_age)
+            entry = snapshots.pick(record, chosen=chosen, lock=lock, release=release, pinned=pinned, nvidia=self.nvidia(),
+                                   skip=snapshots.failed(self.channel_state),
+                                   installed_at=snapshots.last_installed(self.channel_state))
+            return entry and snapshots.published(entry, Fetcher(self.state / 'cache', hosts=snapshots.NIXOS_HOSTS))
+        except (KeyError, TypeError, ValueError, OSError) as error:
+            raise Failure('The list of tested NixOS packages could not be read') from error
+
     def installed_pin(self):
         """The installed release's Nixpkgs revision, or None for a release without one."""
         value = read(self.release).get('nixpkgs')
         return inputs.pin(value) if value is not None else None
+
+    def prepared_covers(self, scope):
+        """Whether the update still prepared here holds the release `scope` would bring.
+
+        Then a fallback to that release's older packages would take it back.
+        """
+        current = read(self.status_path, {}) or {}
+        if current.get('state') != 'ready' or current.get('changeKind') != 'update':
+            return False
+        if scope == 'upstream':
+            return True
+        try:
+            return (current.get('scope') in ('cybexos', 'both')
+                    and version(current.get('availableVersion')) >= version(self.channel(max_age=600)['version']))
+        except (Failure, KeyError, TypeError):
+            return False
+
+    def release_pin_newer(self):
+        """Whether the installed release's own Nixpkgs is newer than the machine's."""
+        try:
+            pinned = self.installed_pin()
+            return pinned is not None and inputs.newer(pinned, read(self.working / 'flake.lock'))
+        except (Failure, KeyError, TypeError, ValueError):
+            return False
+
+    def authorize_snapshot(self, record):
+        """Raise unless a prepared snapshot may still be installed (snapshots.authorize)."""
+        entry = record.get('snapshot')
+        if not entry:
+            return
+        if schedule.schedule(self.channel_state) == 'release':
+            raise snapshots.Unauthorized('This computer now takes NixOS packages only with Cybex OS releases. Prepare again.')
+        snapshots.authorize(self.state, entry, entry['for'])
+
+    def schedule_changed(self):
+        """Mark a prepared snapshot stale once the machine waits for releases (operation lock held)."""
+        status = read(self.status_path, {})
+        if (status.get('state') != 'ready' or not status.get('transaction')
+                or schedule.schedule(self.channel_state) != 'release'
+                or not (read(self.tx(status['transaction']) / 'deployment.json', {}) or {}).get('snapshot')):
+            return False
+        message = 'This computer now takes NixOS packages only with Cybex OS releases. Prepare again.'
+        self.status(state='stale', phase=message, error=message, reviewToken=None)
+        return True
 
     @staticmethod
     def nixpkgs_branch(config, ref):
@@ -392,15 +460,16 @@ class Engine(ConfigTreeMixin, StagingMixin, ActivationMixin):
         except (Failure, KeyError, TypeError, ValueError) as error:
             result['cybexos'] = {'state': 'unavailable', 'installed': read(self.release)['version'], 'error': str(error)}
         result['cybexos']['channel'] = selected
-        result['upstream'] = self.upstream(old, result['cybexos'], candidate=candidate)
+        result['upstream'] = self.upstream(old, result['cybexos'], candidate=candidate, max_age=max_age)
         return result
 
-    def upstream(self, lock, vendor, candidate=None):
+    def upstream(self, lock, vendor, candidate=None, max_age=0):
         """The NixOS packages an update would bring.
 
-        Not the channel head: the Nixpkgs revision the release it installs
-        was checked with (the available release's, else the installed one's),
-        and only when it is newer than the machine's.
+        Not the channel head: the newest snapshot tested with the release it
+        installs (the available release, else the installed one), as often as
+        the machine takes them, or the Nixpkgs revision that release was
+        checked with. Only when it is newer than the machine's.
         """
         installed = inputs.identity(lock, 'nixpkgs')['rev']
         available = vendor.get('state') == 'available'
@@ -419,7 +488,22 @@ class Engine(ConfigTreeMixin, StagingMixin, ActivationMixin):
                     'Retry when connected; no account or token is required.'}
         if pinned is not None and (held := inputs.held_back(pinned, lock)):
             return {'state': 'current', 'installed': installed, 'available': installed, 'held': held}
+        unknown = ''
+        try:
+            entry = self.snapshot(lock, pinned, source, max_age)
+        except Failure as error:
+            # The release's own packages can still be offered; without newer
+            # ones there, "up to date" would be a guess.
+            entry, unknown = None, str(error)
+        if entry:
+            return {'state': 'available', 'installed': installed, 'available': entry['rev'], 'release': source,
+                    'snapshot': entry['release'], 'testedAt': entry['testedAt'],
+                    'detail': f'These NixOS packages were tested with Cybex OS {source}. '
+                              'Prepare them to build and review the actual package changes.'}
         if pinned is None or not inputs.newer(pinned, lock):
+            if unknown:
+                return {'state': 'unreachable', 'installed': installed,
+                        'error': f'NixOS package status is unknown: {unknown.rstrip(".")}. Retry when connected.'}
             return {'state': 'current', 'installed': installed, 'available': installed}
         return {'state': 'available', 'installed': installed, 'available': pinned['rev'], 'release': source,
                 'detail': f'Cybex OS {source} was checked with these NixOS packages. '

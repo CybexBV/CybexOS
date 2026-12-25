@@ -322,6 +322,8 @@ pub struct State {
     pub power: Power,
     pub stage: i64,
     pub stages: i64,
+    /// What the stage does now, when that has a name of its own.
+    pub step: String,
     pub elapsed: i64,
     /// The worker installs an unreleased test source (consented to, or named
     /// for a test), not the medium's own verified release.
@@ -334,13 +336,37 @@ pub struct State {
     pub memory: u64,
     pub graphics: Vec<String>,
     pub review: Option<HashMap<String, Value>>,
+    /// Names the finished review that may be confirmed; empty while there is none.
+    #[serde(rename = "reviewId")]
+    pub review_id: String,
     pub result: Option<InstallResult>,
+    /// Whether a disk was written to since this computer started; None when
+    /// another installer may be doing it right now.
     #[serde(rename = "diskTouched")]
-    pub disk_touched: bool,
+    pub disk_touched: Option<bool>,
+    #[serde(rename = "onBattery")]
+    pub on_battery: bool,
+    /// The disks are being read.
+    pub scanning: bool,
+    /// The chosen disk is not what was shown any more: it is chosen again.
+    #[serde(rename = "diskChanged")]
+    pub disk_changed: bool,
+    /// The medium itself comes over the network.
+    #[serde(rename = "networkBoot")]
+    pub network_boot: bool,
+    /// A failure left the disk in use, or nobody knows how it ended.
+    #[serde(rename = "restartRequired")]
+    pub restart_required: bool,
     pub draft: Draft,
     pub software: SoftwareSummary,
     #[serde(rename = "reviewPending")]
     pub review_pending: bool,
+    /// The last review request the service has seen (App::send_review).
+    #[serde(rename = "reviewRequest")]
+    pub review_request: Option<u64>,
+    /// Goes up when the service dropped the password and this screen must too.
+    #[serde(rename = "passwordReset")]
+    pub password_reset: u64,
     pub preflight: Option<Preflight>,
     pub progress: Option<Progress>,
     pub arch: Arch,

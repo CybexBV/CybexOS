@@ -125,6 +125,12 @@ ID = re.compile(r'[a-z0-9][a-z0-9-]{0,63}')
 # Nixpkgs attribute paths, as Software accepts them (cybexos.software.packages).
 ATTRIBUTE_LIMIT = 200
 UNUSABLE = 'Installation medium is missing its software catalogue. Nothing has been erased'
+REASSURANCE = re.compile(r';?\s*(?:nothing|no disk) has been erased\.?', re.IGNORECASE)
+
+
+def without_reassurance(message):
+    """The message for a moment at which a disk may have been written to: only what went wrong."""
+    return REASSURANCE.sub('', message)
 
 
 # Arch Linux package names, as pacman accepts them.

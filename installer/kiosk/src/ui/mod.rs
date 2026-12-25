@@ -99,9 +99,16 @@ pub struct App {
     tiles: HashMap<String, ModelRc<AppTile>>,
     /// Times the red button while it is held.
     hold: Timer,
-    /// When this screen left Review: a snapshot from just before still says
+    /// The review whose two presses are open (`confirm_by_presses`).
+    presses_for: Option<String>,
+    /// Pairs a review request with its answer: until the service has seen the
+    /// awaited number, its snapshots are from before the request and must not
+    /// unlock the fields.
+    review_serial: u64,
+    awaiting_review: Option<u64>,
+    /// This screen left Review: a snapshot from just before still says
     /// "review" and must not bring it back.
-    leaving_review: Option<Instant>,
+    leaving_review: bool,
     /// A failed installation is being checked again.
     retrying: bool,
     /// The pictures behind the screens; none in tests and previews.
@@ -145,7 +152,10 @@ impl App {
             icons: HashMap::new(),
             tiles: HashMap::new(),
             hold: Timer::default(),
-            leaving_review: None,
+            presses_for: None,
+            review_serial: SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos() as u64,
+            awaiting_review: None,
+            leaving_review: false,
             retrying: false,
             art: None,
             art_shown: None,
@@ -227,38 +237,86 @@ impl App {
         self.client.send(request);
     }
 
-    fn draft(&self, values: Value) {
-        self.send(json!({"action": "draft", "values": values}));
+    /// Send a request that ends in a review, and lock the choices until its answer.
+    fn send_review(&mut self, store: &Store, mut request: Value) {
+        // The number only pairs the two. The single-use token that authorizes
+        // writing never leaves the service.
+        loop {
+            self.review_serial = self.review_serial % i64::MAX as u64 + 1;
+            if self.state.as_ref().is_none_or(|s| s.review_request != Some(self.review_serial)) {
+                break;
+            }
+        }
+        request["reviewRequest"] = json!(self.review_serial);
+        self.awaiting_review = Some(self.review_serial);
+        self.leaving_review = false;
+        store.set_review_busy(true);
+        store.set_show_password(false);
+        self.drop_confirmation(store);
+        self.send(request);
+    }
+
+    fn draft(&mut self, values: Value) {
+        let Some(window) = self.window() else { return };
+        let store = window.global::<Store>();
+        if store.get_review_busy() {
+            return;
+        }
+        let request = json!({"action": "draft", "values": values});
+        if store.get_screen() == "review" {
+            // A choice changed on Review is reviewed again.
+            self.send_review(&store, request);
+        } else {
+            self.send(request);
+        }
     }
 
     // ── the red button ───────────────────────────────────────────────────────
 
-    /// Whether erasing may start now: the reviewed plan is on screen, nothing
-    /// covers it and the service can install it.
+    /// Whether erasing may start now: what is on the screen is the plan the
+    /// worker reviewed, nothing covers it and the service can install it.
     fn may_erase(&self, store: &Store) -> bool {
-        self.state.as_ref().is_some_and(|state| state.phase == "review" && !state.review_pending && !state.power.busy)
-            && store.get_connected()
+        self.state.as_ref().is_some_and(|state| {
+            state.phase == "review" && !state.review_id.is_empty() && !state.review_pending && !state.power.busy
+                && !state.scanning && !state.restart_required
+                && state.review.as_ref().is_some_and(|plan| {
+                    let (text, draft) = (|key: &str| plan.get(key).and_then(Value::as_str), &state.draft);
+                    !draft.disk.is_empty()
+                        && text("disk") == Some(draft.disk.as_str())
+                        && text("username") == Some(draft.username.as_str())
+                        && text("base").unwrap_or("nixos") == draft.base
+                        && plan.get("encrypted").and_then(Value::as_bool) == Some(draft.encrypted)
+                })
+        }) && store.get_connected()
+            && store.get_disk_chosen()
             && store.get_screen() == "review"
             && store.get_sheet().is_empty()
             && !store.get_review_busy()
             && !store.get_offline()
     }
 
+    /// The review on the screen, which a confirmation has to name. The service
+    /// installs no other, however alike the two look.
+    fn review_id(&self) -> String {
+        self.state.as_ref().map_or(String::new(), |state| state.review_id.clone())
+    }
+
     /// The button went down. It erases after a full second, by the clock and
     /// not by the fill's animation, and only if it is still down once input
-    /// that waited behind a slow frame has been read (`HOLD_SETTLE`).
+    /// that waited behind a slow frame has been read (`HOLD_SETTLE`). It counts
+    /// for the review it went down on, and while it is the way to confirm.
     pub(crate) fn press_erase(app: &Shared) {
         let this = app.borrow();
         let Some(window) = this.window() else { return };
         let store = window.global::<Store>();
-        if !this.may_erase(&store) {
+        if !this.may_erase(&store) || store.get_two_step() {
             return;
         }
         store.set_erase_held(true);
-        let weak = Rc::downgrade(app);
+        let (weak, id) = (Rc::downgrade(app), this.review_id());
         this.hold.start(TimerMode::SingleShot, HOLD, move || {
             let Some(app) = weak.upgrade() else { return };
-            let again = Rc::downgrade(&app);
+            let (again, id) = (Rc::downgrade(&app), id.clone());
             app.borrow().hold.start(TimerMode::SingleShot, HOLD_SETTLE, move || {
                 let Some(app) = again.upgrade() else { return };
                 let this = app.borrow();
@@ -266,8 +324,8 @@ impl App {
                 let store = window.global::<Store>();
                 let held = store.get_erase_held();
                 this.release_erase(&store);
-                if held && this.may_erase(&store) {
-                    this.send(json!({"action": "install"}));
+                if held && !store.get_two_step() && this.may_erase(&store) && this.review_id() == id {
+                    this.send(json!({"action": "install", "review": id}));
                 }
             });
         });
@@ -279,19 +337,47 @@ impl App {
         store.set_erase_held(false);
     }
 
+    /// Switch between holding the button and pressing twice, for the review on
+    /// the screen. A hold ends here: its button is gone before it can say so.
+    pub(crate) fn confirm_by_presses(&mut self, store: &Store, presses: bool) {
+        self.release_erase(store);
+        self.presses_for = (presses && self.may_erase(store)).then(|| self.review_id());
+        store.set_two_step(self.presses_for.is_some());
+    }
+
+    /// The second press.
+    pub(crate) fn install_by_presses(&self, store: &Store) {
+        if self.may_erase(store) && store.get_two_step() && self.presses_for == Some(self.review_id()) {
+            self.send(json!({"action": "install", "review": self.review_id()}));
+        }
+    }
+
+    /// The review changed, or is left: whatever was under way confirmed the old one.
+    fn drop_confirmation(&mut self, store: &Store) {
+        self.confirm_by_presses(store, false);
+    }
+
     pub fn handle(app: &Shared, event: Event) {
         match event {
             Event::Connected => {
                 let mut this = app.borrow_mut();
                 this.synced_account = false;
+                this.awaiting_review = None;
+                this.leaving_review = false;
                 this.details_pending = false;
                 this.send(json!({"action": "hello", "client": "screen"}));
             }
             Event::Disconnected => {
-                let this = app.borrow();
+                let mut this = app.borrow_mut();
                 if let Some(window) = this.window() {
-                    window.global::<Store>().set_connected(false);
-                    this.release_erase(&window.global::<Store>());
+                    let store = window.global::<Store>();
+                    store.set_connected(false);
+                    // Nobody knows whether the service still got them: type them again.
+                    store.set_show_password(false);
+                    store.set_password(s(""));
+                    store.set_confirm(s(""));
+                    store.set_wifi_secret(s(""));
+                    this.drop_confirmation(&store);
                 }
             }
             Event::Message(message) => App::message(app, message),
@@ -316,7 +402,9 @@ impl App {
     // ── static data ──────────────────────────────────────────────────────────
 
     pub fn apply_static(&mut self, statics: Static) {
-        self.zones = Some(ZoneDb::new(&statics.zones, &statics.countries, &statics.aliases, &statics.tzdata));
+        let mut zones = ZoneDb::new(&statics.zones, &statics.countries, &statics.aliases, &statics.tzdata);
+        zones.localize_countries(&statics.countries);
+        self.zones = Some(zones);
         self.reserved = statics.reserved.clone();
         self.statics = statics;
         self.big_key.clear();
@@ -342,22 +430,52 @@ impl App {
         let Some(window) = self.window() else { return };
         let store = window.global::<Store>();
         store.set_connected(true);
-        if state.phase != "review" {
-            self.leaving_review = None;
-        } else if self.leaving_review.is_some_and(|since| since.elapsed() < Duration::from_secs(2)) {
-            return;
+        // Snapshots can be on their way before a review request or Back reaches
+        // the service. They never unlock the fields or bring back a review that
+        // was left, however slow the computer. What the worker does or how it
+        // ended always counts.
+        if matches!(state.phase.as_str(), "setup" | "review") {
+            // A service that says no number at all has nothing to wait for.
+            if self.awaiting_review.is_some_and(|id| state.review_request.is_some_and(|seen| seen != id)) {
+                return;
+            }
+            if self.leaving_review && (state.phase == "review" || state.review_pending) {
+                return;
+            }
         }
-        // A refusal that repeats itself is the same snapshot, but an answer.
+        self.awaiting_review = None;
+        self.leaving_review = false;
         store.set_review_busy(state.review_pending);
         if self.state.as_ref() == Some(&state) {
             return;
         }
+        if self.review_id() != state.review_id {
+            self.drop_confirmation(&store);
+        }
+        // The installation has the password, or nobody knows whether it does: it is not kept here.
+        let forget_password = matches!(state.phase.as_str(), "installing" | "complete" | "error")
+            || self.state.as_ref().is_some_and(|old| old.password_reset != state.password_reset);
+        let following_region = self.state.as_ref().is_some_and(|old| self.tz_pick == old.draft.timezone);
         self.state = Some(state.clone());
         let draft = &state.draft;
+        let changed_language = lang::choose(&draft.locale);
+        if changed_language {
+            if let Some(zones) = self.zones.as_mut() {
+                zones.localize_countries(&self.statics.countries);
+            }
+        }
         store.set_power_busy(state.power.busy);
+        store.set_network_boot(state.network_boot);
+        store.set_on_battery(state.on_battery);
+        // Only a certain "no" counts: unsure is not untouched.
+        store.set_disk_untouched(state.disk_touched == Some(false));
+        store.set_zone_default(draft.timezone == "UTC" && draft.tz_source == "default");
+        store.set_restart_required(state.restart_required);
+        store.set_scanning(state.scanning);
         let power_text = [lang::t("Powering off…"), lang::t("Restarting into firmware settings…"), lang::t("Restarting…")];
+        let power_error = lang::t(&state.power.error);
         store.set_power_message(s(if !state.power.error.is_empty() {
-            &state.power.error
+            &power_error
         } else if state.power.busy {
             match state.power.kind.as_str() {
                 "poweroff" => &power_text[0],
@@ -369,6 +487,7 @@ impl App {
         }));
 
         // Routing: the worker's phase decides, the draft picks the setup step.
+        let other_installer = state.failure.as_ref().is_some_and(|f| f.code == "other-installer");
         let screen = match state.phase.as_str() {
             "setup" => match draft.screen.as_str() {
                 "system" | "disk" | "account" | "software" => draft.screen.clone(),
@@ -377,7 +496,7 @@ impl App {
             "review" => "review".into(),
             "installing" => "installing".into(),
             "complete" => "done".into(),
-            "error" if state.disk_touched => "failed".into(),
+            "error" if (state.disk_touched == Some(true) || state.restart_required) && !other_installer => "failed".into(),
             "error" | "cancelled" => "stopped".into(),
             // A second try checks everything first: the failure stays until
             // Review is back.
@@ -392,7 +511,19 @@ impl App {
         if !matches!(screen.as_str(), "system" | "disk" | "account" | "software") {
             store.set_editing(false);
         }
-        lang::choose(&draft.locale);
+        if changed_language && self.synced_account {
+            self.update_account(&store, "", "");
+        }
+        if screen != "account" {
+            store.set_show_password(false);
+        }
+        // A sheet must not cover a problem with the disk or offer a choice that is locked now.
+        let sheet = store.get_sheet();
+        if state.disk_changed || state.scanning && sheet == "disks"
+            || (state.review_pending || other_installer || state.restart_required)
+                && !matches!(sheet.as_str(), "tools" | "log" | "wifi") {
+            store.set_sheet(s(""));
+        }
         if matches!(state.phase.as_str(), "installing" | "complete") && !store.get_sheet().is_empty()
             && store.get_sheet() != "log" && store.get_sheet() != "tools" && store.get_sheet() != "wifi"
         {
@@ -403,9 +534,12 @@ impl App {
         let language = self.statics.languages.iter().find(|l| l.0 == draft.locale);
         store.set_language_name(s(language.map_or(draft.locale.as_str(), |l| l.1.as_str())));
         let layout = self.statics.layouts.iter().find(|l| l.0 == draft.layout);
-        store.set_layout_name(s(layout.map_or(draft.layout.as_str(), |l| l.1.as_str())));
+        store.set_layout_name(s(lang::t(layout.map_or(draft.layout.as_str(), |l| l.1.as_str()))));
         store.set_layout_code(s(layout_code(&draft.layout)));
         store.set_keep_network(draft.keep_network);
+        // From the confirmation on, the worker has the answer (the service's drafts).
+        store.set_keep_network_open(!state.review_pending
+            && matches!(state.phase.as_str(), "loading" | "development" | "preflight" | "setup" | "review" | "cancelled"));
         store.set_arch_state(s(match state.arch.state.as_str() { "hold" => "hold", "unreachable" => "unreachable", _ => "" }));
         let bases = self.statics.base_choices();
         store.set_arch(draft.arch());
@@ -428,7 +562,7 @@ impl App {
                 .iter()
                 .map(|(key, label, console)| Choice {
                     key: s(key),
-                    label: s(label),
+                    label: s(lang::t(label)),
                     detail: s(if key == console { key.clone() } else { format!("{key} · {console}") }),
                     selected: *key == draft.layout,
                 })
@@ -437,23 +571,29 @@ impl App {
 
         self.apply_welcome(&store, &state);
         self.apply_disks(&store, &state);
+        if forget_password && !(store.get_password().is_empty() && store.get_confirm().is_empty()) {
+            store.set_password(s(""));
+            store.set_confirm(s(""));
+            self.update_account(&store, "", "");
+        }
         self.apply_account(&store, &state);
         self.apply_software(&store, &state);
         self.apply_review(&store, &state);
-        self.apply_progress(&store, &state);
+        self.apply_progress(&store, &state, other_installer);
         self.apply_network(&store, &state);
-        if store.get_erase_held() && !self.may_erase(&store) {
-            self.release_erase(&store);
+        if (store.get_erase_held() || store.get_two_step()) && !self.may_erase(&store) {
+            self.drop_confirmation(&store);
         }
         self.sync_art(&store);
-        if screen == "account" {
+        if screen == "account" || screen == "welcome" {
             self.apply_zone_line(&store, &state);
         }
 
         // A finished detection moves an open picker to the detected zone.
         if state.region.detected != self.region_seen {
             self.region_seen = state.region.detected.clone();
-            if store.get_sheet() == "timezone" && !state.region.detected.is_empty() {
+            if store.get_sheet() == "timezone" && following_region && store.get_tz_query().is_empty()
+                && !state.region.detected.is_empty() && state.region.detected == state.draft.timezone {
                 self.tz_pick = state.region.detected.clone();
                 self.refresh_picker(&store);
             }
@@ -523,7 +663,7 @@ impl App {
         }
         let state = this.state.clone();
         let Some(state) = state else { return };
-        let running = store.get_busy() || state.phase == "installing" || state.network.busy && !state.network.connected;
+        let running = store.get_busy() || store.get_review_busy() || state.phase == "installing" || state.network.busy && !state.network.connected;
         if running {
             store.set_tick((store.get_tick() + 1) % 1000);
         }
@@ -532,7 +672,7 @@ impl App {
             store.set_elapsed(s(format_elapsed(base + at.elapsed().as_secs() as i64)));
         }
         // Clocks: the card changes once a minute, the picker's clock every second.
-        if store.get_screen() == "account" {
+        if matches!(store.get_screen().as_str(), "account" | "welcome") {
             this.apply_zone_line(&store, &state);
         }
         if store.get_sheet() == "timezone" {

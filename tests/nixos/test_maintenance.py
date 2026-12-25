@@ -66,6 +66,22 @@ class MaintenanceTests(unittest.TestCase):
             self.engine.rollback(plan['candidates'][0])
         self.assertTrue((self.profiles / 'system-10-link').is_symlink())
 
+    def test_daily_package_updates_stay_a_week_and_releases_a_month(self):
+        self.setup_retention()
+        # Ten deployments of the last twenty days, all inside the 30 days.
+        for index, record in enumerate(self.records):
+            record |= {'createdAt': self.now - 86400 * 2 * (len(self.records) - index)}
+            atomic(self.engine.tx(record['id']) / 'deployment.json', record)
+        self.assertEqual(self.maintenance.preview()['candidates'], [])
+        for record in self.records[:4]:
+            atomic(self.engine.tx(record['id']) / 'deployment.json',
+                   record | {'scope': 'upstream', 'snapshot': {'rev': '1' * 40}})
+        # A release brought its packages along: not a package update alone.
+        atomic(self.engine.tx(self.records[1]['id']) / 'deployment.json',
+               self.records[1] | {'scope': 'both', 'snapshot': {'rev': '1' * 40}})
+        self.maintenance.pin(self.records[2]['id'], True)
+        self.assertEqual(self.maintenance.preview()['candidates'], sorted([self.records[0]['id'], self.records[3]['id']]))
+
     def test_preview_is_invalidated_by_pin_or_new_deployment(self):
         self.setup_retention()
         plan = self.maintenance.preview()

@@ -22,6 +22,8 @@
 # FROM names the installed release (a tag such as v1.0.25); by default it is
 # the release before VERSION. GITHUB_TOKEN, when set, raises the API rate
 # limit for the tag's build and the stand-in (CYBEXOS_UPGRADE_PROXY_TOKEN).
+# SNAPSHOT names a NixOS channel release the updated machine then takes as a
+# package snapshot (docs/releasing.md#the-upgrade); by default it takes none.
 # Everything happens in a temporary directory under RUNNER_TEMP (or TMPDIR),
 # removed at the end; the disposable runner serves nothing, and testing ISOs
 # reach PXE only by hand.
@@ -51,6 +53,7 @@ qualify_upgrade() {
   previous=$(echo "$staging"/previous/iso/*.iso)
   test -f "$previous" || return 1
   nix develop -c scripts/qualify-upgrade run "$previous" --from "$from" \
+    ${SNAPSHOT:+--snapshot "$SNAPSHOT"} \
     --applications minimal --work-dir "$staging" --output "$staging/upgrade.json" 2>&1 \
     | sed -u 's/^/[upgrade] /'
 }

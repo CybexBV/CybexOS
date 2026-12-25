@@ -431,6 +431,13 @@ def collect():
     for title, argv in (('Hyprland', ['hyprctl', 'version']), ('Quickshell', ['qs', '--version'])):
         rc, output = run(argv)
         version_lines += ['', f'## {title}', output if rc == 0 else f'unavailable ({output})']
+    # What this account really runs, which can be newer than the system's copy.
+    deployment = json_or_text(outputs['update'][1])
+    rows = deployment.get('tools') if isinstance(deployment, dict) else None
+    if isinstance(rows, list) and rows:
+        version_lines += ['', '## Coding tools'] + [
+            f"{row.get('title')} {row.get('installed')} (Cybex OS ships {row.get('shipped')})"
+            + (f"; last update failed: {row['error']}" if row.get('error') else '') for row in rows if isinstance(row, dict)]
     sections['versions.txt'] = '\n'.join(version_lines) + '\n'
     sections['hardware.txt'] = hardware_summary()
     if arch:

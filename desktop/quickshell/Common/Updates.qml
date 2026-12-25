@@ -114,12 +114,15 @@ Singleton {
             ? I18n.tr("Restart to finish installing the update.")
             : I18n.tr("Restart when ready to finish this update.")) : ""
     readonly property string runPhaseLabel: deployment.phase || ""
-    readonly property var automatic: deployment.automatic || ({prepare: false, tools: false, confirm: false})
+    readonly property var automatic: deployment.automatic || ({prepare: false, apps: false, confirm: false})
     readonly property bool choosingAutomatic: chooser.busy
     // The Cybex OS release channel this machine follows ("stable" or
     // "beta"; "" when it declares none), another machine policy.
     readonly property string channel: Helpers.channel(deployment)
     readonly property bool choosingChannel: channelChooser.busy
+    // How often NixOS packages update ("daily", "weekly" or "release"; ""
+    // where that isn't a choice), a machine policy too.
+    readonly property string packages: Helpers.packages(deployment)
     // This request's refusal, or the latest worker request's durable failure.
     // A failed preparation over a prepared update is the review's to show.
     readonly property string requestFailure: requestError
@@ -277,9 +280,10 @@ Singleton {
     function openRecoveryPoints() {
         AppEnvironment.run(["cybexos-apps", "terminal", "--hold", "--", "cybex", "update", "history"]);
     }
-    // A machine policy, so changing it asks for administrator authorization.
+    // Machine policies, so changing one asks for administrator authorization.
+    // Only `tools` (Claude Code and Codex) is this account's own choice.
     function setAutomatic(name, enabled) {
-        if (chooser.busy || !["prepare", "tools", "confirm"].includes(name)) return;
+        if (chooser.busy || !["prepare", "apps", "tools", "confirm"].includes(name)) return;
         requestError = "";
         chooser.run(["cybex", "update", "automatic", name, enabled ? "on" : "off", "--json"]);
     }
@@ -290,6 +294,12 @@ Singleton {
         if (channelChooser.busy || !["stable", "beta"].includes(name) || name === channel) return;
         requestError = "";
         channelChooser.run(["cybex", "update", "channel", name, "--json"]);
+    }
+    // The next check offers what the chosen schedule has.
+    function setPackages(name) {
+        if (channelChooser.busy || !["daily", "weekly", "release"].includes(name) || name === packages) return;
+        requestError = "";
+        channelChooser.run(["cybex", "update", "packages", name, "--json"]);
     }
     // The units validate state as root and take no input; a polkit rule lets
     // the signed-in administrator start them without a prompt.
@@ -570,6 +580,13 @@ Singleton {
     }
     FileView {
         path: root.systemStateDir + "/update-automatic.json"
+        watchChanges: true
+        printErrors: false
+        preload: false
+        onFileChanged: statusWatchDebounce.restart()
+    }
+    FileView {
+        path: root.systemStateDir + "/update-packages.json"
         watchChanges: true
         printErrors: false
         preload: false
