@@ -37,7 +37,11 @@ check scripts/check_leftovers.py python3 -B scripts/check_leftovers.py --repo . 
 
 check tests/qml-tests tests/qml-tests
 
-for script in plugin-packages.py theme-packs.py system-settings.py display-settings.py settings-ownership.py \
+# Keep the command deadlines the old Node wrappers enforced.
+check tests/system-settings.py timeout -k 5s 30s python3 -B tests/system-settings.py
+check tests/display-settings.py timeout -k 5s 60s python3 -B tests/display-settings.py
+
+for script in plugin-packages.py theme-packs.py settings-ownership.py \
     nixos/default-agent.py nixos/camera-frame.py; do
   check "tests/$script" python3 -B "tests/$script"
 done
