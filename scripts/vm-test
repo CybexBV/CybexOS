@@ -98,6 +98,9 @@ COVERS = {
     'tiling-motion': ('desktop/hypr/tile_marks.lua', 'desktop/hypr/tile_moves.lua', 'desktop/hypr/window_flight.lua',
                       'desktop/quickshell/Common/WindowFlights.qml',
                       'desktop/hypr/titlebars-native-057.patch', 'nix/packages/titlebars.nix'),
+    'tiling-motion-2': ('desktop/hypr/tile_marks.lua', 'desktop/hypr/tile_moves.lua', 'desktop/hypr/window_flight.lua',
+                        'desktop/quickshell/Common/WindowFlights.qml',
+                        'desktop/hypr/titlebars-native-057.patch', 'nix/packages/titlebars.nix'),
     # The installer's power buttons overriding other programs' shutdown blocks.
     'installer-power': ('installer/power-ignore-inhibitors.rules',),
     # The installer's disk commands on real disks that are swapped underneath it.
@@ -181,8 +184,10 @@ def main():
     if not names:
         print('vm-test: no VM test covers these files')
         return 0
-    if args.changed and len(names) > MOST:
-        print(f'vm-test: this change touches {len(names)} VM tests, more than {MOST}: the release check runs them. '
+    # Halves of one test count once: they were one test, and take no longer.
+    count = len({path for path, checks in vm_tests().items() if set(checks) & set(names)})
+    if args.changed and count > MOST:
+        print(f'vm-test: this change touches {count} VM tests, more than {MOST}: the release check runs them. '
               'To run some now: scripts/vm-test ' + ' '.join(names))
         return 0
     unknown = [name for name in names if not re.fullmatch(r'[\w-]+', name)]

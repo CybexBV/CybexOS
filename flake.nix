@@ -186,7 +186,9 @@
         # Windows that turn back, fly out of an icon and into the dock, and rise when they are dragged.
         window-motion = import ./nix/tests/window-motion.nix { inherit pkgs; module = checkModule; };
         # Focus, carried tiles and gaps between tiles, tiles that push each other or come along, and group tabs.
-        tiling-motion = import ./nix/tests/tiling-motion.nix { inherit pkgs; module = checkModule; };
+        # Two halves, side by side: one that misses on a busy host runs again without the other.
+        tiling-motion = import ./nix/tests/tiling-motion.nix { inherit pkgs; module = checkModule; half = 1; };
+        tiling-motion-2 = import ./nix/tests/tiling-motion.nix { inherit pkgs; module = checkModule; half = 2; };
         # Omasnap's, Omawrite's and Folio's own headless suites, which machines skip when they build them.
         omasnap = (pkgs.callPackage ./nix/packages/omasnap.nix {}).tests.smoke;
         omawrite = (pkgs.callPackage ./nix/packages/omawrite.nix {}).tests.suite;

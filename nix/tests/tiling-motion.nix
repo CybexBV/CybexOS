@@ -10,9 +10,14 @@
 # in is motion-session.nix, whose functions the parts use; each part starts on
 # an empty workspace 1, Tiled, and leaves it so.
 #
+# Two checks run them, `half` 1 and 2, side by side. The parts judge movements
+# that the processor draws, so on a busy host one of them now and then misses.
+# In one test that ran all five again, and most full checks between
+# 2026-12-22 and 2026-12-25 met it; now only its own half runs again.
+#
 # While you work on one part, that part alone takes half the time:
 #   nix build .#checks.x86_64-linux.tiling-motion.only.tabs.driver
-{ pkgs, module }:
+{ pkgs, module, half }:
 let
   session = import ./motion-session.nix { inherit pkgs module; };
   fingers = pkgs.writeShellScript "cybexos-motion-fingers" ''
@@ -25,11 +30,12 @@ let
     bar = ./tiling-bar.py;
     fingers = ./tiling-fingers.py;
   };
+  halves = [ [ "marks" "tabs" ] [ "bar" "fingers" "moves" ] ];
   # A hang fails here, not after the driver's hour (and its retry): about
   # three times this test's run in the full check, at least 10 minutes.
-  globalTimeout = 1200;
+  globalTimeout = 900;
   test = parts: pkgs.testers.runNixOSTest (session.over {
-    name = "cybexos-tiling-motion";
+    name = "cybexos-tiling-motion${pkgs.lib.optionalString (half > 1) "-${toString half}"}";
     inherit globalTimeout;
     script = ''
       # The guide's own notifications leave first.
@@ -51,4 +57,7 @@ let
       fresh()
     '' + pkgs.lib.concatMapStrings builtins.readFile (pkgs.lib.attrValues parts);
   });
-in test parts // { only = pkgs.lib.mapAttrs (name: part: test { ${name} = part; }) parts; }
+in
+# Every part is in a half: one that is added and forgotten here must not go unrun.
+assert pkgs.lib.sort (a: b: a < b) (pkgs.lib.concatLists halves) == pkgs.lib.attrNames parts;
+test (pkgs.lib.getAttrs (pkgs.lib.elemAt halves (half - 1)) parts) // { only = pkgs.lib.mapAttrs (name: part: test { ${name} = part; }) parts; }
