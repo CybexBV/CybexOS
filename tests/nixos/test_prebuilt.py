@@ -340,6 +340,14 @@ class EngineGuard(unittest.TestCase):
             self.engine.stage('upstream')
         self.assertIsNone(read(self.engine.status_path)['personalBuilds'])
 
+    def test_another_build_of_the_same_version_is_not_a_personal_package(self):
+        own = store('f', 'hello-2.12.drv')
+        graph = {ROOT: node(HELLO, own), HELLO: GRAPH[HELLO], own: GRAPH[HELLO]}
+        self.plan([own], graph, declared=[own], personal=[own])
+        with self.assertRaises(NotPrebuilt):
+            self.engine.stage('upstream')
+        self.assertIsNone(read(self.engine.status_path)['personalBuilds'])
+
     def test_a_package_the_cache_missed_once_is_asked_for_again(self):
         whole = {ROOT: node(HELLO, preferLocalBuild='1'), HELLO: GRAPH[HELLO]}
         self.plan([], whole)
