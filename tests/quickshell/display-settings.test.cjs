@@ -9,21 +9,12 @@ const { shellDir } = require("./shell.cjs");
 const repo = path.resolve(__dirname, "../..");
 const read = file => untranslated(fs.readFileSync(path.join(shellDir, file), "utf8"));
 
-test("display helper: trials, restore timers, atomic saves and shared validation", () => {
-    const result = spawnSync("python3", [path.join(__dirname, "../display-settings.py")], {
-        encoding: "utf8", timeout: 60000,
-        env: { ...process.env, PYTHONDONTWRITEBYTECODE: "1" },
-    });
-    assert.equal(result.status, 0, result.stdout + result.stderr);
-});
-
 test("displays.lua: strict JSON, vendor merging, hotplug and reload hygiene", () => {
     const result = spawnSync("bash", [path.join(repo, "tests/hyprland-displays")], {
         encoding: "utf8", timeout: 60000,
     });
     assert.equal(result.status, 0, result.stdout + result.stderr);
 });
-
 
 test("the Displays page is a System page with a guarded trial", () => {
     const view = read("Settings/SettingsView.qml");

@@ -1086,18 +1086,7 @@ class HardwareTests(unittest.TestCase):
         self.assertFalse(installer.detect(self.sys, self.cpu)['cameraDetected'])
 
 
-class DiskSafetyTests(unittest.TestCase):
-    def test_unsupported_hardware_stops_before_disk_inspection_or_writes(self):
-        for hardware in ({'blockers': ['No packaged NVIDIA driver supports this GPU']},
-                         {'nvidia': True, 'nvidiaSelection': {'open': False, 'closed': True}}):
-            run = Mock()
-            with self.subTest(hardware=hardware), patch.object(installer, 'check_platform'), \
-                    patch.object(installer, 'detect', return_value=hardware), \
-                    patch.object(installer, 'disk_guard') as guard, patch.object(installer, 'vendor_nixpkgs') as source, \
-                    self.assertRaises(installer.Failure):
-                installer.install(plan(), {'password': 'Cybexos8!'}, f'path:{ROOT}', 'revision', 'nar', run, channel='beta')
-            guard.assert_not_called(); source.assert_not_called(); run.assert_not_called()
-
+class InstallerFixture(unittest.TestCase):
     def trusted_install_directory(self):
         # Exercise the installer with ordinary fixture storage while requiring
         # the real invocation to select /run, never world-writable /tmp.
@@ -1116,6 +1105,19 @@ class DiskSafetyTests(unittest.TestCase):
         timezone.start(); self.addCleanup(timezone.stop)
         layout = patch.object(installer, 'layout', return_value={'minimumDiskGiB': 64, 'espGiB': 16})
         layout.start(); self.addCleanup(layout.stop)
+
+
+class DiskSafetyTests(InstallerFixture):
+    def test_unsupported_hardware_stops_before_disk_inspection_or_writes(self):
+        for hardware in ({'blockers': ['No packaged NVIDIA driver supports this GPU']},
+                         {'nvidia': True, 'nvidiaSelection': {'open': False, 'closed': True}}):
+            run = Mock()
+            with self.subTest(hardware=hardware), patch.object(installer, 'check_platform'), \
+                    patch.object(installer, 'detect', return_value=hardware), \
+                    patch.object(installer, 'disk_guard') as guard, patch.object(installer, 'vendor_nixpkgs') as source, \
+                    self.assertRaises(installer.Failure):
+                installer.install(plan(), {'password': 'Cybexos8!'}, f'path:{ROOT}', 'revision', 'nar', run, channel='beta')
+            guard.assert_not_called(); source.assert_not_called(); run.assert_not_called()
 
     def test_dns_failure_stops_before_disk_preparation(self):
         run = Mock()
@@ -1462,7 +1464,7 @@ class InstallationCleanupTests(unittest.TestCase):
         self.assertIn(str(target), errors)
 
 
-class FullNameMachineTests(DiskSafetyTests):
+class FullNameMachineTests(InstallerFixture):
     def test_full_name_becomes_the_account_description(self):
         efi = Mock(); efi.exists.return_value = True
         variables = Mock(); variables.glob.return_value = []
@@ -1487,7 +1489,7 @@ class FullNameMachineTests(DiskSafetyTests):
         self.assertIn('  users.users."tester".description = "José García";\n', machine[0])
 
 
-class MatchedLaptopMachineTests(DiskSafetyTests):
+class MatchedLaptopMachineTests(InstallerFixture):
     def machine(self, hardware):
         efi = Mock(); efi.exists.return_value = True
         variables = Mock(); variables.glob.return_value = []
@@ -1618,7 +1620,7 @@ class MatchedLaptopMachineTests(DiskSafetyTests):
         self.assertNotIn('complete native stack will be built', output.getvalue())
 
 
-class SoftwareMachineTests(DiskSafetyTests):
+class SoftwareMachineTests(InstallerFixture):
     def machine_files(self, choice):
         efi = Mock(); efi.exists.return_value = True
         variables = Mock(); variables.glob.return_value = []

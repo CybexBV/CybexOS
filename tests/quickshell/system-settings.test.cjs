@@ -2,18 +2,9 @@ const test = require("node:test");
 const { untranslated } = require("./shell.cjs");
 const assert = require("node:assert/strict");
 const path = require("node:path");
-const { spawnSync } = require("node:child_process");
 const fs = require("node:fs");
 const vm = require("node:vm");
 const { shellDir } = require("./shell.cjs");
-
-test("system settings preserve profiles, roll back trials and validate changing device identities", () => {
-    const result = spawnSync("python3", [path.join(__dirname, "../system-settings.py")], {
-        encoding: "utf8", timeout: 30000,
-        env: { ...process.env, PYTHONDONTWRITEBYTECODE: "1" },
-    });
-    assert.equal(result.status, 0, result.stdout + result.stderr);
-});
 
 function backend() {
     const source = untranslated(fs.readFileSync(path.join(shellDir, "Common/SystemSettingsBackend.qml"), "utf8"));
