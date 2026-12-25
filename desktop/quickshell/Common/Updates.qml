@@ -44,6 +44,8 @@ Singleton {
     // the person explicitly checks for updates.
     property bool preparationAllowed: false
     property string lastState: ""
+    // The transaction the last status named ("none" without one, "" before the first).
+    property string lastTransaction: ""
     // The running system's own component versions, for the up-to-date page.
     property var installedComponents: ({})
     // A kept Cybex OS release (UpdatesHelpers.keptRelease), or null. The app
@@ -92,6 +94,7 @@ Singleton {
     readonly property var incompatible: Helpers.incompatible(deployment)
     // This very update was installed before and the computer went back, or null.
     readonly property var wentBack: Helpers.wentBack(deployment)
+    readonly property var personalBuilds: Helpers.personalBuilds(deployment)
     readonly property bool held: Helpers.held(deployment)
     readonly property string holdTarget: Helpers.holdTarget(deployment, sourcesLoaded ? sources : null)
     // Only newer NixOS packages, and NixOS hasn't built them all yet: up to
@@ -446,7 +449,13 @@ Singleton {
             // polls missed both the switch to the candidate and its restoration.
             const rolledBack = value.state === "rolled-back" && previousState !== value.state;
             const activationFinished = previousState === "activating" && value.state === "done";
-            const stageFinishedCurrent = ["discovering", "building", "validating"].includes(previousState) && value.state === "idle";
+            // A refused preparation can change what there is to offer: packages
+            // that failed here are skipped, and the release's own come instead.
+            // Compared with the old offer, the refusal would read as outdated.
+            const stageFinishedCurrent = (["discovering", "building", "validating"].includes(previousState) && value.state === "idle")
+                || (root.lastTransaction !== "" && value.state === "failed" && !!value.transaction
+                    && value.transaction !== root.lastTransaction);
+            root.lastTransaction = value.transaction || "none";
             const staleInitialSources = identityChanged && previousIdentity === ""
                 && (!root.sourcesLoaded || (root.sources.installedIdentity && root.sources.installedIdentity !== value.installedIdentity));
             if ((identityChanged && previousIdentity !== "") || staleInitialSources || rolledBack || activationFinished || stageFinishedCurrent) {

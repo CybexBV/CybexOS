@@ -853,7 +853,12 @@ inputs, and an unfree download listed there doesn't.
 
 A package you deliberately build from source goes in
 `cybexos.updates.expectedBuilds` in your personal configuration; what it needs
-that NixOS doesn't prebuild is built too. Releases run `scripts/check-prebuilt`,
+that NixOS doesn't prebuild is built too. A package your own configuration takes
+from another source than Nixpkgs, such as its maker's flake, is never prebuilt
+by NixOS, and newer NixOS packages would build it again. Software Update names it
+(`personalBuilds` in the status, from `system.build.cybexosPersonalBuilds`)
+instead of waiting: remove it or list it there. App updates are then still
+prepared, without the NixOS packages. Releases run `scripts/check-prebuilt`,
 `--nvidia` and `--catalogue` (every Software profile app), and so does the full
 check's checks job; each lists any other build and exits 1. A part a Cybex OS
 package builds separately goes in its `passthru.cybexosLocalBuilds`.

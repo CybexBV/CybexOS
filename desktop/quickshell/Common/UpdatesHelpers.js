@@ -285,6 +285,14 @@ function wentBack(deployment) {
         ? { id: value.id, chosen: value.chosen === true, reason: String(value.reason || "") } : null;
 }
 
+// Packages of the person's own that new NixOS packages would build again here
+// (lifecycle/cybexos/staging.py PersonalBuild). NixOS never prebuilds them.
+function personalBuilds(deployment) {
+    const names = (deployment || {}).personalBuilds;
+    return (deployment || {}).state === "failed" && (Array.isArray(names) || names instanceof Array)
+        && names.every(name => typeof name === "string" && name.trim() !== "") ? names : [];
+}
+
 function confirmFailed(state, request) {
     return state === "awaiting-login" && (request || {}).action === "confirm" && (request || {}).state === "failed";
 }
@@ -589,7 +597,7 @@ function downloadSize(bytes) {
 
 if (typeof module !== "undefined") module.exports = {
     active, pending, statusPollInterval, validSources, validDeployment, channel, packages, scope, scopeLabel, capabilities, firmwareRestart, restartSuggested,
-    overviewVisible, indicator, waitingPackages, incompatible, held, quietHold, holdTarget, repoHold, holdCleared, COMPONENTS, component, page, wentBack, confirmFailed, problem, statusIcon, keptRelease,
+    overviewVisible, indicator, waitingPackages, incompatible, held, quietHold, holdTarget, repoHold, holdCleared, COMPONENTS, component, page, wentBack, personalBuilds, confirmFailed, problem, statusIcon, keptRelease,
     announce, releaseNotes, versionParts, releaseOrder, newerRelease, IDENTITY_ORDER, trialVersions,
     summary, noteItems, sizeChange, targetKey, autoPrepare, preparedUpdate, replacement, replacementRequest, PREPARATION_LABELS, preparation, elapsed, downloadSize
 };

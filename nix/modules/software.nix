@@ -27,6 +27,10 @@ let
   ardia = lib.findFirst (name: lib.elem name cfg.software.packages) null [ "ardia-nightly" "ardia" ];
   origins = path: lib.unique (map (definition: definition.origin)
     (builtins.filter (definition: builtins.elem path definition.paths) definitions));
+  # Packages only the personal configuration brings, from another source than
+  # this Nixpkgs (a flake of their maker): NixOS never prebuilds these.
+  foreign = package: lib.isDerivation package && origins (toString package) == [ "personal" ]
+    && !(lib.hasPrefix (toString pkgs.path + "/") (package.meta.position or ""));
 in {
   options.cybexos.software.packages = lib.mkOption {
     type = lib.types.listOf (lib.types.strMatching "[A-Za-z0-9_][A-Za-z0-9_+.-]*");
@@ -51,6 +55,9 @@ in {
       message = "Ardia and Ardia Nightly install the same files. Keep one of them in cybexos.software.packages.";
     } ];
     environment.systemPackages = map (entry: entry.package) selected;
+    # For the updater, which then doesn't say it waits for NixOS (staging.py).
+    system.build.cybexosPersonalBuilds = map (package: builtins.unsafeDiscardStringContext package.drvPath)
+      (builtins.filter foreign config.environment.systemPackages);
     # Like Chromium, Ardia needs user namespaces for its sandbox. Its launcher
     # checks the exact profile name and executable before starting the browser.
     security.apparmor.policies.ardia = lib.mkIf (ardia != null) {

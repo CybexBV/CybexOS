@@ -188,6 +188,11 @@ Item {
                     title: service.wentBack.chosen ? I18n.tr("You went back from this update before") : I18n.tr("This update didn't work last time"),
                     body: (service.wentBack.chosen ? "" : I18n.tr("Your computer went back to the version you have now.") + " ")
                         + I18n.tr("The same update is only installed again if you allow it. You can also wait for a newer one.") };
+            if (service.personalBuilds.length > 0)
+                return { tone: "warn", busy: false,
+                    title: I18n.tr("A package you added yourself blocks this update"),
+                    body: I18n.format("%1 comes from your own NixOS configuration and would have to be built again on this computer. Cybex OS only installs prebuilt packages.", [service.personalBuilds.join(", ")])
+                        + "\n" + I18n.tr("Remove it from your configuration, or allow the build there. The details say how.") };
             if (deployment.notStarted === true)
                 return { tone: "error", busy: false,
                     title: update ? I18n.tr("The update couldn't be installed") : I18n.tr("The system change couldn't be installed"),

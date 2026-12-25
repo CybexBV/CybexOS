@@ -476,6 +476,24 @@ def main():
             session.wait(lambda:session.state().get('title',{}).get('text')=="The update couldn't be installed", 'an update that never started')
             assert session.state()['primary']['label']=='Try again', session.state()
             shot('software-update-not-started.png')
+            # A package from the person's own configuration, which no wait brings.
+            session.status(state='failed', transaction='a'*32, changeKind='update', scope='upstream',
+                personalBuilds=['ardia-0.2.52-nightly.7'], error='ardia-0.2.52-nightly.7 comes from your own NixOS configuration.')
+            session.wait(lambda:session.state().get('title',{}).get('text')=='A package you added yourself blocks this update', 'a personal package')
+            assert session.icon()==('alert-circle','warn') and 'ardia-0.2.52-nightly.7' in session.state()['body'], session.state()
+            shot('software-update-personal-package.png')
+            # A tested package set failed, so the updater tried the release's
+            # own packages, and they wait too. The offer on screen was made
+            # before that: only a new check knows, or Prepare loops.
+            session.fixture(sources={**sources, 'upstream':{'state':'available','available':'tested-revision'}})
+            session.status(state='idle')
+            session.wait(lambda:session.state().get('page')=='available', 'a tested package set')
+            session.fixture(sources={**sources, 'upstream':{'state':'available','available':'release-revision'}})
+            (session.runtime / 'status.json').write_text(json.dumps({'installedIdentity':'installed-lock', 'state':'failed',
+                'transaction':'f'*32, 'changeKind':'update', 'scope':'upstream', 'notPrebuilt':['opencode-2.2.5'],
+                'inputs':{'nixpkgs':{'rev':'release-revision'}}, 'automatic':{'prepare':False,'confirm':True}}))
+            session.call('update-test', 'statusOnly')
+            session.wait(lambda:session.state().get('page')=='current', 'the refusal compared with a new check')
 
             # A prebuilt refusal of newer NixOS packages alone needs nothing
             # from the person: up to date, with one quiet line and no

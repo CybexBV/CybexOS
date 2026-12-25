@@ -69,6 +69,21 @@ class NotBuilt(NotPrebuilt):
                          'Cybex OS tries again when NixOS or Cybex OS publishes a fix.')
 
 
+class PersonalBuild(Failure):
+    """New NixOS packages would build a package of the person's own again.
+
+    It comes from another source than Nixpkgs, so NixOS never prebuilds it
+    and waiting doesn't help: the person removes it or allows the build.
+    """
+    def __init__(self, names):
+        self.names = list(names)
+        one = len(self.names) == 1
+        super().__init__(f"{', '.join(self.names)} {'comes' if one else 'come'} from your own NixOS configuration, and this update "
+                         f"would build {'it' if one else 'them'} again on this computer. Nothing was changed. "
+                         f"Cybex OS installs prebuilt packages only: remove {'it' if one else 'them'} from /etc/nixos/local, "
+                         f"or add {'it' if one else 'them'} there to cybexos.updates.expectedBuilds to allow the build.")
+
+
 class IncompatibleNixpkgs(Failure):
     """The candidate Nixpkgs no longer evaluates with this configuration.
 
@@ -204,6 +219,7 @@ class StagingMixin:
                     raise
                 self.status(state='failed', phase='Staging failed; working system retained', error=str(error),
                             wentBack=error.details if isinstance(error, WentBack) else None,
+                            personalBuilds=error.names if isinstance(error, PersonalBuild) else None,
                             retry='Allow this update once more, or wait for a newer one.' if isinstance(error, WentBack)
                                 else 'Stage cybexos to install the release on the NixOS packages in use.' if scope == 'both'
                                 else 'Correct the failure and stage again.')
@@ -692,11 +708,12 @@ class StagingMixin:
             # builds it declares (nix/modules/prebuilt.nix).
             lists = parse(self.nix('eval', '--json', '--no-update-lock-file', build, '--apply',
                                    'build: { root = build.toplevel.drvPath; expected = build.cybexosExpectedBuilds;'
-                                   ' vendor = build.cybexosVendorBuilds; declared = build.cybexosDeclaredBuilds; }'))
+                                   ' vendor = build.cybexosVendorBuilds; declared = build.cybexosDeclaredBuilds;'
+                                   ' personal = build.cybexosPersonalBuilds or [ ]; }'))
             root = lists.get('root') if isinstance(lists, dict) else None
             if (not isinstance(root, str) or not re.fullmatch(r'/nix/store/[a-z0-9]{32}-[^/]+\.drv', root)
                     or any(not isinstance(lists.get(key), list) or any(not isinstance(item, str) for item in lists[key])
-                           for key in ('expected', 'vendor', 'declared'))):
+                           for key in ('expected', 'vendor', 'declared', 'personal') if key in lists or key != 'personal')):
                 raise Failure('The candidate system has no valid build plan.')
         target = f'{root}^out' if root else build + '.toplevel'
         options = ('--no-update-lock-file',)
@@ -716,6 +733,10 @@ class StagingMixin:
                                       declared=lists['declared'], kernel_only=kernel_only) if plan['build'] else []
             if not found:
                 return root
+            # No cache will ever have these: asking again or waiting is no use.
+            own = {prebuilt.name(path) for path in lists.get('personal', ())}.intersection(found)
+            if own and not kernel_only:
+                raise PersonalBuild(sorted(own))
             if wait is None:
                 raise NotPrebuilt(found, kernel=kernel_only)
             time.sleep(wait)

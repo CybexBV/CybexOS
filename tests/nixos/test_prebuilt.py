@@ -15,6 +15,7 @@ import test_lifecycle as lifecycle
 from cybexos import cli, prebuilt
 from cybexos.common import CommandFailure, Failure, atomic, read
 from cybexos.engine import NotBuilt, NotPrebuilt
+from cybexos.staging import PersonalBuild
 
 
 def store(letter, name):
@@ -279,7 +280,7 @@ class FailedBuilds(unittest.TestCase):
 class EngineGuard(unittest.TestCase):
     setUp = lifecycle.EngineTests.setUp
 
-    def plan(self, expected, graph=None, vendor=None, declared=None, root=ROOT):
+    def plan(self, expected, graph=None, vendor=None, declared=None, root=ROOT, personal=None):
         graph = graph or {ROOT: node(HELLO, preferLocalBuild='1'), HELLO: GRAPH[HELLO]}
         original = self.engine.run
         def run(*args, **kwargs):
@@ -297,7 +298,9 @@ class EngineGuard(unittest.TestCase):
                 self.assertIn('vendor = build.cybexosVendorBuilds;', args[apply + 1])
                 self.assertIn('declared = build.cybexosDeclaredBuilds;', args[apply + 1])
                 return json.dumps({'root': root, 'expected': expected, 'vendor': [] if vendor is None else vendor,
-                                   'declared': [] if declared is None else declared})
+                                   'declared': [] if declared is None else declared}
+                                  # Releases before 1.0.91 have no such list; the updater asks with `or [ ]`.
+                                  | ({} if personal is None else {'personal': personal}))
             if args[:3] == ('nix', 'derivation', 'show'):
                 return shown(graph)(*args)
             return original(*args, **kwargs)
@@ -319,6 +322,23 @@ class EngineGuard(unittest.TestCase):
         self.assertEqual(lifecycle.config_digest(self.config), self.sentinel)
         builds = [c for c in self.runner.calls if c[:2] == ('nix', 'build') and '--dry-run' not in c]
         self.assertEqual(builds, [], 'the full build never starts')
+
+    def test_a_package_of_the_persons_own_never_waits_for_nixos(self):
+        # John's laptop, 2026-12-25: Ardia from its maker's flake "waited" for NixOS.
+        self.plan([], personal=[HELLO])
+        with self.assertRaises(PersonalBuild) as raised:
+            self.engine.stage('upstream')
+        self.assertEqual(raised.exception.names, ['hello-2.12'])
+        status = read(self.engine.status_path)
+        self.assertEqual((status['state'], status['personalBuilds'], status['notPrebuilt']), ('failed', ['hello-2.12'], None))
+        self.assertFalse(prebuilt.held(status), 'the person has something to do')
+        self.assertIn('from your own NixOS configuration', status['error'])
+        self.assertIn('cybexos.updates.expectedBuilds', status['error'])
+        # Someone else's missing package is still what it was.
+        self.plan([], personal=['/nix/store/' + 'p' * 32 + '-other-1.drv'])
+        with self.assertRaises(NotPrebuilt):
+            self.engine.stage('upstream')
+        self.assertIsNone(read(self.engine.status_path)['personalBuilds'])
 
     def test_a_package_the_cache_missed_once_is_asked_for_again(self):
         whole = {ROOT: node(HELLO, preferLocalBuild='1'), HELLO: GRAPH[HELLO]}
