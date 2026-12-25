@@ -124,7 +124,7 @@ export component ReviewScreen inherits Rectangle {
         running: !root.settled;
         triggered => { root.settled = true; }
     }
-    property <bool> ready: !Store.review-busy && !Store.offline && Store.disk-chosen && !Store.scanning && !Store.restart-required;
+    property <bool> ready: Store.can-confirm && !Store.review-busy && !Store.offline && Store.disk-chosen && !Store.scanning && !Store.restart-required;
     keys := FocusScope {
         enabled: Store.sheet == "";
         focus-on-tab-navigation: false;

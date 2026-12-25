@@ -2851,3 +2851,7 @@ msgstr "iets onleesbaars"
 #: screens.rs
 msgid "Check this computer"
 msgstr "Controleer deze computer"
+
+#: screens.rs
+msgid "Restart from the installation medium."
+msgstr "Start opnieuw op vanaf de installatiestick."

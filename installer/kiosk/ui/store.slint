@@ -167,6 +167,8 @@ export global Store {
     // Pressing twice instead of holding is open (App::confirm_by_presses).
     in-out property <bool> two-step;
     in-out property <string> review-error;
+    // The service named the review, so it can be confirmed (reviewId).
+    in-out property <bool> can-confirm: true;
 
     // Installing.
     // Packages copied, built and downloaded: a real count, or empty.
