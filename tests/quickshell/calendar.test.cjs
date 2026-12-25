@@ -99,13 +99,15 @@ test("invalid helper ranges still return a machine-readable envelope", () => {
 
 // A stand-in for the PyGObject EDS/GOA surface the helper touches, so its
 // source handling runs without Evolution Data Server. Each source's connect
-// sleeps `connectDelay` seconds and logs the connect-wait it was given.
+// logs the wait it was given. Synced sources must all reach connect before
+// any can respond, even on a busy runner.
 const FAKE_GI_REPOSITORY = String.raw`
 import json, os, threading, time
 
 CONFIG = json.loads(os.environ["FAKE_EDS"])
 LOG = os.environ["FAKE_EDS_LOG"]
 LOG_LOCK = threading.Lock()
+SYNC = threading.Barrier(sum(bool(s.get("syncConnect")) for s in CONFIG["sources"]) or 1, timeout=5)
 
 
 class _Time:
@@ -280,7 +282,10 @@ class ECal:
         def connect_sync(source, source_type, wait, cancellable):
             with LOG_LOCK, open(LOG, "a") as stream:
                 stream.write(json.dumps({"uid": source.spec["uid"], "wait": wait}) + "\n")
-            time.sleep(source.spec.get("connectDelay", 0))
+            if source.spec.get("syncConnect"):
+                SYNC.wait()
+            elif "connectDelay" in source.spec:
+                time.sleep(source.spec["connectDelay"])
             return _Client(source.spec)
 
 
@@ -343,9 +348,7 @@ function runFakeEds(sources, deadlineSeconds, accounts = []) {
             "module = importlib.util.module_from_spec(spec)",
             "spec.loader.exec_module(module)",
             `module.arm_deadline(${deadlineSeconds})`,
-            "started = time.monotonic()",
             "module.main(['1000', '100000'])",
-            "sys.stderr.write(f'elapsed={time.monotonic() - started:.3f}\\n')",
         ].join("\n");
         const started = Date.now();
         const run = spawnSync("python3", ["-B", "-c", script], {
@@ -391,20 +394,17 @@ test("every calendar-capable online account counts, and its calendars are online
 
 test("calendar sources connect side by side with a one-second connect wait", () => {
     const { run, payload, connects } = runFakeEds([
-        { uid: "work", name: "Work", connectDelay: 0.6,
+        { uid: "work", name: "Work", syncConnect: true,
             events: [{ uid: "standup", summary: "Standup", start: 3000, end: 3600 }] },
-        { uid: "home", name: "Home", connectDelay: 0.6,
+        { uid: "home", name: "Home", syncConnect: true,
             events: [
                 { uid: "dentist", summary: "Dentist", start: 2000, end: 2600 },
                 { uid: "gone", summary: "Cancelled", start: 2500, end: 2600,
                     status: "cancelled" },
             ] },
-        { uid: "broken", name: "Broken", connectDelay: 0.6, generateError: "offline" },
+        { uid: "broken", name: "Broken", syncConnect: true, generateError: "offline" },
     ], 10);
     assert.equal(run.status, 0, run.stderr);
-    // Three 0.6 s connects took 1.8 s one after another.
-    const elapsed = Number(/elapsed=([\d.]+)/.exec(run.stderr)[1]);
-    assert.ok(elapsed < 1.4, `sources were read one after another (${elapsed}s)`);
     assert.deepEqual(connects.map(connect => connect.wait), [1, 1, 1]);
 
     assert.equal(payload.available, true);

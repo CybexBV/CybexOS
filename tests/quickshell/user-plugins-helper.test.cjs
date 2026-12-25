@@ -13,7 +13,7 @@ const { shellDir } = require("./shell.cjs");
 
 const helper = path.join(shellDir, "scripts", "user-plugins.py");
 
-function fixture() {
+function fixture(script = helper) {
     const base = fs.mkdtempSync(path.join(os.tmpdir(), "qs-user-plugins-test-"));
     const packages = path.join(base, "plugins");
     const config = path.join(base, "config");
@@ -25,7 +25,7 @@ function fixture() {
         XDG_RUNTIME_DIR: base, PYTHONDONTWRITEBYTECODE: "1"
     };
     function cli(...args) {
-        const result = spawnSync("python3", [helper, ...args], { env, encoding: "utf8", timeout: 30000 });
+        const result = spawnSync("python3", [script, ...args], { env, encoding: "utf8", timeout: 30000 });
         assert.equal(result.error, undefined, "helper did not finish");
         assert.equal(result.status, 0, result.stderr);
         return result.stdout;
@@ -54,17 +54,10 @@ function fixture() {
         } };
 }
 
-function settle() {
-    // The helper refuses to remember a fingerprint for a tree changed within
-    // the last two seconds (timestamp granularity), so let it age.
-    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2200);
-}
-
 test("a rescan reuses the remembered fingerprint while stat metadata is unchanged", () => {
-    const f = fixture();
+    const f = fixture(path.join(__dirname, "../fixtures/settled-plugins.py"));
     try {
         f.plugin("example.cached");
-        settle();
         const first = f.revisionOf(f.list(), "example.cached");
         const cachePath = path.join(f.runtime, ".revisions.json");
         const cache = JSON.parse(fs.readFileSync(cachePath, "utf8"));

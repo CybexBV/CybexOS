@@ -406,7 +406,7 @@ class LocalRepoServerTests(unittest.TestCase):
         done = threading.Event()
         upstream = ThreadingHTTPServer(('127.0.0.1', 0), Upstream)
         upstream.daemon_threads = True
-        threading.Thread(target=upstream.serve_forever, daemon=True).start()
+        threading.Thread(target=upstream.serve_forever, args=(.05,), daemon=True).start()
         base = f'http://127.0.0.1:{upstream.server_address[1]}'
         self.addCleanup(upstream.server_close)
         self.addCleanup(upstream.shutdown)
@@ -465,7 +465,7 @@ class LocalRepoServerTests(unittest.TestCase):
 
         upstream = ThreadingHTTPServer(('127.0.0.1', 0), Upstream)
         upstream.daemon_threads = True
-        threading.Thread(target=upstream.serve_forever, daemon=True).start()
+        threading.Thread(target=upstream.serve_forever, args=(.05,), daemon=True).start()
         self.addCleanup(upstream.server_close)
         self.addCleanup(upstream.shutdown)
         self.addCleanup(answer.set)
@@ -513,7 +513,7 @@ class LocalRepoServerTests(unittest.TestCase):
 
         upstream = ThreadingHTTPServer(('127.0.0.1', 0), Upstream)
         upstream.daemon_threads = True
-        threading.Thread(target=upstream.serve_forever, daemon=True).start()
+        threading.Thread(target=upstream.serve_forever, args=(.05,), daemon=True).start()
         self.addCleanup(upstream.server_close)
         self.addCleanup(upstream.shutdown)
         with vm_harness.LocalArchRepoServer(mirror_url=f'http://127.0.0.1:{upstream.server_address[1]}', tls=False) as srv:
@@ -614,7 +614,7 @@ class LocalRepoServerTests(unittest.TestCase):
                 self.wfile.write(body)
 
         upstream = HTTPServer(('127.0.0.1', 0), UpstreamMirror)
-        up_thread = threading.Thread(target=upstream.serve_forever, daemon=True)
+        up_thread = threading.Thread(target=upstream.serve_forever, args=(.05,), daemon=True)
         up_thread.start()
         self.addCleanup(upstream.server_close)
         self.addCleanup(upstream.shutdown)
@@ -676,7 +676,18 @@ class TransactionalCLIAndGatesTests(unittest.TestCase):
             with patch('sys.stderr'), self.assertRaises(SystemExit):
                 tvm.main(argv[:-2])
 
-    def test_canary_exit_codes_follow_the_pair_under_test(self):
+    @patch.object(tvm, 'time')
+    def test_canary_exit_codes_follow_the_pair_under_test(self, clock):
+        # The mocked process can stay alive after EOF forever. Exercise the
+        # real reap deadline without waiting five seconds for each fake VM.
+        now = 0.0
+
+        def advance(seconds):
+            nonlocal now
+            now += seconds
+
+        clock.monotonic.side_effect = lambda: now
+        clock.sleep.side_effect = advance
         target = vm_harness.ARCHIVE + '2026/12/19'
         baseline = vm_harness.ARCHIVE + '2026/12/18'
         argv = ['--iso', 'qa.iso', '--mode', 'canary', '--canary-channel', 'stable',

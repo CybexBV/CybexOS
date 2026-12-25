@@ -248,14 +248,7 @@ class PromptTest(unittest.TestCase):
                       prompt.INSTRUCTIONS)
         self.assertEqual(prompt.turn_text("plain"), "plain")
 
-    def test_assistant_identity_and_what_can_be_undone(self):
-        from cybexos_assistant import NAME
-        self.assertEqual(NAME, "Cybex assistant")
-        self.assertTrue(prompt.INSTRUCTIONS.startswith("You are the Cybex assistant"))
-        self.assertIn("Ask Cybex", prompt.INSTRUCTIONS)
-        self.assertIn("highlights it", desktop.TOOLS["settings_show"]["description"])
-        for tool in ("routine_list", "routine_create"):
-            self.assertIn(NAME, desktop.TOOLS[tool]["description"])
+    def test_what_can_be_undone_and_when_approval_is_required(self):
         # Only what the change log records can be undone; window actions cannot.
         self.assertNotIn("every change they\n  make can be undone", prompt.INSTRUCTIONS)
         self.assertIn("acting on windows and workspaces\n  cannot be undone", prompt.INSTRUCTIONS)

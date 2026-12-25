@@ -1,6 +1,7 @@
 """Claude Code and Codex per account: verified, atomic, never a downgrade, nobody else's files."""
 import contextlib
 import email.message
+import functools
 import gzip
 import hashlib
 import io
@@ -72,13 +73,17 @@ class Site:
 
     def __init__(self, case):
         self.files, self.redirects, self.requests, self.before, self.cut = {}, {}, [], {}, {}
-        self.openai, self.bodies = Authority(case), {}
+        self.case, self.bodies = case, {}
         site = self
 
         def https_open(_, request):
             return site.answer(request)
 
         case.enterContext(patch.object(urllib.request.HTTPSHandler, 'https_open', https_open))
+
+    @functools.cached_property
+    def openai(self):
+        return Authority(self.case)
 
     def answer(self, request):
         url = request.full_url

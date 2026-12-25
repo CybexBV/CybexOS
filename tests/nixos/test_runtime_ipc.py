@@ -2,7 +2,6 @@
 
 No live menubar or user service is started, stopped or replaced.
 """
-import concurrent.futures
 import os
 from pathlib import Path
 import shlex
@@ -99,70 +98,42 @@ ShellRoot {
     @unittest.skipUnless(QS, 'Quickshell required for the real headless IPC regression')
     def test_service_launcher_runtime_ipc_and_omarchy_plugin_reload_share_identity(self):
         with tempfile.TemporaryFile(mode='w+') as log:
-            process = subprocess.Popen([str(self.command), 'exec', 'quickshell'],
-                                       env=self.environment, stdout=log, stderr=subprocess.STDOUT)
-            try:
-                deadline = time.monotonic() + 15
-                while time.monotonic() < deadline:
-                    result = self.run_command(self.command, 'ipc', 'shell', 'ping')
-                    if result.returncode == 0 and result.stdout.strip() == 'pong':
-                        break
-                    if process.poll() is not None:
-                        log.seek(0)
-                        self.fail('Headless fixture exited: ' + log.read())
-                    time.sleep(.1)
-                else:
-                    log.seek(0)
-                    self.fail('Headless fixture IPC unavailable: ' + log.read())
-                # The helper resolves its bundled path with pwd -P, including
-                # when it is invoked through the installed runtime alias.
-                helper = self.run_command(self.helper, 'shell', 'ping')
-                self.assertEqual(helper.returncode, 0, helper.stderr)
-                self.assertEqual(helper.stdout.strip(), 'pong')
-                reload = self.run_command(self.command, 'plugin', 'reload')
-                self.assertEqual(reload.returncode, 0, reload.stderr)
-                self.assertEqual(reload.stdout.strip(), 'rescanned')
-            finally:
-                # Terminate only this test's own minimal fixture process.
-                if process.poll() is None:
-                    process.terminate()
-                    try:
-                        process.wait(timeout=5)
-                    except subprocess.TimeoutExpired:
-                        process.kill()
-                        process.wait(timeout=5)
-                self.assertIsNotNone(process.poll())
+            self.start_fixture(log)
+            # Even through the installed alias, the helper must reach this shell.
+            helper = self.run_command(self.helper, 'shell', 'ping')
+            self.assertEqual(helper.returncode, 0, helper.stderr)
+            self.assertEqual(helper.stdout.strip(), 'pong')
+            reload = self.run_command(self.command, 'plugin', 'reload')
+            self.assertEqual(reload.returncode, 0, reload.stderr)
+            self.assertEqual(reload.stdout.strip(), 'rescanned')
+
+    def test_ipc_timeout_arguments(self):
+        # Record the exact deadline at the process boundary. Waiting for six
+        # more busy shells to time out could not distinguish 1s from 2s.
+        directory = Path(self.temporary.name)
+        timeout = directory / 'timeout'
+        timeout.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n')
+        timeout.chmod(0o755)
+        for value, seconds in [('0', 2), ('121', 2), ('5s', 2), ('05', 2), ('-3', 2),
+                               ('', 2), ('1', 1), ('120', 120), ('10', 10)]:
+            with self.subTest(value=value):
+                result = self.run_command(self.command, 'ipc', 'shell', 'slow', environment={
+                    'PATH': f"{directory}:{os.environ['PATH']}", 'CYBEXOS_IPC_TIMEOUT': value})
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout.splitlines()[:2], ['--kill-after=1s', f'{seconds}s'])
 
     @unittest.skipUnless(QS, 'Quickshell required for the real headless IPC regression')
     def test_ipc_limit_is_two_seconds_unless_a_check_lengthens_it(self):
-        def refused(value):
-            # A call keeps its shell busy for 3 s, so each value asks a shell
-            # of its own (its own runtime directory) and they run side by side.
-            runtime = Path(self.temporary.name) / ('xdg-' + str(values.index(value)))
-            runtime.mkdir(mode=0o700)
-            environment = {'XDG_RUNTIME_DIR': str(runtime)}
-            with tempfile.TemporaryFile(mode='w+') as log:
-                self.start_fixture(log, environment)
-                return self.run_command(self.command, 'ipc', 'shell', 'slow', timeout=10,
-                                        environment=environment | {'CYBEXOS_IPC_TIMEOUT': value})
-
         with tempfile.TemporaryFile(mode='w+') as log:
             self.start_fixture(log)
-            # The default stops a call to a busy shell after 2 s.
             started = time.monotonic()
             result = self.run_command(self.command, 'ipc', 'shell', 'slow', timeout=10)
             self.assertEqual(result.returncode, 124, result)
             self.assertLess(time.monotonic() - started, 4)
-            # Values outside 1-120 whole seconds keep the default.
-            values = ('0', '121', '5s', '05', '-3', '')
-            with concurrent.futures.ThreadPoolExecutor(len(values)) as pool:
-                results = pool.map(refused, values)
-                time.sleep(3)  # let the shell finish the previous call
-                result = self.run_command(self.command, 'ipc', 'shell', 'slow',
-                                          environment={'CYBEXOS_IPC_TIMEOUT': '10'}, timeout=15)
-                self.assertEqual((result.returncode, result.stdout.strip()), (0, 'slow'), result)
-                for value, result in zip(values, results):
-                    self.assertEqual(result.returncode, 124, (value, result))
+            # Queue behind the still busy shell, just as a real caller does.
+            result = self.run_command(self.command, 'ipc', 'shell', 'slow',
+                                      environment={'CYBEXOS_IPC_TIMEOUT': '10'}, timeout=15)
+            self.assertEqual((result.returncode, result.stdout.strip()), (0, 'slow'), result)
 
     def _run_shell_startup_stub(self, *, process_dirs, session_dirs):
         """Run `cybexos-runtime exec quickshell` with stubbed systemd/D-Bus/qs."""
