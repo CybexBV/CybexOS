@@ -18,6 +18,6 @@ The 1Password app now works with its extension in Ardia, so the extension unlock
 
 Ardia keeps saved passwords in the system keyring, and asks for your password or fingerprint before it shows one. On NixOS, new Ardia versions reach your computer without waiting for a Cybex OS release.
 
-The installer has clearer screens, and checks again and again that it erases the disk you chose. If a disk was swapped or changed since you looked at it, the installer stops and leaves it alone. This comes with the next ISO.
+The installer has clearer screens, and checks again and again that it erases the disk you chose. If a disk was swapped or changed since you looked at it, the installer stops and leaves it alone. Installing over an earlier system no longer stops now and then because its partitions were still being read. This comes with the next ISO.
 
 This is a source update with no new ISO for download. Installation, boot, physical hardware and staged-updater qualification are separate from source tests and package builds.

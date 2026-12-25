@@ -7,7 +7,7 @@
 { pkgs }:
 let
   fixture = pkgs.writeText "installer-disk-fixture.py" ''
-    import argparse, importlib.machinery, importlib.util, json, os, subprocess, sys, tempfile, time
+    import argparse, importlib.machinery, importlib.util, json, os, subprocess, sys, tempfile, threading, time, traceback
     from pathlib import Path
     from unittest.mock import MagicMock
     loader = importlib.machinery.SourceFileLoader('installer', '${../../installer/cybexos-install}')
@@ -32,8 +32,20 @@ let
     (bootstrap / 'etc/pacman.d').mkdir(parents=True)
     installer.arch_prepare = MagicMock(return_value=bootstrap)
 
+    TARGET = os.environ.get('TARGET', '/dev/sda')
+
     def disk():
-        return next(disk for disk in installer.disks() if disk['path'] == '/dev/sda')
+        return next(disk for disk in installer.disks() if disk['path'] == TARGET)
+
+    refuse = installer.HeldDisk.refuse
+    def explained(held):
+        """Say what the installer saw, for when it stops where nothing was swapped."""
+        traceback.print_stack(limit=4)
+        traceback.print_exc()
+        print('held', held.path, held.number, held.sequence)
+        print(subprocess.run(['lsblk', '-o', 'PATH,MAJ:MIN,SIZE,TYPE,DISK-SEQ', held.path], capture_output=True, text=True).stdout)
+        refuse(held)
+    installer.HeldDisk.refuse = explained
 
     def swap(point, wanted):
         """The test puts the other disk in the place of this one now, once."""
@@ -54,8 +66,11 @@ let
         def run(*command, **options):
             command = tuple(map(str, command))
             if command[0] == 'openssl':
-                print(subprocess.check_output(['lsblk', '-o', 'NAME,FSTYPE,LABEL,MOUNTPOINTS', '/dev/sda'], text=True))
+                print(subprocess.check_output(['lsblk', '-o', 'NAME,FSTYPE,LABEL,MOUNTPOINTS', TARGET], text=True))
                 raise Stop()
+            if command[0] == 'blockdev' and 'BUSY' in os.environ and 'blockdev' not in ran:
+                # As udev does, longer: it looks into the new partitions for what the system before left there.
+                threading.Timer(2, os.close, [os.open(TARGET + ('p1' if TARGET[-1].isdigit() else '1'), os.O_RDONLY)]).start()
             if not ran:
                 swap('first-command', point)  # After the check, before the command opens the disk itself.
             ran.append(command[0])
@@ -65,7 +80,7 @@ let
         installer.ensure_network = lambda *_rest, **_named: swap('download', point) or swap('silent', point)
         begin = installer.begin_writing
         installer.begin_writing = lambda plan: begin(plan) or swap('last-check', point)
-        plan = {'disk': '/dev/sda', 'serial': installer.disk_identity(disk()), 'hostname': 'machine', 'username': 'tester',
+        plan = {'disk': TARGET, 'serial': installer.disk_identity(disk()), 'hostname': 'machine', 'username': 'tester',
                 'timezone': 'UTC', 'locale': 'en_US.UTF-8', 'keyboard': 'us', 'encrypted': True, 'autoLogin': True, 'nvidiaOpen': True}
         Path('/run/plan.json').write_text(json.dumps(plan))
         read, write = os.pipe()
@@ -173,7 +188,12 @@ in pkgs.testers.runNixOSTest {
     environment.variables.PYTHONPATH = "${../../lifecycle}";
     boot.supportedFilesystems = [ "btrfs" "vfat" ];
     systemd.tmpfiles.rules = [ "L+ /usr/share/cybexos/hardware/profiles.json - - - - ${../../arch/hardware/profiles.json}" ];
-    virtualisation = { memorySize = 2048; cores = 2; qemu.options = [ "-no-user-config" "-device qemu-xhci,id=usb" ]; };
+    virtualisation = { memorySize = 2048; cores = 2; qemu.options = [
+      "-no-user-config" "-device qemu-xhci,id=usb"
+      # Built-in storage of many small laptops; the test makes the file before the machine starts. QEMU's card
+      # gets stuck on large writes from a controller of version 3.
+      "-drive if=none,id=emmc,format=raw,file=emmc.img" "-device sdhci-pci,sd-spec-version=2" "-device emmc,drive=emmc"
+    ]; };
     system.stateVersion = "26.05";
   };
   testScript = ''
@@ -216,9 +236,10 @@ in pkgs.testers.runNixOSTest {
     def written(name):
         return images[name].stat().st_blocks > 0
 
-    def start(arguments):
+    def start(arguments, target="/dev/sda", busy=False):
         machine.succeed("rm -f /run/result /run/swap /run/swapped; "
                         "systemd-run --unit=fixture --collect --setenv=PYTHONPATH=$PYTHONPATH --setenv=PATH=$PATH "
+                        f"--setenv=TARGET={target} {'--setenv=BUSY=1' if busy else ""} "
                         f"sh -c 'python3 -B ${fixture} {arguments} > /run/output 2>&1; echo $? > /run/result'")
 
     def finish():
@@ -243,7 +264,15 @@ in pkgs.testers.runNixOSTest {
         """The same drive, another disk behind it: no event, only other bytes."""
         copy_contents(f"{name}-second", name)
 
+    image("emmc")
     machine.wait_for_unit("multi-user.target")
+
+    for base, busy in (("nixos", False), ("arch", True), ("nixos", True)):
+        with subtest(f"{base} on eMMC storage, " + ("while the system before it is still looked at" if busy else "blank")):
+            machine.wait_for_file("/dev/mmcblk0")
+            start(f"install {base}", "/dev/mmcblk0", busy)
+            finish()
+            machine.succeed("! ls /dev/mapper/cybexos-install-root && ! grep /dev/mmcblk0 /proc/mounts")
 
     with subtest("what is read from a disk itself is what udev says of it"):
         disk = attach()
