@@ -83,6 +83,16 @@ class ChangedTests(unittest.TestCase):
             self.assertEqual(vm_test.main(), 0)
         run.assert_called_once_with(vm_test.changed_tests(files), 3)
 
+    def test_two_halves_of_a_test_count_as_one(self):
+        # A change to the window plugin: the pointer, the windows and both halves of the tiles.
+        changed = ['desktop/hypr/titlebars-native-057.patch']
+        names = vm_test.changed_tests(changed)
+        self.assertEqual(names, ['hyprland-pointer', 'tiling-motion', 'tiling-motion-2', 'window-motion'])
+        with mock.patch.object(sys, 'argv', ['vm-test', '--changed', *changed]), \
+                mock.patch.object(vm_test, 'run', return_value=0) as run:
+            self.assertEqual(vm_test.main(), 0)
+        run.assert_called_once_with(names, 3)
+
     def test_fast_test_runs_the_step_for_exactly_these_paths(self):
         steps = {step['name']: step for step in json.loads((ROOT / '.fast-test.json').read_text())['steps']}
         step = steps['vm-tests']
