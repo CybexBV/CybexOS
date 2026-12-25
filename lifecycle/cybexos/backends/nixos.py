@@ -232,6 +232,7 @@ class NixosBackend(OSBackend):
         mode: str = 'system',
         *,
         preexisting: tuple[str, ...] = (),
+        probes: tuple[str, ...] = (),
         run: Any = None,
         declaration: dict[str, Any] | None = None,
         runtime: str | Path = Path('/run/user'),
@@ -258,6 +259,7 @@ class NixosBackend(OSBackend):
             for _, prefix in sessions:
                 health.user_services(prefix, runner, decl, set(preexisting))
                 health.desktop(prefix, runner, guard, expected)
+                health.probe_desktop(prefix, runner, probes, login=mode == 'desktop-required')
             if not sessions and mode == 'desktop-required':
                 raise Failure(
                     'No authenticated Cybex OS desktop session. Sign in before confirming.'

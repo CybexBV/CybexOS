@@ -43,10 +43,17 @@ function channel(deployment) {
     return ["stable", "beta"].includes(value) ? value : "";
 }
 
+// How often the machine takes NixOS packages (`cybex update packages`); ""
+// when the status names no choice: Arch Linux, or a status from before it.
+function packages(deployment) {
+    const value = (deployment || {}).packages;
+    return ["daily", "weekly", "release"].includes(value) ? value : "";
+}
+
 function scope(sources, selected) {
     const vendor = selected.includes("cybexos") && sources.cybexos.state === "available";
-    // NixOS packages that come with the available release (its pinned
-    // Nixpkgs revision) are prepared with it, never on their own.
+    // NixOS packages that come with the available release (tested with it, or
+    // its pinned Nixpkgs revision) are prepared with it, never on their own.
     const withRelease = sources.cybexos.state === "available" && !!sources.upstream.release
         && sources.upstream.release === sources.cybexos.available;
     const upstream = selected.includes("upstream") && sources.upstream.state === "available"
@@ -573,7 +580,7 @@ function downloadSize(bytes) {
 }
 
 if (typeof module !== "undefined") module.exports = {
-    active, pending, statusPollInterval, validSources, validDeployment, channel, scope, scopeLabel, capabilities, firmwareRestart, restartSuggested,
+    active, pending, statusPollInterval, validSources, validDeployment, channel, packages, scope, scopeLabel, capabilities, firmwareRestart, restartSuggested,
     overviewVisible, indicator, waitingPackages, incompatible, held, quietHold, holdTarget, repoHold, holdCleared, COMPONENTS, component, page, confirmFailed, problem, statusIcon, keptRelease,
     announce, releaseNotes, versionParts, releaseOrder, newerRelease, IDENTITY_ORDER, trialVersions,
     summary, noteItems, sizeChange, targetKey, autoPrepare, preparedUpdate, replacement, replacementRequest, PREPARATION_LABELS, preparation, elapsed, downloadSize

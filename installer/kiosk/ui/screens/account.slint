@@ -21,8 +21,8 @@ export component AccountScreen inherits Rectangle {
     property <length> column: max(182px, 78px + max(user-label.preferred-width, password-label.preferred-width));
     Subject {
         x: 56px;
-        y: 172px;
-        text: @tr("Who's this for?");
+        y: 148px;
+        text: @tr("Create your account");
     }
     // The name at the size it deserves; a long one is set smaller.
     measure := Text {
@@ -33,24 +33,34 @@ export component AccountScreen inherits Rectangle {
         letter-spacing: -7.4px;
     }
     name-field := Field {
+        enabled: !Store.review-busy;
         x: 46px;
-        y: 222px;
-        width: 1180px;
+        y: 190px;
+        width: 890px;
         height: 160px;
         plain: true;
         weight: 700;
-        size: 148px * min(1, 1140px / max(1px, measure.preferred-width + 20px));
+        size: max(24px, 148px * min(1, 860px / max(1px, measure.preferred-width + 20px)));
         label: @tr("Your name");
         placeholder: @tr("Your name");
         text <=> Store.full-name;
         edited(text) => { Store.full-name-edited(text); }
         accepted => { user-field.focus-input(); }
     }
+    Text {
+        x: 56px;
+        y: 360px;
+        text: Store.full-name == "" ? @tr("Your name is optional. We’ll suggest a username as you type.")
+            : @tr("Use your username and password to sign in.");
+        font-size: 18px;
+        color: Theme.fog;
+    }
     user-label := Label {
         y: 430px;
         text: @tr("Username");
     }
     user-field := Field {
+        enabled: !Store.review-busy;
         x: root.column;
         y: 430px;
         width: 420px;
@@ -59,7 +69,7 @@ export component AccountScreen inherits Rectangle {
         mono: true;
         size: 21px;
         label: @tr("Username");
-        placeholder: "ada";
+        placeholder: @tr("Choose a username");
         bad: Store.username-tone == 2;
         text <=> Store.username;
         edited(text) => {
@@ -77,6 +87,8 @@ export component AccountScreen inherits Rectangle {
         x: root.column + 440px;
         y: 430px;
         height: 56px;
+        width: 320px;
+        wrap: word-wrap;
         visible: Store.username-tone >= 2;
         text: Store.username-help;
         tone: 3;
@@ -86,6 +98,7 @@ export component AccountScreen inherits Rectangle {
         text: @tr("Password");
     }
     password-field := Field {
+        enabled: !Store.review-busy;
         x: root.column;
         y: 504px;
         width: 200px;
@@ -95,10 +108,11 @@ export component AccountScreen inherits Rectangle {
         label: @tr("Password");
         password: !Store.show-password;
         placeholder: @tr("8 or more");
+        bad: Store.password-too-long;
         text <=> Store.password;
         edited(text) => { Store.passwords-edited(); }
         accepted => {
-            if (Store.can-review && Store.confirm != "") {
+            if (Store.can-review && !Store.review-busy && Store.confirm != "") {
                 Store.finish-step("software");
             } else {
                 confirm-field.focus-input();
@@ -106,6 +120,7 @@ export component AccountScreen inherits Rectangle {
         }
     }
     confirm-field := Field {
+        enabled: !Store.review-busy;
         x: root.column + 220px;
         y: 504px;
         width: 200px;
@@ -115,21 +130,21 @@ export component AccountScreen inherits Rectangle {
         label: @tr("Password once more");
         password: !Store.show-password;
         placeholder: @tr("Once more");
-        bad: Store.confirm-tone == 2;
+        bad: !Store.password-too-long && Store.confirm-tone == 2;
         text <=> Store.confirm;
         edited(text) => { Store.passwords-edited(); }
         accepted => {
-            if (Store.can-review) {
+            if (Store.can-review && !Store.review-busy) {
                 Store.finish-step("software");
             }
         }
     }
     LinkButton {
+        enabled: !Store.review-busy;
         x: root.column + 440px;
         y: 504px;
         height: 56px;
-        quiet: true;
-        font-size: 17px;
+        font-size: 18px;
         vertical-alignment: center;
         text: Store.show-password ? @tr("Hide") : @tr("Show");
         accessible-label: Store.show-password ? @tr("Hide password") : @tr("Show password");
@@ -137,11 +152,15 @@ export component AccountScreen inherits Rectangle {
     }
     Note {
         x: root.column;
-        y: 574px;
-        height: 30px;
-        text: Store.account-error != "" ? Store.account-error : Store.caps-lock ? @tr("Caps Lock is on.")
-            : Store.name-help != "" ? Store.name-help : Store.confirm-help != "" ? Store.confirm-help : Store.unlock-note;
-        tone: Store.account-error != "" || Store.caps-lock || Store.name-help != "" || Store.confirm-tone == 2 ? 3 : 1;
+        y: 566px;
+        width: 755px;
+        height: 56px;
+        wrap: word-wrap;
+        text: Store.review-busy ? @tr("Checking your choices…")
+            : Store.account-error != "" ? Store.account-error : Store.caps-lock ? @tr("Caps Lock is on.")
+            : Store.name-help != "" ? Store.name-help : Store.hostname-tone == 2 ? Store.hostname-help
+            : Store.confirm-help != "" ? Store.confirm-help : Store.unlock-note;
+        tone: Store.review-busy ? 1 : Store.account-error != "" || Store.caps-lock || Store.name-help != "" || Store.hostname-tone == 2 || Store.confirm-tone == 2 ? 3 : 1;
     }
     HorizontalLayout {
         x: 56px;
@@ -150,20 +169,25 @@ export component AccountScreen inherits Rectangle {
         spacing: 12px;
         alignment: start;
         Text {
-            text: Store.zone-line;
+            text: Store.zone-default ? @tr("Time zone not set · UTC") : Store.zone-line;
+            max-width: 276px;
+            overflow: elide;
             font-size: 18px;
             font-weight: 500;
-            color: Theme.ink;
+            color: Store.zone-default ? Theme.amber : Theme.ink;
             vertical-alignment: center;
         }
         LinkButton {
-            text: @tr("Change");
+            enabled: !Store.review-busy;
+            text: Store.zone-default ? @tr("Choose") : @tr("Change");
             accessible-label: @tr("Change the time zone");
             vertical-alignment: center;
             clicked => { Store.open-sheet("timezone"); }
         }
         Rectangle { width: 22px; }
         Text {
+            max-width: 324px;
+            overflow: elide;
             text: Store.hostname == "" ? @tr("No computer name yet") : Store.hostname;
             font-size: 17px;
             font-family: Theme.mono;
@@ -171,6 +195,7 @@ export component AccountScreen inherits Rectangle {
             vertical-alignment: center;
         }
         LinkButton {
+            enabled: !Store.review-busy;
             text: @tr("Change");
             accessible-label: @tr("Change the computer name");
             vertical-alignment: center;

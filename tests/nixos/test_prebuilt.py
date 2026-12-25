@@ -13,8 +13,7 @@ from unittest.mock import patch
 
 import test_lifecycle as lifecycle
 from cybexos import cli, prebuilt
-from cybexos.common import CommandFailure, atomic, read
-from cybexos.common import Failure
+from cybexos.common import CommandFailure, Failure, atomic, read
 from cybexos.engine import NotBuilt, NotPrebuilt
 
 
@@ -74,6 +73,20 @@ class Parsing(unittest.TestCase):
                                         f'this path will be fetched (1.50 GiB download, 4 GiB unpacked):\n  {store("b", "x")}\n')
         self.assertEqual((single['build'], single['downloadBytes']), ([HELLO], int(1.5 * 1024 ** 3)))
         self.assertEqual(prebuilt.parse_dry_run('warning: Git tree is dirty\n'), {'build': [], 'fetch': [], 'downloadBytes': 0})
+
+    def test_a_plan_in_other_words_is_never_an_empty_plan(self):
+        for text in (f'the following 2 derivations will be built:\n  {HELLO}\n',
+                     f'2 paths will be substituted:\n  {HELLO}\n',
+                     f"don't know how to build these paths:\n  {HELLO}\n",
+                     f'these 2 derivations will be built:\n  {HELLO}\n',
+                     f'this derivation will be built:\n* {HELLO}\n'):
+            with self.subTest(text=text), self.assertRaisesRegex(Failure, 'could not be read'):
+                prebuilt.parse_dry_run(text)
+
+    def test_a_changed_download_is_told_from_an_unreachable_one(self):
+        drv = '/nix/store/' + 'f' * 32 + '-source.drv'
+        self.assertEqual(prebuilt.mismatched(f"error: hash mismatch in fixed-output derivation '{drv}':\n"), [drv])
+        self.assertEqual(prebuilt.mismatched(f"error: builder for '{drv}' failed with exit code 1"), [])
 
     def test_kinds_include_structured_attributes(self):
         self.assertEqual(prebuilt.kind(GRAPH[SOURCE]), 'fetch')
@@ -388,11 +401,21 @@ class EngineGuard(unittest.TestCase):
         self.assertNotIsInstance(raised.exception, NotBuilt)
         self.assertEqual(self.builds, 4)
 
-    def test_a_failed_download_is_not_remembered(self):
+    def download(self, output):
         fetch = store('f', 'voxtype-source.drv')
         graph = {ROOT: node(VOXTYPE, preferLocalBuild='1'), VOXTYPE: node(fetch, src=store('x', 'voxtype.tar.gz')),
                  fetch: {'outputs': {'out': {'path': store('z', 'source'), 'hash': 'abc'}}, 'env': {}, 'inputDrvs': {}}}
-        self.failing(f"error: hash mismatch in fixed-output derivation '{fetch}':\n", graph)
+        self.failing(output.format(fetch), graph)
+        return fetch
+
+    def test_a_download_with_other_content_waits_like_a_failed_build(self):
+        fetch = self.download("error: hash mismatch in fixed-output derivation '{}':\n")
+        with self.assertRaises(NotBuilt):
+            self.engine.stage('upstream')
+        self.assertEqual(list(read(self.engine.state / 'failed-builds.json')), [fetch])
+
+    def test_a_failed_download_is_not_remembered(self):
+        self.download("error: builder for '{}' failed with exit code 1;\n")
         # The network may be the cause: an ordinary failure, tried again.
         with self.assertRaises(CommandFailure) as raised:
             self.engine.stage('upstream')

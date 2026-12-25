@@ -112,18 +112,19 @@ export component Btn inherits Rectangle {
     in property <bool> keyboard-focus: true;
     in property <string> text;
     in property <string> icon;
-    in property <string> kind: "ghost";   // ghost, primary
+    in property <string> kind: "ghost";   // ghost, primary, danger
     in property <bool> enabled: true;
     in property <bool> small;
     in property <bool> icon-right;
     callback clicked;
     property <bool> active: root.enabled && (root.in-sheet || Store.sheet == "");
     property <length> pad: root.small ? 18px : 34px;
-    property <color> ink: !root.enabled ? Theme.faint : root.kind == "ghost" ? Theme.ink : Theme.accent-ink;
+    property <color> ink: !root.enabled ? Theme.faint : root.kind == "ghost" ? Theme.ink : root.kind == "danger" ? #ffffff : Theme.accent-ink;
     height: root.small ? 40px : 68px;
     width: row.preferred-width + 2 * root.pad;
     border-radius: self.height / 2;
-    background: root.kind == "primary" && root.enabled ? (touch.has-hover && root.enabled ? #ffffff : Theme.accent) : Theme.card-2;
+    background: root.kind == "danger" && root.enabled ? #8d1023
+        : root.kind == "primary" && root.enabled ? (touch.has-hover && root.enabled ? #ffffff : Theme.accent) : Theme.card-2;
     border-width: root.kind == "primary" ? 0px : Theme.hair;
     border-color: (touch.has-hover || focus.ring) && root.enabled ? Theme.fog : Theme.line;
     if focus.ring: Rectangle {
@@ -353,7 +354,7 @@ export component Field inherits Rectangle {
         width: parent.width - 2 * root.inset - root.right-inset;
         height: parent.height;
         text: root.placeholder;
-        color: root.size > 60px ? Theme.line-2 : Theme.faint;
+        color: Theme.faint;
         font-family: root.mono ? Theme.mono : Theme.sans;
         font-size: root.size;
         font-weight: root.weight;

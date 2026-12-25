@@ -119,10 +119,6 @@ msgid "Every choice"
 msgstr "Al je keuzes"
 
 #: account.slint
-msgid "Who's this for?"
-msgstr "Voor wie is dit?"
-
-#: account.slint
 msgid "Your name"
 msgstr "Je naam"
 
@@ -179,36 +175,16 @@ msgid "Change the computer name"
 msgstr "Wijzig de naam van de computer"
 
 #: disk.slint
-msgid "Where should Cybex OS live?"
-msgstr "Waar komt Cybex OS te staan?"
-
-#: disk.slint
 msgid "Lock it with my password"
 msgstr "Op slot met mijn wachtwoord"
-
-#: disk.slint
-msgid "If it's stolen, your files stay private"
-msgstr "Bij diefstal blijven je bestanden privé"
 
 #: disk.slint
 msgid "Anyone with this disk can read it"
 msgstr "Iedereen met deze schijf kan alles lezen"
 
 #: disk.slint
-msgid "Use the {} instead"
-msgstr "Neem de {}"
-
-#: disk.slint
-msgid "Choose another disk"
-msgstr "Kies een andere schijf"
-
-#: disk.slint
 msgid "Details"
 msgstr "Details"
-
-#: disk.slint
-msgid "No disk found."
-msgstr "Geen schijf."
 
 #: disk.slint
 msgid "Pick a disk."
@@ -239,8 +215,8 @@ msgid "Paused."
 msgstr "Pauze."
 
 #: installing.slint
-msgid "The internet dropped. Nothing is lost, and it goes on by itself."
-msgstr "Het internet viel weg. Er is niets verloren en het gaat vanzelf verder."
+msgid "The internet dropped. Installing goes on once it is back."
+msgstr "Het internet viel weg. Zodra het terug is, gaat het verder."
 
 #: installing.slint
 msgid "Choose Wi-Fi"
@@ -275,10 +251,6 @@ msgid "Power off"
 msgstr "Zet uit"
 
 #: outcomes.slint
-msgid "Take out the USB stick when the screen goes dark."
-msgstr "Haal de USB-stick eruit als het scherm zwart wordt."
-
-#: outcomes.slint
 msgid "{} · keyboard {}"
 msgstr "{} · toetsenbord {}"
 
@@ -291,16 +263,8 @@ msgid "Try again"
 msgstr "Probeer opnieuw"
 
 #: outcomes.slint
-msgid "None of your disks have been touched."
-msgstr "Er is aan geen enkele schijf iets veranderd."
-
-#: outcomes.slint
 msgid "Stopped"
 msgstr "Halfweg"
-
-#: outcomes.slint
-msgid "halfway."
-msgstr "gestopt."
 
 #: outcomes.slint
 msgid "Checking again…"
@@ -327,10 +291,6 @@ msgid "Hold the button, or the space bar, for a second."
 msgstr "Houd de knop of de spatiebalk een seconde vast."
 
 #: review.slint
-msgid "becomes Cybex OS on"
-msgstr "wordt Cybex OS op"
-
-#: review.slint
 msgid "Base system"
 msgstr "Basissysteem"
 
@@ -347,20 +307,8 @@ msgid "with"
 msgstr "met"
 
 #: review.slint
-msgid "and a disk that"
-msgstr "en een schijf die"
-
-#: review.slint
 msgid "Disk lock"
 msgstr "Schijfslot"
-
-#: review.slint
-msgid "only your password opens."
-msgstr "alleen jouw wachtwoord opent."
-
-#: review.slint
-msgid "anyone can read."
-msgstr "iedereen kan lezen."
 
 #: review.slint
 msgid "Everything"
@@ -389,10 +337,6 @@ msgstr "Dit kun je niet terugdraaien."
 #: review.slint
 msgid "Hold the button instead"
 msgstr "Toch de knop vasthouden"
-
-#: review.slint
-msgid "I can't hold a button"
-msgstr "Ik kan geen knop vasthouden"
 
 #: shared.slint
 msgid "Checking…"
@@ -547,14 +491,6 @@ msgid "This computer is ready"
 msgstr "Deze computer is klaar"
 
 #: welcome.slint
-msgid "Nothing is erased until you say so"
-msgstr "Er wordt niets gewist tot jij het zegt"
-
-#: welcome.slint
-msgid "Cybex OS {} · Nothing is erased until you say so"
-msgstr "Cybex OS {} · Er wordt niets gewist tot jij het zegt"
-
-#: welcome.slint
 msgid "Get online"
 msgstr "Eerst"
 
@@ -647,10 +583,6 @@ msgid "Keyboard"
 msgstr "Toetsenbord"
 
 #: sheets.slint
-msgid "Used for typing here, unlocking the disk at startup and on your desktop."
-msgstr "Voor typen in deze installatie, het openen van de schijf bij het opstarten en op je desktop."
-
-#: sheets.slint
 msgid "Keyboard test"
 msgstr "Toetsenbord testen"
 
@@ -663,16 +595,8 @@ msgid "Keyboard layouts"
 msgstr "Toetsenborden"
 
 #: sheets.slint
-msgid "Changing the layout redraws this screen and clears any password you typed, so you retype it with the new layout. The disk unlock keymap is shown on the right."
-msgstr "Als je een ander toetsenbord kiest, start dit scherm opnieuw en typ je je wachtwoord nog een keer. Rechts staat het toetsenbord waarmee je de schijf opent."
-
-#: sheets.slint
 msgid "Language"
 msgstr "Taal"
-
-#: sheets.slint
-msgid "Sets the system language and formats. The keyboard is chosen separately."
-msgstr "Voor de taal, datums en getallen van het systeem. Het toetsenbord kies je apart."
 
 #: sheets.slint
 msgid "Languages"
@@ -1219,26 +1143,6 @@ msgid "built in"
 msgstr "ingebouwd"
 
 #: screens.rs
-msgid "takes the whole disk."
-msgstr "neemt de hele schijf."
-
-#: screens.rs
-msgid "takes the whole disk. {} goes."
-msgstr "neemt de hele schijf. {} verdwijnt."
-
-#: screens.rs
-msgid "takes the whole disk. {} and {} go."
-msgstr "neemt de hele schijf. {} en {} verdwijnen."
-
-#: screens.rs
-msgid "takes the whole disk. Everything on it goes."
-msgstr "neemt de hele schijf. Alles wat erop staat verdwijnt."
-
-#: screens.rs
-msgid "Also opens your disk, so remember it."
-msgstr "Opent ook je schijf, dus onthoud het goed."
-
-#: screens.rs
 msgid "At least 8 characters."
 msgstr "Minstens 8 tekens."
 
@@ -1297,14 +1201,6 @@ msgstr "Schijf {}"
 #: screens.rs
 msgid "the disk."
 msgstr "de schijf."
-
-#: screens.rs
-msgid "everything."
-msgstr "alles."
-
-#: screens.rs
-msgid "This erases"
-msgstr "Dit wist"
 
 #: screens.rs
 msgid ", including {}"
@@ -1395,14 +1291,6 @@ msgid "Cancelled."
 msgstr "Geannuleerd."
 
 #: screens.rs
-msgid "Nothing was written to any disk. Start again whenever you are ready."
-msgstr "Er is niets naar een schijf geschreven. Begin opnieuw wanneer je wilt."
-
-#: screens.rs
-msgid "Started the old way."
-msgstr "Oude opstart."
-
-#: screens.rs
 msgid "This computer started in legacy BIOS mode. Cybex OS installs only in UEFI mode."
 msgstr "Deze computer is opgestart in de oude BIOS-modus. Cybex OS installeert alleen in UEFI-modus."
 
@@ -1439,18 +1327,6 @@ msgid "Save, then start this installer again."
 msgstr "Bewaar dat en start deze installatie opnieuw."
 
 #: screens.rs
-msgid "Can't go on."
-msgstr "Het lukt niet."
-
-#: screens.rs
-msgid "Fix the cause, for example the network connection."
-msgstr "Los de oorzaak op, bijvoorbeeld de internetverbinding."
-
-#: screens.rs
-msgid "Choose Try again."
-msgstr "Kies Probeer opnieuw."
-
-#: screens.rs
 msgid "The internet stayed away too long."
 msgstr "Het internet bleef te lang weg."
 
@@ -1463,8 +1339,8 @@ msgid "One part of the system couldn't be built."
 msgstr "Eén deel van het systeem kon niet worden gebouwd."
 
 #: screens.rs
-msgid "The disk stopped answering."
-msgstr "De schijf reageerde niet meer."
+msgid "Something went wrong with the disk."
+msgstr "Er ging iets mis met de schijf."
 
 #: screens.rs
 msgid "The disk is too small for these choices."
@@ -1487,14 +1363,6 @@ msgid "Something went wrong during the installation."
 msgstr "Er ging iets mis tijdens de installatie."
 
 #: screens.rs
-msgid "The disk was already erased, so trying again is safe."
-msgstr "De schijf was al gewist, dus opnieuw proberen kan geen kwaad."
-
-#: screens.rs
-msgid "The disk was already erased. Save the log to another USB stick before you start over: it is gone after a restart."
-msgstr "De schijf was al gewist. Bewaar het logboek op een andere USB-stick voordat je opnieuw begint: na een herstart is het weg."
-
-#: screens.rs
 msgid "Stopped after {}"
 msgstr "Gestopt na {}"
 
@@ -1509,10 +1377,6 @@ msgstr "Bestanden"
 #: screens.rs
 msgid "Encrypted data"
 msgstr "Versleutelde gegevens"
-
-#: screens.rs
-msgid "Empty"
-msgstr "Leeg"
 
 #: screens.rs
 msgid "Free"
@@ -1773,12 +1637,24 @@ msgid "Disk identity changed or is unavailable. Nothing has been erased."
 msgstr "De schijf is veranderd of niet meer te vinden. Er is niets gewist."
 
 #: service
-msgid "Selected disk has active device mappings. Close its encryption, LVM or RAID mappings first. Nothing has been erased."
-msgstr "De schijf is nog in gebruik door versleuteling, LVM of RAID. Sluit die eerst. Er is niets gewist."
+msgid "This disk has active device mappings. Close its encryption, LVM or RAID mappings first. Nothing has been erased."
+msgstr "Deze schijf is nog in gebruik door versleuteling, LVM of RAID. Sluit die eerst. Er is niets gewist."
 
 #: service
-msgid "Selected disk contains active swap. Nothing has been erased."
-msgstr "De schijf wordt nog als wisselgeheugen gebruikt. Er is niets gewist."
+msgid "This disk is smaller than 64 GiB. Nothing has been erased."
+msgstr "Deze schijf is kleiner dan 64 GiB. Er is niets gewist."
+
+#: cybexos-install
+msgid "This disk is in use: something on it is mounted. Nothing has been erased."
+msgstr "Deze schijf is in gebruik: er is iets van gekoppeld. Er is niets gewist."
+
+#: cybexos-install
+msgid "It is not certain what is on this disk. Restart this computer and look again. Nothing has been erased."
+msgstr "Het is niet zeker wat er op deze schijf staat. Herstart deze computer en kijk opnieuw. Er is niets gewist."
+
+#: cybexos-install
+msgid "This disk contains active swap. Nothing has been erased."
+msgstr "Deze schijf wordt nog als wisselgeheugen gebruikt. Er is niets gewist."
 
 #: service
 msgid "This is an unreleased development build. Use it only for testing on a backed-up or disposable disk."
@@ -1871,3 +1747,1115 @@ msgstr "Steam, Proton en spelstarters"
 #: service
 msgid "Messaging and video calls"
 msgstr "Berichten en videogesprekken"
+
+#: app.slint
+msgid "Checking your choices. Use Back to make changes."
+msgstr "We controleren je keuzes. Kies Terug om iets te wijzigen."
+
+#: account.slint
+msgid "Create your account"
+msgstr "Maak je account aan"
+
+#: account.slint
+msgid "Your name is optional. We’ll suggest a username as you type."
+msgstr "Je naam is optioneel. Terwijl je typt, stellen we een gebruikersnaam voor."
+
+#: account.slint
+msgid "Use your username and password to sign in."
+msgstr "Je meldt je aan met je gebruikersnaam en wachtwoord."
+
+#: account.slint
+msgid "Choose a username"
+msgstr "Kies een gebruikersnaam"
+
+#: account.slint
+msgid "Time zone not set · UTC"
+msgstr "Tijdzone niet ingesteld · UTC"
+
+#: account.slint
+msgid "Choose"
+msgstr "Kies"
+
+#: disk.slint
+msgid "Install Cybex OS on"
+msgstr "Cybex OS installeren op"
+
+#: disk.slint
+msgid "Cybex OS needs a whole disk."
+msgstr "Cybex OS heeft een hele schijf nodig."
+
+#: disk.slint
+msgid "Encrypt the system and your files"
+msgstr "Versleutel het systeem en je bestanden"
+
+#: disk.slint
+msgid "Details and other disks"
+msgstr "Details en andere schijven"
+
+#: disk.slint
+msgid "Looking for disks…"
+msgstr "Schijven zoeken…"
+
+#: disk.slint
+msgid "Reading what is on every disk in this computer."
+msgstr "Van elke schijf in deze computer wordt gelezen wat erop staat."
+
+#: disk.slint
+msgid "Check the disk."
+msgstr "Controleer de schijf."
+
+#: disk.slint
+msgid "No usable disk."
+msgstr "Geen geschikte schijf."
+
+#: installing.slint
+msgid "Running on battery. Plug in the charger and keep this computer on."
+msgstr "Je werkt op de accu. Sluit de oplader aan en laat de computer aan."
+
+#: installing.slint
+msgid "Keep the network cable connected until installation finishes."
+msgstr "Laat de netwerkkabel aangesloten tot de installatie klaar is."
+
+#: installing.slint
+msgid "Keep this computer on until installation finishes."
+msgstr "Laat de computer aan tot de installatie klaar is."
+
+#: outcomes.slint
+msgid "Cybex OS is installed."
+msgstr "Cybex OS is geïnstalleerd."
+
+#: outcomes.slint
+msgid "If the network boot menu returns, choose this computer's own disk."
+msgstr "Komt het netwerkmenu terug? Kies dan de schijf van deze computer."
+
+#: outcomes.slint
+msgid "Remove the installation USB drive when the computer restarts."
+msgstr "Verwijder de installatie-USB-stick zodra de computer opnieuw opstart."
+
+#: outcomes.slint
+msgid "Boot from the installed disk when you restart."
+msgstr "Start na de herstart op vanaf de schijf waarop je Cybex OS hebt geïnstalleerd."
+
+#: outcomes.slint
+msgid "The disk may have changed. Keep the computer on."
+msgstr "De schijf is mogelijk gewijzigd. Laat de computer aan."
+
+#: outcomes.slint
+msgid "The installer stopped before writing to the disk."
+msgstr "De installatie is gestopt voordat er naar de schijf werd geschreven."
+
+#: outcomes.slint
+msgid "Check the disk again before you install."
+msgstr "Controleer de schijf opnieuw voordat je installeert."
+
+#: outcomes.slint
+msgid "Installation"
+msgstr "Installatie"
+
+#: outcomes.slint
+msgid "stopped."
+msgstr "gestopt."
+
+#: review.slint
+msgid "All files and partitions will be lost."
+msgstr "Alle bestanden en partities gaan verloren."
+
+#: review.slint
+msgid "Encrypted with your password"
+msgstr "Versleuteld met je wachtwoord"
+
+#: review.slint
+msgid "No encryption"
+msgstr "Niet versleuteld"
+
+#: review.slint
+msgid "Cybex OS on"
+msgstr "Cybex OS op"
+
+#: review.slint
+msgid "Installed with"
+msgstr "Met"
+
+#: review.slint
+msgid "Plug in the charger and keep the network cable connected until installation finishes."
+msgstr "Sluit de oplader aan en laat de netwerkkabel aangesloten tot de installatie klaar is."
+
+#: review.slint
+msgid "Running on battery. Plug in the charger before installing."
+msgstr "Je werkt op de accu. Sluit de oplader aan voordat je installeert."
+
+#: review.slint
+msgid "Keep holding to erase the disk…"
+msgstr "Blijf vasthouden om de schijf te wissen…"
+
+#: review.slint
+msgid "Hold until the button fills to confirm."
+msgstr "Houd de knop ingedrukt tot hij helemaal gevuld is."
+
+#: review.slint
+msgid "Focus the red button and hold Space to confirm."
+msgstr "Ga naar de rode knop en houd de spatiebalk ingedrukt."
+
+#: review.slint
+msgid "Confirm without holding"
+msgstr "Bevestig zonder vasthouden"
+
+#: welcome.slint
+msgid "Install"
+msgstr "Cybex OS"
+
+#: welcome.slint
+msgid "Cybex OS."
+msgstr "installeren."
+
+#: welcome.slint
+msgid "Checking the installation medium. This can take a few minutes."
+msgstr "De installatiestick wordt gecontroleerd. Dit kan enkele minuten duren."
+
+#: welcome.slint
+msgid "You confirm before erasing the disk."
+msgstr "Je bevestigt eerst dat je de schijf wilt wissen."
+
+#: welcome.slint
+msgid "Choose time zone"
+msgstr "Kies tijdzone"
+
+#: welcome.slint
+msgid "Version {}"
+msgstr "Versie {}"
+
+#: welcome.slint
+msgid "Part of your desktop is downloaded while it installs."
+msgstr "Een deel van je desktop wordt tijdens de installatie gedownload."
+
+#: sheets.slint
+msgid "Test your layout before choosing a password. The code on the right is for disk unlock at startup."
+msgstr "Test je toetsenbord voordat je een wachtwoord kiest. De code rechts is voor het ontgrendelen bij het opstarten."
+
+#: sheets.slint
+msgid "Changing the layout restarts this screen. You’ll need to enter your password again."
+msgstr "Bij een andere indeling start dit scherm opnieuw. Vul daarna je wachtwoord opnieuw in."
+
+#: sheets.slint
+msgid "The installer speaks English and Dutch. Choose the system language and formats here."
+msgstr "De installatie is in het Nederlands of Engels. Kies hier de taal en notatie van je systeem."
+
+#: sheets.slint
+msgid "No matches. Try another city or search by country."
+msgstr "Geen resultaten. Probeer een andere stad of zoek op land."
+
+#: screens.rs
+msgid "The disk you chose changed"
+msgstr "De gekozen schijf is veranderd"
+
+#: screens.rs
+msgid "Search again on the disk step"
+msgstr "Zoek opnieuw bij de stap Schijf"
+
+#: screens.rs
+msgid "Nothing on this disk was recognised"
+msgstr "Op deze schijf is niets herkend"
+
+#: screens.rs
+msgid "Found on this disk · {}"
+msgstr "Op deze schijf · {}"
+
+#: screens.rs
+msgid "erases all files and partitions on this disk."
+msgstr "wist alle bestanden en partities op deze schijf."
+
+#: screens.rs
+msgid "Use at least 8 characters. You’ll also need this password to unlock the disk."
+msgstr "Gebruik minstens 8 tekens. Met dit wachtwoord ontgrendel je ook de schijf."
+
+#: screens.rs
+msgid "The computer name can't end with a hyphen."
+msgstr "De computernaam mag niet eindigen op een streepje."
+
+#: screens.rs
+msgid "Use a shorter password: 256 characters at most, fewer with accents or symbols."
+msgstr "Kies een korter wachtwoord: hoogstens 256 tekens, minder met accenten of symbolen."
+
+#: screens.rs
+msgid "Use a password without line breaks."
+msgstr "Gebruik een wachtwoord zonder regeleinden."
+
+#: screens.rs
+msgid "Finish repeating your password."
+msgstr "Herhaal je hele wachtwoord."
+
+#: screens.rs
+msgid "Erase this disk?"
+msgstr "Deze schijf wissen?"
+
+#: screens.rs
+msgid "Checking the disk and your choices"
+msgstr "De schijf en je keuzes controleren"
+
+#: screens.rs
+msgid "Step {} of {}"
+msgstr "Stap {} van {}"
+
+#: screens.rs
+msgid "Nothing is erased yet"
+msgstr "Er is nog niets gewist"
+
+#: screens.rs
+msgid "Getting ready"
+msgstr "Voorbereiden"
+
+#: screens.rs
+msgid "Please wait."
+msgstr "Even geduld."
+
+#: screens.rs
+msgid "Start again when you are ready, and choose the disk once more."
+msgstr "Begin opnieuw als je klaar bent en kies de schijf dan nog een keer."
+
+#: screens.rs
+msgid "UEFI required."
+msgstr "UEFI vereist."
+
+#: screens.rs
+msgid "Setup stopped."
+msgstr "Installatie gestopt."
+
+#: screens.rs
+msgid "Fix the cause, for example the network connection, and choose Try again."
+msgstr "Los de oorzaak op, bijvoorbeeld de netwerkverbinding, en kies Probeer opnieuw."
+
+#: screens.rs
+msgid "Compare the model and serial number before you choose a disk."
+msgstr "Vergelijk het model en serienummer voordat je een schijf kiest."
+
+#: screens.rs
+msgid "If it stops again, open Show details and keep the message."
+msgstr "Stopt het weer? Open Toon details en bewaar de melding."
+
+#: screens.rs
+msgid "Files may be lost and the disk may not boot. Restart from the installation medium before you try again."
+msgstr "Bestanden kunnen verloren zijn en de schijf start mogelijk niet op. Start opnieuw op vanaf de installatiestick voordat je het weer probeert."
+
+#: screens.rs
+msgid "Files may be lost and the disk may not boot. Try again keeps your choices and asks once more before it erases."
+msgstr "Bestanden kunnen verloren zijn en de schijf start mogelijk niet op. Bij opnieuw proberen blijven je keuzes staan en bevestig je het wissen nog een keer."
+
+#: screens.rs
+msgid "Files may be lost and the disk may not boot. Start over to choose a disk and review it again."
+msgstr "Bestanden kunnen verloren zijn en de schijf start mogelijk niet op. Begin opnieuw om de schijf te kiezen en te controleren."
+
+#: screens.rs
+msgid "Error code {}"
+msgstr "Foutcode {}"
+
+#: screens.rs
+msgid "Installing apps from their makers"
+msgstr "Apps van hun makers installeren"
+
+#: screens.rs
+msgid "Copying packages from the installation medium"
+msgstr "Pakketten van de installatiestick kopiëren"
+
+#: screens.rs
+msgid "Setting up the boot loader"
+msgstr "De opstartlader instellen"
+
+#: screens.rs
+msgid "Building the boot image"
+msgstr "Het opstartbestand maken"
+
+#: screens.rs
+msgid "Writing everything to the disk"
+msgstr "Alles naar de schijf schrijven"
+
+#: screens.rs
+msgid "Downloading Arch Linux's signed installer"
+msgstr "De ondertekende installatie van Arch Linux downloaden"
+
+#: screens.rs
+msgid "Checking Arch Linux's signing keys"
+msgstr "De sleutels van Arch Linux controleren"
+
+#: screens.rs
+msgid "Downloading and checking 1Password"
+msgstr "1Password downloaden en controleren"
+
+#: screens.rs
+msgid "Not recognised"
+msgstr "Niet herkend"
+
+#: screens.rs
+msgid "Other space"
+msgstr "Overige ruimte"
+
+#: service
+msgid "The disk you chose changed. Search again and check it before you continue."
+msgstr "De gekozen schijf is veranderd. Zoek opnieuw en bekijk hem goed voordat je verdergaat."
+
+#: service
+msgid "What is on this disk changed since it was shown. Nothing has been erased."
+msgstr "De inhoud van deze schijf is veranderd sinds je hem zag. Er is niets gewist."
+
+#: service
+msgid "The disk was removed or replaced. The installation stopped."
+msgstr "De schijf is weggehaald of verwisseld. De installatie is gestopt."
+
+#: service
+msgid "The installation ended. Its result is unknown."
+msgstr "De installatie is beëindigd. Het resultaat is onbekend."
+
+#: service
+msgid "An installation that started before this screen restarted is still running. This screen goes on when it has finished."
+msgstr "Een installatie die al liep voordat dit scherm herstartte, is nog bezig. Dit scherm gaat verder zodra die klaar is."
+
+#: service
+msgid "The installation worker could not start."
+msgstr "De installatie kon niet starten."
+
+#: service
+msgid "Use a shorter password: 256 characters at most, fewer with accents or symbols"
+msgstr "Kies een korter wachtwoord: hoogstens 256 tekens, minder met accenten of symbolen"
+
+#: service
+msgid "The installer could not record that it starts writing. Nothing has been erased."
+msgstr "De installatie kon niet vastleggen dat het wissen begint. Er is niets gewist."
+
+#: install_features.py
+msgid "English (US)"
+msgstr "Engels (VS)"
+
+#: install_features.py
+msgid "English (US International)"
+msgstr "Engels (VS internationaal)"
+
+#: install_features.py
+msgid "English (US, AltGr accents)"
+msgstr "Engels (VS, AltGr-accenten)"
+
+#: install_features.py
+msgid "English (UK)"
+msgstr "Engels (VK)"
+
+#: install_features.py
+msgid "Irish"
+msgstr "Iers"
+
+#: install_features.py
+msgid "Dutch"
+msgstr "Nederlands"
+
+#: install_features.py
+msgid "Belgian"
+msgstr "Belgisch"
+
+#: install_features.py
+msgid "German"
+msgstr "Duits"
+
+#: install_features.py
+msgid "Austrian"
+msgstr "Oostenrijks"
+
+#: install_features.py
+msgid "Swiss German"
+msgstr "Zwitsers-Duits"
+
+#: install_features.py
+msgid "Swiss French"
+msgstr "Zwitsers-Frans"
+
+#: install_features.py
+msgid "French"
+msgstr "Frans"
+
+#: install_features.py
+msgid "Canadian French"
+msgstr "Canadees-Frans"
+
+#: install_features.py
+msgid "Spanish"
+msgstr "Spaans"
+
+#: install_features.py
+msgid "Italian"
+msgstr "Italiaans"
+
+#: install_features.py
+msgid "Portuguese"
+msgstr "Portugees"
+
+#: install_features.py
+msgid "Portuguese (Brazil)"
+msgstr "Portugees (Brazilië)"
+
+#: install_features.py
+msgid "Swedish"
+msgstr "Zweeds"
+
+#: install_features.py
+msgid "Norwegian"
+msgstr "Noors"
+
+#: install_features.py
+msgid "Danish"
+msgstr "Deens"
+
+#: install_features.py
+msgid "Finnish"
+msgstr "Fins"
+
+#: install_features.py
+msgid "Icelandic"
+msgstr "IJslands"
+
+#: install_features.py
+msgid "Estonian"
+msgstr "Estisch"
+
+#: install_features.py
+msgid "Latvian"
+msgstr "Lets"
+
+#: install_features.py
+msgid "Lithuanian"
+msgstr "Litouws"
+
+#: install_features.py
+msgid "Polish"
+msgstr "Pools"
+
+#: install_features.py
+msgid "Czech"
+msgstr "Tsjechisch"
+
+#: install_features.py
+msgid "Slovak"
+msgstr "Slowaaks"
+
+#: install_features.py
+msgid "Hungarian"
+msgstr "Hongaars"
+
+#: install_features.py
+msgid "Romanian"
+msgstr "Roemeens"
+
+#: install_features.py
+msgid "Slovenian"
+msgstr "Sloveens"
+
+#: install_features.py
+msgid "Croatian"
+msgstr "Kroatisch"
+
+#: install_features.py
+msgid "Turkish"
+msgstr "Turks"
+
+#: install_features.py
+msgid "Greek"
+msgstr "Grieks"
+
+#: install_features.py
+msgid "Ukrainian"
+msgstr "Oekraïens"
+
+#: install_features.py
+msgid "Japanese"
+msgstr "Japans"
+
+#: zones.rs
+msgid "country-AE"
+msgstr "Verenigde Arabische Emiraten"
+
+#: zones.rs
+msgid "country-AG"
+msgstr "Antigua en Barbuda"
+
+#: zones.rs
+msgid "country-AL"
+msgstr "Albanië"
+
+#: zones.rs
+msgid "country-AM"
+msgstr "Armenië"
+
+#: zones.rs
+msgid "country-AR"
+msgstr "Argentinië"
+
+#: zones.rs
+msgid "country-AS"
+msgstr "Amerikaans-Samoa"
+
+#: zones.rs
+msgid "country-AT"
+msgstr "Oostenrijk"
+
+#: zones.rs
+msgid "country-AU"
+msgstr "Australië"
+
+#: zones.rs
+msgid "country-AX"
+msgstr "Ålandseilanden"
+
+#: zones.rs
+msgid "country-AZ"
+msgstr "Azerbeidzjan"
+
+#: zones.rs
+msgid "country-BA"
+msgstr "Bosnië en Herzegovina"
+
+#: zones.rs
+msgid "country-BE"
+msgstr "België"
+
+#: zones.rs
+msgid "country-BG"
+msgstr "Bulgarije"
+
+#: zones.rs
+msgid "country-BH"
+msgstr "Bahrein"
+
+#: zones.rs
+msgid "country-BL"
+msgstr "Saint-Barthélemy"
+
+#: zones.rs
+msgid "country-BQ"
+msgstr "Caribisch Nederland"
+
+#: zones.rs
+msgid "country-BR"
+msgstr "Brazilië"
+
+#: zones.rs
+msgid "country-BS"
+msgstr "Bahama's"
+
+#: zones.rs
+msgid "country-BV"
+msgstr "Bouveteiland"
+
+#: zones.rs
+msgid "country-CC"
+msgstr "Cocoseilanden (Keelingeilanden)"
+
+#: zones.rs
+msgid "country-CD"
+msgstr "Congo-Kinshasa"
+
+#: zones.rs
+msgid "country-CF"
+msgstr "Centraal-Afrikaanse Republiek"
+
+#: zones.rs
+msgid "country-CG"
+msgstr "Congo-Brazzaville"
+
+#: zones.rs
+msgid "country-CH"
+msgstr "Zwitserland"
+
+#: zones.rs
+msgid "country-CI"
+msgstr "Ivoorkust"
+
+#: zones.rs
+msgid "country-CK"
+msgstr "Cookeilanden"
+
+#: zones.rs
+msgid "country-CL"
+msgstr "Chili"
+
+#: zones.rs
+msgid "country-CM"
+msgstr "Kameroen"
+
+#: zones.rs
+msgid "country-CV"
+msgstr "Kaapverdië"
+
+#: zones.rs
+msgid "country-CX"
+msgstr "Christmaseiland"
+
+#: zones.rs
+msgid "country-CZ"
+msgstr "Tsjechië"
+
+#: zones.rs
+msgid "country-DE"
+msgstr "Duitsland"
+
+#: zones.rs
+msgid "country-DK"
+msgstr "Denemarken"
+
+#: zones.rs
+msgid "country-DO"
+msgstr "Dominicaanse Republiek"
+
+#: zones.rs
+msgid "country-DZ"
+msgstr "Algerije"
+
+#: zones.rs
+msgid "country-EE"
+msgstr "Estland"
+
+#: zones.rs
+msgid "country-EG"
+msgstr "Egypte"
+
+#: zones.rs
+msgid "country-EH"
+msgstr "Westelijke Sahara"
+
+#: zones.rs
+msgid "country-ES"
+msgstr "Spanje"
+
+#: zones.rs
+msgid "country-ET"
+msgstr "Ethiopië"
+
+#: zones.rs
+msgid "country-FK"
+msgstr "Falklandeilanden (Malvinas)"
+
+#: zones.rs
+msgid "country-FO"
+msgstr "Faeröer"
+
+#: zones.rs
+msgid "country-FR"
+msgstr "Frankrijk"
+
+#: zones.rs
+msgid "country-GB"
+msgstr "Verenigd Koninkrijk"
+
+#: zones.rs
+msgid "country-GF"
+msgstr "Frans-Guyana"
+
+#: zones.rs
+msgid "country-GL"
+msgstr "Groenland"
+
+#: zones.rs
+msgid "country-GN"
+msgstr "Guinee"
+
+#: zones.rs
+msgid "country-GQ"
+msgstr "Equatoriaal-Guinea"
+
+#: zones.rs
+msgid "country-GR"
+msgstr "Griekenland"
+
+#: zones.rs
+msgid "country-GS"
+msgstr "Zuid-Georgia en de Zuidelijke Sandwicheilanden"
+
+#: zones.rs
+msgid "country-GW"
+msgstr "Guinee-Bissau"
+
+#: zones.rs
+msgid "country-HK"
+msgstr "Hongkong"
+
+#: zones.rs
+msgid "country-HM"
+msgstr "Heardeiland en McDonaldeilanden"
+
+#: zones.rs
+msgid "country-HR"
+msgstr "Kroatië"
+
+#: zones.rs
+msgid "country-HT"
+msgstr "Haïti"
+
+#: zones.rs
+msgid "country-HU"
+msgstr "Hongarije"
+
+#: zones.rs
+msgid "country-ID"
+msgstr "Indonesië"
+
+#: zones.rs
+msgid "country-IE"
+msgstr "Ierland"
+
+#: zones.rs
+msgid "country-IL"
+msgstr "Israël"
+
+#: zones.rs
+msgid "country-IM"
+msgstr "Eiland Man"
+
+#: zones.rs
+msgid "country-IO"
+msgstr "Brits Indische Oceaanterritorium"
+
+#: zones.rs
+msgid "country-IQ"
+msgstr "Irak"
+
+#: zones.rs
+msgid "country-IS"
+msgstr "IJsland"
+
+#: zones.rs
+msgid "country-IT"
+msgstr "Italië"
+
+#: zones.rs
+msgid "country-JO"
+msgstr "Jordanië"
+
+#: zones.rs
+msgid "country-KE"
+msgstr "Kenia"
+
+#: zones.rs
+msgid "country-KG"
+msgstr "Kirgizië"
+
+#: zones.rs
+msgid "country-KH"
+msgstr "Cambodja"
+
+#: zones.rs
+msgid "country-KM"
+msgstr "Comoren"
+
+#: zones.rs
+msgid "country-KN"
+msgstr "Saint Kitts en Nevis"
+
+#: zones.rs
+msgid "country-KP"
+msgstr "Noord-Korea"
+
+#: zones.rs
+msgid "country-KR"
+msgstr "Zuid-Korea"
+
+#: zones.rs
+msgid "country-KW"
+msgstr "Koeweit"
+
+#: zones.rs
+msgid "country-KY"
+msgstr "Kaaimaneilanden"
+
+#: zones.rs
+msgid "country-KZ"
+msgstr "Kazachstan"
+
+#: zones.rs
+msgid "country-LB"
+msgstr "Libanon"
+
+#: zones.rs
+msgid "country-LC"
+msgstr "Saint Lucia"
+
+#: zones.rs
+msgid "country-LT"
+msgstr "Litouwen"
+
+#: zones.rs
+msgid "country-LU"
+msgstr "Luxemburg"
+
+#: zones.rs
+msgid "country-LV"
+msgstr "Letland"
+
+#: zones.rs
+msgid "country-LY"
+msgstr "Libië"
+
+#: zones.rs
+msgid "country-MA"
+msgstr "Marokko"
+
+#: zones.rs
+msgid "country-MD"
+msgstr "Moldavië"
+
+#: zones.rs
+msgid "country-MF"
+msgstr "Sint-Maarten (Frans deel)"
+
+#: zones.rs
+msgid "country-MG"
+msgstr "Madagaskar"
+
+#: zones.rs
+msgid "country-MH"
+msgstr "Marshalleilanden"
+
+#: zones.rs
+msgid "country-MK"
+msgstr "Noord-Macedonië"
+
+#: zones.rs
+msgid "country-MM"
+msgstr "Myanmar"
+
+#: zones.rs
+msgid "country-MN"
+msgstr "Mongolië"
+
+#: zones.rs
+msgid "country-MP"
+msgstr "Noordelijke Marianen"
+
+#: zones.rs
+msgid "country-MR"
+msgstr "Mauritanië"
+
+#: zones.rs
+msgid "country-MV"
+msgstr "Maldiven"
+
+#: zones.rs
+msgid "country-MY"
+msgstr "Maleisië"
+
+#: zones.rs
+msgid "country-NA"
+msgstr "Namibië"
+
+#: zones.rs
+msgid "country-NC"
+msgstr "Nieuw-Caledonië"
+
+#: zones.rs
+msgid "country-NF"
+msgstr "Norfolk"
+
+#: zones.rs
+msgid "country-NL"
+msgstr "Nederland"
+
+#: zones.rs
+msgid "country-NO"
+msgstr "Noorwegen"
+
+#: zones.rs
+msgid "country-NZ"
+msgstr "Nieuw-Zeeland"
+
+#: zones.rs
+msgid "country-PF"
+msgstr "Frans-Polynesië"
+
+#: zones.rs
+msgid "country-PG"
+msgstr "Papoea-Nieuw-Guinea"
+
+#: zones.rs
+msgid "country-PH"
+msgstr "Filipijnen"
+
+#: zones.rs
+msgid "country-PL"
+msgstr "Polen"
+
+#: zones.rs
+msgid "country-PM"
+msgstr "Saint-Pierre en Miquelon"
+
+#: zones.rs
+msgid "country-PN"
+msgstr "Pitcairneilanden"
+
+#: zones.rs
+msgid "country-PS"
+msgstr "Palestina"
+
+#: zones.rs
+msgid "country-RO"
+msgstr "Roemenië"
+
+#: zones.rs
+msgid "country-RS"
+msgstr "Servië"
+
+#: zones.rs
+msgid "country-RU"
+msgstr "Rusland"
+
+#: zones.rs
+msgid "country-SA"
+msgstr "Saoedi-Arabië"
+
+#: zones.rs
+msgid "country-SB"
+msgstr "Salomonseilanden"
+
+#: zones.rs
+msgid "country-SC"
+msgstr "Seychellen"
+
+#: zones.rs
+msgid "country-SD"
+msgstr "Soedan"
+
+#: zones.rs
+msgid "country-SE"
+msgstr "Zweden"
+
+#: zones.rs
+msgid "country-SH"
+msgstr "Sint-Helena, Ascension en Tristan da Cunha"
+
+#: zones.rs
+msgid "country-SI"
+msgstr "Slovenië"
+
+#: zones.rs
+msgid "country-SJ"
+msgstr "Spitsbergen en Jan Mayen"
+
+#: zones.rs
+msgid "country-SK"
+msgstr "Slowakije"
+
+#: zones.rs
+msgid "country-SO"
+msgstr "Somalië"
+
+#: zones.rs
+msgid "country-SS"
+msgstr "Zuid-Soedan"
+
+#: zones.rs
+msgid "country-ST"
+msgstr "Sao Tomé en Principe"
+
+#: zones.rs
+msgid "country-SX"
+msgstr "Sint Maarten (Nederlands deel)"
+
+#: zones.rs
+msgid "country-SY"
+msgstr "Syrië"
+
+#: zones.rs
+msgid "country-SZ"
+msgstr "Eswatini"
+
+#: zones.rs
+msgid "country-TC"
+msgstr "Turks- en Caicoseilanden"
+
+#: zones.rs
+msgid "country-TD"
+msgstr "Tsjaad"
+
+#: zones.rs
+msgid "country-TF"
+msgstr "Franse Zuidelijke Gebieden"
+
+#: zones.rs
+msgid "country-TJ"
+msgstr "Tadzjikistan"
+
+#: zones.rs
+msgid "country-TL"
+msgstr "Oost-Timor"
+
+#: zones.rs
+msgid "country-TN"
+msgstr "Tunesië"
+
+#: zones.rs
+msgid "country-TR"
+msgstr "Turkije"
+
+#: zones.rs
+msgid "country-TT"
+msgstr "Trinidad en Tobago"
+
+#: zones.rs
+msgid "country-UA"
+msgstr "Oekraïne"
+
+#: zones.rs
+msgid "country-UG"
+msgstr "Oeganda"
+
+#: zones.rs
+msgid "country-UM"
+msgstr "Kleine afgelegen eilanden van de Verenigde Staten"
+
+#: zones.rs
+msgid "country-US"
+msgstr "Verenigde Staten"
+
+#: zones.rs
+msgid "country-UZ"
+msgstr "Oezbekistan"
+
+#: zones.rs
+msgid "country-VA"
+msgstr "Vaticaanstad"
+
+#: zones.rs
+msgid "country-VC"
+msgstr "Saint Vincent en de Grenadines"
+
+#: zones.rs
+msgid "country-VG"
+msgstr "Britse Maagdeneilanden"
+
+#: zones.rs
+msgid "country-VI"
+msgstr "Amerikaanse Maagdeneilanden"
+
+#: zones.rs
+msgid "country-WF"
+msgstr "Wallis en Futuna"
+
+#: zones.rs
+msgid "country-WS"
+msgstr "Samoa"
+
+#: zones.rs
+msgid "country-YE"
+msgstr "Jemen"
+
+#: zones.rs
+msgid "country-ZA"
+msgstr "Zuid-Afrika"
+
+#: screens.rs
+msgid "Nothing has been erased."
+msgstr "Er is niets gewist."
+
+#: screens.rs
+msgid "something unreadable"
+msgstr "iets onleesbaars"
+
+#: screens.rs
+msgid "Check this computer"
+msgstr "Controleer deze computer"
+
+#: screens.rs
+msgid "Restart from the installation medium."
+msgstr "Start opnieuw op vanaf de installatiestick."

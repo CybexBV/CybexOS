@@ -32,21 +32,26 @@ update source, `--source arch` for apps, `/etc/cybexos/machine.json` for
 - `cybex update check [--cached] [--json]`: Cybex OS release status and the
   NixOS packages (Nixpkgs revision) that release was checked with.
   `--cached` reuses GitHub answers from the last 3 hours.
+- `cybex update tools [--check | --rollback claude-code|codex] [--json]`: update
+  Claude Code and Codex for this account, without a password, a system update
+  or a restart. Never with sudo. `--rollback` goes back one version and never
+  takes that one again. A timer does this every two hours; new sessions use
+  the new version. Not on Arch Linux, where both come with the system update.
 - `cybex update stage SCOPE [--no-wait] [--json]` *(admin)*: build and validate
   a staged complete configuration, preserving the working configuration.
   Scopes:
   - `both`: the newer Cybex OS release together with the Nixpkgs revision it
     pins (the normal update). If it fails, it falls back to the release alone.
   - `cybexos`: the release alone, on the NixOS packages the machine has now.
-  - `upstream`: NixOS packages alone, moved to the installed release's pinned
-    revision. Refused when a newer release brings those packages: prepare it
-    with `both`.
+  - `upstream`: NixOS packages alone, moved to the newest snapshot tested with
+    the installed release, or to that release's pinned revision. Refused when
+    only a newer release brings newer packages: prepare it with `both`.
   - `local`: the personal configuration in `/etc/nixos/local`, with no input
     moved.
   - `firmware`: device firmware updates from fwupd's signed metadata. Firmware
     writes happen outside Nix generations and are not undone by a rollback.
   Nixpkgs never moves to the channel head or backwards; it moves only to a
-  revision a Cybex OS release pins. Never run `nix flake update` on the
+  revision tested with the installed release. Never run `nix flake update` on the
   machine flake.
 - `cybex update status [--json]`: durable progress, actual closure changes, the
   readable `highlights` summary, errors, restart needs, transaction ID, review
@@ -64,15 +69,22 @@ update source, `--source arch` for apps, `/etc/cybexos/machine.json` for
   authenticated desktop login, check boot/services/Hyprland/Quickshell and
   retain the known-good system. The signed-in desktop normally requests this
   itself.
-- `cybex update automatic [prepare|tools|confirm on|off] [--json]`: configure
+- `cybex update automatic [prepare|apps|tools|confirm on|off] [--json]`: configure
   background preparation and trial-boot confirmation (both on by default).
-  The optional tools policy installs verified Claude Code and Codex updates
-  when only those tools change and preparation is on. Changes require authorization.
+  The optional `apps` policy installs verified updates of apps such as Google
+  Chrome and 1Password when nothing else changes, no restart is needed and
+  preparation is on. These require authorization. `tools` is this account's
+  own choice for Claude Code and Codex (on by default) and requires none.
 - `cybex update channel [stable|beta] [--json]`: show or choose the Cybex OS release
   channel (machine policy; changing it asks for authorization). Beta gets new
-  Cybex OS releases first, and NixOS packages come with the release. A
+  Cybex OS releases first. A
   `cybexos` source in state `ahead` runs a newer version than its channel's
   newest release and waits for the next one; it is not an error.
+- `cybex update packages [daily|weekly|release] [--json]`: show or choose how
+  often NixOS packages update (NixOS only; machine policy, changing it asks for
+  authorization). `daily` is the default: the newest packages that passed Cybex
+  OS's own tests. `weekly` waits a week longer; `release` takes them only with a
+  Cybex OS release.
 - `cybex update discard [ID] [--json]` *(admin)*: discard an unapplied preview or dismiss a
   finished failure, keeping its files and logs.
 - `cybex update rollback [ID] [--json]` *(admin)*: restore the pending or

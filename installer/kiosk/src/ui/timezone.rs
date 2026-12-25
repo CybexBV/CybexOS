@@ -34,6 +34,12 @@ impl App {
         let now = self.now();
         let query = store.get_tz_query().to_string();
         self.tz_hits = zones.search(&query, store.get_tz_fixed(), &self.tz_pick, now);
+        // Keep the map, the button and Enter on the same search result.
+        if !query.trim().is_empty() && !self.tz_hits.iter().any(|h| zones.zones[h.index].id == self.tz_pick) {
+            if let Some(first) = self.tz_hits.first() {
+                self.tz_pick = zones.zones[first.index].id.clone();
+            }
+        }
         let rows: Vec<ZoneRow> = self.tz_hits.iter().map(|hit| self.zone_row(zones, hit, now)).collect();
         let selected = self.tz_hits.iter().position(|h| zones.zones[h.index].id == self.tz_pick).map_or(-1, |p| p as i32);
         store.set_tz_results(model(store.get_tz_results(), rows));
@@ -129,8 +135,9 @@ impl App {
     }
 
     pub(super) fn use_pick(&mut self, store: &Store) {
+        if store.get_review_busy() { return; }
         let current = self.state.as_ref().map(|s| s.draft.timezone.clone()).unwrap_or_default();
-        if !self.tz_pick.is_empty() && self.tz_pick != current {
+        if !self.tz_pick.is_empty() && (self.tz_pick != current || store.get_zone_default()) {
             self.draft(json!({"timezone": self.tz_pick, "tzSource": "manual"}));
         }
         store.set_sheet(s(""));

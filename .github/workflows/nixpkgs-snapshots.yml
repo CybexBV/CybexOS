@@ -1,0 +1,197 @@
+name: NixOS package snapshots
+
+# A few times a day, try the newest packages NixOS published with the Cybex OS
+# releases machines run (release/nixpkgs-snapshot), and add them to the signed
+# list machines take their packages from (owner's decision, 2026-12-24;
+# docs/releasing.md#nixos-package-snapshots). Runs on GitHub's own runners, so
+# it never waits for The Beast or a release. It publishes no release and pushes
+# nothing. Machines still check, try and can undo every update themselves.
+on:
+  schedule:
+    - cron: "41 1,7,13,19 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nixpkgs-snapshots
+  cancel-in-progress: false
+
+jobs:
+  find:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      versions: ${{ steps.find.outputs.versions }}
+      name: ${{ steps.find.outputs.name }}
+    steps:
+      # The same actions, at the same commits, as the repository's other workflows.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: cachix/install-nix-action@75c75c31ebece974e48ebc36b4ad125bd97bd97b
+        with:
+          github_access_token: ${{ github.token }}
+      - name: Look for packages that still need testing
+        id: find
+        run: |
+          set -euo pipefail
+          python3 -B release/nixpkgs-snapshot find --output candidate.json
+          python3 -I - >> "$GITHUB_OUTPUT" <<'PY'
+          import json
+          found = json.load(open('candidate.json'))
+          versions = [item['version'] for item in found['releases']]
+          # main has no say in the list; its result warns before a release needs it.
+          print('versions=' + json.dumps(versions + ['main'] if versions else []))
+          print('name=' + found['release'])
+          PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: steps.find.outputs.versions != '[]'
+        with:
+          name: candidate
+          path: candidate.json
+          retention-days: 7
+
+  test:
+    needs: find
+    if: needs.find.outputs.versions != '[]'
+    name: Cybex OS ${{ matrix.version }}
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ${{ fromJSON(needs.find.outputs.versions) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: main
+          # A release's own commit is read from the history.
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Make room for a complete desktop system
+        run: |
+          set -euo pipefail
+          # Toolchains this job doesn't use, on the runner's own small disk.
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          sudo mkdir -p /nix
+          if mountpoint -q /mnt; then
+            sudo mkdir -p /mnt/nix /mnt/work
+            sudo mount --bind /mnt/nix /nix
+          else
+            sudo mkdir -p /mnt/work
+          fi
+          sudo chmod 1777 /mnt/work
+          # The desktop test's VM needs KVM; without it it would be too slow to judge.
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm --settle
+          test -r /dev/kvm && test -w /dev/kvm
+          df -h / /nix /mnt/work
+      - uses: cachix/install-nix-action@75c75c31ebece974e48ebc36b4ad125bd97bd97b
+        with:
+          github_access_token: ${{ github.token }}
+          extra_nix_config: |
+            max-jobs = 2
+            cores = 0
+            fallback = true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: candidate
+      - name: Do what a machine would do with them
+        run: |
+          python3 -B release/nixpkgs-snapshot test --candidate candidate.json --version '${{ matrix.version }}' \
+            --work /mnt/work --output 'result-${{ matrix.version }}.json'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: result-${{ matrix.version }}
+          path: result-${{ matrix.version }}.json
+          retention-days: 7
+
+  publish:
+    needs: [find, test]
+    # A runner that broke down leaves no result; what the others found still
+    # counts. With nothing to test this only renews the list, which machines
+    # trust for a week.
+    if: ${{ !cancelled() && needs.find.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Holds the upload credentials of download.cybex.net, for main only.
+    environment: arch-canary
+    permissions:
+      contents: read
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      NAME: ${{ needs.find.outputs.name }}
+      RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        if: needs.find.outputs.versions != '[]'
+        with:
+          path: found
+          merge-multiple: true
+      - name: Add what passed to the signed list
+        env:
+          SIGNING_KEY: ${{ secrets.CYBEXOS_SNAPSHOT_SIGNING_KEY }}
+          CYBEXOS_R2_ENDPOINT: ${{ secrets.CYBEXOS_R2_ENDPOINT }}
+          CYBEXOS_R2_BUCKET: cybexos-downloads
+          R2_ACCESS_KEY_ID: ${{ secrets.CYBEXOS_R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.CYBEXOS_R2_SECRET_ACCESS_KEY }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          results=(found/result-*.json)
+          tested=()
+          if [ "${#results[@]}" -gt 0 ]; then
+            tested=(--candidate found/candidate.json "${results[@]}")
+          fi
+          key=$(mktemp "$RUNNER_TEMP/snapshot-key-XXXXXX")
+          trap 'rm -f "$key"' EXIT
+          printf '%s\n' "$SIGNING_KEY" > "$key"
+          unset SIGNING_KEY
+          python3 -B release/nixpkgs-snapshot publish --key "$key" "${tested[@]}"
+      - name: Report what failed, or that it passes again
+        if: ${{ !cancelled() && needs.find.outputs.versions != '[]' }}
+        env:
+          VERSIONS: ${{ needs.find.outputs.versions }}
+        run: |
+          set -euo pipefail
+          python3 -I - <<'PY' > report.md
+          import json, os, pathlib
+          lines = []
+          for version in json.loads(os.environ['VERSIONS']):
+              path = pathlib.Path(f'found/result-{version}.json')
+              name = 'main' if version == 'main' else 'Cybex OS ' + version
+              if not path.is_file():
+                  lines.append(f'- **{name}**: the test did not finish.')
+                  continue
+              result = json.loads(path.read_text())
+              if result['failed']:
+                  lines.append(f"- **{name}**: " + ', '.join(result['failed']) + ' failed.')
+              elif result['without']:
+                  lines.append(f"- **{name}**: works, but not for " + ', '.join(result['without']) + '. Those machines wait.')
+          print('\n'.join(lines))
+          PY
+          if [ -s report.md ] && [ -n "$(tr -d '[:space:]' < report.md)" ]; then
+            {
+              echo "NixOS published \`$NAME\`. Trying it with Cybex OS:"
+              echo
+              cat report.md
+              echo
+              echo 'Machines only get packages that passed with the release they run, so nothing is broken: they stay on'
+              echo "what they have until NixOS or Cybex OS fixes it. A failure on \`main\` alone holds back no machine, but"
+              echo "the next release needs it fixed. See docs/releasing.md#nixos-package-snapshots."
+              echo
+              echo "Run: $RUN"
+            } > issue.md
+            python3 -I -B scripts/github-issue open --label nixpkgs-snapshots --title "New NixOS packages don't fully work yet: $NAME" --body-file issue.md
+          else
+            python3 -I -B scripts/github-issue close --label nixpkgs-snapshots --comment "\`$NAME\` passes everywhere."
+          fi

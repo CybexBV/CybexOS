@@ -1,7 +1,7 @@
 #![recursion_limit = "256"]
 //! installer-preview: headless PNG renders of every screen for design review.
 //!
-//!   installer-preview <static.json> <out-dir> [WIDTHxHEIGHT] [scale] [scenario…] [locale=nl_NL.UTF-8]
+//!   installer-preview <static.json> <out-dir> [WIDTHxHEIGHT] [scale] [scenario…] [locale=nl_NL.UTF-8] [--reduce-motion]
 //!
 //! `static.json` comes from `cybexos-installerd --dump-static`. The renders use
 //! the real controller, Slint UI and software renderer with fixture snapshots
@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use cybexos_installer::art;
-use cybexos_installer::client::Client;
+use cybexos_installer::client::{Client, Event};
 use cybexos_installer::protocol::{parse, Message};
 use cybexos_installer::ui::App;
 use cybexos_installer::{InstallerWindow, Store};
@@ -57,7 +57,7 @@ fn base_state() -> Value {
              "available": true, "reason": "", "filesystems": ["ext4", "swap"], "bus": "NVMe",
              "parts": [{"label": "", "kind": "ext4", "size": 480000000000u64}, {"label": "", "kind": "swap", "size": 20000000000u64}]},
             {"path": "/dev/sda", "serial": "4C530001230824118312", "model": "SanDisk Ultra USB 3.0", "size": 30752636928u64,
-             "available": false, "reason": "In use by this installer · smaller than 64 GiB", "filesystems": ["iso9660"], "bus": "USB"}
+             "available": false, "reason": "This disk is smaller than 64 GiB.", "filesystems": ["iso9660"], "bus": "USB"}
         ],
         "hardware": {"nvidia": true},
         "network": {"busy": false, "error": "", "message": "Internet connection ready.", "connected": true, "kind": "ethernet",
@@ -72,6 +72,7 @@ fn base_state() -> Value {
         "memory": 33325867008u64,
         "graphics": ["Intel Arc Graphics", "NVIDIA GeForce RTX 4070"],
         "review": null, "result": null, "diskTouched": false, "reviewPending": false,
+        "scanning": false, "diskChanged": false, "networkBoot": false, "onBattery": false, "restartRequired": false, "step": "",
         "draft": {"screen": "welcome", "disk": "/dev/nvme0n1", "encrypted": true, "fullName": "Ada Lovelace", "username": "ada",
                   "userEdited": false, "hostname": "", "hostEdited": false, "timezone": "Europe/Amsterdam", "tzSource": "detected",
                   "locale": "en_US.UTF-8", "layout": "us", "nvidiaOpen": true,
@@ -100,6 +101,13 @@ fn merge(base: &mut Value, patch: Value) {
 fn state(patch: Value) -> Message {
     let mut value = base_state();
     merge(&mut value, patch);
+    if value["phase"] == "review" {
+        // The worker reviewed exactly what the draft says.
+        let draft = value["draft"].clone();
+        value["review"] = json!({"base": draft["base"].as_str().unwrap_or("nixos"), "disk": draft["disk"],
+                                 "username": draft["username"], "encrypted": draft["encrypted"]});
+        value["reviewId"] = json!("preview");
+    }
     parse(&value.to_string()).expect("fixture state")
 }
 
@@ -115,11 +123,30 @@ fn several(mut patch: Value) -> Value {
     patch
 }
 
+/// Every disk of a computer without a usable one, and why.
+fn refused() -> Value {
+    json!({"draft": {"screen": "disk", "disk": ""}, "disks": [
+        {"path": "/dev/nvme0n1", "serial": "S6Z1NJ0W812345L", "model": "Samsung SSD 990 PRO 1TB", "size": 1000204886016u64, "bus": "NVMe",
+         "available": false, "reason": "This disk has active device mappings. Close its encryption, LVM or RAID mappings first."},
+        {"path": "/dev/sda", "serial": "4C530001230824118312", "model": "SanDisk Ultra USB 3.0", "size": 30752636928u64, "bus": "USB",
+         "available": false, "reason": "This disk is smaller than 64 GiB.", "filesystems": ["iso9660"]}]})
+}
+
+fn password(store: &Store, first: &str, second: &str) {
+    store.set_password(first.into());
+    store.set_confirm(second.into());
+    store.invoke_passwords_edited();
+}
+
 fn scenarios() -> Vec<(&'static str, Value, Setup)> {
     let none: Setup = |_| {};
     vec![
         ("01-welcome-checking", json!({"phase": "loading", "message": "Checking this installation medium…", "disks": []}), none),
         ("02-welcome", json!({}), none),
+        ("02e-welcome-zone-unknown", json!({"draft": {"timezone": "UTC", "tzSource": "default"},
+            "region": {"message": "Your time zone could not be detected. Choose it from the list.", "detected": ""}}), none),
+        ("02f-welcome-network-boot", json!({"networkBoot": true}), none),
+        ("02g-welcome-unsupported-graphics", json!({"hardware": {"blockers": ["No packaged NVIDIA driver supports all detected GPUs (10de:0fc6). Use a supported graphics card."]}}), none),
         ("02a-system", json!({"draft": {"screen": "system"}}), none),
         ("02c-system-hold", json!({"draft": {"screen": "system"}, "arch": {"state": "hold", "reason": "The daily Arch test has not passed."}}), none),
         ("02d-system-error", json!({"draft": {"screen": "system", "base": "arch"}, "arch": {"state": "unreachable", "reason": ""},
@@ -137,6 +164,13 @@ fn scenarios() -> Vec<(&'static str, Value, Setup)> {
         ("05a-disk-arch", json!({"draft": {"screen": "disk", "base": "arch"}}), none),
         ("05b-disk-open", json!({"draft": {"screen": "disk", "encrypted": false}}), none),
         ("05c-disk-none", json!({"disks": [], "draft": {"screen": "disk", "disk": ""}}), none),
+        ("05f-disk-refused", refused(), none),
+        ("05g-disk-identical", json!({"draft": {"screen": "disk", "disk": ""}, "disks": [
+            {"path": "/dev/nvme0n1", "serial": "S6Z1NJ0W812345L", "model": "Samsung SSD 990 PRO 1TB", "size": 1000204886016u64, "available": true, "bus": "NVMe", "filesystems": ["ntfs"]},
+            {"path": "/dev/nvme1n1", "serial": "S6Z1NJ0W812349B", "model": "Samsung SSD 990 PRO 1TB", "size": 1000204886016u64, "available": true, "bus": "NVMe", "filesystems": ["ext4"]}]}), none),
+        ("05h-disk-scanning", json!({"scanning": true, "disks": [], "draft": {"screen": "disk", "disk": ""}}), none),
+        ("05i-disk-changed", json!({"diskChanged": true, "disks": [], "draft": {"screen": "disk", "disk": ""},
+            "error": "The disk you chose changed. Search again and check it before you continue."}), none),
         ("05d-disk-pick", json!({"draft": {"screen": "disk", "disk": ""}}), none),
         ("05e-disk-usb-two-systems", json!({"draft": {"screen": "disk", "disk": "/dev/sda"}, "disks": [
             {"path": "/dev/sda", "model": "Samsung PSSD T7", "size": 2000398934016u64, "available": true, "bus": "USB", "filesystems": ["ntfs", "ext4"],
@@ -145,10 +179,14 @@ fn scenarios() -> Vec<(&'static str, Value, Setup)> {
         ("06-disk-details", json!({"draft": {"screen": "disk", "encrypted": false}}), |store| {
             store.invoke_open_sheet(SharedString::from("disks"));
         }),
-        ("07-account", json!({"draft": {"screen": "account"}}), |store| {
-            store.set_password(SharedString::from("correct horse battery"));
-            store.set_confirm(SharedString::from("correct horse battery"));
-            store.invoke_passwords_edited();
+        ("07-account", json!({"draft": {"screen": "account"}}), |store| password(store, "correct horse battery", "correct horse battery")),
+        ("07a-account-empty", json!({"draft": {"screen": "account", "username": "", "fullName": "", "timezone": "UTC", "tzSource": "default"}}), none),
+        ("07b-account-mismatch", json!({"draft": {"screen": "account"}}), |store| password(store, "correct horse battery", "correct house battery")),
+        ("07c-account-password-too-long", json!({"draft": {"screen": "account"}}), |store| password(store, &"é".repeat(129), &"é".repeat(129))),
+        ("07d-account-hostname", json!({"draft": {"screen": "account"}}), |store| {
+            password(store, "correct horse battery", "correct horse battery");
+            store.invoke_open_sheet("hostname".into());
+            store.invoke_hostname_edited("ada-".into(), "".into());
         }),
         ("08-account-lowercase", json!({"draft": {"screen": "account", "fullName": "", "username": ""}}), |store| {
             store.set_full_name(SharedString::from("John Doe"));
@@ -156,9 +194,7 @@ fn scenarios() -> Vec<(&'static str, Value, Setup)> {
             let filtered = store.invoke_filter_name(SharedString::from("John.Doe"), 8);
             store.set_username(filtered.text.clone());
             store.invoke_username_edited(filtered.text, filtered.note);
-            store.set_password(SharedString::from("hunter22"));
-            store.set_confirm(SharedString::from("hunter2"));
-            store.invoke_passwords_edited();
+            password(store, "hunter22", "hunter2");
         }),
         ("09-timezone-search", json!({"draft": {"screen": "account"}}), |store| {
             store.invoke_open_sheet(SharedString::from("timezone"));
@@ -183,7 +219,12 @@ fn scenarios() -> Vec<(&'static str, Value, Setup)> {
             store.invoke_open_sheet(SharedString::from("apps"));
         }),
         ("10g-software-arch", json!({"draft": {"screen": "software", "base": "arch"}}), none),
+        ("10h-software-checking", json!({"draft": {"screen": "software"}, "reviewPending": true}), none),
         ("11-review", json!({"phase": "review", "draft": {"screen": "software"}}), none),
+        ("11g-review-checking", json!({"phase": "review", "reviewPending": true, "draft": {"screen": "software"}}), none),
+        ("11h-review-battery-network-boot", several(json!({"phase": "review", "networkBoot": true, "onBattery": true,
+            "draft": {"screen": "software", "fullName": "Christopher Alexander van Zuid-Holland"}})), none),
+        ("11i-review-open", json!({"phase": "review", "draft": {"screen": "software", "encrypted": false}}), none),
         ("11d-review-arch", json!({"phase": "review", "draft": {"screen": "software", "base": "arch"}}), none),
         ("11e-review-summary", json!({"phase": "review", "draft": {"screen": "software"}}), |store| {
             store.invoke_open_sheet(SharedString::from("summary"));
@@ -197,6 +238,12 @@ fn scenarios() -> Vec<(&'static str, Value, Setup)> {
             "network": {"connected": false, "kind": "", "address": ""}, "software": {"online": false}}), none),
         ("12-installing", json!({"phase": "installing", "stage": 4, "elapsed": 754, "diskTouched": true,
             "message": "Building and downloading packages", "progress": {"done": 2158, "total": 3376, "name": "firefox-151.0"}}), none),
+        ("12d-installing-first-look", json!({"phase": "installing", "stage": 0, "elapsed": 3, "message": "Checking the selected disk…"}), none),
+        ("12e-installing-boot-loader", json!({"phase": "installing", "stage": 4, "elapsed": 1130, "diskTouched": true, "networkBoot": true,
+            "message": "Building and downloading packages", "step": "Setting up the boot loader…",
+            "progress": {"done": 3376, "total": 3376, "name": ""}}), none),
+        ("12f-installing-arch-apps", json!({"phase": "installing", "stage": 4, "elapsed": 1130, "diskTouched": true, "onBattery": true,
+            "draft": {"base": "arch"}, "step": "Installing chatgpt from its vendor…", "progress": {"done": 1342, "total": 1342, "name": ""}}), none),
         ("12b-installing-prepare", json!({"phase": "installing", "stage": 2, "elapsed": 9, "diskTouched": true,
             "message": "Creating the encrypted disk"}), none),
         ("12c-installing-finish", json!({"phase": "installing", "stage": 5, "elapsed": 1210, "diskTouched": true,
@@ -208,6 +255,11 @@ fn scenarios() -> Vec<(&'static str, Value, Setup)> {
             "result": {"username": "ada", "hostname": "ada-cybexos", "encrypted": true}}), none),
         ("13a-done-unencrypted", json!({"phase": "complete", "stage": 6, "diskTouched": true,
             "result": {"username": "ada", "hostname": "ada-cybexos", "encrypted": false}}), none),
+        ("13b-done-network-boot", json!({"phase": "complete", "stage": 6, "diskTouched": true, "networkBoot": true,
+            "draft": {"fullName": "Christopher van Zuid-Holland"},
+            "result": {"username": "christophervanzuidholland", "hostname": "christopher-cybexos", "encrypted": false}}), none),
+        ("14a-stopped-legacy-bios", json!({"phase": "error", "firmware": {"uefi": false, "secureBoot": false},
+            "error": "Boot this installer in UEFI mode. Nothing has been erased"}), none),
         ("14-stopped-secure-boot", json!({"phase": "error", "firmware": {"uefi": true, "secureBoot": true},
             "error": "Secure Boot is on. Turn it off in the firmware settings to install Cybex OS; the installer never turns it off for you. Nothing has been erased."}), none),
         ("15-failed", json!({"phase": "error", "diskTouched": true,
@@ -217,6 +269,10 @@ fn scenarios() -> Vec<(&'static str, Value, Setup)> {
         ("15a-failed-final", json!({"phase": "error", "diskTouched": true,
             "failure": {"code": "disk", "retry": false, "stage": 2, "elapsed": 31},
             "error": "Command mkfs.ext4 failed (exit 1). See the installation details."}), none),
+        ("15b-failed-in-use", json!({"phase": "error", "stage": 6, "diskTouched": true, "restartRequired": true,
+            "failure": {"code": "disk", "retry": false, "stage": 6, "elapsed": 953}, "error": "Command umount failed (exit 32)"}), none),
+        ("15c-failed-unknown", json!({"phase": "error", "diskTouched": true, "restartRequired": true,
+            "failure": {"code": "interrupted", "retry": false}, "error": "The installation ended. Its result is unknown."}), none),
         ("16-wifi", json!({"network": {"connected": false, "kind": ""}}), |store| {
             store.invoke_open_sheet(SharedString::from("wifi"));
             store.invoke_wifi_select(0);
@@ -237,11 +293,19 @@ fn scenarios() -> Vec<(&'static str, Value, Setup)> {
             ));
             store.set_details_note(SharedString::from("Private log /run/cybexos-installer.log. Passwords never appear here."));
         }),
+        ("19a-log-failure", json!({"phase": "error", "stage": 4, "diskTouched": true,
+            "failure": {"code": "build", "retry": false, "stage": 4, "elapsed": 754}, "error": "Command nixos-install failed (exit 1)"}), |store| {
+            store.invoke_open_sheet("log".into());
+            store.set_details("error: builder for 'initrd.drv' failed with exit code 1".into());
+            store.set_details_note("The latest part of /run/cybexos-installer.log. Passwords never appear in it.".into());
+        }),
         ("21-reconnecting", json!({}), |store| store.set_connected(false)),
         ("22-installing-waiting", json!({"phase": "installing", "stage": 4, "elapsed": 754, "diskTouched": true,
             "message": "Connection interrupted. Reconnect Ethernet or Wi-Fi; installation will resume automatically.",
             "progress": {"done": 2158, "total": 3376, "name": "firefox-151.0"},
             "network": {"connected": false, "kind": "", "address": "", "ethernetCable": false}}), none),
+        ("23a-other-installer", json!({"phase": "error", "diskTouched": null, "failure": {"code": "other-installer", "retry": false},
+            "error": "An installation that started before this screen restarted is still running. This screen goes on when it has finished."}), none),
         ("23-stopped-failure", json!({"phase": "error",
             "error": "The installation download service could not be reached. Check the internet connection, proxy and system clock, then retry."}), none),
     ]
@@ -250,7 +314,7 @@ fn scenarios() -> Vec<(&'static str, Value, Setup)> {
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.len() < 2 {
-        eprintln!("usage: installer-preview <static.json> <out-dir> [WIDTHxHEIGHT] [scale] [scenario…]");
+        eprintln!("usage: installer-preview <static.json> <out-dir> [WIDTHxHEIGHT] [scale] [scenario…] [locale=nl_NL.UTF-8] [--reduce-motion]");
         std::process::exit(2);
     }
     let statics = std::fs::read_to_string(&args[0]).expect("read static.json");
@@ -262,7 +326,9 @@ fn main() {
         .map(|(w, h)| (w.parse().unwrap_or(1280u32), h.parse().unwrap_or(800u32)))
         .unwrap_or((1280, 800));
     let scale: f32 = args.get(3).and_then(|s| s.parse().ok()).unwrap_or(1.0);
-    let (locale, only): (Vec<&String>, Vec<&String>) = args.iter().skip(4).partition(|arg| arg.starts_with("locale="));
+    let reduced = args.iter().any(|arg| arg == "--reduce-motion");
+    let (locale, only): (Vec<&String>, Vec<&String>) =
+        args.iter().skip(4).filter(|arg| *arg != "--reduce-motion").partition(|arg| arg.starts_with("locale="));
     let locale = locale.first().map(|arg| arg["locale=".len()..].to_string());
 
     let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
@@ -273,7 +339,12 @@ fn main() {
     ui.show().expect("show");
     let app = App::new(&ui, Client::offline());
     app.borrow_mut().set_preview_time(MOMENT);
-    let statics = parse(&statics).expect("static message: run cybexos-installerd --dump-static");
+    let mut statics = parse(&statics).expect("static message: run cybexos-installerd --dump-static");
+    if let Message::Static(data) = &mut statics {
+        if data.version.is_empty() {
+            data.version = "1.0.0".into(); // Only the medium has a release of its own.
+        }
+    }
     // Without the catalogue the daemon offers no profiles, and the Software
     // renders would show an empty step instead of the release's cards.
     let selected = |name: &str| only.is_empty() || only.iter().any(|o| name.contains(o.as_str()));
@@ -290,9 +361,12 @@ fn main() {
         if !selected(name) {
             continue;
         }
+        // Every picture starts from a new connection: no password or name of the one before.
+        App::handle(&app, Event::Disconnected);
+        App::handle(&app, Event::Connected);
         let store = ui.global::<Store>();
         store.set_sheet(SharedString::from(""));
-        store.set_reduced_motion(false);
+        store.set_reduced_motion(reduced);
         if let Some(locale) = &locale {
             merge(&mut patch, json!({"draft": {"locale": locale}}));
         }

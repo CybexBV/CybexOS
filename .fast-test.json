@@ -70,7 +70,7 @@
     {
       "name": "vm-tests",
       "about": "The NixOS VM tests a change touches: a changed test, the tests using a changed helper in nix/tests, and those scripts/vm-test ties to changed code (COVERS). They are built and run on The Beast with KVM; this step only waits for them. A change touching more than three of them leaves them to the release check.",
-      "when": ["nix/tests/**", "assets/scripts/cybexos-apps", "nix/packages/folio.nix", "nix/modules/applications.nix", "desktop/hypr/**", "desktop/quickshell/AssistantWindow.qml", "desktop/quickshell/Common/Assistant.qml", "desktop/quickshell/shell.qml", "nix/packages/ardia.nix", "arch/vendor/ardia.json", "lifecycle/bin/cybexos-update-records", "lifecycle/bin/cybexos-update-routine", "nix/modules/lifecycle.nix", "lifecycle/bin/cybexos-personal-init", "nix/modules/desktop.nix", "desktop/bin/cybexos-session-start", "desktop/sddm/**", "nix/packages/sddm-theme.nix",
+      "when": ["nix/tests/**", "assets/scripts/cybexos-apps", "nix/packages/folio.nix", "nix/modules/applications.nix", "desktop/hypr/**", "desktop/quickshell/AssistantWindow.qml", "desktop/quickshell/Common/Assistant.qml", "desktop/quickshell/shell.qml", "nix/packages/ardia.nix", "arch/vendor/ardia.json", "lifecycle/bin/cybexos-update-records", "lifecycle/bin/cybexos-update-routine", "nix/modules/lifecycle.nix", "nix/packages/agent-tools/**", "nix/modules/agent-tools.nix", "lifecycle/cybexos/tools.py", "lifecycle/bin/cybexos-personal-init", "nix/modules/desktop.nix", "desktop/bin/cybexos-session-start", "desktop/sddm/**", "nix/packages/sddm-theme.nix",
         "desktop/quickshell/Common/EarlyWallpaper.qml",
         "nix/modules/desktop.nix", "desktop/quickshell/Common/FirstFrame.qml", "desktop/quickshell/Common/Activity.qml", "desktop/quickshell/Common/PowerProfileState.qml", "desktop/quickshell/Common/PowerProfilesBridge.qml", "desktop/quickshell/Common/Battery.qml", "desktop/quickshell/Common/UPowerBridge.qml", "desktop/quickshell/Common/WifiState.qml", "desktop/quickshell/Common/NetworkingBridge.qml", "desktop/quickshell/Common/BluetoothState.qml", "desktop/quickshell/Common/BluetoothBridge.qml",
         "desktop/plymouth/**",
@@ -82,6 +82,7 @@
         "desktop/hypr/tile_marks.lua", "desktop/hypr/tile_moves.lua", "desktop/hypr/window_flight.lua", "desktop/quickshell/Common/WindowFlights.qml",
         "desktop/hypr/titlebars-native-057.patch", "nix/packages/titlebars.nix",
         "installer/power-ignore-inhibitors.rules",
+        "installer/cybexos-install",
         "nix/modules/power.nix", "nix/packages/lid-guard.nix", "nix/modules/sudo.nix",
         "assets/EDM115-newline2.omp.json", "desktop/defaults/fish-config.fish", "desktop/defaults/kitty.conf",
         "desktop/defaults/fastfetch.jsonc", "desktop/quickshell/scripts/theme_kitty.py",

@@ -88,8 +88,8 @@ Item {
                 ? I18n.format("Updates are available for %1.", [appNames.join(", ")])
                 : I18n.tr("Updates for your apps are available."))
             : I18n.tr("Device firmware updates are available.");
-        if (service.automatic.prepare && service.automatic.tools && service.selectedScope === "apps")
-            return lead + " " + I18n.tr("Claude Code and Codex can update automatically when only these tools change.");
+        if (service.automatic.prepare && service.automatic.apps && service.selectedScope === "apps")
+            return lead + " " + I18n.tr("They install automatically when nothing else changes and no restart is needed.");
         return lead + " " + I18n.tr("Prepare the update to see exactly what changes. Nothing is installed until you choose to.");
     }
 
@@ -143,8 +143,8 @@ Item {
                         + "\n" + I18n.tr("Updates continue by themselves once the check passes. You don't need to do anything.") };
         case "preparing":
             return { tone: "accent", busy: true, title: I18n.tr("Getting the update ready"),
-                body: service.automatic.prepare && service.automatic.tools && deployment.scope === "apps"
-                    ? I18n.tr("Checking the update. Claude Code and Codex can install automatically if nothing else changes.")
+                body: service.automatic.prepare && service.automatic.apps && deployment.scope === "apps"
+                    ? I18n.tr("Checking the update. It installs automatically when nothing else changes and no restart is needed.")
                     : I18n.tr("Downloading packages, building components when needed, and checking compatibility. Nothing changes until you choose to install it.") };
         case "installing":
             return { tone: "accent", busy: true, title: I18n.tr("Installing the update"),
@@ -888,7 +888,8 @@ Item {
             }
         }
 
-        // Machine policies. Each change asks for administrator authorization.
+        // Machine policies, which ask for administrator authorization, and this
+        // account's own choice for its coding tools.
         component AutomaticRow: Rectangle {
             id: row
             required property string policy
@@ -935,7 +936,7 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 checked: root.service.automatic[row.policy] === true
                 enabled: !root.service.choosingAutomatic && root.service.statusLoaded
-                    && (row.policy !== "tools" || root.service.automatic.prepare === true)
+                    && (row.policy !== "apps" || root.service.automatic.prepare === true)
                 accessibleName: row.label
                 onToggled: value => root.service.setAutomatic(row.policy, value)
             }
@@ -949,12 +950,22 @@ Item {
         }
 
         AutomaticRow {
+            visible: root.page === "current" && !OsBase.arch
+            policy: "apps"
+            toggleName: "updateAutomaticApps"
+            label: I18n.tr("Install app updates automatically")
+            description: root.service.automatic.prepare
+                ? I18n.tr("Installs verified updates of apps such as Google Chrome and 1Password when nothing else changes and no restart is needed.")
+                : I18n.tr("Turn on automatic downloads first.")
+        }
+
+        // This account's own choice (cybex update tools).
+        AutomaticRow {
+            visible: root.page === "current" && root.service.automatic.tools !== undefined
             policy: "tools"
             toggleName: "updateAutomaticTools"
             label: I18n.tr("Update Claude Code and Codex automatically")
-            description: root.service.automatic.prepare
-                ? I18n.tr("Installs verified updates in the background when only these tools change.")
-                : I18n.tr("Turn on automatic downloads first.")
+            description: I18n.tr("Keeps both current for your account within hours, without a password or a restart.")
         }
 
         Row {

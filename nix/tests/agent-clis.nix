@@ -6,8 +6,11 @@
 # (desktop/assistant/cybexos_assistant/claude.py). Both find the Cybex OS
 # skill through the links cybexos-personal-init makes in $HOME: Codex's
 # skills/list and Claude Code's session start name it.
+# The commands the system installs start these copies, or an account's own newer
+# one in the same environment, but never for root (nix/packages/agent-tools; the
+# real system's part is nix/tests/agent-tools.nix).
 #   nix build .#checks.x86_64-linux.agent-clis
-{ pkgs, codex, claude-code }:
+{ pkgs, codex, claude-code, agent-tools }:
 let
   handshake = pkgs.writeText "codex-app-server-handshake.py" ''
     import json, select, subprocess, sys, time
@@ -96,7 +99,7 @@ let
         sys.exit(f"{sys.argv[1]} does not find the Cybex OS skill in $HOME")
   '';
 in
-pkgs.runCommand "cybexos-agent-clis" { nativeBuildInputs = [ pkgs.python3 ]; } ''
+pkgs.runCommand "cybexos-agent-clis" { nativeBuildInputs = [ pkgs.python3 pkgs.fakeroot ]; } ''
   export HOME=$(mktemp -d)
   cd "$HOME"
 
@@ -127,6 +130,49 @@ pkgs.runCommand "cybexos-agent-clis" { nativeBuildInputs = [ pkgs.python3 ]; } '
   done
   python3 -I ${skills} codex ${codex}/bin/codex
   python3 -I ${skills} claude ${claude-code}/bin/claude
+
+  # The commands, without a copy of the account's own.
+  codexCommand=${agent-tools}/codex/bin/codex claudeCommand=${agent-tools}/claude-code/bin/claude
+  [ "$($codexCommand --version)" = "codex-cli ${codex.version}" ]
+  [ "$($claudeCommand --version)" = "${claude-code.version} (Claude Code)" ]
+  test -r ${agent-tools}/codex/share/bash-completion/completions/codex.bash
+
+  # With one: the account's, in the environment this release's gets. Codex's
+  # is a whole package, so it still finds its helpers and answers.
+  tools=$HOME/.local/share/cybexos/tools
+  mkdir -p $tools/codex/versions/999.0.0 $tools/claude-code/versions/999.0.0
+  cp -r ${codex}/lib/codex/. $tools/codex/versions/999.0.0/
+  printf '999.0.0\n' | tee $tools/codex/current > $tools/claude-code/current
+  echo '{"schema": 1, "versions": ["0.0.1", "999.0.0"], "refused": [], "work": "", "failed": null}' \
+    | tee $tools/codex/record.json > $tools/claude-code/record.json
+  chmod -R go-w $HOME
+  python3 -I ${handshake} $codexCommand
+  bash -x ${agent-tools}/codex/libexec/codex --version 2>&1 | grep -F "$tools/codex/versions/999.0.0/bin/codex --version"
+  printf '%s\n' '#!${pkgs.runtimeShell}' 'echo account "$DISABLE_AUTOUPDATER$DISABLE_UPDATES$DISABLE_INSTALLATION_CHECKS" "$USE_BUILTIN_RIPGREP $CLAUDE_CODE_CERT_STORE" "$@"' \
+    'command -v bwrap socat rg ps >/dev/null && [[ $LD_LIBRARY_PATH == *alsa-lib* ]] && echo helpers' > $tools/claude-code/versions/999.0.0/claude
+  chmod 755 $tools/claude-code/versions/999.0.0/claude
+  answer=$($claudeCommand --print "a b")
+  echo "$answer"
+  [ "$answer" = "account 111 0 system --print a b
+helpers" ]
+
+  # An older, unfinished or linked copy never replaces this release's, and
+  # root never runs an account's.
+  shipped="${claude-code.version} (Claude Code)"
+  [ "$(fakeroot $claudeCommand --version)" = "$shipped" ]
+  # Nor does one somebody else can change, or a project's own beside it.
+  chmod g+w $tools/claude-code/versions/999.0.0/claude
+  [ "$($claudeCommand --version)" = "$shipped" ]
+  chmod g-w $tools/claude-code/versions/999.0.0/claude
+  $claudeCommand | grep account
+  [ "$(HOME=. $claudeCommand --version)" = "$shipped" ]
+  echo 0.0.1 > $tools/claude-code/current
+  mv $tools/claude-code/versions/999.0.0 $tools/claude-code/versions/0.0.1
+  [ "$($claudeCommand --version)" = "$shipped" ]
+  echo 999.0.0 > $tools/claude-code/current
+  [ "$($claudeCommand --version)" = "$shipped" ]
+  ln -s 0.0.1 $tools/claude-code/versions/999.0.0
+  [ "$($claudeCommand --version)" = "$shipped" ]
 
   touch $out
 ''

@@ -1,7 +1,7 @@
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
 import { Store, DiskPart } from "../store.slint";
-import { Icon, SlotIcon, Heading, Subject, LinkButton, Toggle } from "../widgets.slint";
+import { Icon, SlotIcon, Heading, Subject, Btn, LinkButton, Toggle } from "../widgets.slint";
 import { DiskCard } from "../details.slint";
 import { Next, Back, Note } from "shared.slint";
 
@@ -101,10 +101,10 @@ export component DiskScreen inherits Rectangle {
                 return accept;
             }
             if (event.text == Key.Escape) {
-                Store.go-back("system");
+                if (!event.repeat) { Store.go-back("system"); }
                 return accept;
             }
-            if (event.text == Key.DownArrow || event.text == Key.UpArrow) {
+            if (!Store.disk-chosen && !Store.scanning && (event.text == Key.DownArrow || event.text == Key.UpArrow)) {
                 Store.choose-disk(event.text == Key.DownArrow ? "+next" : "+previous");
                 return accept;
             }
@@ -112,24 +112,27 @@ export component DiskScreen inherits Rectangle {
         }
         Subject {
             x: 56px;
-            y: 172px;
-            text: @tr("Where should Cybex OS live?");
+            y: 134px;
+            text: Store.disk-chosen ? @tr("Install Cybex OS on") : @tr("Cybex OS needs a whole disk.");
         }
         if Store.disk-chosen: Rectangle {
             Heading {
                 x: 46px;
-                y: 216px;
-                width: 900px;
+                y: 185px;
+                width: 840px;
+                size: 134px;
                 lines: [Store.disk-size];
             }
             HorizontalLayout {
                 x: 56px;
-                y: 372px;
+                y: 324px;
                 height: 34px;
                 spacing: 12px;
                 alignment: start;
                 Text {
                     text: Store.disk-name;
+                    max-width: 440px;
+                    overflow: elide;
                     font-size: 25px;
                     font-weight: 500;
                     color: Theme.ink;
@@ -137,25 +140,36 @@ export component DiskScreen inherits Rectangle {
                 }
                 Text {
                     text: Store.disk-bus;
-                    font-size: 25px;
-                    color: Theme.faint;
+                    font-family: Theme.mono;
+                    font-size: 18px;
+                    color: Theme.fog;
                     vertical-alignment: center;
                 }
             }
+            Text {
+                x: 56px;
+                y: 374px;
+                width: 836px;
+                text: Store.disk-contents;
+                font-size: 21px;
+                color: Theme.fog;
+                overflow: elide;
+            }
             Takeover {
                 x: 56px;
-                y: 452px;
+                y: 428px;
                 parts: Store.disk-parts;
             }
             HorizontalLayout {
                 x: 56px;
-                y: 574px;
+                y: 552px;
                 height: 40px;
                 spacing: 18px;
                 alignment: start;
                 VerticalLayout {
                     alignment: center;
                     Toggle {
+                        enabled: !Store.review-busy;
                         large: true;
                         label: @tr("Lock it with my password");
                         on: Store.encrypted;
@@ -170,9 +184,9 @@ export component DiskScreen inherits Rectangle {
                     vertical-alignment: center;
                 }
                 Text {
-                    text: Store.encrypted ? @tr("If it's stolen, your files stay private") : @tr("Anyone with this disk can read it");
+                    text: Store.encrypted ? @tr("Encrypt the system and your files") : @tr("Anyone with this disk can read it");
                     font-size: 19px;
-                    color: Store.encrypted ? Theme.faint : Theme.amber;
+                    color: Store.encrypted ? Theme.fog : Theme.amber;
                     vertical-alignment: center;
                 }
             }
@@ -182,55 +196,85 @@ export component DiskScreen inherits Rectangle {
                 height: 34px;
                 spacing: 30px;
                 alignment: start;
-                if Store.other-disks == 1: LinkButton {
-                    text: @tr("Use the {} instead", Store.other-disk);
-                    vertical-alignment: center;
-                    clicked => { Store.choose-disk(Store.other-disk-path); }
-                }
-                if Store.other-disks > 1: LinkButton {
-                    text: @tr("Choose another disk");
+                if Store.other-disks > 0: LinkButton {
+                    enabled: !Store.review-busy;
+                    text: @tr("Details and other disks");
                     vertical-alignment: center;
                     clicked => { Store.open-sheet("disks"); }
                 }
-                LinkButton {
+                if Store.other-disks == 0: LinkButton {
+                    enabled: !Store.review-busy;
                     text: @tr("Details");
                     vertical-alignment: center;
                     clicked => { Store.open-sheet("disks"); }
                 }
             }
         }
-        // Several disks and none chosen yet, or none at all.
-        if !Store.disk-chosen: Rectangle {
+        if Store.scanning: Rectangle {
             Heading {
                 x: 50px;
-                y: 222px;
+                y: 205px;
+                width: 860px;
+                size: 80px;
+                lines: [@tr("Looking for disks…")];
+            }
+            Text {
+                x: 56px;
+                y: 335px;
+                width: 730px;
+                text: @tr("Reading what is on every disk in this computer.");
+                font-size: 22px;
+                color: Theme.fog;
+                wrap: word-wrap;
+            }
+        }
+        // Several disks and none chosen yet, none at all, or one that changed.
+        if !Store.disk-chosen && !Store.scanning: Rectangle {
+            Heading {
+                x: 50px;
+                y: 194px;
                 width: 900px;
-                size: 96px;
-                lines: [Store.disks.length == Store.hidden-disks ? @tr("No disk found.") : @tr("Pick a disk.")];
+                size: Store.disks.length == Store.hidden-disks ? 76px : 96px;
+                lines: [Store.disk-stale ? @tr("Check the disk.") : Store.disks.length == Store.hidden-disks ? @tr("No usable disk.") : @tr("Pick a disk.")];
             }
             VerticalLayout {
                 x: 56px;
-                y: 330px;
-                width: 740px;
+                y: 302px;
+                width: 808px;
                 alignment: start;
+                if Store.disk-stale: Text {
+                    text: Store.disk-error;
+                    font-size: 25px;
+                    color: Theme.amber;
+                    wrap: word-wrap;
+                }
+                if Store.disk-stale: Rectangle { height: 32px; }
                 for disk[i] in Store.disks: VerticalLayout {
-                    if i < 3 && disk.available: DiskCard {
+                    // Without a usable disk, say why for the first ones.
+                    if (i < 3 && disk.available) || (i < 2 && Store.disks.length == Store.hidden-disks): DiskCard {
                         plain: true;
                         data: disk;
                         clicked => { Store.choose-disk(disk.path); }
                     }
                 }
-                if Store.disks.length == Store.hidden-disks: Text {
+                if Store.disks.length > 0 && Store.disks.length == Store.hidden-disks: Rectangle { height: 16px; }
+                if !Store.disk-stale && Store.disks.length == Store.hidden-disks: Text {
                     text: @tr("Connect a disk of at least {} GiB that can be erased, then search again.", Store.minimum-gib);
                     color: Theme.fog;
                     font-size: 22px;
                     wrap: word-wrap;
                 }
                 HorizontalLayout {
-                    height: 40px;
+                    height: 60px;
                     spacing: 30px;
                     alignment: start;
-                    LinkButton {
+                    if Store.disk-stale: Btn {
+                        kind: "primary";
+                        icon: Icons.refresh;
+                        text: @tr("Search again");
+                        clicked => { Store.rescan(); }
+                    }
+                    if !Store.disk-stale: LinkButton {
                         text: @tr("Search again");
                         vertical-alignment: center;
                         clicked => { Store.rescan(); }
@@ -243,18 +287,19 @@ export component DiskScreen inherits Rectangle {
                 }
             }
         }
-        if Store.disk-error != "": Text {
+        if Store.disk-error != "" && !Store.disk-stale && !Store.scanning: Text {
             x: 56px;
-            y: 678px;
-            width: 900px;
+            y: 669px;
+            width: 864px;
+            wrap: word-wrap;
             text: Store.disk-error;
             color: Theme.amber;
             font-size: 17px;
             overflow: elide;
         }
-        Next {
+        if !Store.disk-stale: Next {
             to: "account";
-            ready: Store.disk-chosen;
+            ready: Store.disk-chosen && !Store.scanning;
         }
         Back { clicked => { Store.go-back("system"); } }
     }

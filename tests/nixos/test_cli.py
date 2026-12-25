@@ -972,7 +972,7 @@ class FishCompletionTests(unittest.TestCase):
                 for action in child._actions:
                     # Each option's first long name; aliases such as --tz need no entry.
                     flag = next((option for option in action.option_strings if option.startswith('--')), None)
-                    if flag in (None, '--help', '--json'):
+                    if flag in (None, '--help', '--json') or action.help is argparse.SUPPRESS:
                         continue
                     with self.subTest(command=command, subcommand=name, flag=flag):
                         pattern = rf"__cybex_using_subcommand {command}{f'( {name})?' if name else ''}\b[^\n]* -l {flag[2:]}\b"
@@ -990,7 +990,8 @@ class FishCompletionTests(unittest.TestCase):
             state = Path(tmp)
             cases = [
                 None,
-                json.dumps({'prepare': False, 'tools': True, 'confirm': False}),
+                json.dumps({'prepare': False, 'apps': True, 'confirm': False}),
+                json.dumps({'prepare': False, 'tools': False, 'confirm': True}),
                 json.dumps({'tools': True}),
                 json.dumps({'prepare': 'yes'}),
                 '{not-json',
