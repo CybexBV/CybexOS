@@ -151,7 +151,9 @@ class Site:
 @unittest.skipUnless(TOOLS_THERE, 'gpg and zstd are not installed')
 class ToolsCase(unittest.TestCase):
     def setUp(self):
-        directory = tempfile.TemporaryDirectory(prefix='cybexos-tools-')
+        # A dropped-privilege launcher cannot traverse nix develop's
+        # root-only TMPDIR. Keep its private home under the sticky /tmp.
+        directory = tempfile.TemporaryDirectory(prefix='cybexos-tools-', dir='/tmp')
         self.addCleanup(directory.cleanup)
         self.home = Path(directory.name)
         self.enterContext(patch.dict(os.environ, {'HOME': str(self.home), 'XDG_DATA_HOME': '', 'XDG_CONFIG_HOME': '',
@@ -738,7 +740,7 @@ class LauncherTests(ToolsCase):
     def test_root_always_gets_the_systems_copy(self):
         self.copy('2.1.401')
         if os.geteuid() == 0:
-            before = ['env']
+            before = [shutil.which('env')]  # the launcher's PATH is deliberately empty
         else:
             before = [shutil.which('unshare') or 'unshare', '--user', '--map-root-user']
             if subprocess.run([*before, 'true'], capture_output=True).returncode:
