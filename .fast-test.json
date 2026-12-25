@@ -14,10 +14,10 @@
       "about": "QML lint and the shell's runtime tests (Settings, Software, Software Update, Welcome, shortcuts, wallpapers, displays, media, plugins), when the code they run changed. Each test's Quickshell has a home, runtime directory, session bus and compositor of its own, so the step runs beside the others and beside another run.",
       "when": ["desktop/**", "assets/scripts/**", "lifecycle/cybexos/software.py", "lifecycle/cybexos/common.py",
         "tests/qml-lint", "tests/shell-checks", "tests/shell_native.py", "tests/shell_guard.py", "tests/settings-guide.py", "tests/omarchy-plugins/**", "tests/user-widgets/**", "tests/qml-lifecycle/**", "tests/qml-motion/**", "tests/qml-lifecycle.py", "tests/shell-motion.py", "tests/checks.bash", "tests/shell_fonts.py", "tests/fast-test-container",
-        "tests/user-plugins.py", "tests/media-player.py", "tests/display-settings.py", "tests/keybindings-model.py",
+        "tests/user-plugins.py", "tests/media-player.py", "tests/keybindings-model.py",
         "tests/settings-pages.py", "tests/shortcut-editor.py", "tests/software-app.py",
         "tests/update-flow.py", "tests/app-windows.py", "tests/wallpaper-picker.py", "tests/welcome-guide.py",
-        "tests/displays/**", "tests/fixtures/keybindings/**", "tests/quickshell/keybindings-support.cjs"],
+        "tests/fixtures/keybindings/**", "tests/quickshell/keybindings-support.cjs"],
       "run": "tests/fast-test-container tests/shell-checks",
       "timeout": 20
     },

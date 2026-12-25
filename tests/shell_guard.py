@@ -47,5 +47,9 @@ def process_guard(owned_runtime=None):
             env = dict(part.split(b'=', 1) for part in raw.split(b'\0') if b'=' in part)
             runtime = os.fsdecode(env.get(b'XDG_RUNTIME_DIR', b'')).rstrip('/')
             assert runtime not in ('', f'/run/user/{os.getuid()}'), f'Desktop Quickshell {pid} is active'
-            if owned_runtime:
-                assert runtime != str(owned_runtime), f'Quickshell {pid} survived teardown'
+            if owned_runtime and runtime == str(owned_runtime).rstrip('/'):
+                # dbus-run-session may return before its child finishes Qt teardown.
+                try:
+                    assert exited(pid), f'Quickshell {pid} survived teardown'
+                except ProcessLookupError:
+                    continue

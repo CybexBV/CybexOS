@@ -1094,23 +1094,26 @@ def main():
             assert session.state()['step'] == 'wallpaper'
             session.ipc('close')
 
-            # The preview follows the largest text size; the guide keeps the
-            # installer's layout.
-            session.stop_process(session.shell)
-            session.patch_settings(textScale='larger')
-            session.start_shell('qs-larger.log')
-            session.ipc('open', 'style')
-            session.wait(session.guide_rect, 'guide')
-            session.capture(shots, 'welcome-style-larger-en.png', settle=1.2)
-            session.ipc('close')
-            session.stop_process(session.shell)
-            session.patch_settings(textScale='default')
+            if shots:
+                # The preview follows the largest text size; the guide keeps the
+                # installer's layout.
+                session.stop_process(session.shell)
+                session.patch_settings(textScale='larger')
+                session.start_shell('qs-larger.log')
+                session.ipc('open', 'style')
+                session.wait(session.guide_rect, 'guide')
+                session.capture(shots, 'welcome-style-larger-en.png', settle=1.2)
+                session.ipc('close')
+                session.stop_process(session.shell)
+                session.patch_settings(textScale='default')
 
             # The whole guide in English and Dutch at two output sizes,
             # cropped to the canvas for layout review.
             for language in ('en', 'nl'):
                 session.env['CYBEXOS_LANG'] = language
-                session.start_shell(f'qs-tour-{language}.log')
+                # With no layout captures, reuse the English restart above.
+                if shots or language != 'en':
+                    session.start_shell(f'qs-tour-{language}.log')
                 for size, (width, height) in (('normal', (1440, 900)), ('small', (1024, 600))):
                     # Run each language and each size. Only a layout review
                     # needs the full cross product of screenshots.

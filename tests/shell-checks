@@ -23,7 +23,7 @@ fi
 # config, compositor and runtime, including when two suites run together.
 prepare_native() {
   export CYBEXOS_TEST_NATIVE_BUILD="$1/notification-images"
-  python3 -B tests/shell_native.py "$CYBEXOS_TEST_NATIVE_BUILD"
+  python3 -B tests/shell_native.py "$CYBEXOS_TEST_NATIVE_BUILD" "$jobs"
 }
 
 check tests/qml-lint tests/qml-lint

@@ -699,23 +699,7 @@ def main():
                 except subprocess.TimeoutExpired:
                     os.killpg(proc.pid, signal.SIGKILL)
                     proc.wait()
-            for _ in range(50):
-                if not any(b'XDG_RUNTIME_DIR=' + str(runtime).encode() in environ for environ in owned_environs()):
-                    break
-                time.sleep(0.1)
             process_guard(runtime)
-
-
-def owned_environs():
-    out = []
-    for name in ('qs', '.quickshell-wra'):
-        result = subprocess.run(['pgrep', '-u', str(os.getuid()), '-x', name], capture_output=True, text=True)
-        for pid in result.stdout.split():
-            try:
-                out.append((Path('/proc') / pid / 'environ').read_bytes())
-            except OSError:
-                pass
-    return out
 
 
 if __name__ == '__main__':

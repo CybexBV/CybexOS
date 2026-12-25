@@ -70,6 +70,17 @@ TEST_IPC = '''
         return false;
     }
     property var toolAnswer: null
+    // Keep the walk separate from single requests. Each callback must
+    // finish before asking the real tool to point to the next row.
+    property var surveyReplies: []
+    function pointNext(rows) {
+        const row = rows[surveyReplies.length];
+        AssistantTools.handle("settings_show", { row: row }, result => {
+            shell.surveyReplies.push({ ok: true, result: result });
+            if (shell.surveyReplies.length < rows.length)
+                Qt.callLater(() => shell.pointNext(rows));
+        }, error => shell.surveyReplies.push({ ok: false, error: error }));
+    }
     IpcHandler {
         target: "guide-test"
         function point(row: string): void {
@@ -78,6 +89,13 @@ TEST_IPC = '''
                 result => shell.toolAnswer = { ok: true, result: result },
                 error => shell.toolAnswer = { ok: false, error: error });
         }
+        function survey(json: string): int {
+            const rows = JSON.parse(json);
+            shell.surveyReplies = [];
+            shell.pointNext(rows);
+            return rows.length;
+        }
+        function replies(): string { return JSON.stringify(shell.surveyReplies); }
         function answer(): string { return JSON.stringify(shell.toolAnswer); }
         function state(): string {
             const guide = shell.guideItem();
@@ -332,9 +350,15 @@ def main():
             # Every row of the index with a key or an anchor is found and
             # marked, on whichever page, tab or dialog holds it (the
             # Wallpaper page among them, which does not scroll).
-            for handle in pointable:
-                reply = show(handle)
-                assert reply['ok'] and reply['result']['shown'] is True and reply['result']['row'] == handle, reply
+            assert ipc('guide-test', 'survey', json.dumps(pointable)) == str(len(pointable))
+            replies = []
+            while len(replies) < len(pointable):
+                start = len(replies)
+                replies = wait(lambda: (r := json.loads(ipc('guide-test', 'replies'))) and len(r) > start and r,
+                               f'settings_show {pointable[start]} answered')
+                for i, reply in enumerate(replies[start:], start):
+                    assert reply['ok'] and reply['result']['shown'] is True, (pointable[i], reply)
+                    assert reply['result']['row'] == pointable[i], (pointable[i], reply)
             ipc('guide-test', 'close')
             ended('closed')
             for handle in ('wall', 'shuffle', 'notifDnd', 'controlIcon'):

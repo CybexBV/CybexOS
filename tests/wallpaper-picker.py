@@ -38,20 +38,6 @@ QML_ERRORS = re.compile(r'TypeError|ReferenceError|Binding loop|is not a type|Ty
                         r'|Cannot assign|Unable to assign|Illegal method name|Failed to load configuration')
 
 
-def owned_shells(runtime):
-    """Whether a Quickshell of this test's own session is still alive."""
-    own = ('XDG_RUNTIME_DIR=' + str(runtime)).encode()
-    for name in ('qs', '.quickshell-wra'):
-        result = subprocess.run(['pgrep', '-u', str(os.getuid()), '-x', name], capture_output=True, text=True)
-        for pid in result.stdout.split():
-            try:
-                if own in (Path('/proc') / pid / 'environ').read_bytes().split(b'\0'):
-                    return True
-            except OSError:
-                pass  # exited meanwhile
-    return False
-
-
 def wallhaven(shell, thumbnail, stack):
     """Serve the real Qt HTTP client. Keep URL validation and both parsers intact."""
     item = {'id': 'ab1234', 'purity': 'sfw', 'category': 'general', 'file_type': 'image/png',
@@ -344,13 +330,6 @@ def main():
                 except subprocess.TimeoutExpired:
                     os.killpg(proc.pid, signal.SIGKILL)
                     proc.wait()
-            # dbus-run-session owns qs; allow its just-exited descendant to
-            # be reaped before the final comparison, with no blanket signals.
-            # Only this test's own: another test's shell may stay alive.
-            for _ in range(50):
-                if not owned_shells(runtime):
-                    break
-                time.sleep(0.1)
             process_guard(runtime)
 
 

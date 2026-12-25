@@ -546,8 +546,9 @@ def main():
                 {'id': 'a3', 'path': '/a3', 'provider': 'IMAP and SMTP', 'providerType': 'imap_smtp', 'identity': 'mail@example.com',
                  'attention': False, 'locked': True, 'calendar': False, 'calendarDisabled': True}]
             backend = shell / 'scripts/system_settings_accounts.py'
-            with backend.open('a') as module:
-                module.write(f'\nAccountSettings.accounts = lambda self: {rows!r}\n')
+            staged = backend.with_suffix('.tmp')
+            staged.write_text(backend.read_text() + f'\nAccountSettings.accounts = lambda self: {rows!r}\n')
+            staged.replace(backend)
             ipc('settings-test', 'refreshAccounts')
             wait(lambda: accounts()['rows'] == len(rows), 'account list refreshed')
             screenshot('21-account-rows.png')
