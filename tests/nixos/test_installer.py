@@ -709,7 +709,29 @@ class LookTests(unittest.TestCase):
         self.assertEqual(installer.SHOWN['/dev/sda'], installer.disk_contents(fresh))
         again = [command for command in self.commands if command[0] == 'blockdev' or 'trigger' in command]
         self.assertEqual(again, [('blockdev', '--rereadpt', '/dev/sda'), ('udevadm', 'trigger', '--action=change', '/dev/sda')])
-        # In agreement, nothing is asked to read anything again. Where the two never agree, the list still ends.
+    def test_a_disk_the_list_may_describe_wrongly_cannot_be_chosen(self):
+        """A silent swap that a second look doesn't settle: the list shows one disk, the other one is there."""
+        self.addCleanup(installer.forget_disks)
+        plan = {'disk': '/dev/sda', 'serial': 'S'}
+        cases = (('table-9', 'files-1', True), ('table-1', 'files-9', True),
+                 # Nothing there that the list names wrongly: what it says is only more than there is.
+                 ('table-1', '', False), ('table-1', 'files-1', False))
+        for table, files, unclear in cases:
+            self.answer(f'ID_PART_TABLE_UUID={table}\n', f'ID_FS_UUID={files}\n' if files else '')
+            with self.subTest(table=table, files=files), patch.object(installer, 'disks', return_value=[self.DISK]):
+                installer.look_at_disks()
+                self.assertEqual(installer.UNCLEAR, {'/dev/sda'} if unclear else set())
+                if unclear:
+                    with patch.object(installer, 'disk_identity', return_value='S'), \
+                            patch.object(installer, 'layout', return_value={'minimumDiskGiB': 0}), \
+                            patch.object(installer.subprocess, 'check_output', return_value='/dev/sda\n'), \
+                            patch.object(installer, 'disks', return_value=[self.DISK | {'ro': False}]), \
+                            self.assertRaisesRegex(installer.Failure, 'not certain what is on this disk'):
+                        installer.disk_guard(plan)
+        installer.forget_disks()
+        self.assertEqual(installer.UNCLEAR, set())
+
+    def test_a_list_in_agreement_reads_once_and_one_that_never_agrees_still_ends(self):
         for ptuuid, reads in (('table-1', 1), ('table-9', 2)):
             self.commands.clear()
             self.answer(f'ID_PART_TABLE_UUID={ptuuid}\n', 'ID_FS_UUID=files-1\n')

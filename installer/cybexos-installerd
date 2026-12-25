@@ -1442,12 +1442,13 @@ class Daemon:
         self.send(writer, self.static)
         self.send(writer, self.snapshot())
         try:
-            while True:
+            # A client that couldn't be written to is gone (client_left), whatever it still had in the pipe.
+            while writer in self.clients:
                 try:
                     line = await reader.readline()
                 except (ValueError, asyncio.LimitOverrunError, ConnectionError, OSError):
                     break
-                if not line:
+                if not line or writer not in self.clients:
                     break
                 try:
                     request = json.loads(line)
@@ -1460,6 +1461,8 @@ class Daemon:
                         self.update(error=str(error))
                     finally:
                         request.clear()
+                        if writer not in self.clients and not self.screens:
+                            self.screen_left()  # It went while this was handled.
                 with contextlib.suppress(OSError, RuntimeError, ConnectionError):
                     await writer.drain()
         finally:

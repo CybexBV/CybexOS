@@ -55,6 +55,8 @@ SHOWN = {}
 # What the same look read from each disk itself (probe_disk). lsblk repeats
 # what udev noted when the disk was attached.
 PROBED = {}
+# Those that hold something the list doesn't name, also after a second look.
+UNCLEAR = set()
 # The disk this process writes to, once it does, and what names that
 # installation in the record (WRITTEN).
 WRITING = {'id': '', 'disk': ''}
@@ -685,7 +687,8 @@ def look_at_disks():
 
     What lsblk says is checked against the disks themselves. Where that
     differs, the kernel and udev read the disk again first, so the person
-    judges what is there.
+    judges what is there. A disk that still holds something the list doesn't
+    name can't be chosen: the list may describe the one before it.
     """
     def quiet(*command):
         with contextlib.suppress(OSError, subprocess.SubprocessError):
@@ -711,11 +714,15 @@ def look_at_disks():
         finally:
             os.close(descriptor)
 
-    def outdated(disk, answers):
+    def told_and_found(disk, answers):
+        """What lsblk and the disk itself say of the same table and filesystems, in pairs."""
         nodes = [disk, *(child for child in disk.get('children') or [] if child.get('type') == 'part')]
-        return answers is not None and (
-            (disk.get('ptuuid') or '') != answers[0].get('ID_PART_TABLE_UUID', '')
-            or any((node.get('uuid') or '') != answer.get('ID_FS_UUID', '') for node, answer in zip(nodes, answers)))
+        return [] if answers is None else [
+            (disk.get('ptuuid') or '', answers[0].get('ID_PART_TABLE_UUID', '')),
+            *((node.get('uuid') or '', answer.get('ID_FS_UUID', '')) for node, answer in zip(nodes, answers))]
+
+    def outdated(disk, answers):
+        return any(told != there for told, there in told_and_found(disk, answers))
 
     found = look()
     if again := [disk['path'] for disk, answers in found if outdated(disk, answers)]:
@@ -726,10 +733,13 @@ def look_at_disks():
     forget_disks()
     for disk, answers in found:
         SHOWN[disk['path']], PROBED[disk['path']] = disk_contents(disk), answers
+        if any(there and told != there for told, there in told_and_found(disk, answers)):
+            UNCLEAR.add(disk['path'])
     return [disk for disk, _ in found]
 
 
 def forget_disks():
+    UNCLEAR.clear()
     SHOWN.clear()
     PROBED.clear()
 
@@ -750,6 +760,8 @@ def disk_guard(plan):
     nodes = subprocess.check_output(['lsblk', '-nrpo', 'PATH', plan['disk']], text=True).splitlines()
     if swap_devices.intersection(map(os.path.realpath, nodes)):
         raise coded('disk', 'This disk contains active swap. Nothing has been erased.')
+    if plan['disk'] in UNCLEAR:
+        raise coded('disk', 'It is not certain what is on this disk. Restart this computer and look again. Nothing has been erased.')
     if SHOWN and SHOWN.get(plan['disk']) != disk_contents(found):
         raise coded('disk', 'What is on this disk changed since it was shown. Nothing has been erased.')
     return found

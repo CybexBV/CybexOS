@@ -212,6 +212,7 @@ One confirmation belongs to one plan, on one disk, as it was shown:
   look comes after the downloads that precede the first write; there it says **Setup stopped** instead.
 - The list and the last look also read the disk itself: its partition table and the start of every partition. A drive bay
   or USB bridge can swap the disk behind it without a word, and udev and `lsblk` then go on about the one before.
+  When the disk still holds something they don't name after both read it again, it can't be chosen.
 - From that last look on the worker keeps the disk open, so the kernel gives its number to no other disk. Right before and
   right after every command that writes to it, or mounts or unlocks something on it, the worker checks that the path still
   leads to that disk, that it is still attached with the same medium, and that the partition or mapping lies on it. A disk

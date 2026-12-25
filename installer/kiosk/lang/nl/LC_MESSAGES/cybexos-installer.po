@@ -1649,6 +1649,10 @@ msgid "This disk is in use: something on it is mounted. Nothing has been erased.
 msgstr "Deze schijf is in gebruik: er is iets van gekoppeld. Er is niets gewist."
 
 #: cybexos-install
+msgid "It is not certain what is on this disk. Restart this computer and look again. Nothing has been erased."
+msgstr "Het is niet zeker wat er op deze schijf staat. Herstart deze computer en kijk opnieuw. Er is niets gewist."
+
+#: cybexos-install
 msgid "This disk contains active swap. Nothing has been erased."
 msgstr "Deze schijf wordt nog als wisselgeheugen gebruikt. Er is niets gewist."
 

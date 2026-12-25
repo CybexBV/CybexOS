@@ -890,6 +890,26 @@ class DaemonTests(unittest.IsolatedAsyncioTestCase):
                 service.client_left(screen)  # Its connection ends too, a moment later.
                 self.assertEqual(service.snapshot(), before)
 
+    async def test_a_screen_that_is_gone_gets_nothing_more_done(self):
+        """It can't be written to any more, but a review it had sent is still in the pipe."""
+        await self.setup_phase()
+        service = self.service
+        reader, screen = asyncio.StreamReader(), Mock()
+        screen.drain = AsyncMock()
+        serving = asyncio.create_task(service.client(reader, screen))
+        reader.feed_data(json.dumps({'action': 'hello', 'client': 'screen'}).encode() + b'\n')
+        for _ in range(100):
+            if screen in service.screens:
+                break
+            await asyncio.sleep(0.01)
+        self.assertIn(screen, service.screens)
+        screen.write.side_effect = BrokenPipeError('closed')
+        service.push()
+        reader.feed_data(json.dumps({'action': 'review', 'password': PASSWORD, 'confirm': PASSWORD}).encode() + b'\n')
+        await asyncio.wait_for(serving, 5)
+        await asyncio.sleep(0.05)
+        self.assertEqual((service.password, service.token, service.reviewed, len(service.screens)), ('', '', None, 0))
+
     async def test_the_services_own_refusals_reassure_no_more_than_the_workers(self):
         await self.setup_phase()
         service = self.service
