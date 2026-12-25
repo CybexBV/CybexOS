@@ -207,7 +207,7 @@ IPC = '''
             const reviewRect = review ? review.mapToItem(null, review.width/2, review.height/2) : null;
             const content = updateTestWindow && updateTestWindow.visible ? updateTestWindow.contentItem : null;
             return JSON.stringify({loaded: Updates.statusLoaded && Updates.sourcesLoaded,
-                indicator: Updates.showIndicator, hasUpdates: Updates.hasUpdates,
+                indicator: Updates.showIndicator, hasUpdates: Updates.hasUpdates, upstream: (Updates.sources.upstream || {}).available,
                 state: Updates.deployment.state, error: Updates.error, failure: Updates.requestFailure,
                 page: Updates.page, open: Updates.appOpen, window: !!content,
                 actions: Updates.actions, scope: Updates.selectedScope, automatic: Updates.automatic,
@@ -485,15 +485,25 @@ def main():
             # A tested package set failed, so the updater tried the release's
             # own packages, and they wait too. The offer on screen was made
             # before that: only a new check knows, or Prepare loops.
-            session.fixture(sources={**sources, 'upstream':{'state':'available','available':'tested-revision'}})
-            session.status(state='idle')
-            session.wait(lambda:session.state().get('page')=='available', 'a tested package set')
-            session.fixture(sources={**sources, 'upstream':{'state':'available','available':'release-revision'}})
-            (session.runtime / 'status.json').write_text(json.dumps({'installedIdentity':'installed-lock', 'state':'failed',
-                'transaction':'f'*32, 'changeKind':'update', 'scope':'upstream', 'notPrebuilt':['opencode-2.2.5'],
-                'inputs':{'nixpkgs':{'rev':'release-revision'}}, 'automatic':{'prepare':False,'confirm':True}}))
-            session.call('update-test', 'statusOnly')
-            session.wait(lambda:session.state().get('page')=='current', 'the refusal compared with a new check')
+            # Polls can miss the whole preparation or see it in progress.
+            for state, transaction in [('idle', 'f'*32), ('building', 'b'*32)]:
+                session.fixture(sources={**sources, 'upstream':{'state':'available','available':'tested-revision'}})
+                session.status(state=state, **({'transaction':transaction} if state=='building' else {}))
+                page = 'available' if state=='idle' else 'preparing'
+                session.wait(lambda:session.state().get('page')==page and session.state().get('upstream')=='tested-revision',
+                    'a tested package set')
+                session.fixture(sources={**sources, 'upstream':{'state':'available','available':'release-revision'}})
+                (session.runtime / 'status.json').write_text(json.dumps({'installedIdentity':'installed-lock', 'state':'failed',
+                    'transaction':transaction, 'changeKind':'update', 'scope':'upstream', 'notPrebuilt':['opencode-2.2.5'],
+                    'inputs':{'nixpkgs':{'rev':'release-revision'}}, 'automatic':{'prepare':False,'confirm':True}}))
+                session.call('update-test', 'statusOnly')
+                session.wait(lambda:session.state().get('state')=='failed' and session.state().get('loaded'), 'refused preparation')
+                shot('software-update-refused-from-' + state + '.png')
+                session.wait(lambda:session.state().get('page')=='current', 'the refusal compared with a new check')
+                checks = session.checks()
+                session.call('update-test', 'statusOnly')
+                time.sleep(.4)
+                assert session.checks()==checks, 'the same failure triggered another check'
             session.fixture(sources=sources)
 
             # A prebuilt refusal of newer NixOS packages alone needs nothing
