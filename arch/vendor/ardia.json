@@ -2,15 +2,15 @@
   "schema": 1,
   "id": "ardia",
   "name": "Ardia",
-  "version": "0.2.52",
+  "version": "0.2.53",
   "proprietary": false,
-  "url": "https://github.com/ardia-browser/ardia/releases/download/v0.2.52/Ardia-0.2.52-linux-x64.tar.xz",
-  "sha256": "e0cd7236df2c0fb97c758a1a8fb88cbef0be6418cd801cb9b13492346a9b4414",
+  "url": "https://github.com/ardia-browser/ardia/releases/download/v0.2.53/Ardia-0.2.53-linux-x64.tar.xz",
+  "sha256": "d7de386dd2307b7b50ec9f72070c76d72b86705d5d9f0065143a89f1efb2ebd9",
   "source": {
     "kind": "github-release",
     "repository": "ardia-browser/ardia",
-    "tag": "v0.2.52",
-    "checksumAsset": "Ardia-0.2.52-linux-x64.tar.xz.sha256"
+    "tag": "v0.2.53",
+    "checksumAsset": "Ardia-0.2.53-linux-x64.tar.xz.sha256"
   },
   "package": {
     "name": "ardia",
