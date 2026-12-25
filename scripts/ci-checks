@@ -11,7 +11,8 @@ It runs whatever can run already, instead of one kind of work after the other:
  2. The machines and disk images the VM tests run (their drivers), then
     everything else that isn't a VM test: Voxtype's own test suite compiles
     for minutes, and no VM test should wait for it.
- 3. Each VM test as soon as its own driver is there, the longest first, as
+ 3. Each VM test as soon as its own driver is there, the longest first (by its
+    `globalTimeout`, about three times its usual run), as
     many as fit in the memory and the cores given to VMs. Many of them measure
     times: with more cores in use than three tests of 8 have, they started to
     fail on a busy day (2026-12-25).
@@ -41,16 +42,12 @@ ROOT = Path(__file__).resolve().parent.parent
 CHECKS = '.#checks.x86_64-linux'
 SOURCE_JOB = {'omasnap', 'folio'}  # built in the workflow's source job
 ALONE = {'shell-startup'}
-# Seconds each long VM test took in the full check of 2026-12-23. The longest
-# start first; any order gives a right result.
-SECONDS = {'boot': 486, 'tiling-motion': 451, 'settings-audit': 369, 'settings-audit-2': 360, 'screen-cover': 267,
-           'dictation': 250, 'vm': 220, 'window-motion': 188, 'hyprland-pointer': 186, 'session-restarts': 184,
-           'wayland-scale': 158, 'browser-1password': 120, 'browser-ardia': 120, 'pointer': 103, 'lock-terminal': 97}
 # What the scheduler needs of each check: its derivation and, for a VM test,
-# its driver and the memory and cores its machines get.
+# its driver, its time limit and the memory and cores its machines get.
 DESCRIBE = '''names: checks: builtins.mapAttrs (name: check: {
   drv = check.drvPath;
   driver = check.driver.drvPath or null;
+  limit = check.config.globalTimeout or 0;
   machines = builtins.unsafeDiscardStringContext (check.driver.outPath or "");
   memory = builtins.foldl' builtins.add 0
     (map (node: node.virtualisation.memorySize) (builtins.attrValues (check.nodes or { })));
@@ -92,8 +89,8 @@ def stop(reason):
 
 
 def shares(names, count):
-    """The names in `count` lists to evaluate side by side, the VM tests spread over them."""
-    ordered = sorted(names, key=lambda name: (-SECONDS.get(name, 0), name))
+    """The names in `count` lists to evaluate side by side."""
+    ordered = sorted(names)
     return [part for part in (ordered[start::count] for start in range(count)) if part]
 
 
@@ -115,12 +112,12 @@ def check_names():
 
 def plan(checks):
     """Every check in one of the parts: what is built first, the VM tests in their order, and what runs alone."""
-    missing = sorted((SOURCE_JOB | ALONE | set(SECONDS)) - set(checks))
+    missing = sorted((SOURCE_JOB | ALONE) - set(checks))
     if missing:
         raise ValueError(f'the flake does not have these checks: {", ".join(missing)}')
     mine = {name: check for name, check in checks.items() if name not in SOURCE_JOB}
     tests = sorted((name for name, check in mine.items() if check['driver'] and name not in ALONE),
-                   key=lambda name: (-SECONDS.get(name, 0), name))
+                   key=lambda name: (-mine[name]['limit'], name))
     return {'drivers': [check['driver'] for check in mine.values() if check['driver']],
             'others': [check['drv'] for check in mine.values() if not check['driver']],
             'tests': tests, 'alone': sorted(ALONE)}

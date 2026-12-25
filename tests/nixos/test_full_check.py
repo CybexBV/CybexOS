@@ -149,7 +149,7 @@ class ChecksJobTests(unittest.TestCase):
         names = sorted((vms | {'omasnap', 'folio', 'system', *extra}) - set(without))
         return {name: {'drv': f'/nix/store/{name}.drv', 'driver': f'/nix/store/{name}-driver.drv' if name in vms else None,
                        'machines': f'/nix/store/{name}-driver' if name in vms else '', 'memory': 4096 if name in vms else 0,
-                       'cores': 4 if name in vms else 0}
+                       'cores': 4 if name in vms else 0, 'limit': {'boot': 900, 'settings-audit': 1800}.get(name, 600)}
                 for name in names}, vms
 
     def test_every_check_is_built_and_every_vm_test_runs(self):
@@ -161,10 +161,11 @@ class ChecksJobTests(unittest.TestCase):
         self.assertEqual(parts['alone'], ['shell-startup'])
         # Every test's machine is built, that of the test that runs alone too.
         self.assertEqual(sorted(parts['drivers']), sorted(f'/nix/store/{name}-driver.drv' for name in vms))
-        self.assertEqual(parts['tests'][:2], ['boot', 'tiling-motion'])
+        # The longest first, by the time limit each test sets itself.
+        self.assertEqual(parts['tests'][:2], ['settings-audit', 'boot'])
 
     def test_a_check_the_flake_lost_is_an_error(self):
-        for name in ('folio', 'boot'):
+        for name in ('folio', 'shell-startup'):
             with self.subTest(name), self.assertRaisesRegex(ValueError, name):
                 ci.plan(self.checks(without=[name])[0])
 
