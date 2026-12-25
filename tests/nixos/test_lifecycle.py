@@ -645,6 +645,10 @@ class EngineTests(unittest.TestCase):
         listed = patch('cybexos.engine.snapshots.fetch', return_value={'snapshots': []})
         listed.start()
         self.addCleanup(listed.stop)
+        # Asking a cache again about a missing package takes no time here.
+        again = patch('cybexos.staging.ASK_AGAIN', (0, 0))
+        again.start()
+        self.addCleanup(again.stop)
         self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup)
         base=Path(self.temp.name).resolve();self.base=base
         self.config=base/'config';self.config.mkdir()

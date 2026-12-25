@@ -39,6 +39,7 @@ class UnheldDisk:
 
     def __init__(self, plan):
         installer.disk_guard(plan)
+        self.path = plan['disk']
 
     def __enter__(self):
         return self
@@ -48,6 +49,10 @@ class UnheldDisk:
 
     def guarded(self, run):
         return run
+
+    def reread(self, run, *_partitions):
+        run('blockdev', '--rereadpt', self.path)
+        run('udevadm', 'settle')
 
 
 installer.HeldDisk = UnheldDisk

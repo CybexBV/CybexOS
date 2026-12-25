@@ -17,6 +17,10 @@ SCOPES = ('upstream', 'cybexos', 'both', 'apps', 'local', 'firmware')
 # unless Nixpkgs or Cybex OS changes it (a new derivation path): a held
 # update is checked again daily without compiling the same failure each time.
 FAILED_BUILDS = 7 * 24 * 3600
+# Seconds to wait before asking the caches again about packages they seem not to
+# have. cache.nixos.org now and then answers "not found" once for a package it
+# has held for hours (three in one check on 2026-12-25).
+ASK_AGAIN = (10, 30)
 # On a stable NixOS branch, installed machines follow its system.stateVersion
 # (John's decision, 2026-11-28; docs/nixos-26.11-move.md): the one literal in
 # the machine-owned machine.nix moves from the previous release's value, only
@@ -669,22 +673,28 @@ class StagingMixin:
                            for key in ('expected', 'vendor', 'declared'))):
                 raise Failure('The candidate system has no valid build plan.')
         target = f'{root}^out' if root else build + '.toplevel'
-        plan = prebuilt.dry_run(self.run, target, options=('--no-update-lock-file',))
-        # A system no cache holds is always in its own plan. One that is not,
-        # and isn't here yet either, means Nix's answer was not understood.
-        if root and root not in plan['build'] and not self.built(root):
-            raise Failure("Nix's plan for this update could not be read. Nothing was changed; "
-                          'a newer Cybex OS may be needed first.')
-        if not kernel_only and remembered:
-            known = self.failed_before()
-            again = sorted(prebuilt.name(path) for path in plan['build'] if path in known)
-            if again:
-                raise NotBuilt(again)
-        found = prebuilt.compiles(self.run, plan['build'], root=root, expected=lists['expected'], vendor=lists['vendor'],
-                                  declared=lists['declared'], kernel_only=kernel_only) if plan['build'] else []
-        if found:
-            raise NotPrebuilt(found, kernel=kernel_only)
-        return root
+        options = ('--no-update-lock-file',)
+        for wait in (*ASK_AGAIN, None):
+            plan = prebuilt.dry_run(self.run, target, options=options)
+            # A system no cache holds is always in its own plan. One that is not,
+            # and isn't here yet either, means Nix's answer was not understood.
+            if root and root not in plan['build'] and not self.built(root):
+                raise Failure("Nix's plan for this update could not be read. Nothing was changed; "
+                              'a newer Cybex OS may be needed first.')
+            if not kernel_only and remembered:
+                known = self.failed_before()
+                again = sorted(prebuilt.name(path) for path in plan['build'] if path in known)
+                if again:
+                    raise NotBuilt(again)
+            found = prebuilt.compiles(self.run, plan['build'], root=root, expected=lists['expected'], vendor=lists['vendor'],
+                                      declared=lists['declared'], kernel_only=kernel_only) if plan['build'] else []
+            if not found:
+                return root
+            if wait is None:
+                raise NotPrebuilt(found, kernel=kernel_only)
+            time.sleep(wait)
+            # Nix remembers a "not found" for an hour; this asks the cache itself.
+            options = ('--no-update-lock-file', '--option', 'narinfo-cache-negative-ttl', '0')
 
     def built(self, root):
         """Whether this computer already has the system a derivation builds."""

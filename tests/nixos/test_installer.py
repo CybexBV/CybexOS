@@ -32,6 +32,7 @@ class UnheldDisk:
 
     def __init__(self, plan):
         installer.disk_guard(plan)
+        self.path = plan['disk']
 
     def __enter__(self):
         return self
@@ -41,6 +42,10 @@ class UnheldDisk:
 
     def guarded(self, run):
         return run
+
+    def reread(self, run, *_partitions):
+        run('blockdev', '--rereadpt', self.path)
+        run('udevadm', 'settle')
 
 
 installer.HeldDisk = UnheldDisk
@@ -639,6 +644,28 @@ class HeldDiskTests(unittest.TestCase):
             self.held = 9
         with HeldDisk(self.plan) as held, self.assertRaisesRegex(installer.CommandFailure, 'sgdisk'):
             held.guarded(Mock(side_effect=failed))('sgdisk', '--zap-all', '/dev/sda')  # The disk is there: the command's own failure.
+
+    def test_new_partitions_are_waited_for_while_udev_looks_into_what_was_there(self):
+        busy, waits, ran = installer.CommandFailure('blockdev', 1, 'Device or resource busy'), [], []
+        def run(*command):
+            ran.append(command[0])
+            if command[0] == 'blockdev' and ran.count('blockdev') == 1:
+                raise busy
+            if command[0] == 'blockdev' and ran.count('blockdev') == 2:  # Read again, and gone for a moment.
+                self.detach('sda'); self.attach('sda', 9, '8:0', partitions=0)
+            elif ran.count('blockdev') == 3:
+                self.attach('sda', 9, '8:0')
+        with patch.object(installer.time, 'sleep', waits.append), HeldDisk(self.plan) as held:
+            held.reread(run, '/dev/sda1', '/dev/sda2')
+            self.assertEqual((ran, waits), (['blockdev', 'udevadm'] * 3, [0.5, 0.5]))
+            # A disk that stays busy is the command's own failure, and one that went is never waited for.
+            with self.assertRaisesRegex(installer.CommandFailure, 'blockdev'):
+                held.reread(lambda *command: (_ for _ in ()).throw(busy) if command[0] == 'blockdev' else None, '/dev/sda1')
+            self.assertEqual(waits[2:], list(installer.REREAD))
+            ran.clear(); self.detach('sda')
+            with self.assertRaisesRegex(installer.Failure, 'removed or replaced'):
+                held.reread(run, '/dev/sda1')
+            self.assertEqual(ran, [])
 
     def test_the_last_check_is_about_the_disk_that_is_held(self):
         self.sequences['sda'] = 12  # Another disk took the path before lsblk looked at it.
