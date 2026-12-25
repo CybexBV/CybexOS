@@ -157,3 +157,14 @@ test('the wallpaper step retries automatic loading when metering becomes known',
     assert.match(step, /onClaimed:[^}]*OnlineWallpapers\.watchMetering\(\)[^}]*OnlineWallpapers\.ensureLoaded\(true\)/);
     assert.match(step, /onMeteredKnownChanged[^}]*autoLoadAllowed\(\)[^}]*OnlineWallpapers\.ensureLoaded\(true\)/);
 });
+
+test('choosing a local wallpaper applies its path without contacting Wallhaven', () => {
+    const source = read('Welcome/WallpaperStep.qml');
+    const use = source.match(/^    function use\(item\) \{[^]*?^    }/m)[0];
+    const applied = [];
+    const choose = vm.runInNewContext('(' + use + ')', {
+        root: {online: false}, Wallpaper: {set: file => applied.push(file)}
+    });
+    choose({path: '/home/person/my picture.png'});
+    assert.deepEqual(applied, ['/home/person/my picture.png']);
+});
