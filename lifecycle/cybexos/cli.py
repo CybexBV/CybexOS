@@ -317,6 +317,9 @@ def stage_update(engine, scope, identifier):
     A tested NixOS package snapshot (snapshots.py) had fewer checks than the
     packages a release was checked with, so those are tried before the
     release alone.
+
+    App updates don't wait for NixOS packages either: they are prepared alone
+    when those packages can't be.
     """
     try:
         try:
@@ -329,10 +332,13 @@ def stage_update(engine, scope, identifier):
                 raise
             staged = engine.stage(scope, request_id=identifier, channel_max_age=RETRY_MAX_AGE, snapshot=False)
     except Failure:
-        if not release_alone(engine, scope):
+        if apps_alone(engine, scope):
+            scope, staged = 'apps', engine.stage('apps', request_id=identifier)
+        elif release_alone(engine, scope):
+            engine.stage('cybexos', request_id=identifier, channel_max_age=RETRY_MAX_AGE)
+            return
+        else:
             raise
-        engine.stage('cybexos', request_id=identifier, channel_max_age=RETRY_MAX_AGE)
-        return
     # A routine manual stage never authorizes installation. Only the root
     # background service records request IDs. Check consent again after the
     # build, then apply that very transaction through the ordinary health gates.
@@ -347,6 +353,16 @@ def stage_update(engine, scope, identifier):
 # failed combined update just made, instead of asking GitHub twice more
 # within a minute (its anonymous limit is 60 requests an hour, trust.py).
 RETRY_MAX_AGE = 10 * 60
+
+
+def apps_alone(engine, scope):
+    """Whether NixOS packages that can't be prepared leave app updates to prepare without them."""
+    if scope != 'upstream' or (read(engine.status_path, {}) or {}).get('state') == 'ready':
+        return False
+    try:
+        return engine.check_apps(max_age=RETRY_MAX_AGE).get('state') == 'available'
+    except Failure:
+        return False
 
 
 def release_alone(engine, scope):

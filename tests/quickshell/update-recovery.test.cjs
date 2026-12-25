@@ -94,6 +94,23 @@ test("the release channel comes from status and is never guessed", () => {
         assert.equal(H.channel(value), "", JSON.stringify(value));
 });
 
+test("an update the computer went back from is named only while its refusal stands", () => {
+    const refused = {state: "failed", wentBack: {id: "e".repeat(32), chosen: false, reason: "The desktop check failed"}};
+    assert.deepEqual(H.wentBack(refused), refused.wentBack);
+    assert.equal(H.wentBack({...refused, wentBack: {...refused.wentBack, chosen: true}}).chosen, true);
+    for (const value of [null, {}, {...refused, state: "ready"}, {...refused, wentBack: null},
+        {...refused, wentBack: {id: "../../etc"}}])
+        assert.equal(H.wentBack(value), null, JSON.stringify(value));
+});
+
+test("a package of the person's own is named, and never waits for NixOS", () => {
+    const refused = {state: "failed", changeKind: "update", personalBuilds: ["ardia-0.2.52-nightly.7"]};
+    assert.deepEqual(H.personalBuilds(refused), ["ardia-0.2.52-nightly.7"]);
+    assert.equal(H.held(refused), false);
+    for (const value of [null, {}, {...refused, state: "idle"}, {...refused, personalBuilds: null}, {...refused, personalBuilds: [3]}])
+        assert.deepEqual(H.personalBuilds(value), [], JSON.stringify(value));
+});
+
 test("failed discovery, zero updates and completed history create no update badge", () => {
     for (const state of ["idle", "done", "failed", "interrupted", "ready", "recovery-failed"]) {
         assert.equal(H.indicator(false, state), false, state);

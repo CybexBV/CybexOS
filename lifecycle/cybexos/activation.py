@@ -7,6 +7,8 @@ from . import app_pins, firmware, snapshots
 from .common import CommandFailure, Failure, atomic, link, locked, parse, read
 from .config_tree import boot_path, config_digest, configuration_paths, copy_config
 
+# failed.json's reason when a person chose to go back.
+EXPLICIT_ROLLBACK = 'Explicit rollback requested'
 BUSY = ('discovering', 'building', 'validating', 'activating', 'recovering', 'firmware')
 
 
@@ -101,6 +103,19 @@ class ActivationMixin:
         self.run('nix-env', '--profile', '/nix/var/nix/profiles/system', '--set', system)
         self.switch(system, 'boot')
 
+    def select_running(self, system):
+        """Make the running system the boot default, with a boot entry if it has none.
+
+        Only the updater and `nixos-rebuild switch` give a system one. A system
+        started another way (`nixos-rebuild test`) runs without, and nothing
+        could go back to it: it gets its entry before anything changes.
+        """
+        try:
+            self.run('cybexos-boot-trial', '--restore', system)
+        except Failure:
+            self.profile(system)
+            self.run('cybexos-boot-trial', '--restore', system)
+
     def apply(self, identifier, token):
         with locked(self.state / 'operation.lock'):
             self.finish_cleanup()
@@ -145,15 +160,20 @@ class ActivationMixin:
             # Recorded before anything changes, and kept in every later pending
             # record, so trial boot, confirmation and recovery use the same baseline.
             record = record | {'preexistingHealth': self.health_baseline()}
-            atomic(self.pending_path, record | {'phase': 'activation', 'bootId': self.boot_id()})
+            # Until the candidate itself starts, a failure says nothing about it.
+            pending = record | {'phase': 'activation', 'bootId': self.boot_id()}
+            atomic(self.pending_path, pending | {'notStarted': True})
+            started = False
             self.status(state='activating', phase='Activating under supervision',
                         preexistingHealth=record['preexistingHealth'])
             try:
                 # Pin the safe persistent boot default before the boot installer
                 # can write a candidate menu. Power loss during profile() must
                 # not leave an unvalidated candidate as the default boot.
-                self.run('cybexos-boot-trial', '--restore', record['previousSystem'])
+                self.select_running(record['previousSystem'])
                 previously_failed = self.failed_units()
+                atomic(self.pending_path, pending)
+                started = True
                 self.switch(record['system'], 'test')
                 warnings = self.health_report(record['system'] + '/sw/bin/cybexos-health')
                 self.reject_new_failures(previously_failed, warnings['units'])
@@ -199,7 +219,7 @@ class ActivationMixin:
                 # is interrupted. Command output stays in the private log.
                 atomic(tx / 'activation-error.json', {'error': str(error), 'at': int(time.time())})
                 selected = self.state / 'working' / identifier
-                self.restore(record, 'Activation failed',
+                self.restore(record if started else record | {'notStarted': True}, 'Activation failed',
                              preserve_working=self.working.resolve() != selected.resolve())
                 raise
             # Firmware is outside generation rollback. Flash only after OS
@@ -237,17 +257,25 @@ class ActivationMixin:
             self.health(record['previousSystem'] + '/sw/bin/cybexos-health', 'system', record)
             if not preserve_working:
                 self.select_config(tx / 'previous-config', record['id'] + '-rollback', fresh=True)
-            atomic(tx / 'failed.json', {'reason': reason, 'at': int(time.time())})
-            app_pins.remember_rollback(self.state, record)
-            if record.get('snapshot'):
+            unstarted = record.get('notStarted') is True
+            if unstarted:
+                self.conclude(record['id'], 'failed')
+            else:
+                atomic(tx / 'failed.json', {'reason': reason, 'at': int(time.time())})
+                app_pins.remember_rollback(self.state, record)
+            if record.get('snapshot') and not unstarted:
                 try:
                     # The next snapshot is offered instead of this one again.
                     snapshots.remember_failure(self.channel_state, record['snapshot']['rev'])
                 except OSError:
                     pass
             link(tx / 'previous-config', self.state / 'deployed')
-            self.status(state='rolled-back', phase=reason + '; previous generation restored', error=activation_error,
-                        recovery='Configuration and generation restored; persistent application data was not rolled back.')
+            if unstarted:
+                self.status(state='failed', phase='The update did not start; the working system was kept', error=activation_error,
+                            notStarted=True, recovery='The new system never ran. It can be prepared and installed again.')
+            else:
+                self.status(state='rolled-back', phase=reason + '; previous generation restored', error=activation_error,
+                            recovery='Configuration and generation restored; persistent application data was not rolled back.')
             self.pending_path.unlink(missing_ok=True)
             self._syncdir(self.state)
         except BaseException as error:
@@ -429,7 +457,7 @@ class ActivationMixin:
                 raise Failure('Select a retained deployment from cybex update history')
             if record.get('scope') == 'firmware':
                 raise Failure('Device firmware cannot be reverted by a NixOS generation rollback.')
-            self.restore(record, 'Explicit rollback requested')
+            self.restore(record, EXPLICIT_ROLLBACK)
 
     def discard(self, identifier):
         with locked(self.state / 'operation.lock'):

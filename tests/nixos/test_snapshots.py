@@ -303,6 +303,28 @@ class Staging(unittest.TestCase):
         self.assertEqual(list(snapshots.failed(self.engine.channel_state)), [rev(1)])
         self.assertEqual(self.engine.upstream(read(self.config / 'flake.lock'), {'state': 'current'})['state'], 'current')
 
+    def test_app_updates_do_not_wait_for_packages_that_cannot_be_prepared(self):
+        stages, stage = [], self.engine.stage
+        def staged(scope, **options):
+            stages.append(scope)
+            if scope == 'upstream':
+                raise NotBuilt(['voxtype-1'])
+            return {'id': 'b' * 32, 'reviewToken': 'c' * 64, 'appsOnly': False}
+        for apps, expected in (('available', ['upstream', 'apps']), ('current', ['upstream'])):
+            with self.subTest(apps=apps), patch.object(self.engine, 'stage', staged), \
+                    patch.object(self.engine, 'check_apps', lambda max_age=0, found=apps: {'state': found}):
+                stages.clear()
+                if apps == 'available':
+                    cli.stage_update(self.engine, 'upstream', 'a' * 32)
+                else:
+                    with self.assertRaises(NotBuilt):
+                        cli.stage_update(self.engine, 'upstream', 'a' * 32)
+                self.assertEqual(stages, expected)
+        # A prepared update stays the one to install.
+        stage('upstream')
+        with patch.object(self.engine, 'check_apps', lambda max_age=0: {'state': 'available'}):
+            self.assertFalse(cli.apps_alone(self.engine, 'upstream'))
+
     def test_a_withdrawn_snapshot_is_not_installed(self):
         stage = self.engine.stage('upstream')
         self.list = record(entry(1, NOW, releases=['1.0.0'], yanked='Sound stops after suspend.'))
