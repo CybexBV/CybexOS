@@ -433,11 +433,13 @@ class UpdateTests(ToolsCase):
         # A real program, so /proc names it: a session that stays open.
         running = self.base / 'claude-code/versions/2.1.401/claude'
         shutil.copy(os.path.realpath(shutil.which('sleep')), running)
-        with subprocess.Popen([running, '60'], executable=running) as session:
+        # Named sleep: in Nix's coreutils every command is one program that asks its name.
+        with subprocess.Popen(['sleep', '60'], executable=running) as session:
             try:
                 for version in ('2.1.402', '2.1.403', '2.1.404'):
                     self.site.claude(version)
                     self.claude()
+                self.assertIsNone(session.poll(), 'the session is still open')
                 self.assertEqual(self.record()['versions'], ['2.1.401', '2.1.403', '2.1.404'])
             finally:
                 session.kill()
