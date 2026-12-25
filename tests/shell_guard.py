@@ -11,7 +11,9 @@ def exited(pid):
     try:
         poll = select.poll()
         poll.register(fd, select.POLLIN)
-        return bool(poll.poll(100))
+        # A shell can already have released its environment while the
+        # compositor and its worker threads are still winding down.
+        return any(events & select.POLLIN for _, events in poll.poll(5000))
     finally:
         os.close(fd)
 

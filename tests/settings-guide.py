@@ -70,16 +70,6 @@ TEST_IPC = '''
         return false;
     }
     property var toolAnswer: null
-    // Run each real tool call after the last callback has unwound. A new
-    // qs process per row used to spend more time polling than showing rows.
-    function pointNext(rows, replies) {
-        const row = rows[replies.length];
-        AssistantTools.handle("settings_show", { row: row }, result => {
-            replies.push({ ok: true, result: result });
-            if (replies.length < rows.length)
-                Qt.callLater(() => shell.pointNext(rows, replies));
-        }, error => replies.push({ ok: false, error: error }));
-    }
     IpcHandler {
         target: "guide-test"
         function point(row: string): void {
@@ -87,10 +77,6 @@ TEST_IPC = '''
             AssistantTools.handle("settings_show", { row: row },
                 result => shell.toolAnswer = { ok: true, result: result },
                 error => shell.toolAnswer = { ok: false, error: error });
-        }
-        function survey(json: string): void {
-            shell.toolAnswer = [];
-            shell.pointNext(JSON.parse(json), shell.toolAnswer);
         }
         function answer(): string { return JSON.stringify(shell.toolAnswer); }
         function state(): string {
@@ -345,15 +331,9 @@ def main():
             # Every row of the index with a key or an anchor is found and
             # marked, on whichever page, tab or dialog holds it (the
             # Wallpaper page among them, which does not scroll).
-            ipc('guide-test', 'survey', json.dumps(pointable))
-            replies = []
-            while len(replies) < len(pointable):
-                start = len(replies)
-                replies = wait(lambda: (r := answer()) and len(r) > start and r,
-                               f'settings_show {pointable[start]} answered')
-                for i, reply in enumerate(replies[start:], start):
-                    assert reply['ok'] and reply['result']['shown'] is True, (pointable[i], reply)
-                    assert reply['result']['row'] == pointable[i], (pointable[i], reply)
+            for handle in pointable:
+                reply = show(handle)
+                assert reply['ok'] and reply['result']['shown'] is True and reply['result']['row'] == handle, reply
             ipc('guide-test', 'close')
             ended('closed')
             for handle in ('wall', 'shuffle', 'notifDnd', 'controlIcon'):
