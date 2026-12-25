@@ -148,7 +148,8 @@ class ChecksJobTests(unittest.TestCase):
         vms = {name for names in vm_test.vm_tests().values() for name in names}
         names = sorted((vms | {'omasnap', 'folio', 'system', *extra}) - set(without))
         return {name: {'drv': f'/nix/store/{name}.drv', 'driver': f'/nix/store/{name}-driver.drv' if name in vms else None,
-                       'machines': f'/nix/store/{name}-driver' if name in vms else '', 'memory': 4096 if name in vms else 0}
+                       'machines': f'/nix/store/{name}-driver' if name in vms else '', 'memory': 4096 if name in vms else 0,
+                       'cores': 4 if name in vms else 0}
                 for name in names}, vms
 
     def test_every_check_is_built_and_every_vm_test_runs(self):
@@ -173,9 +174,9 @@ class ChecksJobTests(unittest.TestCase):
         self.assertEqual(sorted(name for part in parts for name in part), sorted(names))
         self.assertLessEqual(max(map(len, parts)) - min(map(len, parts)), 1)
 
-    def scheduler(self, memory, sizes, built, places=9):
-        checks = {name: {'drv': name, 'machines': name, 'memory': size} for name, size in sizes.items()}
-        return ci.Tests(checks, sizes, memory, places, start=lambda drv: drv != 'fails', exists=lambda path: path in built)
+    def scheduler(self, memory, sizes, built, places=9, cores=99):
+        checks = {name: {'drv': name, 'machines': name, 'memory': size, 'cores': 8} for name, size in sizes.items()}
+        return ci.Tests(checks, sizes, memory, cores, places, start=lambda drv: drv != 'fails', exists=lambda path: path in built)
 
     def test_a_test_starts_once_its_machine_is_built_and_fits(self):
         built = {'small', 'large'}
@@ -191,6 +192,8 @@ class ChecksJobTests(unittest.TestCase):
         del tests.running['small']
         self.assertEqual(tests.next(), 'unbuilt')
         tests.places = 1
+        self.assertIsNone(tests.next())
+        tests.places, tests.cores = 9, 15  # two tests of 8 cores don't fit
         self.assertIsNone(tests.next())
 
     def test_a_test_larger_than_the_memory_still_runs_by_itself(self):

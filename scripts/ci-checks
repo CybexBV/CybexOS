@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The checks job of the full check (.github/workflows/nixos.yml): every flake check the source job doesn't build.
 
-    scripts/ci-checks [--vm-memory GIB] [--vms N]
+    scripts/ci-checks [--vm-memory GIB] [--vm-cores N] [--vms N]
 
 It runs whatever can run already, instead of one kind of work after the other:
 
@@ -12,7 +12,9 @@ It runs whatever can run already, instead of one kind of work after the other:
     everything else that isn't a VM test: Voxtype's own test suite compiles
     for minutes, and no VM test should wait for it.
  3. Each VM test as soon as its own driver is there, the longest first, as
-    many as fit in the memory given to VMs.
+    many as fit in the memory and the cores given to VMs. Many of them measure
+    times: with more cores in use than three tests of 8 have, they started to
+    fail on a busy day (2026-12-25).
  4. While they run, what was built so far goes into the runner's Nix cache
     (scripts/ci-nix-cache), so the job doesn't end with minutes of copying.
  5. shell-startup when all of that is done: it measures Quickshell's startup
@@ -45,13 +47,15 @@ SECONDS = {'boot': 486, 'tiling-motion': 451, 'settings-audit': 369, 'settings-a
            'dictation': 250, 'vm': 220, 'window-motion': 188, 'hyprland-pointer': 186, 'session-restarts': 184,
            'wayland-scale': 158, 'browser-1password': 120, 'browser-ardia': 120, 'pointer': 103, 'lock-terminal': 97}
 # What the scheduler needs of each check: its derivation and, for a VM test,
-# its driver and the memory its machines get.
+# its driver and the memory and cores its machines get.
 DESCRIBE = '''names: checks: builtins.mapAttrs (name: check: {
   drv = check.drvPath;
   driver = check.driver.drvPath or null;
   machines = builtins.unsafeDiscardStringContext (check.driver.outPath or "");
   memory = builtins.foldl' builtins.add 0
     (map (node: node.virtualisation.memorySize) (builtins.attrValues (check.nodes or { })));
+  cores = builtins.foldl' builtins.add 0
+    (map (node: node.virtualisation.cores) (builtins.attrValues (check.nodes or { })));
 }) (builtins.intersectAttrs (builtins.listToAttrs (map (name: { inherit name; value = null; }) names)) checks)'''
 
 lock = threading.Lock()
@@ -125,18 +129,19 @@ def plan(checks):
 class Tests:
     """Runs the VM tests, each once its driver is built and there is room for its machines."""
 
-    def __init__(self, checks, order, memory, places, start, exists):
+    def __init__(self, checks, order, memory, cores, places, start, exists):
         self.checks, self.waiting = checks, list(order)
-        self.memory, self.places, self.start, self.exists = memory, places, start, exists
+        self.memory, self.cores, self.places, self.start, self.exists = memory, cores, places, start, exists
         self.running, self.results = {}, {}
         self.changed = threading.Condition()
 
     def next(self):
         """The first waiting test that can start now, or None."""
-        used = sum(self.checks[name]['memory'] for name in self.running)
+        def room(what, limit, name):
+            return sum(self.checks[other][what] for other in [*self.running, name]) <= limit
         for name in self.waiting:
             fits = not self.running or (len(self.running) < self.places
-                                        and used + self.checks[name]['memory'] <= self.memory)
+                                        and room('memory', self.memory, name) and room('cores', self.cores, name))
             if fits and self.exists(self.checks[name]['machines']):
                 return name
         return None
@@ -174,7 +179,8 @@ def build(installables, *options):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--vm-memory', type=int, default=30, metavar='GIB', help='the sizes of the VMs that run at once, added up')
-    parser.add_argument('--vms', type=int, default=5, help='VM tests at once, whatever their size')
+    parser.add_argument('--vms', type=int, default=4, help='VM tests at once, whatever their size')
+    parser.add_argument('--vm-cores', type=int, default=24, help='the cores of the VMs that run at once, added up')
     parser.add_argument('--evaluators', type=int, default=4, help='each takes up to 7 GiB, and the flake check 16')
     args = parser.parse_args()
 
@@ -213,7 +219,7 @@ def main():
 
     builds = threading.Thread(target=packages)
     builds.start()
-    tests = Tests(checks, parts['tests'], args.vm_memory * 1024, args.vms, lambda drv: build([f'{drv}^*']),
+    tests = Tests(checks, parts['tests'], args.vm_memory * 1024, args.vm_cores, args.vms, lambda drv: build([f'{drv}^*']),
                   lambda path: os.path.exists(path))
     again = tests.run(built.is_set)
     whole.join()
