@@ -1,19 +1,13 @@
-# Cybex OS 1.0.92
+# Cybex OS 1.0.93
 
-Links, folders and terminal commands open faster. The launcher now opens Software, Software Update, Welcome and Overview directly.
+You now decide when a dictation ends. Press Alt+Space to start, and Alt+Space or Escape when you're done. Take your time: a pause to think no longer stops it, and one dictation can last five minutes. Prefer the old way? Settings → Assistant → Dictation can still stop it after 3, 5 or 10 seconds of silence.
 
-With the default Kitty settings, new terminal windows start faster by sharing a process. Each window keeps its own working folder.
+While you speak, the orb shows the name of the window your words will go to. If that's the wrong one, go to the right window and keep talking.
 
-The launcher shows files and folders as it finds them. Press Enter while typing a file search to start it immediately and open the first match.
+Your words no longer get lost when you switch windows. If you changed windows after you stopped, no window is in use, or the screen is locked, Cybex OS holds them and tells you so.
 
-You can save a desktop by name in Overview or Settings and reopen it at sign-in. Cybex OS starts with the app you were using and moves each window into place as it opens. Ask Cybex can also save or reopen a desktop with your permission.
+Press Alt+Shift+Space to type your last dictation again, in the window you're using now.
 
-Ask Cybex can compare troubleshooting results with earlier readings from when things worked and check whether a temporary change helped. It asks before sharing a summary with your AI provider.
-
-The installer now goes straight from Start to Disk to install NixOS. You can type your computer's name on the account screen.
-
-Google Chrome installs the 1Password extension when you have the 1Password desktop app.
-
-Ardia and Ardia Nightly are now at version 0.2.53.
+The orb goes away by itself when it heard no words. It also has a calmer look while it works on what you said.
 
 This is a source update with no new ISO for download. Installation, boot, physical hardware and staged-updater qualification are separate from source tests and package builds.
