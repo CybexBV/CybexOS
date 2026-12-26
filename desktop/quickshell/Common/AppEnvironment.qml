@@ -32,6 +32,12 @@ Singleton {
         Quickshell.execDetached(context(scoped(command)));
     }
 
+    // Keep the address/path as one argument. Use the same MIME associations
+    // as the desktop and retain xdg-open for handlers GIO cannot start.
+    function openDefault(target) {
+        run(["sh", "-c", 'gio open -- "$1" || exec xdg-open "$1"', "open", target]);
+    }
+
     CommandRequest {
         id: request
         command: ["systemctl", "--user", "show-environment"]

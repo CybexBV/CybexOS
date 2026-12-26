@@ -1,15 +1,15 @@
 /* Fast-path cache reader for `cybexos-apps` hot subcommands:
  *   - `status` (when `!has_pending`)
  *   - `effective-defaults`
- *   - `terminal` and `terminal --`
- *   - `browser` and `browser --private`
- *   - `files`
+ *   - `terminal` and `terminal -- [command ...]`
+ *   - `browser [url]` and `browser --private`
+ *   - `files [path]`
  *   - `password`
  *   - `webapp <url>` (validated http/https URL, Chromium-class browser prefix)
  *
  * Python (`cybexos-apps`) remains the single source of truth for `.desktop`
  * discovery, parsing, role precedence, validation, and policy. It writes a flat
- * companion cache (`apps-fast-v1`, format `CYBEXOS_APPS_FAST_V3`) alongside
+ * companion cache (`apps-fast-v1`, format `CYBEXOS_APPS_FAST_V4`) alongside
  * `apps-cache-v2.json` recording the exact environment variables, config/dir
  * stat signatures, and each resolved role's `.desktop` file path (`STAT`).
  *
@@ -163,7 +163,7 @@ static void free_argv_slot(struct argv_slot *slot) {
  * execvp() succeeds (EOF on CLOEXEC error pipe). If execvp() fails, reap the
  * child and return so main() falls back to Python (preserving notify()).
  */
-static void launch_detached(char **argv) {
+static void launch_detached(char **argv, int wait_for_gio) {
     int err_fd[2];
     if (pipe2(err_fd, O_CLOEXEC) != 0)
         return;
@@ -256,10 +256,18 @@ static void launch_detached(char **argv) {
     } while (n < 0 && errno == EINTR);
     close(err_fd[0]);
 
-    if (n == 0)
+    if (n == 0 && !wait_for_gio)
         _exit(0);
 
-    while (waitpid(pid, NULL, 0) < 0 && errno == EINTR) {}
+    /* gio launch exits once it has handed off the request. A failed
+     * handoff still needs Python's normal error handling and notification. */
+    int status;
+    pid_t waited;
+    do {
+        waited = waitpid(pid, &status, 0);
+    } while (waited < 0 && errno == EINTR);
+    if (n == 0 && waited == pid && WIFEXITED(status) && WEXITSTATUS(status) == 0)
+        _exit(0);
 }
 
 static int is_valid_webapp_url(const char *url) {
@@ -286,6 +294,9 @@ enum action_kind {
     ACT_STATUS,
     ACT_DEFAULTS,
     ACT_TERMINAL,
+    ACT_TERMINAL_COMMAND,
+    ACT_OPEN_URL,
+    ACT_OPEN_FOLDER,
     ACT_BROWSER,
     ACT_BROWSER_PRIVATE,
     ACT_FILES,
@@ -293,8 +304,9 @@ enum action_kind {
     ACT_WEBAPP
 };
 
-static enum action_kind classify_args(int argc, char **argv, const char **webapp_url) {
-    *webapp_url = NULL;
+static enum action_kind classify_args(int argc, char **argv) {
+    if (argc > 3 && strcmp(argv[1], "terminal") == 0 && strcmp(argv[2], "--") == 0)
+        return ACT_TERMINAL_COMMAND;
     if (argc == 2) {
         if (strcmp(argv[1], "status") == 0)
             return ACT_STATUS;
@@ -315,15 +327,17 @@ static enum action_kind classify_args(int argc, char **argv, const char **webapp
             return ACT_TERMINAL;
         if (strcmp(argv[1], "browser") == 0 && strcmp(argv[2], "--private") == 0)
             return ACT_BROWSER_PRIVATE;
-        if (strcmp(argv[1], "webapp") == 0 && is_valid_webapp_url(argv[2])) {
-            *webapp_url = argv[2];
+        if (strcmp(argv[1], "files") == 0 && argv[2][0] == '/')
+            return ACT_OPEN_FOLDER;
+        if (strcmp(argv[1], "browser") == 0 && is_valid_webapp_url(argv[2]))
+            return ACT_OPEN_URL;
+        if (strcmp(argv[1], "webapp") == 0 && is_valid_webapp_url(argv[2]))
             return ACT_WEBAPP;
-        }
     }
     return ACT_NONE;
 }
 
-static void try_fast_path(enum action_kind act, const char *webapp_url) {
+static void try_fast_path(enum action_kind act, int argc, char **argv) {
     char cache_path[PATH_MAX];
     const char *xdg_cache = getenv("XDG_CACHE_HOME");
     int written;
@@ -381,7 +395,7 @@ static void try_fast_path(enum action_kind act, const char *webapp_url) {
     const char *p = buf;
     const char *end = buf + total;
     const char *nl = memchr(p, '\n', (size_t)(end - p));
-    if (!nl || (size_t)(nl - p) != 20 || memcmp(p, "CYBEXOS_APPS_FAST_V3", 20) != 0) {
+    if (!nl || (size_t)(nl - p) != 20 || memcmp(p, "CYBEXOS_APPS_FAST_V4", 20) != 0) {
         free(buf);
         return;
     }
@@ -393,6 +407,9 @@ static void try_fast_path(enum action_kind act, const char *webapp_url) {
     size_t status_len = 0;
     const char *defaults_ptr = NULL;
     size_t defaults_len = 0;
+    struct argv_slot term_command = {0};
+    struct argv_slot browser_entry = {0};
+    struct argv_slot files_entry = {0};
     struct argv_slot term_slot;
     struct argv_slot browser_slot;
     struct argv_slot browser_priv_slot;
@@ -548,6 +565,15 @@ static void try_fast_path(enum action_kind act, const char *webapp_url) {
             } else if (klen == 9 && memcmp(line, "TERM_ARGC", 9) == 0) {
                 if (parse_argv_slot(&p, end, nbytes, &term_slot) != 0)
                     goto fail;
+            } else if (klen == 12 && memcmp(line, "TERM_COMMAND", 12) == 0) {
+                if (parse_argv_slot(&p, end, nbytes, &term_command) != 0)
+                    goto fail;
+            } else if (klen == 13 && memcmp(line, "BROWSER_ENTRY", 13) == 0) {
+                if (parse_argv_slot(&p, end, nbytes, &browser_entry) != 0)
+                    goto fail;
+            } else if (klen == 11 && memcmp(line, "FILES_ENTRY", 11) == 0) {
+                if (parse_argv_slot(&p, end, nbytes, &files_entry) != 0)
+                    goto fail;
             } else if (klen == 12 && memcmp(line, "BROWSER_ARGC", 12) == 0) {
                 if (parse_argv_slot(&p, end, nbytes, &browser_slot) != 0)
                     goto fail;
@@ -580,18 +606,37 @@ static void try_fast_path(enum action_kind act, const char *webapp_url) {
             _exit(0);
     } else if (act == ACT_TERMINAL && term_slot.argc > 0 && term_slot.argv[0][0] != '\0') {
         execvp(term_slot.argv[0], term_slot.argv);
+    } else if (act == ACT_TERMINAL_COMMAND && term_command.argc && term_command.argv[0][0]) {
+        /* Keep the child's arguments verbatim, including empty strings. */
+        size_t tail = (size_t)argc - 3;
+        char **command = calloc(term_command.argc + tail + 1, sizeof(*command));
+        if (command) {
+            memcpy(command, term_command.argv, term_command.argc * sizeof(*command));
+            memcpy(command + term_command.argc, argv + 3, tail * sizeof(*command));
+            execvp(command[0], command);
+            free(command);
+        }
+    } else if (act == ACT_OPEN_URL || act == ACT_OPEN_FOLDER) {
+        /* Use the exact validated entry. GIO knows where to substitute
+         * %U/%F and how to encode paths, including spaces and Unicode. */
+        struct argv_slot *entry = act == ACT_OPEN_URL ? &browser_entry : &files_entry;
+        if (entry->argc == 1 && entry->argv[0][0] == '/') {
+            char *cmd[] = {"gio", "launch", entry->argv[0], argv[2], NULL};
+            launch_detached(cmd, 1);
+        }
     } else if (act == ACT_BROWSER && browser_slot.argc > 0 && browser_slot.argv[0][0] != '\0') {
-        launch_detached(browser_slot.argv);
+        launch_detached(browser_slot.argv, 0);
     } else if (act == ACT_BROWSER_PRIVATE && browser_priv_slot.argc > 0
             && browser_priv_slot.argv[0][0] != '\0') {
-        launch_detached(browser_priv_slot.argv);
+        launch_detached(browser_priv_slot.argv, 0);
     } else if (act == ACT_FILES && files_slot.argc > 0 && files_slot.argv[0][0] != '\0') {
-        launch_detached(files_slot.argv);
+        launch_detached(files_slot.argv, 0);
     } else if (act == ACT_PASSWORD && password_slot.argc > 0
             && password_slot.argv[0][0] != '\0') {
-        launch_detached(password_slot.argv);
-    } else if (act == ACT_WEBAPP && webapp_url && webapp_slot.argc > 0
+        launch_detached(password_slot.argv, 0);
+    } else if (act == ACT_WEBAPP && webapp_slot.argc > 0
             && webapp_slot.argv[0][0] != '\0') {
+        const char *webapp_url = argv[2];
         size_t ulen = strlen(webapp_url);
         char *app_arg = malloc(6 + ulen + 1);
         if (app_arg) {
@@ -599,12 +644,15 @@ static void try_fast_path(enum action_kind act, const char *webapp_url) {
             memcpy(app_arg + 6, webapp_url, ulen + 1);
             webapp_slot.argv[webapp_slot.argc] = app_arg;
             webapp_slot.argv[webapp_slot.argc + 1] = NULL;
-            launch_detached(webapp_slot.argv);
+            launch_detached(webapp_slot.argv, 0);
             free(app_arg);
         }
     }
 
 fail:
+    free_argv_slot(&term_command);
+    free_argv_slot(&browser_entry);
+    free_argv_slot(&files_entry);
     free_argv_slot(&term_slot);
     free_argv_slot(&browser_slot);
     free_argv_slot(&browser_priv_slot);
@@ -615,10 +663,9 @@ fail:
 }
 
 int main(int argc, char **argv) {
-    const char *webapp_url = NULL;
-    enum action_kind act = classify_args(argc, argv, &webapp_url);
+    enum action_kind act = classify_args(argc, argv);
     if (act != ACT_NONE)
-        try_fast_path(act, webapp_url);
+        try_fast_path(act, argc, argv);
     execv(CYBEXOS_APPS_PY, argv);
     perror("cybexos-apps");
     return 127;

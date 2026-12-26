@@ -72,7 +72,7 @@ def read_apps_cache(fp):
             return None
         with open(path, encoding='utf-8') as stream:
             doc = json.load(stream)
-        if isinstance(doc, dict) and doc.get('v') == 4 and doc.get('fp') == fp:
+        if isinstance(doc, dict) and doc.get('v') == 5 and doc.get('fp') == fp:
             role_file_sigs = doc.get('role_file_sigs')
             if role_file_sigs is not None:
                 if not isinstance(role_file_sigs, dict):
@@ -215,13 +215,13 @@ def invalidate_cache():
 
 
 def _write_fast_cache(existing):
-    """Write the companion flat cache (`CYBEXOS_APPS_FAST_V3`) verified by C."""
+    """Write the companion flat cache (`CYBEXOS_APPS_FAST_V4`) verified by C."""
     fast_path = Path(_fast_cache_file())
     if fast_path.is_symlink():
         return
     env_keys = ('XDG_CURRENT_DESKTOP', 'XDG_CONFIG_HOME', 'XDG_CONFIG_DIRS',
                 'XDG_DATA_HOME', 'XDG_DATA_DIRS', 'HOME', 'LANG', 'LC_ALL', 'LC_MESSAGES')
-    meta = ['CYBEXOS_APPS_FAST_V3']
+    meta = ['CYBEXOS_APPS_FAST_V4']
     for key in env_keys:
         val = os.environ.get(key, '')
         if '\n' in val or '\r' in val or '\0' in val:
@@ -362,12 +362,15 @@ def _write_fast_cache(existing):
 
     if role_ok.get('terminal'):
         emit_argv('TERM_ARGC', existing.get('terminal_fast'))
+        emit_argv('TERM_COMMAND', existing.get('terminal_command'))
     if role_ok.get('browser'):
         emit_argv('BROWSER_ARGC', existing.get('browser_fast'))
+        emit_argv('BROWSER_ENTRY', existing.get('browser_entry'))
         emit_argv('BROWSER_PRIV_ARGC', existing.get('browser_private_fast'))
         emit_argv('WEBAPP_PREFIX_ARGC', existing.get('webapp_prefix_fast'))
     if role_ok.get('files'):
         emit_argv('FILES_ARGC', existing.get('files_fast'))
+        emit_argv('FILES_ENTRY', existing.get('files_entry'))
     if role_ok.get('password'):
         emit_argv('PASSWORD_ARGC', existing.get('password_fast'))
 
@@ -392,7 +395,7 @@ def write_apps_cache(fp, **updates):
             return
         if environment_fingerprint() != fp:
             return
-        existing = read_apps_cache(fp) or {'v': 4, 'fp': fp}
+        existing = read_apps_cache(fp) or {'v': 5, 'fp': fp}
         new_role_files = updates.pop('role_files', None)
         new_role_sigs = updates.pop('role_file_sigs', None)
         existing.update(updates)
@@ -419,9 +422,9 @@ def write_apps_cache(fp, **updates):
                         merged_sigs[p] = sig
             # Never leave a cached role command without live stat signatures for its .desktop files.
             role_keys = {
-                'terminal': ('terminal_fast', 'terminal_bare'),
-                'browser': ('browser_fast', 'browser_private_fast', 'webapp_prefix_fast'),
-                'files': ('files_fast',),
+                'terminal': ('terminal_fast', 'terminal_command', 'terminal_bare'),
+                'browser': ('browser_fast', 'browser_entry', 'browser_private_fast', 'webapp_prefix_fast'),
+                'files': ('files_fast', 'files_entry',),
                 'password': ('password_fast',),
             }
             for role, keys in role_keys.items():
@@ -655,12 +658,15 @@ def _simple_desktop_argv(app, action=None):
     return argv, filename
 
 
-def _terminal_bare_argv(identifier):
-    """Direct argv for launching the selected terminal with no command/options, or None."""
-    if not identifier:
-        return None
-    simple = _simple_desktop_argv(desktop_app(identifier))
-    return simple[0] if simple else None
+def _terminal_command(app, bare):
+    """Only cache an unambiguous command separator. Leave options to xdg-terminal-exec."""
+    flag = app.get_string('X-TerminalArgExec')
+    if app.get_id() in TERMINAL_OPTIONS and not any(
+            app.has_key(key) for key in ('X-TerminalArgExec', 'X-TerminalArgHold', 'X-TerminalArgAppId')):
+        flag = '-e'
+    if flag in ('-e', '--') and not app.has_key('TerminalArgExec'):
+        return [*bare, flag]
+    return None
 
 
 def _check_saved_role_file(role, saved, user_declared):
@@ -692,6 +698,7 @@ def _role_fast_updates(roles_to_resolve, preferences=None, user_declared=None, r
     for role in roles_to_resolve:
         if role == 'terminal':
             updates['terminal_fast'] = None
+            updates['terminal_command'] = None
             role_files['terminal'] = []
             if 'terminal' in pending:
                 continue
@@ -702,9 +709,11 @@ def _role_fast_updates(roles_to_resolve, preferences=None, user_declared=None, r
             simple = _simple_desktop_argv(app)
             if simple:
                 updates['terminal_fast'] = simple[0]
+                updates['terminal_command'] = _terminal_command(app, simple[0])
                 role_files['terminal'] = list(dict.fromkeys([*extra, simple[1]]))
         elif role == 'browser':
             updates['browser_fast'] = None
+            updates['browser_entry'] = None
             updates['browser_private_fast'] = None
             updates['webapp_prefix_fast'] = None
             role_files['browser'] = []
@@ -718,6 +727,7 @@ def _role_fast_updates(roles_to_resolve, preferences=None, user_declared=None, r
             simple = _simple_desktop_argv(app)
             if simple:
                 updates['browser_fast'] = simple[0]
+                updates['browser_entry'] = [simple[1]]
                 files_list.append(simple[1])
                 if any(name in (app.get_id() or '').lower() for name in CHROMIUM_WEBAPP_BROWSERS):
                     updates['webapp_prefix_fast'] = simple[0]
@@ -731,6 +741,7 @@ def _role_fast_updates(roles_to_resolve, preferences=None, user_declared=None, r
                 role_files['browser'] = list(dict.fromkeys(files_list))
         elif role == 'files':
             updates['files_fast'] = None
+            updates['files_entry'] = None
             role_files['files'] = []
             if 'files' in pending:
                 continue
@@ -741,6 +752,7 @@ def _role_fast_updates(roles_to_resolve, preferences=None, user_declared=None, r
             simple = _simple_desktop_argv(app)
             if simple:
                 updates['files_fast'] = simple[0]
+                updates['files_entry'] = [simple[1]]
                 role_files['files'] = list(dict.fromkeys([*extra, simple[1]]))
         elif role == 'password':
             updates['password_fast'] = None
@@ -1007,20 +1019,25 @@ def terminal(arguments):
     if cached and isinstance(cached.get('terminal_id'), str) and 'terminal_fast' in cached:
         identifier = cached['terminal_id']
         bare = cached.get('terminal_bare')
+        command = cached.get('terminal_command')
     else:
         result = subprocess.run(['xdg-terminal-exec', '--print-id'], text=True, capture_output=True, timeout=10)
         identifier = result.stdout.strip().split(':')[0] if result.returncode == 0 else ''
         app = desktop_app(identifier) if identifier else None
         simple = _simple_desktop_argv(app)
         bare = simple[0] if simple else None
+        command = None
         if identifier:
             try:
                 fast_updates = _role_fast_updates(('terminal',), resolved_apps={'terminal': app})
+                command = fast_updates.get('terminal_command')
                 write_apps_cache(fp, terminal_id=identifier, terminal_bare=bare, **fast_updates)
             except Exception:
                 pass
     if arguments in ([], ['--']) and isinstance(bare, list) and bare:
         os.execvp(bare[0], bare)
+    if len(arguments) > 1 and arguments[0] == '--' and isinstance(command, list) and command:
+        os.execvp(command[0], [*command, *arguments[1:]])
     own = own_terminal_argv(identifier, arguments) if identifier in TERMINAL_OPTIONS else None
     if own:
         os.execvp(own[0], own)

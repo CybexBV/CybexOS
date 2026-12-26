@@ -447,7 +447,7 @@ Singleton {
                 root.fileOpenPending = true;
                 break;
             }
-            AppEnvironment.run(["xdg-open", row.path]);
+            AppEnvironment.openDefault(row.path);
             Launcher.close();
             break;
         case "command":
@@ -462,8 +462,7 @@ Singleton {
             Launcher.close();
             break;
         case "web":
-            AppEnvironment.run(["xdg-open",
-                "https://duckduckgo.com/?q=" + encodeURIComponent(row.value)]);
+            AppEnvironment.openDefault("https://duckduckgo.com/?q=" + encodeURIComponent(row.value));
             Launcher.close();
             break;
         case "windows":
@@ -722,7 +721,7 @@ Singleton {
                     if (root.fileOpenPending) {
                         root.fileOpenPending = false;
                         if (Launcher.open && root.fileResults.length > 0) {
-                            AppEnvironment.run(["xdg-open", root.fileResults[0]]);
+                            AppEnvironment.openDefault(root.fileResults[0]);
                             Launcher.close();
                         }
                     }

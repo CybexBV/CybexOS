@@ -316,7 +316,7 @@ Column {
                         glyph: "open_in_new"
                         onTriggered: {
                             Popouts.close();
-                            AppEnvironment.run(["xdg-open", root.sheet.activeMeetingUrl]);
+                            AppEnvironment.openDefault(root.sheet.activeMeetingUrl);
                         }
                     }
                 }
