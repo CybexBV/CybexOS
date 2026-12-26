@@ -207,7 +207,9 @@ Singleton {
             return root.fileResults.slice(0, root.maxResults).map(path => ({
                 providerId: "files",
                 kind: "file",
-                title: path.split("/").pop(),
+                // fd marks a directory with a trailing slash. Keep the
+                // original path for opening it and display its last name.
+                title: path.replace(/\/$/, "").split("/").pop(),
                 subtitle: path,
                 glyph: root.activeProvider.glyph,
                 path: path

@@ -380,6 +380,7 @@ class Session:
             '\n        function launcher(): string { const rows = LauncherProviders.rows;'
             ' return JSON.stringify({open: Launcher.open, query: LauncherProviders.query,'
             ' kinds: rows.slice(0, 3).map(row => row.kind),'
+            ' files: rows.filter(row => row.kind === "file").map(row => row.title),'
             ' fileQuery: rows.length > 1 ? rows[1].value || "" : "",'
             ' question: rows.length > 0 ? rows[0].question || "" : ""}); }'))
         fake = base / "claude"
@@ -551,6 +552,10 @@ if term == "ProjectNew":
 doc = home / (term + " notes.txt")
 doc.write_text("Weekly planning")
 print(doc, end=chr(0) if "--print0" in sys.argv else chr(10), flush=True)
+if term == "Project":
+    folder = home / "Project files"
+    folder.mkdir()
+    print(str(folder) + "/", end=chr(0), flush=True)
 time.sleep(30)
 """)
         gio.write_text(f"#!{sys.executable}\n" + r"""
@@ -564,7 +569,8 @@ home = Path(os.environ["HOME"])
         gio.chmod(0o700)
         try:
             self.press("/Project")
-            self.wait(lambda: self.launcher_state().get("kinds") == ["file"], "the first streamed match", timeout=10)
+            self.wait(lambda: self.launcher_state().get("files") == ["Project notes.txt", "Project files"],
+                      "the file and folder while the search is running", timeout=10)
             self.screenshot("launcher-files.png")
             self.press("New", "-k", "Return")
             opened = self.home / "opened"
