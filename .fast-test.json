@@ -90,7 +90,7 @@
         "desktop/defaults/fastfetch.jsonc", "desktop/quickshell/scripts/theme_kitty.py",
         "desktop/quickshell/scripts/theme_hyprlock.py", "desktop/quickshell/scripts/hyprlock-scale.py",
         "scripts/build-symbols-font.py", "nix/packages/symbols-font.nix",
-        "assets/scripts/cybexos-sessions", "desktop/hypr/workspaces.lua",
+        "assets/scripts/cybexos-sessions", "desktop/bin/cybexos-kitty-window", "desktop/hypr/workspaces.lua",
         "desktop/quickshell/Settings/SavedDesktops.qml", "desktop/quickshell/Common/SavedSessions.qml",
         "desktop/bin-src/cybexos-launch.c", "assets/scripts/cybexos-launch",
         "desktop/quickshell/Common/AppEnvironment.qml",

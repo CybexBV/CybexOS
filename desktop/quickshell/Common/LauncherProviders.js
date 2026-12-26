@@ -64,7 +64,7 @@ var VERBS = [
 // Factory reset is deliberately absent: it stays behind Settings' own
 // confirmation and is never one mistyped Enter away.
 var BUILTIN_ACTIONS = [
-    { id: "software", verb: "install", name: "Open Software…", subtitle: "Discover and install prebuilt apps", keywords: ["install", "remove", "packages", "applications"], glyph: "apps", command: ["cybexos-software"] },
+    { id: "software", verb: "install", name: "Open Software…", subtitle: "Discover and install prebuilt apps", keywords: ["install", "remove", "packages", "applications"], glyph: "apps" },
     {
         id: "webapp-install",
         verb: "install",
@@ -108,7 +108,7 @@ var BUILTIN_ACTIONS = [
         choices: "webapps",
         command: ["cybexos-webapp", "remove", "--notify", "{argument}"]
     },
-    { id: "welcome", verb: "setup", name: "Welcome to Cybex OS", subtitle: "Make yourself at home with the welcome guide", keywords: ["welcome", "setup", "tour", "getting started"], glyph: "sparkles", command: ["cybexos-runtime", "ipc", "welcome", "open", ""] },
+    { id: "welcome", verb: "setup", name: "Welcome to Cybex OS", subtitle: "Make yourself at home with the welcome guide", keywords: ["welcome", "setup", "tour", "getting started"], glyph: "sparkles" },
     { id: "default-applications", verb: "setup", name: "Default applications", subtitle: "Choose your browser, terminal, editor and viewers", keywords: ["browser", "terminal", "editor", "defaults"], glyph: "apps", settingsPage: "applications" },
     { id: "storage-cleanup", verb: "setup", name: "Storage & cleanup", subtitle: "Review disk space and retained recovery points", keywords: ["disk", "space", "cleanup", "garbage", "retention"], glyph: "archive", settingsPage: "storage" },
     {
@@ -172,8 +172,7 @@ var BUILTIN_ACTIONS = [
         name: "Check for updates",
         subtitle: "Look for Cybex OS and system package updates",
         keywords: ["upgrade", "nix", "update"],
-        glyph: "refresh",
-        command: ["cybexos-runtime", "ipc", "updates", "check"]
+        glyph: "refresh"
     },
     {
         id: "updates-open",
@@ -181,8 +180,7 @@ var BUILTIN_ACTIONS = [
         name: "Open Software Update…",
         subtitle: "Review and install system, app and device firmware updates",
         keywords: ["upgrade", "install", "update", "pending", "kernel", "security", "software update", "firmware", "bios", "uefi"],
-        glyph: "circle-arrow-up",
-        command: ["cybexos-software-update"]
+        glyph: "circle-arrow-up"
     },
     {
         id: "screenshot-region",
@@ -306,8 +304,7 @@ var BUILTIN_ACTIONS = [
         name: "Show overview",
         subtitle: "See every window and workspace",
         keywords: ["windows", "workspaces", "expose", "mission"],
-        glyph: "layout-grid",
-        command: ["cybexos-runtime", "ipc", "overview", "open"]
+        glyph: "layout-grid"
     },
     {
         id: "ai-agent-launch",

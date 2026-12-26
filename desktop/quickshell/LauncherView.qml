@@ -263,7 +263,10 @@ Surface {
             LauncherProviders.togglePin(rows[selected]);
         } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
             // Shift+Enter copies a clipboard entry or emoji without pasting.
-            activate(rows[selected], (event.modifiers & Qt.ShiftModifier) !== 0);
+            if (provider.id === "files" && LauncherProviders.fileLoading)
+                LauncherProviders.openFirstFile();
+            else
+                activate(rows[selected], (event.modifiers & Qt.ShiftModifier) !== 0);
         } else if (event.key === Qt.Key_Down || event.key === Qt.Key_Tab) {
             wrapSelection(1);
         } else if (event.key === Qt.Key_Up) {

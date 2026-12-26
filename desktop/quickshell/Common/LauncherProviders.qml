@@ -44,6 +44,9 @@ Singleton {
         ? ProviderHelpers.termFor(query, activeProvider) : query.trim()
 
     property var fileResults: []
+    property int fileGeneration: 0
+    property bool fileQueued: false
+    // True until this query has its first usable result or finishes empty.
     property bool fileLoading: false
     property string fileError: ""
     property string calcResult: ""
@@ -204,7 +207,9 @@ Singleton {
             return root.fileResults.slice(0, root.maxResults).map(path => ({
                 providerId: "files",
                 kind: "file",
-                title: path.split("/").pop(),
+                // fd marks a directory with a trailing slash. Keep the
+                // original path for opening it and display its last name.
+                title: path.replace(/\/$/, "").split("/").pop(),
                 subtitle: path,
                 glyph: root.activeProvider.glyph,
                 path: path
@@ -386,14 +391,12 @@ Singleton {
         root.fileError = "";
         root.calcError = "";
         root.calcCopyPending = false;
-        root.fileOpenPending = false;
+        root.cancelFileSearch();
         const search = root.searchFor(root.query);
         if (search.providerId === "files" && search.term.length >= 2) {
             root.fileLoading = true;
             fileDebounce.restart();
         } else {
-            fileDebounce.stop();
-            root.fileLoading = false;
             root.fileResults = [];
         }
         if (search.providerId === "calculator" && search.term !== "") {
@@ -444,10 +447,10 @@ Singleton {
             break;
         case "files":
             if (root.fileLoading) {
-                root.fileOpenPending = true;
+                root.openFirstFile();
                 break;
             }
-            AppEnvironment.run(["xdg-open", row.path]);
+            AppEnvironment.openDefault(row.path);
             Launcher.close();
             break;
         case "command":
@@ -462,8 +465,7 @@ Singleton {
             Launcher.close();
             break;
         case "web":
-            AppEnvironment.run(["xdg-open",
-                "https://duckduckgo.com/?q=" + encodeURIComponent(row.value)]);
+            AppEnvironment.openDefault("https://duckduckgo.com/?q=" + encodeURIComponent(row.value));
             Launcher.close();
             break;
         case "windows":
@@ -556,7 +558,24 @@ Singleton {
             commandTimer.restart();
             return;
         }
+        // These windows already live here. Closing releases the launcher's
+        // keyboard grab, so the next event-loop turn can take focus.
         switch (action.id) {
+        case "software":
+            Qt.callLater(() => Software.show());
+            break;
+        case "updates-open":
+            Qt.callLater(() => Updates.show());
+            break;
+        case "updates-check":
+            Qt.callLater(() => Updates.check(true));
+            break;
+        case "welcome":
+            Qt.callLater(() => Welcome.show(""));
+            break;
+        case "overview":
+            Qt.callLater(() => Overview.show());
+            break;
         case "settings":
             Qt.callLater(() => Settings.showPanel("home"));
             break;
@@ -676,17 +695,57 @@ Singleton {
         clipboardListProc.running = true;
     }
 
+    function cancelFileSearch(): void {
+        root.fileGeneration++;
+        root.fileOpenPending = false;
+        root.fileQueued = false;
+        root.fileLoading = false;
+        fileDebounce.stop();
+        fileProc.running = false;
+    }
+
+    Connections {
+        target: Launcher
+        function onOpenChanged() {
+            if (!Launcher.open)
+                root.cancelFileSearch();
+        }
+    }
+
+    // Enter can arrive before there is even a row to activate.
+    function openFirstFile(): void {
+        if (!Launcher.open || root.activeProviderId !== "files" || !root.fileLoading)
+            return;
+        root.fileOpenPending = true;
+        if (fileDebounce.running) {
+            fileDebounce.stop();
+            root.startFileSearch();
+        }
+    }
+
     Timer {
         id: fileDebounce
-        interval: 180
-        onTriggered: {
-            fileProc.running = false;
-            fileProc.command = ["fd", "--absolute-path", "--color", "never",
-                "--hidden", "--fixed-strings", "--max-results",
-                String(root.maxResults), "--exclude", ".cache", "--exclude",
-                ".git", "--", root.term, Quickshell.env("HOME")];
-            fileProc.running = true;
+        interval: 90
+        onTriggered: root.startFileSearch()
+    }
+
+    function startFileSearch(): void {
+        if (!Launcher.open || root.activeProviderId !== "files" || !root.fileLoading)
+            return;
+        // Quickshell terminates the previous process asynchronously. Keep
+        // its generation until both pipes have drained, even for A → B → A.
+        if (fileProc.running) {
+            root.fileQueued = true;
+            return;
         }
+        root.fileQueued = false;
+        fileProc.generation = root.fileGeneration;
+        fileProc.exitSeen = false;
+        fileProc.command = ["fd", "--absolute-path", "--color", "never",
+            "--print0", "--max-buffer-time", "16", "--hidden", "--fixed-strings",
+            "--max-results", String(root.maxResults), "--exclude", ".cache", "--exclude",
+            ".git", "--", root.term, Quickshell.env("HOME")];
+        fileProc.running = true;
     }
 
     // The search processes settle on the falling edge of `running`: a binary
@@ -694,45 +753,49 @@ Singleton {
     // waiting for one would leave the launcher "Searching…" for good.
     Process {
         id: fileProc
-        property string request: ""
+        property int generation: -1
         property bool exitSeen: false
         property int lastExit: 0
+        readonly property bool current: generation === root.fileGeneration
+            && Launcher.open && root.activeProviderId === "files"
         onRunningChanged: {
-            if (running) {
-                request = root.term;
-                exitSeen = false;
-                lastExit = 0;
+            if (running)
+                return;
+            if (root.fileQueued) {
+                Qt.callLater(() => { if (root.fileQueued) root.startFileSearch(); });
                 return;
             }
-            if (request !== root.term || root.activeProviderId !== "files")
+            if (!current)
                 return;
+            if (root.fileLoading)
+                root.fileResults = [];
             root.fileLoading = false;
+            root.fileOpenPending = false;
             const code = exitSeen ? lastExit : ProcHelpers.NOT_STARTED;
-            if (code !== 0 && root.fileError === "") {
-                root.fileOpenPending = false;
+            if (code !== 0 && root.fileError === "")
                 root.fileError = ProcHelpers.commandError("File search", code, "");
-            }
         }
-        stdout: StdioCollector {
-            onStreamFinished: {
-                if (fileProc.request === root.term
-                        && root.activeProviderId === "files") {
-                    root.fileResults = text.trim() === "" ? []
-                        : text.trim().split("\n").slice(0, root.maxResults);
-                    if (root.fileOpenPending) {
-                        root.fileOpenPending = false;
-                        if (Launcher.open && root.fileResults.length > 0) {
-                            AppEnvironment.run(["xdg-open", root.fileResults[0]]);
-                            Launcher.close();
-                        }
-                    }
+        stdout: SplitParser {
+            // NUL separates whole paths, even with embedded newlines.
+            splitMarker: "\x00"
+            onRead: path => {
+                if (!fileProc.current || !path.startsWith("/"))
+                    return;
+                const previous = root.fileLoading ? [] : root.fileResults;
+                if (previous.length >= root.maxResults)
+                    return;
+                root.fileResults = previous.concat([path]);
+                root.fileLoading = false;
+                if (root.fileOpenPending) {
+                    root.fileOpenPending = false;
+                    AppEnvironment.openDefault(path);
+                    Launcher.close();
                 }
             }
         }
         stderr: StdioCollector {
             onStreamFinished: {
-                if (fileProc.request === root.term
-                        && root.activeProviderId === "files")
+                if (fileProc.current)
                     root.fileError = text.trim();
             }
         }

@@ -160,7 +160,28 @@ test("a launched app waits in the dock only until its first window", () => {
     assert.deepEqual(D.stillStarting(undefined, undefined), []);
     const dock = read("Common/Dock.qml");
     assert.match(dock, /id: startingTimeout\s+interval: 8000\s+onTriggered: root\.starting = \[\]/);
-    assert.match(read("Common/Pointer.qml"), /Quickshell\.execDetached\(context\);\s+launched\(/);
+    // Check the signal follows the launch for external apps, built-in
+    // windows and personal replacements of the packaged entries.
+    const launch = read("Common/Pointer.qml").match(/^    function launch\([^]*?^    }/m)[0];
+    const events = [];
+    const context = {
+        WindowFlights: { started(entry, origin) { events.push([entry.id, origin]); } },
+        launched(id) { events.push(id); },
+        Qt: { callLater(fn) { fn(); } },
+        Software: { show() { events.push("software"); } },
+        Updates: { show() { events.push("updates"); } },
+        PointerHelpers: load("PointerHelpers.js"), current: "", AppEnvironment: { scoped: argv => argv },
+        Quickshell: { execDetached(task) { events.push(Array.from(task.command)); } }
+    };
+    require("node:vm").runInNewContext(launch, context);
+    context.launch({id: "folio", command: ["folio"]}, undefined, "dock");
+    assert.deepEqual(events.splice(0), [["folio", "dock"], ["folio"], "folio"]);
+    for (const [id, effect] of [["cybexos-software", "software"], ["cybexos-software-update", "updates"]]) {
+        context.launch({id, command: [id]}, undefined, "dock");
+        assert.deepEqual(events.splice(0), [[id, "dock"], effect, id]);
+        context.launch({id, command: [id, "--custom"]}, undefined, "dock");
+        assert.deepEqual(events.splice(0), [[id, "dock"], [id, "--custom"], id]);
+    }
 });
 
 test("the volume keys and the shell agree on the events", () => {

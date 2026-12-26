@@ -874,6 +874,11 @@ in pkgs.testers.runNixOSTest {
     machine.screenshot("default-apps-files")
     close("folio")
     # "Show in folder", as browsers ask for a download: Folio starts over D-Bus.
+    # Its last window can disappear before the old process releases the name.
+    # Require a cold start so ShowItems cannot reach the closing instance.
+    owner = ("gdbus call --session --dest org.freedesktop.DBus --object-path /org/freedesktop/DBus"
+             " --method org.freedesktop.DBus.NameHasOwner org.freedesktop.FileManager1")
+    assert wait(lambda: user(owner).strip() == "(false,)", 30), "Folio kept its D-Bus name"
     user("gdbus call --session --dest org.freedesktop.FileManager1 --object-path /org/freedesktop/FileManager1"
          " --method org.freedesktop.FileManager1.ShowItems \"['file:///home/tester/.config/cybexos/shell.json']\" \"\"")
     assert wait(lambda: windows("folio"), 60), hypr("clients")
