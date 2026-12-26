@@ -94,9 +94,9 @@ let
   # through Hyprland so they have the session's environment.
   # The portal closes a request whose caller has gone, so this one waits for
   # the answer, as an app does, and writes it down (portal-open.py).
-  portalOpen = pkgs.writeShellScript "cybexos-portal-open" ''
+  portalDialog = method: pkgs.writeShellScript "cybexos-portal-${method}" ''
     export GI_TYPELIB_PATH=${pkgs.lib.makeSearchPath "lib/girepository-1.0" [ pkgs.glib.out pkgs.gobject-introspection ]}
-    exec ${pkgs.python3.withPackages (p: [ p.pygobject3 ])}/bin/python3 -I ${./portal-open.py} "Portal test" \
+    exec ${pkgs.python3.withPackages (p: [ p.pygobject3 ])}/bin/python3 -I ${./portal-open.py} "Portal test" ${method} \
       > /home/tester/portal-answer
   '';
   gtkOpen = pkgs.writeShellScript "cybexos-gtk4-open" ''
@@ -865,6 +865,10 @@ in pkgs.testers.runNixOSTest {
         user(f"hyprctl -i 0 dispatch 'hl.dsp.window.close({{ window = \"class:{name}\" }})'")
         assert wait(lambda: not windows(name), 30), f"{name} stayed open"
 
+    user("${launch "omawrite" "omawrite"}")
+    assert wait(lambda: windows("omawrite"), 60), hypr("clients")
+    close("omawrite")
+
     user("cybexos-apps files")
     assert wait(lambda: windows("folio"), 60), hypr("clients")
     machine.screenshot("default-apps-files")
@@ -882,10 +886,12 @@ in pkgs.testers.runNixOSTest {
     machine.log("default-apps: passed")
 
     # ---- Open and Save dialogs ------------------------------------------------
-    # Each asks for an Open dialog; Folio's own dialog answers, floating and
+    # The portal also asks for a Save dialog; Folio's own dialog answers, floating and
     # centred at its size, and closing it cancels. Firefox is told to ask the
     # portal too (Firefox itself is not run here).
-    for name, script in (("portal", "${launch "portal" portalOpen}"), ("gtk4", "${launch "gtk4" gtkOpen}"),
+    for name, script in (("portal", "${launch "portal" (portalDialog "OpenFile")}"),
+                         ("save", "${launch "save" (portalDialog "SaveFile")}"),
+                         ("gtk4", "${launch "gtk4" gtkOpen}"),
                          ("qt", "${launch "qt" qtOpen}")):
         user(script)
         found = wait(lambda: windows("folio-chooser"), 60)
@@ -895,7 +901,7 @@ in pkgs.testers.runNixOSTest {
         assert dialog.get("floating") and abs(size[0] - 875) <= 2 and abs(size[1] - 600) <= 2, (name, dialog)
         machine.screenshot(f"open-dialog-{name}")
         close("folio-chooser")
-        if name == "portal":
+        if name in ("portal", "save"):
             # Closing the dialog answers the app: cancelled.
             assert wait(lambda: machine.succeed("cat /home/tester/portal-answer").strip() == "1", 15), \
                 machine.succeed("cat /home/tester/portal-answer")
