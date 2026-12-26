@@ -130,7 +130,15 @@ test('guide wiring stays out of safe mode and exposes its stable IPC and launche
     assert.match(read('shell.qml'), /WelcomeWindow \{\}/);
     assert.match(read('shell.qml'), /target: "welcome"/);
     assert.match(read('shell.qml'), /onFrameSwapped/);
-    assert.ok(load('LauncherProviders.js').BUILTIN_ACTIONS.find(action => action.id === 'welcome').command.includes('welcome'));
+    const action = load('LauncherProviders.js').BUILTIN_ACTIONS.find(action => action.id === 'welcome');
+    assert.ok(action);
+    const run = read('Common/LauncherProviders.qml').match(/^    function runAction\([^]*?^    }/m)[0];
+    const events = [];
+    const context = vm.createContext({root: {resetPending() {}}, Launcher: {close() { events.push('close'); }},
+        Qt: {callLater(fn) { events.push('queued'); fn(); }}, Welcome: {show(step) { events.push(['show', step]); }}});
+    vm.runInContext(run.replace(': void', ''), context);
+    context.runAction(action);
+    assert.deepEqual(events, ['close', 'queued', ['show', '']]);
 });
 test('FileView writes coalesce changes, protect unreadable data and retry identical failures', () => {
     const qml = fs.readFileSync(path.join(shellDir, 'Common/Welcome.qml'), 'utf8');

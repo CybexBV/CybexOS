@@ -1,4 +1,4 @@
-"""Tests for the native C cybexos-apps v3 fast-path, Python cache parity, and cybexos-webapp CLI fast-path."""
+"""Tests for the native C cybexos-apps v4 fast-path, Python cache parity, and cybexos-webapp CLI fast-path."""
 import importlib.machinery
 import importlib.util
 import json
@@ -128,7 +128,7 @@ class CybexosAppsFastWrapperTests(unittest.TestCase):
         defaults_payload = '{"terminal":"kitty.desktop"}\n'
         term_args = [self.echo_bin, 'FAST_TERM']
         lines = [
-            'CYBEXOS_APPS_FAST_V3',
+            'CYBEXOS_APPS_FAST_V4',
             'ENV\tXDG_CURRENT_DESKTOP\tHyprland',
             'ENV\tLANG\ten_US.UTF-8',
             f'STAT\t{st.st_ino}\t{sec}\t{nsec}\t{st.st_size}\t{self.watched}',
@@ -169,7 +169,7 @@ class CybexosAppsFastWrapperTests(unittest.TestCase):
             time.sleep(0.01)
         self.fail('Detached child never wrote record log')
 
-    def test_valid_cache_serves_all_v3_actions_with_detached_gui_semantics(self):
+    def test_valid_cache_serves_all_v4_actions_with_detached_gui_semantics(self):
         self._write_cache(self._valid_cache_bytes())
         r_status = self._run('status')
         self.assertEqual((r_status.returncode, r_status.stdout), (0, '{"ok":"status"}\n'))
@@ -257,7 +257,7 @@ class CybexosAppsFastWrapperTests(unittest.TestCase):
             res = self._run('webapp', bad)
             self.assertEqual((res.returncode, res.stdout.rstrip('\n')), (0, f'FALLBACK:webapp {bad}'), repr(bad))
 
-    def test_rejects_writable_mode_symlink_v2_header_overflow_and_duplicates(self):
+    def test_rejects_writable_mode_symlink_v3_header_overflow_and_duplicates(self):
         # Group-writable and world-writable cache files are refused.
         for bad_mode in (0o620, 0o602, 0o666):
             self._write_cache(self._valid_cache_bytes(), mode=bad_mode)
@@ -273,13 +273,13 @@ class CybexosAppsFastWrapperTests(unittest.TestCase):
         self.assertEqual(self._run('status').stdout.strip(), 'FALLBACK:status')
         self.cache_file.unlink()
 
-        # Old V2 header is refused cleanly.
-        self._write_cache(self._valid_cache_bytes().replace(b'CYBEXOS_APPS_FAST_V3', b'CYBEXOS_APPS_FAST_V2', 1))
+        # Old V3 header is refused cleanly.
+        self._write_cache(self._valid_cache_bytes().replace(b'CYBEXOS_APPS_FAST_V4', b'CYBEXOS_APPS_FAST_V3', 1))
         self.assertEqual(self._run('status').stdout.strip(), 'FALLBACK:status')
 
         # Regression: ARG\tUINT64_MAX must not wrap alen + 1 to 0.
         payload = (
-            b'CYBEXOS_APPS_FAST_V3\n'
+            b'CYBEXOS_APPS_FAST_V4\n'
             b'HAS_PENDING\t0\nEND_META\n'
             b'TERM_ARGC\t1\n'
             b'ARG\t18446744073709551615\n'
@@ -289,7 +289,7 @@ class CybexosAppsFastWrapperTests(unittest.TestCase):
 
         # Embedded NUL byte in ARG is refused.
         self._write_cache(
-            b'CYBEXOS_APPS_FAST_V3\nHAS_PENDING\t0\nEND_META\nBROWSER_ARGC\t1\nARG\t3\na\x00b\n'
+            b'CYBEXOS_APPS_FAST_V4\nHAS_PENDING\t0\nEND_META\nBROWSER_ARGC\t1\nARG\t3\na\x00b\n'
         )
         self.assertEqual(self._run('browser').stdout.strip(), 'FALLBACK:browser')
 
@@ -476,7 +476,7 @@ class CybexosAppsFastEndToEndParityTests(unittest.TestCase):
         (self.data_home / 'applications' / 'alacritty.desktop').write_text(
             '[Desktop Entry]\nType=Application\nName=Alacritty\n'
             f'Exec={self.capture} --alacritty\n'
-            'Categories=System;TerminalEmulator;\n'
+            'Categories=System;TerminalEmulator;\nX-TerminalArgExec=-e\n'
         )
         (self.data_home / 'applications' / '1password.desktop').write_text(
             '[Desktop Entry]\nType=Application\nName=1Password\n'
@@ -491,7 +491,7 @@ class CybexosAppsFastEndToEndParityTests(unittest.TestCase):
         self._run_c('set', 'terminal', 'alacritty.desktop')
         self._run_c('set', 'password', '1password.desktop')
 
-        # Clear cache so cold status runs Python and warms the v3 fast cache for ALL roles.
+        # Clear cache so cold status runs Python and warms the v4 fast cache for ALL roles.
         (self.cache_home / 'cybexos' / 'apps-fast-v1').unlink(missing_ok=True)
         (self.cache_home / 'cybexos' / 'apps-cache-v2.json').unlink(missing_ok=True)
         self.py_log.unlink(missing_ok=True)
@@ -503,6 +503,9 @@ class CybexosAppsFastEndToEndParityTests(unittest.TestCase):
         for cmd, expected in (
             (('terminal',), ['--alacritty']),
             (('terminal', '--'), ['--alacritty']),
+            (('terminal', '--', 'printf', '$(touch nope)', '', 'a b'), ['--alacritty', '-e', 'printf', '$(touch nope)', '', 'a b']),
+            (('browser', 'https://example.org/a?b=1&c=2#d'), ['--browser', 'https://example.org/a?b=1&c=2#d']),
+            (('files', str(self.base / 'a b;ç')), ['--files', str(self.base / 'a b;ç')]),
             (('browser',), ['--browser']),
             (('browser', '--private'), ['--incognito']),
             (('files',), ['--files']),
@@ -510,9 +513,21 @@ class CybexosAppsFastEndToEndParityTests(unittest.TestCase):
             (('webapp', 'https://app.slack.com/'), ['--browser', '--app=https://app.slack.com/']),
         ):
             self.app_log.unlink(missing_ok=True)
+            if len(cmd) > 1 and cmd[0] in ('files', 'browser', 'terminal'):
+                subprocess.run([self.py_wrapper, *cmd], env=self.env, check=True, timeout=10)
+                self.assertEqual(self._wait_app(), expected, cmd)
+                self.app_log.unlink()
             self._run_c(*cmd)
             self.assertEqual(self._wait_app(), expected, cmd)
         self.assertEqual(self._py_calls(), [], 'all roles must hit the C fast-path without invoking Python')
+
+        # Non-ASCII addresses retain Python's URI handling.
+        self.py_log.unlink(missing_ok=True)
+        self.app_log.unlink(missing_ok=True)
+        self._run_c('browser', 'https://example.org/ü')
+        self.assertEqual(self._py_calls(), ['browser https://example.org/ü'])
+        self.assertEqual(self._wait_app(), ['--browser', 'https://example.org/ü'])
+        self.py_log.unlink(missing_ok=True)
 
         # Updating the Flatpak target behind the symlink WITHOUT modifying sys_data/applications dir
         # must invalidate BOTH C's per-role STAT and Python's apps-cache-v2.json so Python
@@ -523,9 +538,9 @@ class CybexosAppsFastEndToEndParityTests(unittest.TestCase):
             'MimeType=x-scheme-handler/http;x-scheme-handler/https;text/html;\n'
         )
         self.app_log.unlink(missing_ok=True)
-        self._run_c('browser')
-        self.assertEqual(self._wait_app(), ['--browser-v2'])
-        self.assertEqual(self._py_calls(), ['browser'], 'symlink target update must invalidate C cache')
+        self._run_c('browser', 'https://example.org/')
+        self.assertEqual(self._wait_app(), ['--browser-v2', 'https://example.org/'])
+        self.assertEqual(self._py_calls(), ['browser https://example.org/'], 'symlink target update must invalidate C cache')
 
         # Second call must now hit C fast path (no split-brain leaving apps-fast-v1 stale).
         self.app_log.unlink(missing_ok=True)

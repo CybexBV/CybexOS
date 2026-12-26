@@ -684,7 +684,7 @@ function M.toggle_floating(target)
 end
 -- A saved desktop refers to numbered workspaces, never transient monitor
 -- indices. Per-monitor assignments take precedence over a stale connector.
-function M.place_saved(target, workspace_id, connector, selected, floated, full, client, x, y, width, height)
+function M.place_saved(target, workspace_id, connector, selected, floated, full, client, x, y, width, height, visible)
   local window = live_window(target)
   assert(model.regular(window.workspace) and not window.pinned and not window.group, "window no longer independent")
   local box = validate_geometry({ x = x, y = y, width = width, height = height })
@@ -700,14 +700,22 @@ function M.place_saved(target, workspace_id, connector, selected, floated, full,
     monitor = destination(workspace_id)
   end
   if selected ~= "unmanaged" then check_layout(selected) end
-  show(monitor, workspace_id)
-  if selected ~= "unmanaged" and selected ~= effective_layout(workspace_id) then
-    M.set_layout(workspace_id, selected)
-  end
   if (window.fullscreen or 0) ~= 0 then
     hl.dispatch(hl.dsp.window.fullscreen_state({ internal = 0, client = 0, action = "set", window = window }))
   end
-  if window.workspace.id ~= workspace_id then perform_move(window, workspace_id, monitor) end
+  -- A slow background app can arrive after the saved foreground is already
+  -- usable. Move it silently, including when its workspace must be created.
+  if visible then show(monitor, workspace_id) end
+  if window.workspace.id ~= workspace_id then perform_move(window, workspace_id) end
+  if not visible then
+    local workspace = get_workspace(workspace_id)
+    if workspace and monitor_name(workspace.monitor) ~= monitor.name then
+      hl.dispatch(hl.dsp.workspace.move({ workspace = tostring(workspace_id), monitor = monitor.name }))
+    end
+  end
+  if selected ~= "unmanaged" and selected ~= effective_layout(workspace_id) then
+    M.set_layout(workspace_id, selected)
+  end
   layout:arrange({ window })
   if window.floating ~= floated then M.toggle_floating(target) end
   if floated then floating.place(window, box) end

@@ -136,6 +136,10 @@ function launchContext(entry, current, args, session) {
     const extra = (Array.isArray(args) || args instanceof Array) ? Array.from(args, String) : [];
     const context = { command: extra.length > 0 ? Array.from(entry.command || []).concat(extra) : entry.command,
         workingDirectory: entry.workingDirectory || "" };
+    // Match cybexos-apps for the unmodified Kitty launcher and dock entry.
+    if (/^kitty(?:\.desktop)?$/.test(entry.id || "") && !entry.workingDirectory
+            && context.command?.length === 1 && context.command[0] === "kitty")
+        context.command = ["cybexos-kitty-window"];
     const environment = Object.assign({}, session || {});
     const parts = String(current || "").split(" ");
     if (THEME.test(parts[0] || "") && /^[0-9]{2,3}$/.test(parts[1] || "")) {

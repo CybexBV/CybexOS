@@ -380,6 +380,7 @@ class Session:
             '\n        function launcher(): string { const rows = LauncherProviders.rows;'
             ' return JSON.stringify({open: Launcher.open, query: LauncherProviders.query,'
             ' kinds: rows.slice(0, 3).map(row => row.kind),'
+            ' files: rows.filter(row => row.kind === "file").map(row => row.title),'
             ' fileQuery: rows.length > 1 ? rows[1].value || "" : "",'
             ' question: rows.length > 0 ? rows[0].question || "" : ""}); }'))
         fake = base / "claude"
@@ -532,6 +533,53 @@ class Session:
             self.screenshot(screenshot)
         self.press("-k", "Return")
         self.wait(lambda: self.launcher_state().get("open") is False, "the launcher to close")
+
+    def check_launcher_files(self):
+        # The real shell, with a slow search and a recorder for the app handoff.
+        # Neither match should wait for fd to exit. Enter on the second query
+        # must never open the previous query's result, even if it is still shown.
+        fd = self.base / "bin/fd"
+        gio = self.base / "bin/gio"
+        fd.write_text(f"#!{sys.executable}\n" + r"""
+import os, sys, time
+from pathlib import Path
+home = Path(os.environ["HOME"])
+term = sys.argv[-2]
+if term not in ("Project", "ProjectNew"):
+    sys.exit(0)
+if term == "ProjectNew":
+    time.sleep(0.35)
+doc = home / (term + " notes.txt")
+doc.write_text("Weekly planning")
+print(doc, end=chr(0) if "--print0" in sys.argv else chr(10), flush=True)
+if term == "Project":
+    folder = home / "Project files"
+    folder.mkdir()
+    print(str(folder) + "/", end=chr(0), flush=True)
+time.sleep(30)
+""")
+        gio.write_text(f"#!{sys.executable}\n" + r"""
+import json, os, sys
+from pathlib import Path
+home = Path(os.environ["HOME"])
+(home / "opening").write_text(json.dumps(sys.argv[1:]))
+(home / "opening").replace(home / "opened")
+""")
+        fd.chmod(0o700)
+        gio.chmod(0o700)
+        try:
+            self.press("/Project")
+            self.wait(lambda: self.launcher_state().get("files") == ["Project notes.txt", "Project files"],
+                      "the file and folder while the search is running", timeout=10)
+            self.screenshot("launcher-files.png")
+            self.press("New", "-k", "Return")
+            opened = self.home / "opened"
+            self.wait(opened.exists, "Enter to open the current result", timeout=10)
+            assert json.loads(opened.read_text()) == ["open", "--", str(self.home / "ProjectNew notes.txt")]
+            self.wait(lambda: self.launcher_state().get("open") is False, "the launcher to close")
+        finally:
+            fd.unlink()
+            gio.unlink()
 
     def screenshot(self, name):
         if self.screenshots is not None:
@@ -686,6 +734,11 @@ def main():
                 session.wait(lambda: session.launcher_state().get('query') == '', 'the cleared query')
             session.press('-k', 'Escape')
             session.wait(lambda: session.launcher_state().get('open') is False, 'the launcher to close')
+
+            subprocess.run(["qs", "ipc", "-p", str(session.shell), "call", "launcher", "toggle"],
+                           env=session.env, capture_output=True, timeout=10, check=True)
+            session.wait(lambda: session.launcher_state().get('open'), 'the file launcher')
+            session.check_launcher_files()
 
             session.ipc('signIn', 'claude')
             session.wait(lambda: session.shell_state().get('agentReady') and session.shell_state().get('hasDraft'),

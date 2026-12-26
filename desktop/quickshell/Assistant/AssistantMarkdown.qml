@@ -40,7 +40,7 @@ Column {
 
     function openLink(link) {
         if (/^(https?|mailto):/i.test(link))
-            AppEnvironment.run(["xdg-open", link]);
+            AppEnvironment.openDefault(link);
     }
 
     function html(markdown) {

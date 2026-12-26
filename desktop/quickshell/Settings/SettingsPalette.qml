@@ -170,7 +170,7 @@ Item {
             Settings.saveNow();
             Qt.callLater(() => {
                 Settings.closePanel();
-                AppEnvironment.run(["xdg-open", Settings.filePath]);
+                AppEnvironment.openDefault(Settings.filePath);
             });
             break;
         }

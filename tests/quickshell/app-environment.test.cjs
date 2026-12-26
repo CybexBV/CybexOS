@@ -110,9 +110,11 @@ test("every place the shell starts an app or a terminal passes the session's var
     }
     assert.deepEqual(direct, []);
 
+    assert.match(read("Common/AppEnvironment.qml"),
+        /function openDefault\(target\) \{\s*run\(\["sh", "-c", 'gio open -- "\$1" \|\| exec xdg-open "\$1"', "open", target\]\)/);
     const providers = read("Common/LauncherProviders.qml");
-    assert.match(providers, /AppEnvironment\.run\(\["xdg-open", row\.path\]\)/);
-    assert.match(providers, /AppEnvironment\.run\(\["xdg-open",\s*"https:\/\/duckduckgo\.com/);
+    assert.match(providers, /AppEnvironment\.openDefault\(row\.path\)/);
+    assert.match(providers, /AppEnvironment\.openDefault\("https:\/\/duckduckgo\.com/);
     assert.match(providers, /AppEnvironment\.run\(action\.command\)/);
     assert.match(providers, /AppEnvironment\.run\(root\.pendingCommand\)/);
     assert.match(read("Common/Launcher.qml"), /AppEnvironment\.run\(\["sh", "-c",/);
@@ -122,11 +124,11 @@ test("every place the shell starts an app or a terminal passes the session's var
     assert.match(software, /AppEnvironment\.run\(\["flatpak", "run", id\]\)/);
     for (const [file, pattern] of [
         ["Common/Calendar.qml", /AppEnvironment\.run\(\["gnome-calendar", "--date", isoDate\]\)/],
-        ["Settings/WallpaperPage.qml", /AppEnvironment\.run\(\["xdg-open", Wallpaper\.dir\]\)/],
-        ["Settings/HomePage.qml", /AppEnvironment\.run\(\["xdg-open", Settings\.filePath\]\)/],
-        ["Settings/SettingsPalette.qml", /AppEnvironment\.run\(\["xdg-open", Settings\.filePath\]\)/],
+        ["Settings/WallpaperPage.qml", /AppEnvironment\.openDefault\(Wallpaper\.dir\)/],
+        ["Settings/HomePage.qml", /AppEnvironment\.openDefault\(Settings\.filePath\)/],
+        ["Settings/SettingsPalette.qml", /AppEnvironment\.openDefault\(Settings\.filePath\)/],
         ["Settings/SecurityPage.qml", /AppEnvironment\.run\(\["cybexos-password"\]\)/],
-        ["Assistant/AssistantMarkdown.qml", /AppEnvironment\.run\(\["xdg-open", link\]\)/],
+        ["Assistant/AssistantMarkdown.qml", /AppEnvironment\.openDefault\(link\)/],
     ])
         assert.match(read(file), pattern, file);
 });

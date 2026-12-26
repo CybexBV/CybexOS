@@ -386,11 +386,14 @@ for _, version in ipairs({ "0.56.2", "0.57.0", "unknown" }) do
 end
 -- Saved floating positions refer to the current usable area. A missing
 -- connector falls back to the workspace's current monitor.
-ws.place_saved("0x30", 3, "unplugged", "floating", true, 0, 0, 0.9, 0.8, 0.5, 0.5)
+internal.active_workspace = workspace(1)
+ws.place_saved("0x30", 3, "unplugged", "floating", true, 0, 0, 0.9, 0.8, 0.5, 0.5, false)
+check(internal.active_workspace.id == 1, "a late background window stole the visible workspace")
 flush()
 check(occupied.floating and occupied.monitor == internal and occupied.size.x == 1280 and occupied.size.y == 684
   and occupied.at.x == 1280 and occupied.at.y == 716, "restored window escaped the usable area")
-ws.place_saved("0x30", 3, "eDP-1", "dwindle", false, 2, 2, 0, 0, 1, 1)
+ws.place_saved("0x30", 3, "eDP-1", "dwindle", false, 2, 2, 0, 0, 1, 1, true)
+check(internal.active_workspace.id == 3, "a visible saved workspace was not shown")
 flush()
 check(not occupied.floating and occupied.fullscreen == 2 and snapshot_row(ws, 3).layout == "dwindle",
   "restored layout or fullscreen state did not apply")

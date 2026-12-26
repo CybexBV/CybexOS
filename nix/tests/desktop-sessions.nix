@@ -49,8 +49,22 @@ in pkgs.testers.runNixOSTest (session.over {
         assert len(terminal()) == 1 and client("kitty")["floating"]
         desktops("replace", "My desk")
         assert saved()[0]["cwd"] == "/home/tester/Project", saved()
+        # A regular shortcut now shares the restored Kitty process. Each
+        # window must still save its own shell's working folder.
+        user("mkdir /home/tester/Second")
+        lua('require("workspaces").focus_id(4)')
+        start("cd /home/tester/Second && cybexos-launch cybexos-apps terminal --", "kitty")
+        assert wait(lambda: len(terminal()) == 2, 30), terminal()
+        windows = terminal()
+        assert len({w["pid"] for w in windows}) == 1, windows
+        assert len({w["xdgTag"] for w in windows}) == 2, windows
+        desktops("replace", "My desk")
+        assert {w["workspace"]: w["cwd"] for w in saved()} == {
+            3: "/home/tester/Project", 4: "/home/tester/Second"
+        }, saved()
+        assert desktops("restore", "My desk")["reused"] == 2
         assert not desktops("remove", "My desk")["startup"]
-        assert len(terminal()) == 1
+        assert len(terminal()) == 2
     finally:
         machine.log(machine.succeed(f"journalctl -b _SYSTEMD_USER_UNIT={unit} --no-pager"))
   '';
