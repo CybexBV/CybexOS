@@ -268,9 +268,21 @@ test("a dictation stops by itself after a silence, but only once something was s
     assert.ok(run(paused, 0.3, () => 0.6).silent === 0, "speaking again starts over");
     assert.ok(run(paused, 0.6, () => 0).silent >= 2, "a silence ends it");
 
-    assert.match(orb, /if \(root\.phase === "listening"\) \{\s*turn = VoiceLevel\.listen\(turn, voice, seconds\);\s*if \(root\.options\.dictationAutoStop > 0 && turn\.spoke && turn\.silent >= root\.options\.dictationAutoStop\)\s*Dictation\.stop\(\);/);
+    assert.match(orb, /if \(root\.phase === "listening"\) \{\s*turn = VoiceLevel\.listen\(turn, voice, seconds\);\s*if \(root\.options\.dictationAutoStop > 0\s*&& turn\.silent >= \(turn\.spoke \? root\.options\.dictationAutoStop : VoiceLevel\.UNUSED\)\)\s*Dictation\.stop\(\);/);
+    // Thinking first is fine, but an orb nobody talks to leaves.
+    assert.ok(voiceLevel.UNUSED >= 10 && voiceLevel.UNUSED < 60, String(voiceLevel.UNUSED));
+    assert.ok(run(voiceLevel.UNSPOKEN, voiceLevel.UNUSED + 0.1, () => 0).silent >= voiceLevel.UNUSED, "silence counts from the start");
     const kept = value => helpers.normalizeModOpts({ indicators: { dictationAutoStop: value } }).indicators.dictationAutoStop;
     assert.deepEqual([undefined, 0, 3, 5, 1, "3"].map(kept), [2, 0, 3, 5, 2, 2]);
     // The clock hears it with reduced motion too, and without a GPU.
     assert.match(orb, /running: root\.visible && \(orb\.animate \|\| root\.listening\)/);
+});
+
+test("a sound without words in it ends the dictation", () => {
+    // Voxtype publishes an outcome before it goes idle, except when the model
+    // returned nothing or failed: the orb waited two minutes for it.
+    assert.match(dictation, /if \(state === "idle" && sawRecording && phase === "finishing"\)\s*noOutcome\.restart\(\);\s*else\s*noOutcome\.stop\(\);/);
+    assert.match(dictation, /id: noOutcome\s*interval: 1000\s*onTriggered: \{\s*if \(root\.phase !== "finishing"\)\s*return;\s*root\.failure = "words";\s*root\.finish\("empty"\);/);
+    assert.match(dictation, /function finish\(outcome\) \{[^}]*noOutcome\.stop\(\);/);
+    assert.match(orb, /case "empty": return Dictation\.failure === "words" \? "No words recognized" : "No speech heard";/);
 });

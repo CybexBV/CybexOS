@@ -58,7 +58,8 @@ Singleton {
     // How the last dictation ended: {status, text, original, tidied, tidy,
     // polishFailed, words, app, id} from scripts/dictation.py deliver.
     property var lastResult: ({})
-    // Why a dictation failed: microphone, timeout, typing or transcription.
+    // Why a dictation failed: microphone, timeout, typing or transcription; or
+    // why it is empty: "words" when there was sound but no words came of it.
     property string failure: ""
     property bool sawRecording: false
     // A stop pressed before Voxtype began recording is sent once it has.
@@ -209,6 +210,7 @@ Singleton {
         startGuard.stop();
         resultPoll.stop();
         resultDeadline.stop();
+        noOutcome.stop();
         livePoll.stop();
         phase = outcome;
         if (outcome === "")
@@ -486,6 +488,12 @@ Singleton {
             phase = "finishing";
             awaitResult();
         }
+        // Voxtype publishes an outcome before it goes idle, but none when the
+        // model found no words in what it heard (a knock, a breath), or failed.
+        if (state === "idle" && sawRecording && phase === "finishing")
+            noOutcome.restart();
+        else
+            noOutcome.stop();
     }
 
     FileView {
@@ -592,6 +600,17 @@ Singleton {
         interval: 150
         repeat: true
         onTriggered: resultView.reload()
+    }
+
+    Timer {
+        id: noOutcome
+        interval: 1000
+        onTriggered: {
+            if (root.phase !== "finishing")
+                return;
+            root.failure = "words";
+            root.finish("empty");
+        }
     }
 
     Timer {

@@ -1926,6 +1926,7 @@ var MESSAGES = {
     "No windows match “%1”": "Geen vensters komen overeen met “%1”",
     "No windows on this workspace": "Geen vensters op dit werkblad",
     "No windows open": "Geen vensters geopend",
+    "No words recognized": "Geen woorden herkend",
     "None": "Geen",
     "None yet": "Nog geen",
     "Norway": "Noorwegen",

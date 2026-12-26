@@ -83,7 +83,7 @@ indicator's module options (`modOpts.indicators.dictation*` in `shell.json`).
     change to a language it does not know falls back to Accurate, or
     Standard. It cannot take the names and terms below.
   - **Stop when you stop speaking**: **After 2 seconds** of silence (default),
-    3 or 5, or **Off**. It waits for your first words as long as you need, and
+    3 or 5, or **Off**. It waits 15 seconds for your first words, and
     a sound in the room must last a moment to count as speech
     (`Common/VoiceLevel.js`). Steady music or talk around you can keep it
     listening; the shortcut always stops it.
@@ -229,7 +229,10 @@ heard. Voxtype's state file
 honest for every recording, including ones the shell did not start.
 
 Silence produces nothing (Voxtype's energy voice detection), instead of
-Whisper's invented "Thank you."
+Whisper's invented "Thank you." The orb says *No speech heard* and leaves. A
+sound without words in it, such as a knock, passes that detection but yields an
+empty transcript, for which Voxtype publishes no outcome: a second after it goes
+idle without one, the orb says *No words recognized* and leaves too.
 
 ### Configuration
 

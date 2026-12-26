@@ -240,7 +240,7 @@ PanelWindow {
                 ? I18n.format("Typed with basic tidy-up: %1 did not answer", [agentName])
                 : I18n.format("Typed %1 words · tidied", [result.words || 0]);
         case "copied": return I18n.tr("Copied to the clipboard. Paste with Ctrl+V.");
-        case "empty": return I18n.tr("No speech heard");
+        case "empty": return Dictation.failure === "words" ? I18n.tr("No words recognized") : I18n.tr("No speech heard");
         case "failed":
             switch (Dictation.failure) {
             case "microphone": return I18n.tr("The microphone did not start");
@@ -308,11 +308,12 @@ PanelWindow {
             // Quick to rise, slower to fall: speech reads as movement, not flicker.
             level += (voice - level) * (1 - Math.exp(-seconds * (voice > level ? 28 : 9)));
             swell += (level - swell) * (1 - Math.exp(-seconds * 4));
-            // Done speaking: stop, as the shortcut would. Before the first
-            // words it waits as long as it takes.
+            // Done speaking: stop, as the shortcut would. The first words may
+            // take a while; when none come at all, nobody is dictating.
             if (root.phase === "listening") {
                 turn = VoiceLevel.listen(turn, voice, seconds);
-                if (root.options.dictationAutoStop > 0 && turn.spoke && turn.silent >= root.options.dictationAutoStop)
+                if (root.options.dictationAutoStop > 0
+                        && turn.silent >= (turn.spoke ? root.options.dictationAutoStop : VoiceLevel.UNUSED))
                     Dictation.stop();
             }
             if (!animate)
