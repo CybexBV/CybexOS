@@ -1,15 +1,18 @@
 """Recorded failure signatures from the snapshot check in #22."""
 import contextlib
 import io
+import json
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'release'))
 from maintenance import Evidence, checked_build
+import vendor_review as review
 
 FONT = 'iAWriterQuattroS-Italic.ttf'
 
@@ -60,3 +63,89 @@ raise SystemExit(0 if {success} and counter.read_text() == 'xx' else 1)
                         checked_build(command, notes)
                 self.assertIn('HTTP 503', str(notes))
                 self.assertEqual(counter.read_text(), 'xx')
+
+
+# Keep the layout that triggered the repair even after the proposed patch lands.
+MONOLITH = """substituteInPlace tests/folio_tests.cpp --replace-fail old new
+substituteInPlace tests/folio_tests.cpp --replace-quiet /bin/cp /new/cp
+substituteInPlace tests/folio_tests.cpp --replace-fail slow faster
+# Run the suite directly: ctest hides its output.
+./folio_tests
+"""
+
+
+class VendorReview(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name).resolve()
+        self.tree = self.root / 'upstream'
+        (self.tree / 'tests').mkdir(parents=True)
+        (self.tree / 'CMakeLists.txt').write_text('\n'.join(
+            f'folio_add_test(NAME test_{name} SOURCES tests/test_{name}.cpp)' for name in review.SUITES))
+        for name, body in (
+            ('media', '/bin/cp /bin/true /bin/false'),
+            ('plugins', r'{{"localsend", "#!/bin/sh\n"}} QStringList({"localsend", "--headless", "send"})'),
+            ('fileops', 'i < 20000; ++i)\n            write(big.filePath'),
+        ):
+            (self.tree / f'tests/test_{name}.cpp').write_text(body)
+        self.repo = self.root / 'checkout'
+        (self.repo / 'nix/packages').mkdir(parents=True)
+        self.destination = self.root / 'review'
+        self.sha = 'b' * 40
+        self.digest = 'sha256-' + 'A' * 43 + '='
+
+    def fake_fetch(self, *args, **kwargs):
+        if args[:2] == ('git', 'ls-remote'):
+            return self.sha + '\t' + args[-1]
+        if args[0] == 'nix':
+            self.assertTrue(args[-1].endswith(self.sha))
+            self.assertEqual('--unpack' in args, '/folio/' in args[-1])
+            return json.dumps({'storePath': str(self.tree), 'hash': self.digest})
+        return subprocess.check_output(args, text=True).removesuffix('\n')
+
+    def test_split_suites_and_immutable_pin_make_an_applicable_patch_only_after_checks(self):
+        for name in review.APPS:
+            path = Path(f'nix/packages/{name}.nix')
+            original = (ROOT / path).read_text()
+            destination = self.destination / name
+            destination.parent.mkdir(exist_ok=True)
+            with contextlib.chdir(self.repo), patch.object(review, 'output', self.fake_fetch), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                path.write_text(original)
+                subprocess.run(['git', 'init', '-q'], check=True)
+                subprocess.run(['git', 'add', '.'], check=True)
+                subprocess.run(['git', '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
+                                'commit', '-qm', 'Fixture'], check=True)
+                with patch.object(review, 'verify', side_effect=subprocess.CalledProcessError(1, 'driver')):
+                    with self.assertRaises(subprocess.CalledProcessError):
+                        review.review(name, '1.2.3', self.root, destination)
+                self.assertEqual(path.read_text(), original)
+                self.assertFalse(destination.exists())
+                with patch.object(review, 'verify') as verify:
+                    review.review(name, '1.2.3', self.root, destination)
+                    verify.assert_called_once_with(name, self.root)
+                self.assertEqual(path.read_text(), original)
+                subprocess.run(['git', 'apply', str(destination / f'{name}.patch')], check=True)
+                updated = path.read_text()
+                self.assertIn(self.sha, updated)
+                self.assertIn(self.digest, updated)
+                if name == 'folio':
+                    self.assertIn('ctest --output-on-failure --no-tests=error', updated)
+                    self.assertNotIn('tests/folio_tests.cpp', updated)
+                    self.assertEqual(original.count('--replace-fail'), updated.count('--replace-fail'))
+                path.write_text(original)
+
+    def test_unrecognised_layout_missing_patch_target_and_unsafe_version_stop_review(self):
+        recipe = MONOLITH
+        adapted, notes = review.adapt_folio(recipe, self.tree)
+        self.assertEqual(len(notes), 3)
+        self.assertIn('tests/test_fileops.cpp', adapted)
+        with self.assertRaises(ValueError):
+            review.prepare('folio', '1.2.3";', recipe)
+        (self.tree / 'tests/test_plugins.cpp').write_text('upstream removed LocalSend')
+        with self.assertRaisesRegex(ValueError, 'patch target'):
+            review.adapt_folio(recipe, self.tree)
+        (self.tree / 'CMakeLists.txt').write_text('')
+        with self.assertRaisesRegex(ValueError, 'layout'):
+            review.adapt_folio(recipe, self.tree)

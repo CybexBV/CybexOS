@@ -251,10 +251,28 @@ daily on a GitHub-hosted runner:
   quarter of an hour on these runners and hardly ever change from one day to
   the next. `scripts/built-packages` keeps them in a second Actions cache that
   Nix substitutes from; one that did change is compiled as before.
-- **T3 Code, Omawrite and Folio** are reported, not updated: each needs a
-  review beyond its checksum (a new T3 Code nightly needs a desktop run, and a
-  new Folio a look at its Cybex OS patches and Open and Save dialogs, for
-  example). While one is behind upstream, a `vendor-pins-behind` issue lists it.
+- **T3 Code, Omawrite and Folio** stay under human review. The
+  `vendor-pins-behind` issue lists the versions and links to the run.
+  T3 Code needs a manual review of its connected widget API.
+  For each newer Omawrite or Folio, a separate read-only job runs
+  `release/vendor_review.py` on a clean copy of the exact base commit.
+  It resolves the release tag to a commit and computes the Nix hash.
+  This hash pins what the runner fetched. It carries no vendor endorsement.
+  When Folio splits its tests, the job recognises their CMake declarations,
+  checks the LocalSend, thumbnail and file operation patch targets, moves
+  the substitutions and runs the full registered suite through CTest.
+  An unfamiliar layout or a failed substitution stops the proposal.
+- Each proposal must pass the prebuilt check, package build, upstream
+  suite and a disposable Hyprland VM. The VM opens Omawrite and Files,
+  asks Files to show an item over D-Bus and cancels Open and Save dialogs.
+  Only then does the run offer a `review-folio` or `review-omawrite`
+  artifact for seven days. It contains the patch and `review.md` with
+  the base commit, upstream comparison, hash and checks. Inspect the
+  source and patch before applying it with `git apply` on a review
+  branch at that base. Run the normal checks and land as usual.
+  These jobs cannot push, merge, publish or change the automatic pins.
+  A failure here leaves the independent automatic update running.
+  Filtered and rehearsal runs skip proposals.
 - The XPS IPU7 camera recipe is never compared or updated automatically.
 
 Run it with **Run workflow** to push available updates at once, with
@@ -262,6 +280,12 @@ Run it with **Run workflow** to push available updates at once, with
 another pin's update needs a person), or with `rehearse` to run every check
 with the current pins without pushing anything.
 `scripts/vendor-pins status` shows the same comparison locally.
+
+The read-only **Investigate package failures** workflow inspects failed
+vendor and weekly Nixpkgs runs and failed qualification on their update
+branches. Its summary links the run and names recognised download, hash,
+substitution or driver errors. It reads logs as data and only runs code from
+the default branch. For an unknown failure, inspect the linked step.
 
 ### NixOS package snapshots
 
@@ -289,6 +313,13 @@ four times a day on GitHub's own runners: it never waits for The Beast.
 next release would trip over. Whatever fails is in the `nixpkgs-snapshots`
 issue, which closes by itself. A failure harms no machine: they keep what they
 have. Fix Cybex OS on `main` when it is ours to fix.
+
+Snapshot build failures include the Nixpkgs comparison for each tested
+release and the first failed derivation in the issue. A matching HTTP 429 or
+5xx download failure triggers one retry with identical inputs. A hash failure
+or NVIDIA DRM API error stops that retry. The report names the driver, kernel
+and failing symbol when available. It never changes the kernel or relaxes
+the NVIDIA checks. A successful VM run says nothing about physical hardware.
 
 After publishing a Cybex OS release its snapshots start again at the next run,
 because a snapshot counts only with the version it was tested with. Start the
