@@ -28,7 +28,8 @@ you stop speaking or press it again. See [Dictation](dictation.md).
 
 `Super+Tab` (**Windows: Overview**) opens the window overview: every
 workspace's windows as live thumbnails, with arrow-key, filter and
-drag-to-move controls. See [Window overview, dock and top processes](overview-and-dock.md).
+drag-to-move controls. Press `Ctrl+S` in the overview to manage
+[saved desktops](overview-and-dock.md#saved-desktops).
 
 The volume, brightness and media keys are described as `Hardware keys` so
 `hyprctl binds` still explains them, but the sheet leaves that group out: the

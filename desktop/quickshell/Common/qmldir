@@ -24,6 +24,7 @@ singleton AppEnvironment AppEnvironment.qml
 singleton Popouts Popouts.qml
 singleton Screens Screens.qml
 singleton DesktopWorkspaces DesktopWorkspaces.qml
+singleton SavedSessions SavedSessions.qml
 singleton WindowFlights WindowFlights.qml
 singleton Launcher Launcher.qml
 singleton LauncherProviders LauncherProviders.qml

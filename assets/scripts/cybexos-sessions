@@ -1,0 +1,383 @@
+#!/usr/bin/env python3
+"""Save named desktop arrangements. Persist desktop IDs, never process arguments or titles."""
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+import time
+
+STATE = Path(os.getenv("XDG_STATE_HOME") or Path.home() / ".local/state") / "cybexos/sessions.json"
+SNAPSHOT = Path(os.getenv("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}") / "cybexos/workspaces.json"
+MAX_BYTES = 4 * 1024 * 1024
+MAX_WINDOWS = 100
+LAYOUTS = {"dwindle", "scrolling", "floating", "unmanaged"}
+ADDRESS = re.compile(r"0x[0-9a-fA-F]{1,16}")
+CONNECTOR = re.compile(r"[a-zA-Z0-9_.-]{1,128}")
+TERMINALS = {"kitty.desktop": ("kitty", "--directory"),
+             "Alacritty.desktop": ("alacritty", "--working-directory"),
+             "foot.desktop": ("foot", "--working-directory"),
+             "com.mitchellh.ghostty.desktop": ("ghostty", "--working-directory")}
+
+
+class SessionError(Exception):
+    pass
+
+
+def valid_name(value):
+    return isinstance(value, str) and value.isprintable() and value == value.strip() and 1 <= len(value) <= 64
+
+
+def validate(doc):
+    # Reject the entire file before editing it or sending anything to Hyprland.
+    def check(condition):
+        if not condition:
+            raise SessionError("Saved sessions are damaged or from a newer version.")
+
+    check(isinstance(doc, dict) and doc.get("v") == 1 and isinstance(doc.get("sessions"), dict))
+    check(doc.get("startup") == "" or doc.get("startup") in doc["sessions"])
+    for name, session in doc["sessions"].items():
+        check(valid_name(name) and isinstance(session, dict) and type(session.get("savedAt")) is int)
+        rows = session.get("windows")
+        check(isinstance(rows, list) and 1 <= len(rows) <= MAX_WINDOWS)
+        for row in rows:
+            check(isinstance(row, dict))
+            for key in ("desktop", "app", "monitor", "cwd"):
+                check(isinstance(row.get(key), str) and "\0" not in row[key])
+            check(row["desktop"].endswith(".desktop") and "/" not in row["desktop"])
+            check(not row["cwd"] or (row["desktop"] in TERMINALS and row["cwd"].startswith("/")))
+            check(not row["monitor"] or CONNECTOR.fullmatch(row["monitor"]))
+            check(type(row.get("workspace")) is int and 1 <= row["workspace"] <= 2147483646)
+            check(row.get("layout") in LAYOUTS and type(row.get("floating")) is bool)
+            check(type(row.get("focused")) is bool and type(row.get("visible")) is bool)
+            for key in ("fullscreen", "fullscreenClient"):
+                check(type(row.get(key)) is int and 0 <= row[key] <= 3)
+            box = row.get("box")
+            check(isinstance(box, list) and len(box) == 4 and
+                  all(type(x) in (float, int) and 0 <= x <= 1 for x in box))
+    return doc
+
+
+def read_state():
+    try:
+        with STATE.open("rb") as stream:
+            raw = stream.read(MAX_BYTES + 1)
+    except FileNotFoundError:
+        return {"v": 1, "sessions": {}, "startup": ""}
+    if len(raw) > MAX_BYTES:
+        raise SessionError("The saved sessions file is too large.")
+    return validate(json.loads(raw))
+
+
+def write_state(doc):
+    raw = json.dumps(validate(doc), ensure_ascii=False).encode()
+    if len(raw) > MAX_BYTES:
+        raise SessionError("There is no more space for saved sessions. Remove one first.")
+    with tempfile.NamedTemporaryFile(dir=STATE.parent, delete=False) as stream:
+        try:
+            stream.write(raw)
+            stream.flush()
+            os.fsync(stream.fileno())
+            os.replace(stream.name, STATE)
+        finally:
+            Path(stream.name).unlink(missing_ok=True)
+
+
+def hypr(*args):
+    result = subprocess.run(["hyprctl", *args], capture_output=True, timeout=3)
+    if result.returncode or (args[0] == "eval" and result.stdout.strip().lower() != b"ok"):
+        raise SessionError("Hyprland could not apply the window arrangement.")
+    if args[0] == "-j":
+        return json.loads(result.stdout)
+
+
+def apps():
+    from gi.repository import Gio
+    # Match the desktop ID first. Discard ambiguous aliases rather than opening
+    # an unrelated application, e.g. one of several entries using the same browser.
+    entries = {}
+    aliases = {}
+    for app in Gio.AppInfo.get_all():
+        key = app.get_id()
+        if not key or not app.should_show() or not isinstance(app, Gio.DesktopAppInfo):
+            continue
+        entries[key] = app
+        stem = key.removesuffix(".desktop")
+        for alias in (app.get_startup_wm_class(), stem.split(".")[-1]):
+            if alias:
+                aliases.setdefault(alias.casefold(), set()).add(key)
+    lookup = {name: next(iter(ids)) for name, ids in aliases.items() if len(ids) == 1}
+    lookup.update({key.removesuffix(".desktop").casefold(): key for key in entries})
+    return entries, lookup
+
+
+def directory(pid):
+    # A terminal can also have helper children. Find the process that owns
+    # its pseudo-terminal, including children started from a worker thread.
+    # Several tabs may have different directories. Don't guess between them.
+    proc = Path("/proc") / str(int(pid))
+    try:
+        terminals = []
+        for task in (proc / "task").iterdir():
+            try:
+                children = (task / "children").read_text().split()
+            except FileNotFoundError:
+                continue
+            for child in children:
+                candidate = Path("/proc") / child
+                try:
+                    if os.readlink(candidate / "fd/0").startswith("/dev/pts/"):
+                        terminals.append(candidate)
+                except OSError:
+                    continue
+        if len(terminals) != 1:
+            return ""
+        proc = terminals[0]
+        path = os.readlink(proc / "cwd")
+        if Path(path).is_dir() and path.isprintable():
+            return path
+    except OSError:
+        pass
+    return ""
+
+
+def clients(lookup):
+    for win in hypr("-j", "clients"):
+        ws = win["workspace"]
+        if not win.get("mapped") or ws["id"] <= 0 or ws["name"] != str(ws["id"]):
+            continue
+        if win["class"].casefold() in {"org.quickshell", "quickshell"}:
+            continue
+        if not ADDRESS.fullmatch(win["address"]) or win.get("pinned") or win.get("hidden") or win.get("grouped"):
+            yield win, None, ""
+            continue
+        key = lookup.get(win["class"].casefold()) or lookup.get(win["initialClass"].casefold())
+        yield win, key, directory(win["pid"]) if key in TERMINALS else ""
+
+
+def geometry(win, monitor):
+    scale = monitor["scale"]
+    width, height = monitor["width"] / scale, monitor["height"] / scale
+    if monitor["transform"] % 2:
+        width, height = height, width
+    left, top, right, bottom = monitor["reserved"]
+    width, height = max(1, width - left - right), max(1, height - top - bottom)
+    x, y = win["at"]
+    w, h = win["size"]
+    return [round(max(0, min(1, value)), 6) for value in (
+        (x - monitor["x"] - left) / width, (y - monitor["y"] - top) / height, w / width, h / height)]
+
+
+def capture(result):
+    entries, lookup = apps()
+    hypr("eval", 'require("workspaces").refresh()')
+    workspaces = {ws["id"]: ws["layout"] for ws in json.loads(SNAPSHOT.read_bytes())["workspaces"]}
+    monitors = {m["id"]: m for m in hypr("-j", "monitors")}
+    rows = []
+    for win, key, cwd in clients(lookup):
+        monitor = monitors.get(win["monitor"])
+        if not key or not monitor:
+            skip(result, "Only ungrouped, unpinned app windows with a launcher can be saved.")
+            continue
+        ws = win["workspace"]["id"]
+        rows.append(dict(desktop=key, app=entries[key].get_display_name(), cwd=cwd,
+                         workspace=ws, layout=workspaces.get(ws, "unmanaged"),
+                         monitor=monitor["name"] if CONNECTOR.fullmatch(monitor["name"]) else "",
+                         focused=win.get("focusHistoryID") == 0, visible=ws == monitor["activeWorkspace"]["id"],
+                         box=geometry(win, monitor), floating=win["floating"],
+                         fullscreen=win["fullscreen"], fullscreenClient=win.get("fullscreenClient", 0)))
+    if not rows:
+        raise SessionError("No supported app windows are open on numbered workspaces.")
+    if len(rows) > MAX_WINDOWS:
+        raise SessionError(f"A session can hold up to {MAX_WINDOWS} windows.")
+    rows.sort(key=lambda r: (r["visible"], r["workspace"], r["floating"], r["box"][:2]))
+    result["message"] = f"Saved {window_count(len(rows))}."
+    return {"savedAt": int(time.time()), "windows": rows}
+
+
+def launch(row, app):
+    # Only use a fresh installed entry. Never execute a saved command or
+    # interpolate a directory into a shell command or Hyprland expression.
+    key = row["desktop"]
+    argv = ["gio", "launch", app.get_filename()]
+    if row["cwd"] and Path(row["cwd"]).is_dir():
+        binary, option = TERMINALS[key]
+        # An alternative launcher (e.g. Flatpak) may use a wrapper with
+        # different arguments. Only pass the folder to a known terminal.
+        if Path(app.get_executable()).name == binary:
+            argv = [app.get_executable(), option, row["cwd"]]
+    subprocess.Popen(["cybexos-launch", *argv], start_new_session=True,
+                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def place(row, address):
+    if not ADDRESS.fullmatch(address):
+        raise SessionError("A window closed during restore.")
+    box = ",".join(str(float(value)) for value in row["box"])
+    # All interpolated fields are constrained by validate() or ADDRESS.
+    hypr("eval", f'require("workspaces").place_saved("{address}",{row["workspace"]},'
+         f'"{row["monitor"]}","{row["layout"]}",{str(row["floating"]).lower()},'
+         f'{row["fullscreen"]},{row["fullscreenClient"]},{box})')
+
+
+def skip(result, reason):
+    result["skipped"] += 1
+    if reason not in result["reasons"]:
+        result["reasons"].append(reason)
+
+
+def window_count(count):
+    return f"{count} window" + ("" if count == 1 else "s")
+
+
+def wait_for_shell():
+    # The user unit starts as soon as the bar's process exists. Wait for
+    # its IPC endpoint before measuring the usable space on each screen.
+    deadline = time.monotonic() + 45
+    while time.monotonic() < deadline:
+        probe = subprocess.run(["cybexos-runtime", "ipc", "welcome", "status"],
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+        if probe.returncode == 0:
+            return
+        time.sleep(0.5)
+    raise SessionError("The desktop was not ready at sign-in.")
+
+
+def restore(session, result):
+    deadline = time.monotonic() + 22
+    entries, lookup = apps()
+    hypr("eval", 'require("workspaces").refresh()')
+    live = list(clients(lookup))
+    existing = {win["address"] for win, _, _ in live}
+    matches = {}
+    rows = session["windows"]
+    waiting = {}
+    for i, row in enumerate(rows):
+        if row["desktop"] not in entries:
+            skip(result, "An app is no longer available.")
+        else:
+            waiting[i] = row["desktop"]
+    # Reserve exact matches before borrowing a window from another workspace.
+    # A running terminal in a different folder belongs to a different task.
+    for same_workspace in (True, False):
+        for win, key, cwd in live:
+            if win["address"] in matches.values():
+                continue
+            for i, desktop in waiting.items():
+                row = rows[i]
+                if key != desktop or (same_workspace and win["workspace"]["id"] != row["workspace"]):
+                    continue
+                if cwd and row["cwd"] and cwd != row["cwd"] and Path(row["cwd"]).is_dir():
+                    continue
+                matches[i] = win["address"]
+                del waiting[i]
+                result["reused"] += 1
+                break
+    for i, key in list(waiting.items()):
+        try:
+            launch(rows[i], entries[key])
+        except OSError:
+            del waiting[i]
+            skip(result, "An app could not start.")
+    # One shared wait for all launches, including single-instance apps which
+    # may just activate an existing window. Never reuse that window twice.
+    while waiting and time.monotonic() < deadline:
+        time.sleep(0.2)
+        for win, key, cwd in clients(lookup):
+            if win["address"] in existing:
+                continue
+            candidates = [i for i in waiting if waiting[i] == key]
+            if candidates:
+                i = max(candidates, key=lambda j: session["windows"][j]["cwd"] == cwd)
+                matches[i] = win["address"]
+                existing.add(win["address"])
+                del waiting[i]
+                result["launched"] += 1
+    for _ in waiting:
+        skip(result, "An app did not open a new window in time.")
+    focus = None
+    placed = 0
+    for i in sorted(matches):
+        row = session["windows"][i]
+        if time.monotonic() >= deadline + 5:
+            skip(result, "The desktop took too long to respond.")
+            continue
+        try:
+            place(row, matches[i])
+            placed += 1
+            if row["focused"]:
+                focus = matches[i]
+        except SessionError:
+            skip(result, "Hyprland could not position a window.")
+    if focus and time.monotonic() < deadline + 5:
+        hypr("eval", f'require("workspaces").activate("{focus}")')
+    result["placed"] = placed
+    result["message"] = f"Restored {window_count(placed)}."
+
+
+def run(args):
+    command = args[0] if args else ""
+    tail = args[2:] if args[1:2] == ["--"] and len(args) > 2 else args[1:]
+    name = tail[0].strip() if tail else ""
+    if command in ("list", "startup-restore"):
+        if tail:
+            raise SessionError("This command takes no session name.")
+    elif command not in ("save", "replace", "remove", "restore", "startup") or len(tail) != 1:
+        raise SessionError("Use list, save, replace, remove, restore, startup or startup-restore.")
+    elif not valid_name(name) and not (command == "startup" and tail == [""]):
+        raise SessionError("Use 1 to 64 printable characters for the session name.")
+    result = dict(ok=True, message="", launched=0, reused=0, skipped=0, reasons=[])
+    STATE.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with os.fdopen(os.open(STATE.with_suffix(".lock"), os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600), "r+") as lock:
+        if command != "list":
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError as exc:
+                raise SessionError("Another session operation is in progress.") from exc
+        doc = read_state()
+        sessions = doc["sessions"]
+        if command == "startup-restore":
+            name = doc["startup"]
+            command = "restore" if name else "list"
+            if name:
+                wait_for_shell()
+        if command == "save" and name in sessions:
+            raise SessionError("A session with this name already exists.")
+        if command not in ("list", "save") and name and name not in sessions:
+            raise SessionError("This session no longer exists.")
+        if command in ("save", "replace"):
+            sessions[name] = capture(result)
+        elif command == "remove":
+            del sessions[name]
+            if doc["startup"] == name:
+                doc["startup"] = ""
+            result["message"] = "Session removed."
+        elif command == "startup":
+            doc["startup"] = name
+            result["message"] = "Session will open at sign-in." if name else "Sign-in restore turned off."
+        elif command == "restore":
+            restore(sessions[name], result)
+        if command not in ("list", "restore"):
+            write_state(doc)
+    result["startup"] = doc["startup"]
+    result["sessions"] = [dict(name=name, savedAt=s["savedAt"], windows=len(s["windows"]),
+        workspaces=len({row["workspace"] for row in s["windows"]}),
+        apps=list(dict.fromkeys(row["app"] for row in s["windows"])))
+        for name, s in sorted(sessions.items(), key=lambda item: -item[1]["savedAt"])]
+    if result["skipped"]:
+        result["message"] += f' Skipped {window_count(result["skipped"])}. ' + " ".join(result["reasons"])
+    return result
+
+
+if __name__ == "__main__":
+    try:
+        reply = run(sys.argv[1:])
+    except SessionError as exc:
+        reply = dict(ok=False, error=str(exc))
+    except (OSError, ValueError, KeyError, TypeError, RecursionError, subprocess.TimeoutExpired):
+        reply = dict(ok=False, error="Could not read the desktop or saved sessions.")
+    print(json.dumps(reply))
+    sys.exit(0 if reply["ok"] else 1)

@@ -38,7 +38,7 @@ COVERS = {
     # Starting apps from the shell (cybexos-apps), Folio and the Open dialogs,
     # the default apps and Hyprland's pointer handling, in a real session.
     # Ask Cybex input, focus, dismissal and fullscreen behaviour.
-    'hyprland-pointer': ('assets/scripts/cybexos-apps', 'nix/packages/folio.nix',
+    'hyprland-pointer': ('assets/scripts/cybexos-apps', 'nix/packages/folio.nix', 'nix/packages/omawrite.nix',
                          'nix/modules/applications.nix', 'desktop/hypr/**',
                          'desktop/quickshell/AssistantWindow.qml', 'desktop/quickshell/Common/Assistant.qml',
                          'desktop/quickshell/shell.qml'),
@@ -118,6 +118,9 @@ COVERS = {
                       'desktop/quickshell/scripts/theme_kitty.py', 'desktop/quickshell/scripts/theme_hyprlock.py',
                       'desktop/quickshell/scripts/hyprlock-scale.py', 'scripts/build-symbols-font.py',
                       'nix/packages/symbols-font.nix'),
+    'desktop-sessions': ('assets/scripts/cybexos-sessions', 'desktop/hypr/workspaces.lua',
+                         'desktop/quickshell/Settings/SavedDesktops.qml',
+                         'desktop/quickshell/Common/SavedSessions.qml'),
     # Apps in scopes of their own in app.slice; the shell and Hyprland's
     # session out of swap, as a desktop login sets it. (desktop/bin-src/cybexos-launch.c
     # is the packaged native launcher; assets/scripts/cybexos-launch stays for checkout tests.)

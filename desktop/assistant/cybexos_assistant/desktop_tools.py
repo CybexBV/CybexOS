@@ -21,7 +21,7 @@ import time
 import urllib.parse
 import urllib.request
 
-from . import desktop, policy, prompt, steps
+from . import desktop, policy, prompt, steps, troubleshooting
 from .protocol import BUSY, LOG, NOT_FOUND, UNAVAILABLE, RpcFault, encode, notification, now_ms
 from .turn import DECLINED_MESSAGE, INSTALL_DECLINED_MESSAGE
 
@@ -79,14 +79,32 @@ class DesktopToolsMixin:
             return {"isError": True, "text": str(error)}
         except Exception as error:
             LOG.exception("desktop tool %s failed", name)
+            if name == "troubleshoot":
+                return {"isError": True, "text": "The system check could not run."}
             return {"isError": True, "text": str(error) or "The tool failed."}
         text = result if isinstance(result, str) else json.dumps(result, ensure_ascii=False)
         return {"isError": False, "text": text[:60000]}
 
     async def _desktop_decision(self, name, spec, arguments, turn=None):
         kind = spec["kind"]
+        if name == "troubleshoot":
+            topic, repair = arguments["topic"], arguments.get("repair")
+            if topic not in troubleshooting.TOPICS or (repair is not None and repair not in troubleshooting.TOPICS[topic]):
+                raise DesktopError("Unknown symptom or trial for this symptom.")
+            return policy.Decision("ask", card=troubleshooting.card(topic, repair), always=True, changes=True)
         if kind == desktop.LOOK:
             return policy.allow()
+        if name in ("desktop_save", "desktop_restore"):
+            label = arguments["name"]
+            if not 1 <= len(label) <= 64 or not label.isprintable() or label != label.strip():
+                raise DesktopError("Use a desktop name of 1 to 64 printable characters without outer spaces.")
+            save = name == "desktop_save"
+            card = {"kind": "other", "glyph": "save", "remember": False,
+                    "title": "Save this desktop?" if save else "Open this saved desktop?",
+                    "detail": ("Save app names, layouts and terminal folders on this computer." if save else
+                               "This can move open windows, change layouts and open apps. No windows will close."),
+                    "facts": [{"label": "Desktop", "value": label}]}
+            return policy.Decision("ask", card=card, always=True, changes=True)
         if kind == desktop.INSTALL:
             # A removal; an install has its own review (_install_call). It
             # always asks too, naming the app as this account has it.
@@ -143,6 +161,29 @@ class DesktopToolsMixin:
             self.changes.save()
             self.publish_changes()
             return {"done": True, "change": entry["id"]}
+        if name in ("desktop_sessions", "desktop_save", "desktop_restore"):
+            args = ["list"] if name == "desktop_sessions" else [name.removeprefix("desktop_"), "--", arguments["name"]]
+            reply = await self._json_helper("cybexos-sessions", args, 40)
+            if not isinstance(reply, dict) or reply.get("ok") is not True:
+                reason = reply.get("error") if isinstance(reply, dict) else None
+                raise DesktopError(reason or "Saved desktops are unavailable.")
+            if name == "desktop_sessions":
+                return {"sessions": [{key: row[key] for key in ("name", "windows", "workspaces")}
+                                     for row in reply["sessions"]]}
+            return {key: reply[key] for key in ("message", "skipped", "placed", "launched", "reused") if key in reply}
+        if name == "troubleshoot":
+            topic = arguments["topic"]
+            readings = await asyncio.to_thread(troubleshooting.heat_check) if topic == "heat" else {}
+            try:
+                report = await self._cybex(["doctor", "--json"], 30)
+                current = troubleshooting.snapshot(topic, report, policy.read_json(self.settings_path),
+                                                   policy.read_json(self.status_path), readings)
+            except (DesktopError, KeyError, TypeError, AttributeError, ValueError):
+                # Doctor's stderr and malformed output must never reach the provider.
+                raise DesktopError("The system check could not run.") from None
+            if turn.stopping or turn.finished or not current:
+                raise DesktopError("The check did not finish.")
+            return self.notebook.compare(topic, current, arguments.get("repair"), self.changes.entries)
         if name == "doctor_run":
             return await self._cybex(["doctor", "--json"], 180)
         if name == "routine_list":
@@ -203,19 +244,23 @@ class DesktopToolsMixin:
 
     async def _cybex(self, args, timeout):
         """`cybex …` with JSON output, run as the person."""
-        executable = shutil.which("cybex", path=self.agent_env()["PATH"]) or "cybex"
+        return await self._json_helper("cybex", args, timeout)
+
+    async def _json_helper(self, command, args, timeout):
+        executable = shutil.which(command, path=self.agent_env()["PATH"]) or command
         try:
             process = await asyncio.create_subprocess_exec(
                 executable, *args, cwd=str(self.home), env=self.agent_env(), stdin=asyncio.subprocess.DEVNULL,
                 stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
         except OSError as error:
-            raise DesktopError(f"cybex could not run: {error}") from None
+            raise DesktopError(f"{command} could not run: {error}") from None
         try:
             output, errors = await asyncio.wait_for(process.communicate(), timeout)
         except TimeoutError:
             with contextlib.suppress(ProcessLookupError):
                 process.kill()
-            raise DesktopError("cybex took too long.") from None
+            await process.wait()
+            raise DesktopError(f"{command} took too long.") from None
         text = output.decode("utf-8", "replace")
         try:
             value = json.loads(text)
@@ -229,7 +274,7 @@ class DesktopToolsMixin:
                 said = json.loads(message)
                 if isinstance(said, dict) and isinstance(said.get("error"), str) and said["error"].strip():
                     message = said["error"].strip()
-            raise DesktopError((message or text.strip() or f"cybex failed with status {process.returncode}.")[:800])
+            raise DesktopError((message or text.strip() or f"{command} failed with status {process.returncode}.")[:800])
         return value if value is not None else text[:30000]
 
     async def _flathub(self, action, app, label, progress=None):

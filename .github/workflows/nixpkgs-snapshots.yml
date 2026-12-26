@@ -177,6 +177,9 @@ jobs:
                   lines.append(f"- **{name}**: " + ', '.join(result['failed']) + ' failed.')
               elif result['without']:
                   lines.append(f"- **{name}**: works, but not for " + ', '.join(result['without']) + '. Those machines wait.')
+              if result['failed'] or result['without']:
+                  lines.append(f"  - [Nixpkgs changes](https://github.com/NixOS/nixpkgs/compare/{result['previous']}...{result['rev']})")
+                  lines.extend('  - ' + note for note in result.get('evidence', []))
           print('\n'.join(lines))
           PY
           if [ -s report.md ] && [ -n "$(tr -d '[:space:]' < report.md)" ]; then

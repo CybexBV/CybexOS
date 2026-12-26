@@ -126,6 +126,7 @@ class ConversationsMixin:
         if not isinstance(query, str) or len(query) > 200:
             raise RpcFault(-32602, "Invalid query")
         running = [lane.turn.conversation for lane in self.lanes.values() if lane.busy()]
+        self.notebook.enforce()
         if self.history.enforce(keep=running[0] if len(running) == 1 else None) | self.changes.enforce():
             self.save()
             self.changes.save()
@@ -186,6 +187,7 @@ class ConversationsMixin:
         await self.queue_remove({})
         await self._stop_in()
         self.history.clear()
+        self.notebook.clear()
         self.changes.clear()
         self.memories = {}
         for lane in self.lanes.values():

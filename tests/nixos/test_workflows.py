@@ -102,6 +102,20 @@ class NixpkgsUpdateTests(unittest.TestCase):
 
 
 class VendorReportTests(unittest.TestCase):
+    def test_only_this_attempts_live_review_artifacts_get_a_download_link(self):
+        script = step_script('vendor-updates.yml', 'Report pins that need review')
+        start = script.index('python3 -I - "$RUNNER_TEMP/artifacts.json"')
+        snippet = script[start:script.index('\nPY\n', start) + len('\nPY\n')]
+        with tempfile.TemporaryDirectory() as temporary:
+            artifacts = [{'id': 42, 'name': 'review-folio-2', 'expired': False},
+                         {'id': 43, 'name': 'review-omawrite-1', 'expired': False},
+                         {'id': 44, 'name': 'review-omawrite-2', 'expired': True},
+                         {'id': 45, 'name': 'pins', 'expired': False}]
+            (Path(temporary) / 'artifacts.json').write_text(json.dumps({'artifacts': artifacts}))
+            env = dict(os.environ, RUNNER_TEMP=temporary, run='https://example.invalid/runs/7', GITHUB_RUN_ATTEMPT='2')
+            result = subprocess.run(['bash', '-e', '-c', snippet], env=env, check=True, capture_output=True, text=True)
+            self.assertEqual(result.stdout, '- [Folio patch and test results](https://example.invalid/runs/7/artifacts/42)\n')
+
     def test_the_branch_report_lists_each_update(self):
         script = step_script('vendor-updates.yml', 'Push the update branch')
         start = script.index('python3 -I - "$RUNNER_TEMP/pins/changes.json" <<')

@@ -42,6 +42,8 @@ SettingsPage {
         width: parent.width
         spacing: Theme.settingsGroupSpacing
 
+        SavedDesktops { width: parent.width }
+
         SettingsGroup {
             width: parent.width
             title: I18n.tr("Workspaces")

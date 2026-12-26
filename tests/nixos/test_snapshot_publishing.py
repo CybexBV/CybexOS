@@ -34,6 +34,16 @@ class Merging(unittest.TestCase):
     def merge(self, *results, old=None):
         return tool.merge(old or self.old, self.candidate, list(results), stamp(NOW))
 
+    def test_comparison_starts_at_the_release_before_replacing_its_lock(self):
+        with tempfile.TemporaryDirectory() as work, patch.object(tool.subprocess, 'run'):
+            path = Path(work) / 'flake.lock'
+            path.write_bytes((ROOT / 'flake.lock').read_bytes())
+            expected = tool.inputs.pin(json.loads(path.read_text()))['rev']
+            before = tool.source(Path(work), 'HEAD', self.candidate)
+            self.assertEqual(before, expected)
+            self.assertNotEqual(before, self.candidate['rev'])
+            self.assertEqual(tool.inputs.pin(json.loads(path.read_text()))['rev'], self.candidate['rev'])
+
     def test_only_releases_that_passed_are_listed(self):
         new = self.merge(result('1.1.0'), result('1.0.9', 'Start the desktop'), result('main'))
         self.assertEqual(new['serial'], 8)

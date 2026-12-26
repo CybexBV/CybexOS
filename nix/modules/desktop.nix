@@ -443,6 +443,24 @@ in {
         Restart = "on-failure"; RestartSec = 2;
       };
     };
+    # Restore only at login. Updating the desktop, or restarting the bar,
+    # must never open applications or rearrange the person's windows.
+    systemd.user.services.cybexos-restore-desktop = {
+      description = "Open the saved desktop chosen for sign-in";
+      partOf = [ "hyprland-session.target" ];
+      wantedBy = [ "hyprland-session.target" ];
+      after = [ "quickshell.service" ];
+      restartIfChanged = false;
+      path = [ sessionPath ];
+      unitConfig.ConditionPathExists = "%S/cybexos/sessions.json";
+      serviceConfig = {
+        Type = "exec";
+        ExecStart = "${cfg.desktopPackage}/bin/cybexos-sessions startup-restore";
+        RemainAfterExit = true;
+        StandardOutput = "null";
+        UMask = "0077";
+      };
+    };
     systemd.user.services.cybexos-session-lock = {
       partOf = [ "hyprland-session.target" ];
       serviceConfig = { ExecStart = "${cfg.desktopPackage}/bin/cybexos-runtime exec hyprlock"; };

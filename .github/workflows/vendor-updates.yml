@@ -54,6 +54,7 @@ jobs:
       names: ${{ steps.pins.outputs.names }}
       review: ${{ steps.pins.outputs.review }}
       checks: ${{ steps.plan.outputs.checks }}
+      candidates: ${{ steps.pins.outputs.candidates }}
     steps:
       # actions/checkout v4.4.0, as in the repository's other workflows.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -72,6 +73,9 @@ jobs:
           python3 -I - "$RUNNER_TEMP/status.json" "$PINS" >> "$GITHUB_OUTPUT" <<'EOF'
           import json, sys
           rows = json.load(open(sys.argv[1]))
+          candidates = [{'name': row['name'], 'version': row['latest']} for row in rows
+                        if row['name'] in ('folio', 'omawrite') and row['behind']]
+          print('candidates=' + json.dumps(candidates))
           auto = [row for row in rows if row['mode'] == 'auto']
           wanted = sys.argv[2].split()
           unknown = sorted(set(wanted) - {row['name'] for row in auto})
@@ -114,6 +118,108 @@ jobs:
           path: ${{ runner.temp }}/pins/
           if-no-files-found: error
           retention-days: 7
+
+  # Independent of the automatic pins. One disposable desktop for each
+  # candidate, with no write token, shared caches or publication step.
+  review:
+    needs: pins
+    if: needs.pins.outputs.candidates != '[]' && !inputs.pins && !inputs.rehearse
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.pins.outputs.candidates) }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ needs.pins.outputs.commit }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Make room for a disposable desktop
+        run: |
+          set -euo pipefail
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm --settle
+          test -r /dev/kvm && test -w /dev/kvm
+      - uses: cachix/install-nix-action@75c75c31ebece974e48ebc36b4ad125bd97bd97b
+        with:
+          extra_nix_config: |
+            max-jobs = 2
+            cores = 0
+            fallback = true
+      - name: Prepare and test the recipe
+        env:
+          APP: ${{ matrix.name }}
+          VERSION: ${{ matrix.version }}
+        run: |
+          set -euo pipefail
+          python3 -I -B release/vendor_review.py "$APP" "$VERSION" --work /tmp --destination "$RUNNER_TEMP/review"
+          cat "$RUNNER_TEMP/review/review.md" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: review-${{ matrix.name }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/review/
+          retention-days: 7
+          if-no-files-found: error
+
+  # A slow review doesn't hold up automatic updates. The issue writer
+  # only needs artifact metadata. It never unpacks a candidate.
+  proposals:
+    needs: [pins, review]
+    if: ${{ !cancelled() && needs.pins.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ needs.pins.outputs.commit }}
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: pins
+          path: ${{ runner.temp }}/pins
+      - name: Report pins that need review
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REVIEW: ${{ needs.pins.outputs.review }}
+        run: |
+          set -euo pipefail
+          if [ -z "$REVIEW" ]; then
+            python3 -I -B scripts/github-issue close --label vendor-pins-behind --comment "Every pinned vendor package is current."
+            exit 0
+          fi
+          run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" > "$RUNNER_TEMP/artifacts.json"
+          {
+            echo "These vendor packages need review before updating."
+            echo
+            cat "$RUNNER_TEMP/pins/report.md"
+            echo
+            python3 -I - "$RUNNER_TEMP/artifacts.json" "$run" "$GITHUB_RUN_ATTEMPT" <<'PY'
+          import json, sys
+          source, run, attempt = sys.argv[1:]
+          for artifact in json.load(open(source))['artifacts']:
+              for app in ('folio', 'omawrite'):
+                  if (artifact['name'] == f'review-{app}-{attempt}' and not artifact['expired']
+                          and type(artifact['id']) is int):
+                      print(f"- [{app.title()} patch and test results]({run}/artifacts/{artifact['id']})")
+          PY
+            echo
+            echo "Only passing proposals have download links. They expire after seven days."
+            echo "Check the base commit and upstream changes before landing. [See the checks]($run)."
+            echo "T3 Code needs a manual connected-widget API review."
+          } > "$RUNNER_TEMP/review.md"
+          python3 -I -B scripts/github-issue open --label vendor-pins-behind \
+            --title "Pinned vendor packages behind upstream" --body-file "$RUNNER_TEMP/review.md"
 
   # The source and the package checks need nothing from each other, and each
   # needs a runner's memory for itself: evaluating the whole flake takes
@@ -323,23 +429,6 @@ jobs:
           } > "$RUNNER_TEMP/branch.md"
           python3 -I -B scripts/github-issue open --label vendor-update \
             --title "Vendor updates ready for their full check" --body-file "$RUNNER_TEMP/branch.md"
-
-      - name: Report pins that need review
-        if: always() && needs.pins.result == 'success'
-        run: |
-          if [ -n "${{ needs.pins.outputs.review }}" ]; then
-            {
-              echo "These vendor packages are pinned in Cybex OS and behind upstream. They are not updated automatically:"
-              echo
-              cat "$RUNNER_TEMP/pins/report.md"
-              echo
-              echo "Updated by the [vendor-updates workflow]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/workflows/vendor-updates.yml); see \`scripts/vendor-pins\`."
-            } > "$RUNNER_TEMP/review.md"
-            python3 -I -B scripts/github-issue open --label vendor-pins-behind \
-              --title "Pinned vendor packages behind upstream" --body-file "$RUNNER_TEMP/review.md"
-          else
-            python3 -I -B scripts/github-issue close --label vendor-pins-behind --comment "Every pinned vendor package is current."
-          fi
 
       - name: Report the result
         if: always()
