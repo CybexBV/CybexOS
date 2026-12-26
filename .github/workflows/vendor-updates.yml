@@ -136,6 +136,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           ref: ${{ needs.pins.outputs.commit }}
+          fetch-depth: 0
           persist-credentials: false
       - name: Make room for a disposable desktop
         run: |

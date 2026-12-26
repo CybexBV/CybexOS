@@ -9,8 +9,9 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / 'lifecycle'))
+sys.path[:0] = [str(ROOT / 'lifecycle'), str(ROOT / 'release')]
 from cybexos import app_pins  # noqa: E402
+from maintenance import upstream_change  # noqa: E402
 
 APPS = ('folio', 'omawrite')
 SPLIT = ('plugins', 'media', 'fileops')
@@ -28,6 +29,14 @@ def source_text(tree, path):
     if file.resolve() != file or not file.is_file() or file.stat().st_size > 2 << 20:
         raise ValueError(f'Unexpected upstream file {path}')
     return file.read_text()
+
+
+def folio_split(revision):
+    def split(files):
+        return (files.get('tests/folio_tests.cpp', {}).get('status') == 'removed' and
+                all(files.get(f'tests/test_{name}.cpp', {}).get('status') == 'added' for name in SUITES))
+
+    return upstream_change('omacom/folio', revision, 'tests/folio_tests.cpp', split)
 
 
 def adapt_folio(recipe, tree):
@@ -97,6 +106,8 @@ def prepare(name, version, recipe):
         old_ref, = re.findall(r'(?:tag = "v\$\{default.version\}";|rev = "[a-f0-9]{40}";)', recipe)
         recipe = once(recipe, old_ref, f'rev = "{revision}";')
         recipe, notes = adapt_folio(recipe, Path(fetched['storePath']))
+        if notes and (link := folio_split(revision)):
+            notes.insert(0, f'[This commit split the original Folio test file into seven suites]({link}).')
     else:
         previous, = re.findall(r'https://codeload.github.com/omacom/omawrite/tar.gz/[0-9a-f]{40}', recipe)
         recipe = once(recipe, previous, url)

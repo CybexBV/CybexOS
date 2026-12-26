@@ -1,7 +1,64 @@
 """Recognise package failures without copying arbitrary build output into reports."""
+import http.client
+import json
 import re
 import subprocess
 import sys
+import urllib.request
+
+SHA = re.compile(r'[a-f0-9]{40}')
+KERNELS = 'pkgs/os-specific/linux/kernel/kernels-org.json'
+HISTORY_ERRORS = (OSError, http.client.HTTPException, ValueError, TypeError, KeyError, AttributeError, RecursionError)
+
+
+def public_json(url):
+    # Optional evidence needs no runner credentials. A missing or truncated
+    # history must never change a build result or which snapshot is selected.
+    with urllib.request.urlopen(url, timeout=5) as response:
+        return json.loads(response.read(4 << 20))
+
+
+def upstream_change(repo, revision, path, matches, limit=1):
+    """Look at actual changed files at the candidate revision, never just commit titles."""
+    if not SHA.fullmatch(revision):
+        return None
+    url = f'https://api.github.com/repos/{repo}/commits'
+    try:
+        recent = public_json(f'{url}?sha={revision}&path={path}&per_page={limit}')
+        for item in recent[:limit]:
+            sha = item['sha']
+            if not SHA.fullmatch(sha):
+                continue
+            commit = public_json(f'{url}/{sha}')
+            files = {f['filename']: f for f in commit['files']}
+            if commit['sha'] == sha and matches(files):
+                return f'https://github.com/{repo}/commit/{sha}'
+    except HISTORY_ERRORS:
+        pass
+    return None
+
+
+def kernel_change(previous, revision, driver):
+    """Point to the exact Nixpkgs change introducing a newly failing kernel version."""
+    match = re.fullmatch(r'nvidia-kernel-modules-[0-9.]+-(\d+\.\d+(?:\.\d+)?)', driver)
+    if not match or not SHA.fullmatch(previous) or not SHA.fullmatch(revision) or previous == revision:
+        return None
+    version = match[1]
+    try:
+        old = public_json(f'https://raw.githubusercontent.com/NixOS/nixpkgs/{previous}/{KERNELS}')
+        if not old or any(row['version'] == version for row in old.values()):
+            return None
+    except HISTORY_ERRORS:
+        return None
+
+    def added(files):
+        pattern = r'^\+\s*"version":\s*"' + re.escape(version) + r'",?\s*$'
+        return re.search(pattern, files.get(KERNELS, {}).get('patch', ''), re.MULTILINE)
+
+    link = upstream_change('NixOS/nixpkgs', revision, KERNELS, added, limit=6)
+    if link:
+        return f'[Nixpkgs introduced kernel {version} here]({link}). Test this change with the failing driver.'
+    return None
 
 
 class Evidence:
@@ -33,12 +90,14 @@ class Evidence:
     def transient(self):
         return bool(self.failed and self.failed[0] in self.downloads and not self.drm and not self.findings)
 
-    def report(self):
+    def report(self, previous='', revision=''):
         lines = list(self.findings)
         if self.drm:
             driver = next((name for name in self.failed if name.startswith('nvidia-kernel-modules-')), 'nvidia-kernel-modules')
             lines.append(f'`{driver}` failed compiling against the DRM API near `{self.drm}`. '
                          'Check driver compatibility with the stock kernel. Keep NVIDIA machines on the previous snapshot.')
+            if change := kernel_change(previous, revision, driver):
+                lines.append(change)
         if self.failed:
             name = self.failed[0]
             lines.append(f'First failed build was `{name}`.')
@@ -47,7 +106,7 @@ class Evidence:
         return lines or ['No recognised package error. Inspect the failed step before changing any pins.']
 
 
-def checked_build(command, notes):
+def checked_build(command, notes, *, previous='', revision=''):
     """Retry a failed download once with the identical inputs. Keep the last failure."""
     for attempt in range(2):
         evidence = Evidence()
@@ -58,7 +117,7 @@ def checked_build(command, notes):
                 evidence.observe(line)
         if process.returncode == 0:
             return
-        notes.extend(evidence.report())
+        notes.extend(evidence.report(previous, revision))
         if attempt or not evidence.transient():
             raise subprocess.CalledProcessError(process.returncode, command)
         print('Retrying the same build after a download error.', flush=True)

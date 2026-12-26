@@ -159,9 +159,10 @@ def source(directory, revision, candidate):
     archive = subprocess.run(['git', 'archive', revision], cwd=ROOT, check=True, stdout=subprocess.PIPE).stdout
     subprocess.run(['tar', '-x', '-C', str(directory)], input=archive, check=True)
     lock = directory / 'flake.lock'
-    previous = json.loads(lock.read_text())
-    lock.write_text(json.dumps(inputs.take(previous, inputs.pin(candidate)), indent=2) + '\n')
-    return inputs.pin(previous)['rev']
+    original = json.loads(lock.read_text())
+    previous = inputs.pin(original)['rev']  # take() rewrites the graph in place.
+    lock.write_text(json.dumps(inputs.take(original, inputs.pin(candidate)), indent=2) + '\n')
+    return previous
 
 
 def start_desktop(directory, work):
@@ -226,7 +227,8 @@ def test(options):
         notes = []
         try:
             checked_build([*NIX, 'build', '--no-link', '--keep-going', '-L',
-                           f'path:{directory}#checks.x86_64-linux.{name}'], notes)
+                           f'path:{directory}#checks.x86_64-linux.{name}'], notes,
+                          previous=result['previous'], revision=result['rev'])
         except subprocess.CalledProcessError:
             result.setdefault('evidence', []).append(f"{name} — " + ' '.join(dict.fromkeys(notes)))
             raise

@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'release'))
+import maintenance
 from maintenance import Evidence, checked_build
 import vendor_review as review
 
@@ -31,6 +32,27 @@ class Diagnosis(unittest.TestCase):
         self.assertIn('580.196.07-7.4', text)
         self.assertIn('drm_atomic_helper_plane_reset', text)
         self.assertFalse(evidence.transient())
+
+    def test_driver_report_links_the_change_that_added_this_kernel(self):
+        evidence = Evidence()
+        evidence.observe("nvidia-kernel-modules> drm.c:2: error: implicit declaration of drm_atomic_helper_plane_reset")
+        evidence.observe(failed('nvidia-kernel-modules-580.196.07-7.4'))
+        previous, candidate, change = 'a' * 40, 'b' * 40, 'c' * 40
+        old = {'7.3': {'version': '7.3.10'}}
+        commits = [{'sha': change}]
+        diff = {'sha': change, 'files': [{'filename': maintenance.KERNELS, 'patch': '+        "version": "7.4",'}]}
+        with patch.object(maintenance, 'public_json', side_effect=[old, commits, diff]) as get:
+            self.assertIn('NixOS/nixpkgs/commit/' + change, str(evidence.report(previous, candidate)))
+            self.assertIn(previous, get.call_args_list[0].args[0])
+            self.assertIn(candidate, get.call_args_list[1].args[0])
+        diff['files'][0]['patch'] = '-        "version": "7.4",'
+        with patch.object(maintenance, 'public_json', side_effect=[old, commits, diff]):
+            self.assertNotIn('/commit/', str(evidence.report(previous, candidate)))
+        with patch.object(maintenance, 'public_json', return_value={'7.4': {'version': '7.4'}}) as get:
+            self.assertNotIn('/commit/', str(evidence.report(previous, candidate)))
+            self.assertEqual(get.call_count, 1)
+        with patch.object(maintenance, 'public_json', side_effect=TimeoutError):
+            self.assertEqual(evidence.report(previous, candidate), evidence.report())
 
     def test_only_a_corresponding_download_failure_allows_a_retry(self):
         evidence = Evidence()
@@ -111,6 +133,7 @@ class VendorReview(unittest.TestCase):
             destination = self.destination / name
             destination.parent.mkdir(exist_ok=True)
             with contextlib.chdir(self.repo), patch.object(review, 'output', self.fake_fetch), \
+                    patch.object(review, 'folio_split', return_value='https://github.com/omacom/folio/commit/' + self.sha), \
                     contextlib.redirect_stdout(io.StringIO()):
                 path.write_text(original)
                 subprocess.run(['git', 'init', '-q'], check=True)
@@ -131,6 +154,7 @@ class VendorReview(unittest.TestCase):
                 self.assertIn(self.sha, updated)
                 self.assertIn(self.digest, updated)
                 if name == 'folio':
+                    self.assertIn('omacom/folio/commit/' + self.sha, (destination / 'review.md').read_text())
                     self.assertIn('ctest --output-on-failure --no-tests=error', updated)
                     self.assertIn('install -Dm755 -t "$TMPDIR/commands" ${coreutils}/bin/{env,true}', updated)
                     self.assertIn('export PATH="$TMPDIR/commands:$PATH"', updated)
@@ -138,6 +162,16 @@ class VendorReview(unittest.TestCase):
                     self.assertNotIn('tests/folio_tests.cpp', updated)
                     self.assertEqual(original.count('--replace-fail'), updated.count('--replace-fail'))
                 path.write_text(original)
+
+    def test_only_link_the_commit_that_replaced_the_monolith_with_all_the_test_files(self):
+        files = [{'filename': 'tests/folio_tests.cpp', 'status': 'removed'}]
+        files.extend({'filename': f'tests/test_{name}.cpp', 'status': 'added'} for name in review.SUITES)
+        responses = [[{'sha': self.sha}], {'sha': self.sha, 'files': files}]
+        with patch.object(maintenance, 'public_json', side_effect=responses):
+            self.assertEqual(review.folio_split('a' * 40), 'https://github.com/omacom/folio/commit/' + self.sha)
+        files.pop()
+        with patch.object(maintenance, 'public_json', side_effect=responses):
+            self.assertIsNone(review.folio_split('a' * 40))
 
     def test_unrecognised_layout_missing_patch_target_and_unsafe_version_stop_review(self):
         recipe = MONOLITH

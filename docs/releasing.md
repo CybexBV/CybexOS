@@ -261,6 +261,8 @@ daily on a GitHub-hosted runner:
   When Folio splits its tests, the job recognises their CMake declarations,
   checks the LocalSend, thumbnail and file operation patch targets, moves
   the substitutions and runs the full registered suite through CTest.
+  The report links the upstream commit if its diff removed the original
+  and added all seven test files.
   The plugin tests get private copies of `env` and `true` because Folio
   checks every parent directory and the Nix store can be group writable.
   The permission checks and the application stay unchanged.
@@ -321,8 +323,12 @@ Snapshot build failures include the Nixpkgs comparison for each tested
 release and the first failed derivation in the issue. A matching HTTP 429 or
 5xx download failure triggers one retry with identical inputs. A hash failure
 or NVIDIA DRM API error stops that retry. The report names the driver, kernel
-and failing symbol when available. It never changes the kernel or relaxes
-the NVIDIA checks. A successful VM run says nothing about physical hardware.
+and failing symbol when available. For a new kernel it checks the recent
+Nixpkgs history for a diff that added that exact version. The link gives
+reviewers a starting point. Only reproducing the failure across a change
+can establish its cause. Missing upstream history has no effect on a result.
+The check never changes the kernel or relaxes the NVIDIA checks. A successful
+VM run says nothing about physical hardware.
 
 After publishing a Cybex OS release its snapshots start again at the next run,
 because a snapshot counts only with the version it was tested with. Start the
