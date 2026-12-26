@@ -658,6 +658,14 @@ def _simple_desktop_argv(app, action=None):
     return argv, filename
 
 
+def _simple_terminal(app):
+    # Only replace the stock entry, never another terminal or a customised Exec.
+    simple = _simple_desktop_argv(app)
+    if simple and app.get_id() == 'kitty.desktop' and app.get_commandline() == 'kitty':
+        return ['cybexos-kitty-window'], simple[1]
+    return simple
+
+
 def _terminal_command(app, bare):
     """Only cache an unambiguous command separator. Leave options to xdg-terminal-exec."""
     flag = app.get_string('X-TerminalArgExec')
@@ -706,7 +714,7 @@ def _role_fast_updates(roles_to_resolve, preferences=None, user_declared=None, r
             if not ok:
                 continue
             app = resolved_apps['terminal'] if 'terminal' in resolved_apps else current('terminal')
-            simple = _simple_desktop_argv(app)
+            simple = _simple_terminal(app)
             if simple:
                 updates['terminal_fast'] = simple[0]
                 updates['terminal_command'] = _terminal_command(app, simple[0])
@@ -840,7 +848,7 @@ def status():
     if not settled and not waiting:
         eff = {role: result[role]['effective'] for role in ('browser', 'terminal', 'files')}
         term_id = eff['terminal']
-        term_simple = _simple_desktop_argv(resolved_apps.get('terminal'))
+        term_simple = _simple_terminal(resolved_apps.get('terminal'))
         fast_updates = _role_fast_updates(
             ('terminal', 'browser', 'files', 'password'),
             preferences=preferences,
@@ -870,7 +878,7 @@ def effective_defaults():
         resolved_apps[role] = app
         result[role] = app.get_id() if app else ''
     term_id = result['terminal']
-    term_simple = _simple_desktop_argv(resolved_apps.get('terminal'))
+    term_simple = _simple_terminal(resolved_apps.get('terminal'))
     fast_updates = _role_fast_updates(
         ('terminal', 'browser', 'files', 'password'),
         preferences=preferences,
@@ -1024,7 +1032,7 @@ def terminal(arguments):
         result = subprocess.run(['xdg-terminal-exec', '--print-id'], text=True, capture_output=True, timeout=10)
         identifier = result.stdout.strip().split(':')[0] if result.returncode == 0 else ''
         app = desktop_app(identifier) if identifier else None
-        simple = _simple_desktop_argv(app)
+        simple = _simple_terminal(app)
         bare = simple[0] if simple else None
         command = None
         if identifier:

@@ -114,13 +114,13 @@ def apps():
     return entries, lookup
 
 
-def directory(pid):
+def terminal_folders(pid, tagged):
     # A terminal can also have helper children. Find the process that owns
     # its pseudo-terminal, including children started from a worker thread.
     # Several tabs may have different directories. Don't guess between them.
     proc = Path("/proc") / str(int(pid))
     try:
-        terminals = []
+        folders = {}
         for task in (proc / "task").iterdir():
             try:
                 children = (task / "children").read_text().split()
@@ -129,22 +129,30 @@ def directory(pid):
             for child in children:
                 candidate = Path("/proc") / child
                 try:
-                    if os.readlink(candidate / "fd/0").startswith("/dev/pts/"):
-                        terminals.append(candidate)
+                    if not os.readlink(candidate / "fd/0").startswith("/dev/pts/"):
+                        continue
+                    tag = ""
+                    if tagged:
+                        # Kitty gives each requested window the caller's environment.
+                        # Match its shell to the Wayland tag without remote control,
+                        # title matching or writing identifiers to the saved session.
+                        marker = b"CYBEXOS_KITTY_WINDOW="
+                        tag = next((v[len(marker):].decode("ascii", "replace")
+                                    for v in (candidate / "environ").read_bytes().split(b"\0")
+                                    if v.startswith(marker)), "")
+                        if not tag:
+                            continue
+                    path = os.readlink(candidate / "cwd")
+                    folders[tag] = path if tag not in folders and Path(path).is_dir() and path.isprintable() else ""
                 except OSError:
                     continue
-        if len(terminals) != 1:
-            return ""
-        proc = terminals[0]
-        path = os.readlink(proc / "cwd")
-        if Path(path).is_dir() and path.isprintable():
-            return path
+        return folders
     except OSError:
-        pass
-    return ""
+        return {}
 
 
 def clients(lookup):
+    folders = {}
     for win in hypr("-j", "clients"):
         ws = win["workspace"]
         if not win.get("mapped") or ws["id"] <= 0 or ws["name"] != str(ws["id"]):
@@ -155,7 +163,16 @@ def clients(lookup):
             yield win, None, ""
             continue
         key = lookup.get(win["class"].casefold()) or lookup.get(win["initialClass"].casefold())
-        yield win, key, directory(win["pid"]) if key in TERMINALS else ""
+        cwd = ""
+        if key in TERMINALS:
+            tag = win.get("xdgTag", "") if key == "kitty.desktop" else ""
+            if not tag.startswith("cybexos-"):
+                tag = ""
+            source = (win["pid"], bool(tag))
+            if source not in folders:
+                folders[source] = terminal_folders(*source)
+            cwd = folders[source].get(tag, "")
+        yield win, key, cwd
 
 
 def geometry(win, monitor):
@@ -203,12 +220,15 @@ def launch(row, app):
     # interpolate a directory into a shell command or Hyprland expression.
     key = row["desktop"]
     argv = ["gio", "launch", app.get_filename()]
+    shared = key == "kitty.desktop" and app.get_commandline() == "kitty"
+    if shared:
+        argv = ["cybexos-kitty-window"]
     if row["cwd"] and Path(row["cwd"]).is_dir():
         binary, option = TERMINALS[key]
         # An alternative launcher (e.g. Flatpak) may use a wrapper with
         # different arguments. Only pass the folder to a known terminal.
         if Path(app.get_executable()).name == binary:
-            argv = [app.get_executable(), option, row["cwd"]]
+            argv = ["cybexos-kitty-window" if shared else app.get_executable(), option, row["cwd"]]
     subprocess.Popen(["cybexos-launch", *argv], start_new_session=True,
                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 

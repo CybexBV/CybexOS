@@ -39,7 +39,7 @@ class DesktopSessions(unittest.TestCase):
         self.calls = []
         self.popen = Mock()
         changes = patch.multiple(sessions, STATE=self.state, SNAPSHOT=snapshot, hypr=self.hypr,
-            apps=lambda: (self.entries, self.lookup), directory=lambda _: str(self.cwd))
+            apps=lambda: (self.entries, self.lookup), terminal_folders=lambda *_: {"": str(self.cwd)})
         changes.start()
         self.addCleanup(changes.stop)
         process = patch.object(sessions.subprocess, "Popen", self.popen)
@@ -108,6 +108,24 @@ class DesktopSessions(unittest.TestCase):
         with patch.object(sessions.time, "sleep"):
             self.assertEqual(sessions.run(["restore", "Desk"])["launched"], 1)
         self.assertEqual(self.popen.call_args.args[0], ["cybexos-launch", "gio", "launch", "/installed/kitty.desktop"])
+
+    def test_shared_kitty_matches_per_window_without_recording_tags(self):
+        self.terminal.get_commandline.return_value = "kitty"
+        self.windows[0]["xdgTag"] = "cybexos-a"
+        self.windows.append(dict(client("kitty", "0xc", 2), xdgTag="cybexos-b"))
+        with patch.object(sessions, "terminal_folders", return_value={
+                "cybexos-a": str(self.cwd), "cybexos-b": str(self.cwd.parent)}) as folders:
+            sessions.run(["save", "Desk"])
+            folders.assert_called_once_with(42, True)
+            self.assertNotIn("cybexos-a", self.state.read_text())
+            rows = json.loads(self.state.read_text())["sessions"]["Desk"]["windows"]
+            self.assertEqual({r["workspace"]: r["cwd"] for r in rows}, {1: str(self.cwd), 2: str(self.cwd.parent)})
+            self.windows.pop()
+            self.popen.side_effect = lambda *a, **k: self.windows.append(dict(client("kitty", "0x4"), xdgTag="cybexos-b"))
+            result = sessions.run(["restore", "Desk"])
+            self.assertEqual((result["launched"], result["reused"]), (1, 1))
+            self.assertEqual(self.popen.call_args.args[0],
+                             ["cybexos-launch", "cybexos-kitty-window", "--directory", str(self.cwd.parent)])
 
     def test_no_launch_from_damaged_state(self):
         sessions.run(["save", "Desk"])

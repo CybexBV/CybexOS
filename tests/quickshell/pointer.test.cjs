@@ -172,6 +172,17 @@ test("Hyprland starts with the stored pointer hiding", { skip: !lua && "no Lua i
         "only the offered values count");
 });
 
+test("only plain Kitty desktop entries join the shared process", () => {
+    const entry = { id: "kitty", command: ["kitty"] };
+    assert.deepEqual(P.launchContext(entry, "").command, ["cybexos-kitty-window"]);
+    assert.deepEqual(P.launchContext(entry, "", ["-e", "top"]).command, ["kitty", "-e", "top"]);
+    for (const override of [{ id: "personal" }, { command: ["kitty", "--class", "work"] },
+            { workingDirectory: "/home/a/Project" }, { command: ["/opt/kitty"] }]) {
+        const custom = { ...entry, ...override };
+        assert.deepEqual(P.launchContext(custom, "").command, custom.command);
+    }
+});
+
 test("applications started from the shell get the pointer in use now", () => {
     const entry = { command: ["spotify", "--uri=x"], workingDirectory: "/home/a" };
     assert.deepEqual(P.launchContext(entry, "WhiteSur-cursors 48"), {

@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# A separate group for this desktop. --name sets the Wayland xdgTag,
+# leaving the app ID, title and any user-started Kitty instances alone.
+set -eu
+if [[ -z ${WAYLAND_DISPLAY:-} ]] || ! read -r nonce < /proc/sys/kernel/random/uuid; then
+    exec kitty "$@"
+fi
+export CYBEXOS_KITTY_WINDOW="cybexos-$nonce"
+exec kitty --single-instance --instance-group "cybexos-${WAYLAND_DISPLAY##*/}" \
+    --name "$CYBEXOS_KITTY_WINDOW" "$@"
