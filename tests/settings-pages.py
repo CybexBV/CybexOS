@@ -82,6 +82,24 @@ if args[:2] == ["config", "region"]:
     sys.exit(0)
 sys.exit(127)
 '''
+# Exercise the real session file and commands under Sway. Only capture and
+# placement need a Hyprland session (covered by nix/tests/desktop-sessions.nix).
+SESSION_HELPER = r'''#!/usr/bin/env python3
+import json, os, runpy, sys
+from pathlib import Path
+session = runpy.run_path(os.environ["CYBEXOS_TEST_SESSIONS"])
+def capture(result):
+    rows = [dict(desktop=app + ".desktop", app=app, cwd="", workspace=number,
+                 monitor="DP-1", layout="dwindle", floating=False, fullscreen=0,
+                 fullscreenClient=0, focused=False, visible=False, box=[0, 0, 1, 1])
+            for app, number in (("Kitty", 1), ("Firefox", 2), ("Folio", 2))]
+    return {"savedAt": 1000, "windows": rows}
+def restore(saved, result):
+    result["reused"] = len(saved["windows"])
+    Path.home().joinpath("opened-desktop").write_text(sys.argv[-1])
+session["run"].__globals__.update(capture=capture, restore=restore)
+print(json.dumps(session["run"](sys.argv[1:])))
+'''
 # Every pointer helper call that would reach the desktop or Nix, recorded.
 # Settings' bridge to GNOME Online Accounts (desktop/goa-account): the real
 # one's provider list; a dialog the person closes without adding anything;
@@ -203,6 +221,18 @@ TEST_IPC = '''
         function setValue(key: string, json: string): void { Settings.set(key, JSON.parse(json)); }
         function undoRecent(key: string): void { SettingsRecent.undo(SettingsRecent.rows.find(row => row.key === key)); }
         function pressEscape(): string { return String(shell.settingsView().handleEscape()); }
+        function desktops(): string {
+            return JSON.stringify([SavedSessions.busy, SavedSessions.sessions.length, SavedSessions.startup,
+                SavedSessions.tone, !!shell.findNamed(shell.settingsView(), "desktopName")]);
+        }
+        function desktopControl(control: string): bool {
+            const row = shell.findNamed(shell.settingsView(), control);
+            if (!row || !row.visible || !row.enabled) return false;
+            if (control === "desktopName") row.focusField();
+            else if (control === "desktopAtLogin") row.picked("Development");
+            else row.triggered();
+            return true;
+        }
         function accounts(): string {
             const picker = shell.findNamed(shell.settingsRoot(), "accountPicker");
             return JSON.stringify({ picker: SystemSettings.accountPickerOpen, shown: !!(picker && picker.visible),
@@ -329,6 +359,7 @@ def main():
             path.write_text(FAKE_POINTER_TOOL)
             path.chmod(0o700)
         for name, program in (('hyprctl', EDITOR.FAKE_HYPRCTL), ('cybex', FAKE_CYBEX),
+                              ('cybexos-sessions', SESSION_HELPER),
                               ('cybexos-goa-account', FAKE_GOA_ACCOUNT)):
             path = base / 'bin' / name
             path.write_text(program)
@@ -341,6 +372,7 @@ def main():
                'WLR_RENDERER': 'pixman', 'WLR_LIBINPUT_NO_DEVICES': '1', 'CYBEXOS_ASSISTANT': '0',
                'CYBEXOS_CONNECTED_WIDGETS': '0', 'CYBEXOS_DEVELOPER_TOOLS': '0', 'CYBEXOS_WELCOME': '0',
                'CYBEXOS_LANG': os.environ.get('CYBEXOS_LANG', 'en'),
+               'CYBEXOS_TEST_SESSIONS': str(ROOT / 'assets/scripts/cybexos-sessions'),
                'CYBEXOS_TEST_LUA': shutil.which(lua), 'CYBEXOS_TEST_RESOLVER': str(resolver),
                'PATH': str(base / 'bin') + os.pathsep + os.environ['PATH'],
                'QT_PLUGIN_PATH': subprocess.check_output(['qtpaths', '--query', 'QT_INSTALL_PLUGINS'], text=True).strip(),
@@ -462,6 +494,41 @@ def main():
             subprocess.run(['swaymsg', '[title="Cybex OS Settings"]', 'resize', 'set', '1120', '816'],
                            env=env, check=True, capture_output=True)
             wait(lambda: not state().get('compactNav'), 'the full rail again')
+
+            def desktops(count, startup=''):
+                wait(lambda: json.loads(ipc('settings-test', 'desktops')) == [False, count, startup, 'info', True],
+                     'saved desktop list')
+
+            def control(name):
+                assert ipc('settings-test', 'desktopControl', name) == 'true', name
+
+            ipc('settings', 'close')
+            wait(lambda: not json.loads(ipc('settings', 'status'))['open'], 'Settings closed')
+            assert ipc('overview', 'open') == ''
+            time.sleep(1)
+            screenshot('saved-desktops-overview.png')
+            subprocess.run(['wtype', '-M', 'ctrl', '-k', 's', '-m', 'ctrl'], env=env, check=True, timeout=10)
+            wait(lambda: state().get('page') == 'workspaces' and state().get('pageReady'), 'Ctrl+S in Overview')
+            desktops(0)
+            control('desktopName')
+            keys('Development', '-k', 'Return')
+            desktops(1)
+            control('desktopAtLogin')
+            desktops(1, 'Development')
+            screenshot('saved-desktops.png')
+            control('replaceDesktop')
+            control('confirmDesktop')
+            desktops(1, 'Development')
+            control('openDesktop')
+            wait(lambda: (home / 'opened-desktop').exists(), 'desktop reopened')
+            assert (home / 'opened-desktop').read_text() == 'Development'
+            desktops(1, 'Development')
+            control('removeDesktop')
+            control('cancelDesktop')
+            desktops(1, 'Development')
+            control('removeDesktop')
+            control('confirmDesktop')
+            desktops(0)
 
             # Every page and tab loads; the tabbed pages keep their tab.
             for page, tab in (('appearance', None), ('wallpaper', None), ('bar', None), ('workspaces', None),

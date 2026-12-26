@@ -30,6 +30,7 @@ var ROWS = [
     { page: "applications", pageLabel: "Applications", group: "Default applications", label: "Install other apps for these in Software", key: "", anchor: "applications-software-defaults", terms: "default apps change install firefox ghostty thunderbird" },
     { page: "backup", tab: "storage", pageLabel: "Backup & storage", group: "Disk space", label: "Review cleanup", key: "", terms: "free disk space garbage collection nix store" },
     { page: "backup", tab: "recovery", pageLabel: "Backup & storage", group: "Retention", label: "Automatic weekly cleanup", key: "", anchor: "storage-automatic", terms: "automatic cleanup retention recovery generations pin" },
+    { page: "workspaces", pageLabel: "Workspaces & dock", group: "Saved desktops", label: "Save this desktop", key: "", anchor: "saved-desktops", terms: "session reopen restore startup sign-in windows layouts terminal folders" },
     { page: "workspaces", pageLabel: "Workspaces & dock", group: "Workspaces", label: "Workspace mode", key: "", terms: "shared per-monitor display local numbers hotplug external" },
     { page: "workspaces", pageLabel: "Workspaces & dock", group: "Workspace layout", label: "Default workspace layout", key: "", terms: "dwindle tiled scrolling floating desktop" },
     { page: "workspaces", pageLabel: "Workspaces & dock", group: "Floating windows", label: "Floating titlebars", key: "", terms: "decoration close maximize minimize restore dock" },

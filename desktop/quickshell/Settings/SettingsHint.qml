@@ -59,6 +59,7 @@ Item {
         x: root.textX
         width: Math.max(0, root.width - x)
         text: root.text
+        textFormat: Text.PlainText
         font.family: Theme.fontMenu
         font.pixelSize: Theme.typography.secondary
         color: root.ink

@@ -169,6 +169,7 @@ Item {
             : Math.max(root.labelWidth - root.markInset,
                 root.controlLeft - root.markInset - Theme.controlSpacing)
         text: root.label
+        textFormat: Text.PlainText
         font.family: Theme.fontMenu
         font.pixelSize: Theme.typography.control
         color: root.unavailable ? Theme.textDim

@@ -12,6 +12,7 @@ ModuleDetailView ModuleDetailView.qml
 ModulesPage ModulesPage.qml
 NotificationsPage NotificationsPage.qml
 WorkspacesPage WorkspacesPage.qml
+SavedDesktops SavedDesktops.qml
 PickerRow PickerRow.qml
 PointerBusyShape PointerBusyShape.qml
 PointerGallery PointerGallery.qml

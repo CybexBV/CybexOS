@@ -35,6 +35,32 @@ Only the large previews use live captures. Choosing a window hands input back
 immediately as its preview glides into place. **Reduce motion** keeps a short
 fade and removes the glide.
 
+## Saved desktops
+
+Choose **Saved desktops** in the overview or press `Ctrl+S` there. You can
+also open **Settings → Workspaces & dock**. Enter a name such as Development
+and press **Save**. Choose **Open** to return to it, or select it under
+**Open at sign-in** to reopen it each time you sign in. Choose **None** to
+stop. Replacing a desktop updates its saved arrangement. Removing one leaves
+its windows open and clears its sign-in choice.
+
+Opening a desktop can move matching windows and start missing apps. It
+restores numbered workspaces, their layout modes and the positions and sizes
+of floating windows. Those positions scale to the available space. If a
+screen is missing, the desktop uses a connected screen. Your per-screen
+workspace assignments take priority. Hyprland arranges the tiles, so exact
+splits can differ. Other apps stay open.
+
+Save documents separately. Apps decide which files and tabs to reopen.
+Terminals such as Kitty can reopen in the saved folder when the helper can
+identify one shell and that folder still exists. It never replays commands.
+Grouped, pinned and hidden windows, special workspaces and apps without a
+matching launcher are left out. A desktop can hold up to 100 windows.
+
+The private file `~/.local/state/cybexos/sessions.json` holds the arrangements
+for this account, including terminal folders. You can also ask
+[Ask Cybex](assistant.md#desktop-tools) to “Open my Development workspace.”
+
 ## Launcher
 
 `Super+Space` opens **All** with frequent apps, default apps and useful actions.

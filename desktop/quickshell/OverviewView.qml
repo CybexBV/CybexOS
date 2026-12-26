@@ -21,6 +21,7 @@ import "Settings"
 //   click a workspace         preview it; click it again to go there
 //   arrows, Tab               move between previews; Up reaches the strip
 //   Page Up/Down              walk the workspaces
+//   Ctrl+S                    manage saved desktops
 //   typing                    find a window on any workspace
 //   drag a preview            move the window to a workspace in the strip
 //   Esc                       clear the search, then close
@@ -400,6 +401,12 @@ FocusScope {
         Launcher.openProvider("apps", root.output);
     }
 
+    function savedDesktops() {
+        const screenName = output.name;
+        Overview.close();
+        Settings.showSetting("workspaces", "saved-desktops", screenName);
+    }
+
     // The filter takes the keys while there are windows to filter. With
     // none it is hidden, and the empty state takes them instead, so Enter,
     // Esc, the arrows and the shortcuts still work.
@@ -414,6 +421,9 @@ FocusScope {
 
     // One key map for the filter field and the empty state.
     function handleKey(event) {
+        if ((event.modifiers & Qt.ControlModifier) && event.key === Qt.Key_S) {
+            root.savedDesktops(); event.accepted = true; return;
+        }
         if ((event.modifiers & Qt.ControlModifier) && event.key === Qt.Key_M) {
             root.minimizeSelected(); event.accepted = true; return;
         }
@@ -656,6 +666,19 @@ FocusScope {
             onClicked: Overview.close()
         }
 
+        SettingsAction {
+            id: savedButton
+            anchors.right: parent.right
+            anchors.rightMargin: Theme.scaled(24)
+            anchors.verticalCenter: filterField.verticalCenter
+            text: I18n.tr("Saved desktops")
+            tooltip: I18n.tr("Saved desktops (Ctrl+S)")
+            glyph: "save"
+            compact: root.width < Theme.scaled(900, Theme.typeScale)
+            secondary: true
+            onTriggered: root.savedDesktops()
+        }
+
         // ---- search ------------------------------------------------------
         // Hidden with no windows open: there is nothing to find, and a live
         // field would compete with the empty state's one action.
@@ -665,7 +688,7 @@ FocusScope {
             visible: !root.empty
             anchors.horizontalCenter: parent.horizontalCenter
             y: Theme.scaled(36)
-            width: Math.min(Theme.scaled(440), root.width - Theme.scaled(48))
+            width: Math.max(1, Math.min(Theme.scaled(440), root.width - 2 * (savedButton.width + Theme.scaled(36))))
             height: Theme.scaled(42)
             radius: Theme.scaled(12)
             color: Theme.chip
