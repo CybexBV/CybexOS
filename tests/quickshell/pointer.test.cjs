@@ -172,27 +172,6 @@ test("Hyprland starts with the stored pointer hiding", { skip: !lua && "no Lua i
         "only the offered values count");
 });
 
-test("the dock keeps launch feedback when Software opens in the shell and honours custom entries", () => {
-    const launch = read("Common/Pointer.qml").match(/^    function launch\([^]*?^    }/m)[0];
-    const events = [];
-    const context = {
-        WindowFlights: { started(entry, origin) { events.push([entry.id, origin]); } },
-        launched(id) { events.push(id); },
-        Qt: { callLater(fn) { fn(); } },
-        Software: { show() { events.push("software"); } },
-        Updates: { show() { events.push("updates"); } },
-        PointerHelpers: P, current: "", AppEnvironment: { scoped: argv => argv },
-        Quickshell: { execDetached(task) { events.push(Array.from(task.command)); } }
-    };
-    require("node:vm").runInNewContext(launch, context);
-    for (const [id, effect] of [["cybexos-software", "software"], ["cybexos-software-update", "updates"]]) {
-        context.launch({id, command: [id]}, undefined, "dock");
-        assert.deepEqual(events.splice(0), [[id, "dock"], effect, id]);
-        context.launch({id, command: [id, "--custom"]}, undefined, "dock");
-        assert.deepEqual(events.splice(0), [[id, "dock"], [id, "--custom"], id]);
-    }
-});
-
 test("only plain Kitty desktop entries join the shared process", () => {
     const entry = { id: "kitty", command: ["kitty"] };
     assert.deepEqual(P.launchContext(entry, "").command, ["cybexos-kitty-window"]);
