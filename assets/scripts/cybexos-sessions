@@ -222,15 +222,20 @@ def launch(row, app):
     # interpolate a directory into a shell command or Hyprland expression.
     key = row["desktop"]
     argv = ["gio", "launch", app.get_filename()]
-    shared = key == "kitty.desktop" and app.get_commandline() == "kitty"
-    if shared:
-        argv = ["cybexos-kitty-window"]
-    if row["cwd"] and Path(row["cwd"]).is_dir():
+    if key == "kitty.desktop":
+        # Preserve a personal Exec, working directory or activation method.
+        # Only the stock entry can use the same shortcut as cybexos-apps.
+        if (app.get_commandline() == "kitty" and not app.get_string("Path")
+                and not app.get_boolean("Terminal") and not app.get_boolean("DBusActivatable")):
+            argv = ["cybexos-kitty-window"]
+            if row["cwd"] and Path(row["cwd"]).is_dir():
+                argv.extend(["--directory", row["cwd"]])
+    elif row["cwd"] and Path(row["cwd"]).is_dir():
         binary, option = TERMINALS[key]
         # An alternative launcher (e.g. Flatpak) may use a wrapper with
         # different arguments. Only pass the folder to a known terminal.
         if Path(app.get_executable()).name == binary:
-            argv = ["cybexos-kitty-window" if shared else app.get_executable(), option, row["cwd"]]
+            argv = [app.get_executable(), option, row["cwd"]]
     subprocess.Popen(["cybexos-launch", *argv], start_new_session=True,
                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 

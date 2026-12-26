@@ -32,6 +32,9 @@ class DesktopSessions(unittest.TestCase):
         self.terminal = Mock()
         self.terminal.get_display_name.return_value = "Kitty"
         self.terminal.get_executable.return_value = "kitty"
+        self.terminal.get_commandline.return_value = "kitty"
+        self.terminal.get_string.return_value = None
+        self.terminal.get_boolean.return_value = False
         self.entries = {"kitty.desktop": self.terminal}
         self.lookup = {"kitty": "kitty.desktop"}
         self.windows = [client("kitty", "0xa"), client("org.quickshell", "0xb")]
@@ -92,7 +95,8 @@ class DesktopSessions(unittest.TestCase):
             result = sessions.run(["startup-restore"])
             self.assertEqual(probe.call_count, 2)
         self.assertEqual((result["launched"], result["reused"], result["skipped"]), (1, 1, 0))
-        self.assertEqual(self.popen.call_args.args[0], ["cybexos-launch", "kitty", "--directory", str(self.cwd)])
+        self.assertEqual(self.popen.call_args.args[0],
+                         ["cybexos-launch", "cybexos-kitty-window", "--directory", str(self.cwd)])
         self.assertNotIn(str(self.cwd), "".join(self.calls))
         self.assertTrue(any('place_saved("0xa",1,"DP-1","floating",true,0,0,0.0,0.0,0.5,0.5,true)' in c
                             for c in self.calls))
@@ -105,13 +109,27 @@ class DesktopSessions(unittest.TestCase):
         self.cwd.rmdir()
         self.windows.clear()
         self.terminal.get_filename.return_value = "/installed/kitty.desktop"
+        self.terminal.get_commandline.return_value = "kitty --class work"
         self.popen.side_effect = lambda *a, **k: self.windows.append(client("kitty", "0x4"))
         with patch.object(sessions.time, "sleep"):
             self.assertEqual(sessions.run(["restore", "Desk"])["launched"], 1)
         self.assertEqual(self.popen.call_args.args[0], ["cybexos-launch", "gio", "launch", "/installed/kitty.desktop"])
 
+    def test_restore_respects_custom_kitty_and_other_terminals(self):
+        row = dict(desktop="kitty.desktop", cwd=str(self.cwd))
+        self.terminal.get_filename.return_value = "/installed/kitty.desktop"
+        for command, path in (("kitty --class work", None), ("kitty", "/personal")):
+            self.terminal.get_commandline.return_value = command
+            self.terminal.get_string.return_value = path
+            sessions.launch(row, self.terminal)
+            self.assertEqual(self.popen.call_args.args[0],
+                             ["cybexos-launch", "gio", "launch", "/installed/kitty.desktop"])
+        self.terminal.get_executable.return_value = "foot"
+        sessions.launch(dict(row, desktop="foot.desktop"), self.terminal)
+        self.assertEqual(self.popen.call_args.args[0],
+                         ["cybexos-launch", "foot", "--working-directory", str(self.cwd)])
+
     def test_shared_kitty_matches_per_window_without_recording_tags(self):
-        self.terminal.get_commandline.return_value = "kitty"
         self.windows[0]["xdgTag"] = "cybexos-a"
         self.windows.append(dict(client("kitty", "0xc", 2), xdgTag="cybexos-b"))
         with patch.object(sessions, "terminal_folders", return_value={
