@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Save named desktop arrangements. Persist desktop IDs, never process arguments or titles."""
+from contextlib import contextmanager
 import fcntl
 import json
 import os
 from pathlib import Path
 import re
+import socket
 import subprocess
 import sys
 import tempfile
@@ -240,7 +242,7 @@ def place(row, address):
     # All interpolated fields are constrained by validate() or ADDRESS.
     hypr("eval", f'require("workspaces").place_saved("{address}",{row["workspace"]},'
          f'"{row["monitor"]}","{row["layout"]}",{str(row["floating"]).lower()},'
-         f'{row["fullscreen"]},{row["fullscreenClient"]},{box})')
+         f'{row["fullscreen"]},{row["fullscreenClient"]},{box},{str(row["visible"]).lower()})')
 
 
 def skip(result, reason):
@@ -266,6 +268,46 @@ def wait_for_shell():
     raise SessionError("The desktop was not ready at sign-in.")
 
 
+@contextmanager
+def window_events():
+    # Subscribe before the first rescan so a window cannot slip between a
+    # snapshot and a wait. The socket is only a wakeup, never a source of IDs.
+    runtime = os.getenv("XDG_RUNTIME_DIR")
+    instance = os.getenv("HYPRLAND_INSTANCE_SIGNATURE")
+    if not runtime or not instance:
+        yield None
+        return
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as events:
+        try:
+            events.settimeout(0.2)
+            events.connect(str(Path(runtime) / "hypr" / instance / ".socket2.sock"))
+        except OSError:
+            events.close()
+        yield events
+
+
+def wait_for_window(events, remaining):
+    if events is None or events.fileno() < 0:
+        time.sleep(min(0.2, remaining))
+        return
+    # A periodic rescan also catches clients whose class or shell becomes
+    # available after openwindow, and a lost or split socket message.
+    until = time.monotonic() + min(0.5, remaining)
+    while (timeout := until - time.monotonic()) > 0:
+        try:
+            events.settimeout(timeout)
+            data = events.recv(65536)
+        except TimeoutError:
+            return
+        except OSError:
+            data = b""
+        if not data:
+            events.close()
+            return
+        if b"openwindow>>" in data:
+            return
+
+
 def restore(session, result):
     deadline = time.monotonic() + 22
     entries, lookup = apps()
@@ -275,7 +317,9 @@ def restore(session, result):
     matches = {}
     rows = session["windows"]
     waiting = {}
-    for i, row in enumerate(rows):
+    # Start the focused app first, then the rest of the visible workspaces.
+    for i in sorted(range(len(rows)), key=lambda j: (not rows[j]["focused"], not rows[j]["visible"])):
+        row = rows[i]
         if row["desktop"] not in entries:
             skip(result, "An app is no longer available.")
         else:
@@ -302,38 +346,66 @@ def restore(session, result):
         except OSError:
             del waiting[i]
             skip(result, "An app could not start.")
-    # One shared wait for all launches, including single-instance apps which
-    # may just activate an existing window. Never reuse that window twice.
-    while waiting and time.monotonic() < deadline:
-        time.sleep(0.2)
-        for win, key, cwd in clients(lookup):
-            if win["address"] in existing:
-                continue
-            candidates = [i for i in waiting if waiting[i] == key]
-            if candidates:
-                i = max(candidates, key=lambda j: session["windows"][j]["cwd"] == cwd)
-                matches[i] = win["address"]
-                existing.add(win["address"])
-                del waiting[i]
-                result["launched"] += 1
-    for _ in waiting:
-        skip(result, "An app did not open a new window in time.")
+    # Reused windows and each newly mapped batch can be placed immediately.
+    # Only missing windows share the deadline. A timeout never steals focus.
     focus = None
     placed = 0
-    for i in sorted(matches):
-        row = session["windows"][i]
-        if time.monotonic() >= deadline + 5:
-            skip(result, "The desktop took too long to respond.")
-            continue
-        try:
-            place(row, matches[i])
-            placed += 1
-            if row["focused"]:
-                focus = matches[i]
-        except SessionError:
-            skip(result, "Hyprland could not position a window.")
-    if focus and time.monotonic() < deadline + 5:
-        hypr("eval", f'require("workspaces").activate("{focus}")')
+
+    def place_ready(ready, refocus=False):
+        nonlocal focus, placed
+        for i in sorted(ready):
+            if time.monotonic() >= deadline + 5:
+                skip(result, "The desktop took too long to respond.")
+                continue
+            try:
+                place(rows[i], ready[i])
+                placed += 1
+                if rows[i]["focused"]:
+                    focus = ready[i]
+            except SessionError:
+                skip(result, "Hyprland could not position a window.")
+        if focus and (focus in ready.values() or refocus):
+            try:
+                hypr("eval", f'require("workspaces").activate("{focus}")')
+            except SessionError:
+                # The user can close a restored window while others start.
+                focus = None
+
+    place_ready(matches)
+    if waiting:
+        with window_events() as events:
+            while waiting:
+                ready = {}
+                active = previous = None
+                for win, key, cwd in clients(lookup):
+                    address = win["address"]
+                    if win.get("focusHistoryID") == 1:
+                        previous = address
+                    if address in existing:
+                        continue
+                    candidates = [i for i in waiting if waiting[i] == key]
+                    if not candidates:
+                        continue
+                    # A shared terminal may map before its shell starts. Wait
+                    # for its folder if that distinguishes two saved windows.
+                    if not cwd and len({rows[i]["cwd"] for i in candidates}) > 1:
+                        continue
+                    i = max(candidates, key=lambda j: rows[j]["cwd"] == cwd)
+                    ready[i] = address
+                    if win.get("focusHistoryID") == 0:
+                        active = address
+                    existing.add(address)
+                    del waiting[i]
+                    result["launched"] += 1
+                # Give back focus taken by a new window, unless the user
+                # already switched away from the restored foreground.
+                place_ready(ready, active in ready.values() and previous == focus)
+                remaining = deadline - time.monotonic()
+                if not waiting or remaining <= 0:
+                    break
+                wait_for_window(events, remaining)
+    for _ in waiting:
+        skip(result, "An app did not open a new window in time.")
     result["placed"] = placed
     result["message"] = f"Restored {window_count(placed)}."
 

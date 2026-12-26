@@ -2,6 +2,7 @@
 import importlib.machinery
 import importlib.util
 import json
+import socket
 from pathlib import Path
 import tempfile
 import unittest
@@ -93,7 +94,7 @@ class DesktopSessions(unittest.TestCase):
         self.assertEqual((result["launched"], result["reused"], result["skipped"]), (1, 1, 0))
         self.assertEqual(self.popen.call_args.args[0], ["cybexos-launch", "kitty", "--directory", str(self.cwd)])
         self.assertNotIn(str(self.cwd), "".join(self.calls))
-        self.assertTrue(any('place_saved("0xa",1,"DP-1","floating",true,0,0,0.0,0.0,0.5,0.5)' in c
+        self.assertTrue(any('place_saved("0xa",1,"DP-1","floating",true,0,0,0.0,0.0,0.5,0.5,true)' in c
                             for c in self.calls))
         self.assertTrue(any('place_saved("0x3",2' in c for c in self.calls))
         self.assertEqual(sessions.run(["restore", "Work"])["reused"], 2)
@@ -152,6 +153,50 @@ class DesktopSessions(unittest.TestCase):
         self.assertEqual(result["skipped"], 1)
         self.assertIn("no longer available", result["message"])
         self.popen.assert_not_called()
+
+    def test_ready_windows_are_placed_while_another_app_is_still_missing(self):
+        self.windows.extend([dict(client("notes", "0xc"), focusHistoryID=1),
+                             dict(client("slow", "0xd", 2), focusHistoryID=2)])
+        for name in ("notes", "slow"):
+            self.lookup[name] = name + ".desktop"
+            self.entries[name + ".desktop"] = self.terminal
+        sessions.run(["save", "Desk"])
+        self.windows = [self.windows[-2]]
+        self.calls.clear()
+        launched = []
+        clock = [0.0]
+
+        def wake(events, remaining):
+            if clock[0] == 0:
+                self.assertEqual(launched, [1, 2])
+                self.assertTrue(any('place_saved("0xc",1' in c for c in self.calls))
+                clock[0] = 0.075
+                self.windows.append(client("kitty", "0xe"))
+            else:
+                self.assertTrue(any('place_saved("0xe",1' in c for c in self.calls))
+                self.assertIn('require("workspaces").activate("0xe")', self.calls)
+                clock[0] += remaining
+
+        with patch.object(sessions, "launch", side_effect=lambda row, _: launched.append(row["workspace"])), \
+                patch.object(sessions.time, "monotonic", side_effect=lambda: clock[0]), \
+                patch.object(sessions, "wait_for_window", side_effect=wake):
+            result = sessions.run(["restore", "Desk"])
+        self.assertEqual(clock[0], 22)
+        self.assertEqual((result["placed"], result["reused"], result["launched"], result["skipped"]), (2, 1, 1, 1))
+        self.assertEqual(sum("place_saved" in c for c in self.calls), 2)
+        self.assertEqual(sum("activate" in c for c in self.calls), 1)
+
+    def test_window_event_wakes_restore_and_disconnect_falls_back_to_polling(self):
+        reader, writer = socket.socketpair()
+        with reader, writer, patch.object(sessions.time, "sleep") as sleep:
+            writer.sendall(b"openwindow>>abcd,1,kitty,ignored\n")
+            sessions.wait_for_window(reader, 5)
+            sleep.assert_not_called()
+            writer.close()
+            sessions.wait_for_window(reader, 5)
+            self.assertEqual(reader.fileno(), -1)
+            sessions.wait_for_window(reader, 0.1)
+            sleep.assert_called_once_with(0.1)
 
     def test_unresponsive_apps_share_deadline(self):
         self.windows.append(client("kitty", "0x4"))

@@ -44,8 +44,10 @@ and press **Save**. Choose **Open** to return to it, or select it under
 stop. Replacing a desktop updates its saved arrangement. Removing one leaves
 its windows open and clears its sign-in choice.
 
-Opening a desktop can move matching windows and start missing apps. It
-restores numbered workspaces, their layout modes and the positions and sizes
+Opening a desktop reuses matching windows and starts missing apps, beginning
+with the focused app and the visible workspaces. Windows move into place as
+they open, even when another app is slow or missing. Cybex OS restores
+numbered workspaces, their layout modes and the positions and sizes
 of floating windows. Those positions scale to the available space. If a
 screen is missing, the desktop uses a connected screen. Your per-screen
 workspace assignments take priority. Hyprland arranges the tiles, so exact
@@ -53,7 +55,10 @@ splits can differ. Other apps stay open.
 
 Save documents separately. Apps decide which files and tabs to reopen.
 Terminals such as Kitty can reopen in the saved folder when the helper can
-identify one shell and that folder still exists. It never replays commands.
+identify one shell per window and that folder still exists. The default Kitty
+windows share a process and keep their own folders. A window with several
+tabs can have more than one folder, so the desktop leaves it up to the
+terminal. Cybex OS never replays commands.
 Grouped, pinned and hidden windows, special workspaces and apps without a
 matching launcher are left out. A desktop can hold up to 100 windows.
 
