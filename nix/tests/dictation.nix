@@ -131,7 +131,11 @@ in pkgs.testers.runNixOSTest {
             wait(lambda: voxtype_pid() not in ("0", previous_pid), 60, "a restarted daemon")
         machine.wait_until_succeeds(f"grep -qx idle /run/user/{uid}/voxtype/state", timeout=240)
 
-    def dictate(wav, label, expect_live=True, key="f9", stop=True):
+    def escape_bound():
+        return sum(bind.get("description") == "Dictation: Finish dictation"
+                   for bind in json.loads(user("hyprctl -i 0 -j binds")))
+
+    def dictate(wav, label, expect_live=True, key="f9", end=None, stop=True):
         before = typed()
         machine.send_key(key)
         wait(lambda: dictation()["phase"] == "listening", 30, f"{label}: listening")
@@ -145,7 +149,7 @@ in pkgs.testers.runNixOSTest {
             assert not dictation()["liveText"], f"{label}: {dictation()}"
         if stop:
             time.sleep(1)
-            machine.send_key(key)
+            machine.send_key(end or key)
         else:
             wait(lambda: dictation()["phase"] != "listening", 15, f"{label}: stopping by itself")
         wait(lambda: dictation()["phase"] not in ("finishing", "tidying", "typing"), 180, f"{label}: finished")
@@ -182,9 +186,11 @@ in pkgs.testers.runNixOSTest {
     machine.wait_until_succeeds(f"runuser -u tester -- env {session} hyprctl -i 0 -j activewindow | grep -q cxo-typed", timeout=30)
 
     # ---- dictation with the built-in model --------------------------------------------
-    # The silence after the words ends it; the rest of the test stops by key.
+    # Where Settings says so, the silence after the words ends it.
+    ipc("autoStop 3")
     english = dictate("${speech}/english.wav", "base-english", expect_live=False, key="alt-spc", stop=False)
     ipc("autoStop 0")
+    assert escape_bound() == 0, "Escape is the window's own again"
     assert "morning" in english and "test" in english, english
 
     # It is in the history, as typed, with the app it went to.
@@ -228,7 +234,9 @@ in pkgs.testers.runNixOSTest {
     ipc("keepRecordings true")
     assert dictation()["tidy"] == "polish", dictation()
     wait(lambda: "trial" in machine.succeed("cat /home/tester/.config/cybexos/shell.json"), 15, "the correction saved")
-    corrected = dictate("${speech}/english.wav", "corrected-english", expect_live=False)
+    # Escape ends this one, and the window never sees it.
+    corrected = dictate("${speech}/english.wav", "corrected-english", expect_live=False, end="esc")
+    assert escape_bound() == 0, "Escape is the window's own again"
     assert "trial" in corrected and not re.search(r"\btest\b", corrected), corrected
     result = dictation()["lastResult"]
     assert not result["polishFailed"] and result["tidy"] == "basic", result

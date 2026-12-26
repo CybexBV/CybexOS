@@ -250,7 +250,7 @@ test("the orb's window goes away with it", () => {
     assert.match(orb, /visible: phase !== "" \|\| dragging \|\| orb\.appear > 0\.004 \|\| caption\.opacity > 0\.001\n/);
 });
 
-test("a dictation stops by itself after a silence, but only once something was said", () => {
+test("the speaker ends a dictation; a silence does where Settings says so", () => {
     const voiceLevel = load("VoiceLevel.js");
     const helpers = load("SettingsHelpers.js");
     const run = (turn, seconds, voice) => {
@@ -268,12 +268,16 @@ test("a dictation stops by itself after a silence, but only once something was s
     assert.ok(run(paused, 0.3, () => 0.6).silent === 0, "speaking again starts over");
     assert.ok(run(paused, 0.6, () => 0).silent >= 2, "a silence ends it");
 
-    assert.match(orb, /if \(root\.phase === "listening"\) \{\s*turn = VoiceLevel\.listen\(turn, voice, seconds\);\s*if \(root\.options\.dictationAutoStop > 0\s*&& turn\.silent >= \(turn\.spoke \? root\.options\.dictationAutoStop : VoiceLevel\.UNUSED\)\)\s*Dictation\.stop\(\);/);
-    // Thinking first is fine, but an orb nobody talks to leaves.
-    assert.ok(voiceLevel.UNUSED >= 10 && voiceLevel.UNUSED < 60, String(voiceLevel.UNUSED));
-    assert.ok(run(voiceLevel.UNSPOKEN, voiceLevel.UNUSED + 0.1, () => 0).silent >= voiceLevel.UNUSED, "silence counts from the start");
+    assert.match(orb, /if \(root\.phase === "listening"\) \{\s*turn = VoiceLevel\.listen\(turn, voice, seconds\);\s*if \(turn\.silent >= VoiceLevel\.patience\(turn, root\.options\.dictationAutoStop\)\)\s*Dictation\.stop\(\);/);
+    // Off, only a microphone nobody talks to is turned off.
+    assert.equal(voiceLevel.patience(talk, 0), 60);
+    assert.equal(voiceLevel.patience(talk, 5), 5);
+    for (const chosen of [0, 3, 10])
+        assert.equal(voiceLevel.patience(voiceLevel.UNSPOKEN, chosen), 30, "thinking first is fine");
+    assert.ok(run(voiceLevel.UNSPOKEN, 30.1, () => 0).silent >= 30, "silence counts from the start");
     const kept = value => helpers.normalizeModOpts({ indicators: { dictationAutoStop: value } }).indicators.dictationAutoStop;
-    assert.deepEqual([undefined, 0, 3, 5, 1, "3"].map(kept), [2, 0, 3, 5, 2, 2]);
+    // 2, the default it had, is today's: off.
+    assert.deepEqual([undefined, 0, 2, 3, 5, 10, 1, "3"].map(kept), [0, 0, 0, 3, 5, 10, 0, 0]);
     // The clock hears it with reduced motion too, and without a GPU.
     assert.match(orb, /running: root\.visible && \(orb\.animate \|\| root\.listening\)/);
 });
@@ -285,4 +289,38 @@ test("a sound without words in it ends the dictation", () => {
     assert.match(dictation, /id: noOutcome\s*interval: 1000\s*onTriggered: \{\s*if \(root\.phase !== "finishing"\)\s*return;\s*root\.failure = "words";\s*root\.finish\("empty"\);/);
     assert.match(dictation, /function finish\(outcome\) \{[^}]*noOutcome\.stop\(\);/);
     assert.match(orb, /case "empty": return Dictation\.failure === "words" \? "No words recognized" : "No speech heard";/);
+});
+
+test("Escape ends a dictation, and is the window's own the rest of the time", () => {
+    const escape = load("DictationEscape.js");
+    const { spawnSync } = require("node:child_process");
+    const lua = require("./keybindings-support.cjs").luaBinary();
+    assert.ok(lua, "Lua is required: run these tests through nix develop");
+    // Hyprland's side: what each `hyprctl eval` leaves bound.
+    const world = `
+local bound, timers = {}, {}
+hl = { dsp = { global = function(name) return name end },
+  bind = function(key, action) local entry = { key = key, action = action }; table.insert(bound, entry)
+    return { remove = function() for i, item in ipairs(bound) do if item == entry then table.remove(bound, i) return end end
+      error("removed twice") end } end,
+  timer = function(run, spec) assert(spec.type == "oneshot"); table.insert(timers, { run = run, after = spec.timeout }) end }
+local function show(when) print(when .. "=" .. #bound .. (bound[1] and ":" .. bound[1].key .. ":" .. bound[1].action or "")) end
+`;
+    const [on, off] = [escape.lua(true), escape.lua(false)].map(code => `do ${code} end\n`);
+    const result = spawnSync(lua, ["-"], { encoding: "utf8", input: `${world}
+${off} show("start") ${on} show("listening") ${on} show("again") ${off} show("done") ${off} show("twice")
+timers[1].run() show("late timer") ${on} timers[2].run() show("older timer") timers[3].run() show("left behind") ${off} show("end")
+print(timers[1].after)` });
+    assert.equal(result.stderr, "");
+    const key = "1:Escape:quickshell:dictationFinish";
+    assert.deepEqual(result.stdout.trim().split("\n"), ["start=0", `listening=${key}`, `again=${key}`, "done=0", "twice=0",
+        "late timer=0", `older timer=${key}`, "left behind=0", "end=0", String(escape.LONGEST)]);
+    // Held past the longest dictation there is.
+    const seeded = fs.readFileSync(path.join(repo, "desktop/defaults/voxtype.toml"), "utf8");
+    assert.ok(escape.LONGEST > 1000 * Number(seeded.match(/max_duration_secs = (\d+)/)[1]));
+
+    assert.match(dictation, /ownsEscape: phase === "starting" \|\| phase === "listening"/);
+    assert.match(dictation, /function finishListening\(\) \{\s*if \(phase === "starting" \|\| phase === "listening"\)\s*stop\(\);/);
+    const shell = read("shell.qml");
+    assert.match(shell, /name: "dictationFinish"[^}]*onPressed: Dictation\.finishListening\(\)/);
 });

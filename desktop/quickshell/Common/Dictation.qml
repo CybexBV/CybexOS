@@ -2,6 +2,7 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import "DictationEscape.js" as DictationEscape
 import "SettingsHelpers.js" as SettingsHelpers
 
 // Dictation through Voxtype (docs/dictation.md). Voxtype writes its state for
@@ -162,6 +163,12 @@ Singleton {
         settle.restart();
         if (phase === "finishing")
             awaitResult();
+    }
+
+    // Escape, while it listens: the words are typed, as after the shortcut.
+    function finishListening() {
+        if (phase === "starting" || phase === "listening")
+            stop();
     }
 
     function cancel() {
@@ -458,7 +465,34 @@ Singleton {
             historyCount: historyEntries.length, suggestions: openSuggestions});
     }
 
-    Component.onCompleted: refreshStatus()
+    Component.onCompleted: {
+        refreshStatus();
+        syncEscape();
+    }
+
+    // ---- Escape (DictationEscape.js) ---------------------------------------------------
+    readonly property bool ownsEscape: phase === "starting" || phase === "listening"
+    // What Hyprland was last told. True at first: a shell that stopped while
+    // it listened may have left the key held.
+    property bool escapeHeld: true
+    onOwnsEscapeChanged: syncEscape()
+
+    function syncEscape() {
+        if (escapeProc.running || escapeHeld === ownsEscape)
+            return;
+        escapeHeld = ownsEscape;
+        escapeProc.command = ["hyprctl", "eval", DictationEscape.lua(ownsEscape)];
+        escapeProc.running = true;
+    }
+
+    // A change made while hyprctl is busy follows it.
+    Process {
+        id: escapeProc
+        onRunningChanged: {
+            if (!running)
+                Qt.callLater(root.syncEscape);
+        }
+    }
 
     // ---- Voxtype's state --------------------------------------------------------------
     // Whether the last read found no state file. The view also watches the

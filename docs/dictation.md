@@ -2,11 +2,11 @@
 
 Press **Alt+Space** (or **F9**, **Super+Ctrl+X**, or the microphone mute key)
 and speak. A small glass [orb](#the-orb) near the top of the screen listens and
-shows your voice. Stop speaking and it stops after two seconds of silence, or
-press the key again: the finished words are tidied up and typed into the window
-you were using, which keeps its focus the whole time. A click on the orb also
-stops it. The menubar's microphone action does the same; a middle click on it,
-or **Super+Ctrl+Shift+X**, opens the [history](#history).
+shows your voice. Take your time: a pause ends nothing. Press the key again, or
+**Escape**, when you are done: the finished words are tidied up and typed into
+the window you were using, which keeps its focus the whole time. A click on the
+orb also stops it. The menubar's microphone action does the same; a middle click
+on it, or **Super+Ctrl+Shift+X**, opens the [history](#history).
 
 Dictation comes with the developer tooling feature
 (`cybexos.features.developer`, default on). When it was left out at
@@ -82,11 +82,12 @@ indicator's module options (`modOpts.indicators.dictation*` in `shell.json`).
     which the shell does not offer). It tells them apart by itself; a later
     change to a language it does not know falls back to Accurate, or
     Standard. It cannot take the names and terms below.
-  - **Stop when you stop speaking**: **After 2 seconds** of silence (default),
-    3 or 5, or **Off**. It waits 15 seconds for your first words, and
-    a sound in the room must last a moment to count as speech
-    (`Common/VoiceLevel.js`). Steady music or talk around you can keep it
-    listening; the shortcut always stops it.
+  - **Stop when you stop speaking**: **Off** (default), or after 3, 5 or 10
+    seconds of silence. Off, only you end a dictation. So that the microphone
+    is not left on by accident, one also ends after 30 seconds without a first
+    word, a minute of silence after the last, or five minutes in all
+    (`max_duration_secs`). A sound in the room must last a moment to count as
+    speech (`Common/VoiceLevel.js`), and steady music or talk around you counts.
   - **Orb position**: **Top** (default), **Center** or **Bottom** of the
     screen you are on, or where you dragged it.
   - **Live text** (default off): your words while you speak, beside the orb and
@@ -227,6 +228,10 @@ a click on the orb creates while tidy-up runs, makes it type the words as
 heard. Voxtype's state file
 (`$XDG_RUNTIME_DIR/voxtype/state`) keeps the menubar's microphone action
 honest for every recording, including ones the shell did not start.
+
+Escape belongs to the window you are using, except while the orb listens: the
+shell then has Hyprland hold it (`Common/DictationEscape.js`), and lets go as
+soon as it stops listening.
 
 Silence produces nothing (Voxtype's energy voice detection), instead of
 Whisper's invented "Thank you." The orb says *No speech heard* and leaves. A

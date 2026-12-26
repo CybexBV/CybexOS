@@ -148,6 +148,15 @@ ShellRoot {
         onPressed: Dictation.toggle()
     }
 
+    // Escape, which Hyprland holds only while a dictation listens
+    // (Common/DictationEscape.js).
+    GlobalShortcut {
+        appid: "quickshell"
+        name: "dictationFinish"
+        description: I18n.tr("Finish dictation")
+        onPressed: Dictation.finishListening()
+    }
+
     // Super+Ctrl+Shift+X: the dictation history.
     GlobalShortcut {
         appid: "quickshell"

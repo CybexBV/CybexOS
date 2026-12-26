@@ -308,12 +308,11 @@ PanelWindow {
             // Quick to rise, slower to fall: speech reads as movement, not flicker.
             level += (voice - level) * (1 - Math.exp(-seconds * (voice > level ? 28 : 9)));
             swell += (level - swell) * (1 - Math.exp(-seconds * 4));
-            // Done speaking: stop, as the shortcut would. The first words may
-            // take a while; when none come at all, nobody is dictating.
+            // The speaker ends a dictation. A silence does only where Settings
+            // says so, or once it is plain that nobody is dictating.
             if (root.phase === "listening") {
                 turn = VoiceLevel.listen(turn, voice, seconds);
-                if (root.options.dictationAutoStop > 0
-                        && turn.silent >= (turn.spoke ? root.options.dictationAutoStop : VoiceLevel.UNUSED))
+                if (turn.silent >= VoiceLevel.patience(turn, root.options.dictationAutoStop))
                     Dictation.stop();
             }
             if (!animate)
