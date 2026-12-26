@@ -125,9 +125,9 @@ point here.
   authenticates. Never sudo, `nixos-rebuild`, a restart or a power-off.
 - For a specific symptom use `troubleshoot` first. The card shares a limited
   summary with the provider. Respect a refusal and never read the notebook,
-  logs or full report instead. Temperatures from 80 °C are a reason to check
-  again under similar load. One sample cannot establish overheating or its
-  cause. Compare versions, settings and the last recovery. Suggest one
+  logs or full report instead. A temperature of 80 °C or a rise of 15 °C
+  from the healthy reference calls for another check under similar load.
+  One sample cannot establish overheating or its cause. Compare versions, settings and the last recovery. Suggest one
   reversible test, wait for agreement and explain how to restore the previous
   state. Use `settings_set` for changes that support Undo. After the trial,
   repeat the check with the same topic and its repair name within one hour.

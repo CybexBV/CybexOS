@@ -697,12 +697,14 @@ failed services. Each check asks before sending the selected provider a
 summary. It includes the symptom readings, time, OS, kernel and package
 versions, last completed update time when available, and earlier results
 for this symptom. Heat and desktop checks can also include Glass effect
-and reduced motion. The tool keeps the full doctor report local.
+and reduced motion, including when Assistant changed them in the last
+week if the change still holds. The tool keeps the full doctor report local.
 
 The first healthy reading becomes a reference. Ask for another check when
 things work well to refresh it. The heat check samples CPU use for one
 second and takes the highest available CPU temperature. A reading of 80 °C
-or higher prompts another look. It cannot prove a fault. A change since a
+or higher, or a rise of at least 15 °C from the last healthy reading, prompts
+another look. Compare under a similar load. A change since a
 healthy reading only gives a clue.
 
 Ask Cybex suggests a reversible trial and waits for agreement. For example,
