@@ -9,7 +9,7 @@
 # that landed on main during the check waits for the next release instead of
 # forcing another check.
 #
-#   release/publish VERSION [--stable] [--dry-run] [--require-arch] [ASSET...]
+#   release/publish VERSION [--stable] [--dry-run] [ASSET...]
 #
 # A release goes to the beta channel first: it is published as a GitHub
 # prerelease, which only beta machines install. Once it has proven itself,
@@ -35,14 +35,13 @@ REPO=${CYBEXOS_RELEASE_REPO:-CybexBV/CybexOS}
 fail() { echo "release/publish: $*" >&2; exit 1; }
 
 version=${1:-}
-[[ -n $version && $version != -* ]] || fail 'usage: release/publish VERSION [--stable] [--dry-run] [--require-arch] [ASSET...]'
+[[ -n $version && $version != -* ]] || fail 'usage: release/publish VERSION [--stable] [--dry-run] [ASSET...]'
 shift
-dry_run=0 stable=0 require_arch=0
+dry_run=0 stable=0
 while [[ ${1:-} == --* ]]; do
     case $1 in
         --dry-run) dry_run=1 ;;
         --stable) stable=1 ;;
-        --require-arch) require_arch=1 ;;
         *) fail "unknown option $1" ;;
     esac
     shift
@@ -101,15 +100,6 @@ require_checks() {
         --json event,displayTitle --jq '[.[] | select((.event == "workflow_dispatch" or .event == "push") and .displayTitle == "NixOS qualification")] | length') \
         || fail 'cannot ask GitHub whether the full check passed; nothing was published'
     [[ $qualified =~ ^[1-9][0-9]*$ ]] || fail "the full check has not passed for $revision; run gh workflow run nixos.yml --repo $REPO --ref release-$version and publish once it passes"
-    # arch.yml reserves this exact title for the complete package build and both
-    # VM cases. Require it even when retrying just the channel upload for a tag.
-    if ((require_arch)); then
-        arch_qualified=$(gh run list --repo "$REPO" --workflow arch.yml --commit "$revision" --status success --limit 100 \
-            --json event,displayTitle --jq '[.[] | select(.event == "workflow_dispatch" and .displayTitle == "Arch qualification")] | length') \
-            || fail 'cannot ask GitHub whether the Arch check passed; nothing was published'
-        [[ $arch_qualified =~ ^[1-9][0-9]*$ ]] \
-            || fail "the Arch check has not passed for $revision; run gh workflow run arch.yml --repo $REPO --ref release-$version and publish once it passes"
-    fi
 }
 drafts=0
 if [[ -n $tagged ]]; then
@@ -117,7 +107,6 @@ if [[ -n $tagged ]]; then
     states=$(gh api --paginate "repos/$REPO/releases?per_page=100" --jq ".[] | select(.tag_name == \"$tag\") | .draft") \
         || fail "cannot ask GitHub whether $tag is published"
     if grep -qx false <<<"$states"; then
-        if ((require_arch)); then require_checks; fi
         # Published at this very commit: an earlier run stopped before
         # download.cybex.net listed it (or another session published the
         # same commit). Finish that; the version is never published twice.

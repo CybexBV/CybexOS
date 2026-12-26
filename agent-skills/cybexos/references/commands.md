@@ -8,9 +8,7 @@ system dialog; the rest run as the person. `cybex --help` lists the public
 commands; any other subcommand is the desktop apps' hidden plumbing, not for
 people or agents.
 
-The commands are the same on Arch Linux. What differs there (one combined
-update source, `--source arch` for apps, `/etc/cybexos/machine.json` for
-`local`, a restart to finish an update) is in [Arch Linux](arch.md).
+These commands target NixOS. [Arch Linux](arch.md) describes the retired base.
 
 ## Overview and this computer
 
@@ -36,7 +34,7 @@ update source, `--source arch` for apps, `/etc/cybexos/machine.json` for
   Claude Code and Codex for this account, without a password, a system update
   or a restart. Never with sudo. `--rollback` goes back one version and never
   takes that one again. A timer does this every two hours; new sessions use
-  the new version. Not on Arch Linux, where both come with the system update.
+  the new version.
 - `cybex update stage SCOPE [--no-wait] [--json]` *(admin)*: build and validate
   a staged complete configuration, preserving the working configuration.
   Scopes:

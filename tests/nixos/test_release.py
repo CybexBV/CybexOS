@@ -91,6 +91,7 @@ class PublishTests(unittest.TestCase):
                       '--status success --limit 100 --json event,displayTitle --jq [.[] | select((.event == '
                       '"workflow_dispatch" or .event == "push") and .displayTitle == "NixOS qualification")] | length',
                       self.runs.read_text())
+        self.assertNotIn('--workflow arch.yml', self.runs.read_text())
         self.environment['GH_PASSED'] = ''
         self.assert_refused('the full check has not passed', '1.0.1', '--dry-run')
 

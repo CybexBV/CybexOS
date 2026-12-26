@@ -1,4 +1,6 @@
-# Cybex OS on Arch Linux
+# Cybex OS on Arch Linux (retired)
+
+Historical reference for older systems. Only NixOS is supported.
 
 When `/etc/cybexos/release.json` has `"base": "arch"`, this computer runs
 Cybex OS on Arch Linux. The desktop, apps, preferences and plugins are the

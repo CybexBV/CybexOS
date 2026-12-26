@@ -56,8 +56,6 @@
   waits for a check and The Beast is quiet, and keeps a `main-check` issue open while `main` fails. Never wait for
   that run, and don't hold a landing for it. The Nixpkgs and vendor update workflows start it on their own branches
   (see Releases).
-  The daily Arch canary, `arch-canary.yml` (owner's decision, 2026-12-19), is separate: it tests
-  Arch's moving repositories, not a NixOS release, and never starts `nixos.yml`.
   `release/beta` starts and follows the full check for a release. Otherwise start it with
   `gh workflow run nixos.yml --repo CybexBV/CybexOS --ref <branch>` and follow it with
   `scripts/watch-full-check <run id>`, not `gh run watch`: it stops with exit 1 at the first failed step, and
@@ -165,31 +163,13 @@ worktree of it, not a workflow sub-agent or delegated task):
   - **Background check** (`idle-check.yml`, hourly; owner's decision, 2026-12-22): starts the full check for an
     unchecked `main` when nobody waits for one, and opens or closes the `main-check` issue
     ([docs/releasing.md](docs/releasing.md#the-background-check)). `release/beta` cancels it when a release starts.
-  - **Arch canary** (`arch-canary.yml`, daily; owner's decision,
-    2026-12-19): stages an Arch Linux update from today's mirror snapshot
-    in a disposable VM. A failure sets the circuit-breaker `hold` flag in
-    the signed manifest, so Arch machines skip that snapshot; a pass clears
-    it. It publishes no release and pushes no `main`
-    ([docs/arch.md](docs/arch.md#canary-and-hold)).
 
-## Installation and lifecycle contract (NixOS and Arch Linux)
+## Installation and lifecycle contract (NixOS)
 
-- Cybex OS supports two base operating systems (owner's decision,
-  2026-12-19). People choose one at a fresh installation from the shared live
-  ISO:
-  - **NixOS** is the default and the one the ISO preloads. Releases pin
-    Nixpkgs on `nixos-26.11`. Every NixOS rule below still holds unchanged.
-  - **Arch Linux** is a rolling release from Arch's mirrors. Updates are
-    staged as a Btrfs root snapshot (`@roots/<id>`, with a persistent `@var`
-    and pacman's database at `DBPath=/usr/lib/sysimage/pacman`), so the
-    database moves with the root it describes. The ESP is mounted at `/efi`
-    and holds content-addressed kernel blobs and a standalone GRUB. A new
-    root boots once as a trial and rolls back on its own if it fails.
-    Background updates run weekly by default. Details:
-    [docs/arch.md](docs/arch.md).
-- Target fresh installations on either base. Do not add installation
-  migration between the bases, compatibility shims, or other provisioning or
-  update paths.
+- Cybex OS supports only NixOS (owner's decision, 2026-12-26). The live ISO
+  preloads NixOS and goes straight from Start to Disk. Target fresh
+  installations. Do not add migrations between operating systems, compatibility
+  shims or other provisioning or update paths.
 - `nix/modules` defines the shared installation contract for the ISO, installed
   system, configuration tools and lifecycle. `install` and `bootstrap` invoke
   the same fresh installer, available only in the live environment.
@@ -220,21 +200,8 @@ worktree of it, not a workflow sub-agent or delegated task):
   `nix/kernel-packages.nix` extends the ZFS module package set, not the kernel;
   preserve that distinction. Preserve personal declarations and machine locks:
   refuse an unsupported candidate with a reason rather than overwrite them.
-- Arch installations keep the same stock-kernel rule: the exact, unmodified
-  `linux` package from Arch's `[core]`, never a custom, patched or rebuilt
-  kernel. Out-of-tree DKMS modules (NVIDIA, the optional XPS IPU7 camera)
-  must build for the target kernel inside the staged root; if one does not,
-  staging fails closed and the running system stays as it is.
-- Arch's `[cybexos]` repository sits below `[core]` and `[extra]` in
-  `pacman.conf`, so Arch's own packages always win. It ships only free,
-  redistributable packages: Cybex OS itself and the few packages Arch lacks
-  or that need a fix. Never put proprietary binaries in it or on the public
-  R2 downloads; proprietary apps come from Flathub or from vendor downloads
-  the machine verifies itself. Follow Arch's own Hyprland and Qt: no fork,
-  and no exact `qt6-base` version pin that would deadlock an upgrade. The
-  repository's metadata and the canary's `hold` flag are anchored in the
-  offline-signed Ed25519 manifest; a machine refuses repository data the
-  manifest does not vouch for.
+- Never put proprietary binaries on the public R2 downloads. Proprietary apps
+  come from Flathub or from vendor downloads the machine verifies itself.
 - Profiles and upstream reports are not physical qualification. A profile may
   support named features while explicitly declaring others unsupported (such
   as the built-in XPS IPU7 camera). Keep the optional user-selected camera

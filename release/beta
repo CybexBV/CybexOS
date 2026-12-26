@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check a prepared beta release, publish it and merge it into main, in one command.
 
-    release/beta VERSION [--require-arch]
+    release/beta VERSION
     release/beta VERSION --status
 
 Run it from the release-VERSION branch, committed and pushed (AGENTS.md,
@@ -227,7 +227,7 @@ def merge(version, clone, attempts=5):
     raise Failure(f'{version} is published, but main moved at every push: merge {branch} into main by hand')
 
 
-def deliver(version, commit, publish_options, watch, reuse):
+def deliver(version, commit, watch, reuse):
     branch = f'release-{version}'
     issue = run('gh', 'issue', 'list', '--repo', REPO, '--label', 'main-check', '--state', 'open',
                 '--json', 'url', '--jq', '.[].url', check=False)
@@ -247,13 +247,13 @@ def deliver(version, commit, publish_options, watch, reuse):
         if git('rev-parse', 'HEAD', cwd=clone) != commit:
             raise Failure(f'{branch} moved on origin during its check; run this command again for the new commit')
         say(f'Publishing {version} to the beta channel.')
-        if subprocess.run(['release/publish', version, *publish_options], cwd=clone).returncode:
+        if subprocess.run(['release/publish', version], cwd=clone).returncode:
             raise Failure(f'release/publish failed (above). Run this command again: it finishes {version}')
         merge(version, clone)
     say(f'Cybex OS {version} is on the beta channel.')
 
 
-def worker(version, commit, publish_options):
+def worker(version, commit):
     state = State(version)
     state.folder.mkdir(parents=True, exist_ok=True)
     with open(state.lock, 'w') as lock:
@@ -263,7 +263,7 @@ def worker(version, commit, publish_options):
         signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
         code = 2
         try:
-            deliver(version, commit, publish_options, load('watch_full_check', 'scripts/watch-full-check'),
+            deliver(version, commit, load('watch_full_check', 'scripts/watch-full-check'),
                     load('image_reuse', 'scripts/image-reuse'))
             code = 0
         except Failure as error:
@@ -277,11 +277,11 @@ def worker(version, commit, publish_options):
     return code
 
 
-def start_worker(state, version, commit, publish_options):
+def start_worker(state, version, commit):
     state.folder.mkdir(parents=True, exist_ok=True)
     state.log.write_text('')
     state.write(commit=commit, code=None, started=time.time())
-    command = [sys.executable, '-B', str(Path(__file__).resolve()), version, *publish_options, '--worker', commit]
+    command = [sys.executable, '-B', str(Path(__file__).resolve()), version, '--worker', commit]
     if shutil.which('systemd-run') and os.environ.get('CYBEXOS_RELEASE_DETACH') != 'process':
         # The variables by name only: systemd-run takes their values from its own environment.
         names = sorted(name for name in os.environ if re.fullmatch(r'[A-Za-z_]\w*', name) and name not in SYSTEMD_OWN)
@@ -335,13 +335,11 @@ def attach(state, commit, pause=0.5):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('version')
-    parser.add_argument('--require-arch', action='store_true', help='release/publish also requires the Arch check')
     parser.add_argument('--status', action='store_true', help='show the log so far and how it stands')
     parser.add_argument('--worker', metavar='COMMIT', help=argparse.SUPPRESS)
     args = parser.parse_args()
-    options = ['--require-arch'] if args.require_arch else []
     if args.worker:
-        return worker(args.version, args.worker, options)
+        return worker(args.version, args.worker)
     try:
         state = State(args.version)
         if args.status:
@@ -357,7 +355,7 @@ def main():
         if state.working() and state.read().get('commit') != commit:
             stop_worker(state)
         if not state.working():
-            start_worker(state, args.version, commit, options)
+            start_worker(state, args.version, commit)
         return attach(state, commit)
     except Failure as error:
         print(f'release/beta: {error}', file=sys.stderr)

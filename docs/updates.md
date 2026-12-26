@@ -268,7 +268,6 @@ from before (`"tools"` in `update-automatic.json`) no longer counts: its "off"
 was the default, written along with every other choice there.
 
 Without nix-ld (`programs.nix-ld.enable = false`) there are no account copies.
-On Arch Linux both tools still come with the system updates.
 
 What was tried: [measurements](measurements/app-and-tool-updates-2026-12-24.md).
 

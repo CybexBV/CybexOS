@@ -195,7 +195,7 @@ daily on a GitHub-hosted runner:
     (`nix/packages/brave/release.json`), accepted when GitHub's digest and
     Brave's published `.sha256` agree; its check is
     `checks.x86_64-linux.browser-1password`.
-  - Ardia uses one stable Linux download on NixOS and Arch
+  - Ardia uses its stable Linux download
     (`arch/vendor/ardia.json`). GitHub’s digest must match Ardia’s published
     SHA-256. The Nix build tests the browser, CLI and desktop entries, and
     `checks.x86_64-linux.browser-ardia` its link with 1Password.
@@ -487,8 +487,8 @@ installation in one VM of 16 GiB and 12 cores.
 ### The runners
 
 The jobs run on self-hosted runners (`cybexos-source`, `cybexos-checks`,
-`cybexos-image`, and `cybexos-idle` for background runs; the Arch workflows use
-`cybexos-isolated`): ci-platform's `github-runners` starts them on The Beast.
+`cybexos-image`, and `cybexos-idle` for background runs). The Beast starts
+them through ci-platform's `github-runners`.
 Standard hosted runners do not provide enough space for the complete desktop,
 build dependencies, ISO copies and installation VMs. Provision a fresh,
 single-job disposable x86_64 Linux VM with at least 256 GiB of disk, 32 GiB

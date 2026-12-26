@@ -10,6 +10,7 @@ import ssl
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'lifecycle'))
@@ -45,6 +46,16 @@ class FakeFetcher:
         if kind == 'channel-stable':
             return self.channels['stable']
         raise AssertionError('unexpected path: ' + path)
+
+
+class QualificationTests(unittest.TestCase):
+    def test_install_and_upgrade_have_no_base_selection(self):
+        install = upgrade.load_harness().build_parser()
+        args = install.parse_args(['qa.iso'])
+        self.assertEqual((args.case, args.scenario), ('both', 'lifecycle'))
+        for parser, prefix in ((install, ['qa.iso']), (upgrade.build_parser(), ['run', 'qa.iso'])):
+            with self.subTest(prefix=prefix), self.assertRaises(SystemExit), patch('sys.stderr'):
+                parser.parse_args([*prefix, '--base', 'arch'])
 
 
 class ReleaseChoiceTests(unittest.TestCase):

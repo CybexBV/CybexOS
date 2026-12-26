@@ -238,7 +238,7 @@ will do before you press anything.
 
 A choice that waits for its app is kept by `cybexos-apps`, so closing Software
 or restarting the shell loses nothing. It applies the next time the app is
-there, within a week (on Arch Linux, after a restart). Software drops it when the install fails or the app is
+there, within a week. Software drops it when the install fails or the app is
 taken out of the install queue. Each switch shows a note with **Undo**, which
 puts back what was there before. **Reset to Cybex picks** appears once any
 job differs from Cybex OS's pick: it forgets this account's choices and
@@ -261,8 +261,7 @@ other applications alone.
 
 ### Ardia
 
-**Ardia** comes from [its official Linux release](https://ardia.dev/downloads/),
-the same checked download on both bases. Super+Shift+B opens a private window.
+**Ardia** comes from [its official Linux release](https://ardia.dev/downloads/). Super+Shift+B opens a private window.
 Web apps open as ordinary pages in Ardia.
 
 Choose **Stable** or **Nightly** in Welcome or in Software's browser picker.
@@ -275,11 +274,9 @@ The packages are `ardia` and `ardia-nightly`.
 
 Updates come through Cybex OS, not Ardia's own updater. On NixOS, the computer
 finds new versions on your channel itself, as it does for Brave Origin
-([app updates](updates.md)). On Arch Linux, both channels move with Cybex OS's
-own packages, so a Nightly there can be some days old. Ardia may announce a
+([app updates](updates.md)). Ardia may announce a
 version before it reaches you, and then says to update it where it was
-installed: that is Cybex OS's Software Update. Don't add Ardia's own pacman
-repository or flake beside it.
+installed. Use Cybex OS's Software Update.
 
 What Cybex OS sets up for Ardia, following
 [Ardia's Linux guide](https://ardia.dev/docs/linux):
@@ -287,7 +284,7 @@ What Cybex OS sets up for Ardia, following
 - **1Password.** 1Password links only to browsers it knows, and Ardia is not
   one of them. Its name is in `/etc/1password/custom_allowed_browsers`, so the
   extension unlocks with the 1Password app. On NixOS, a personal module can add
-  lines to that file; on Arch Linux, lines you add yourself stay.
+  lines to that file.
 - **Saved passwords** are kept in the GNOME keyring
   (`--password-store=gnome-libsecret`), as in Chrome. Before Ardia shows one,
   Polkit asks for your password or fingerprint.

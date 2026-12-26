@@ -1,15 +1,10 @@
-# Arch Linux base
+# Retired Arch Linux base
 
-Cybex OS runs on two base operating systems (owner's decision, 2026-12-19):
-NixOS, the default, and Arch Linux. This page describes the Arch Linux base.
-The desktop, apps and personal files are the same on both; what differs is how
-the system is installed, updated and rolled back. Who owns which files is in
-[architecture/ownership.md](architecture/ownership.md#arch-linux).
+Cybex OS supports only NixOS as of 26 December 2026. See [Fresh installation](installation.md).
+The ISO no longer installs Arch Linux. The Arch qualification and daily update
+jobs have been retired. There is no in-place conversion to NixOS.
 
-In short: Arch is a rolling release. Each update is built into a fresh copy of
-the system root on the side, boots once as a trial, and becomes the default
-only after it starts cleanly. If it doesn't, the machine goes back to the
-previous root on its own.
+The notes below describe the older Arch layout and update process for reference.
 
 ## Disk layout
 
@@ -217,51 +212,9 @@ package signatures, and never accepts a serial older than one it has seen
 
 ### Canary and hold
 
-`arch-canary.yml` runs daily (owner's decision, 2026-12-19). It stages an
-update from the newest daily snapshot of Arch's archive
-(`https://archive.archlinux.org/repos/YYYY/MM/DD/`) in a disposable VM,
-trial-boots it and checks the desktop. Arch publishes a day's folder around
-12:45 UTC; a run before that tests the day before. It publishes its verdict as a second,
-separate record, `channels/<channel>-hold.json`, signed with the canary's own
-key (`arch-canary-1`). That key can only sign hold records: it can never sign
-a channel manifest, and the release key never signs a hold record.
-
-- **Pass:** the record is open (`hold: false`) and names the snapshot it
-  tested (`testedSnapshotUrl`). Machines then stage from exactly that day of
-  the archive, not from a live mirror, so they get what the canary booted.
-- **Failure:** the record holds (`hold: true`, with a reason). Machines skip
-  staging until the next pass, and the updater says why. The offline manifest
-  can hold a channel too; a canary pass never lifts that.
-- **Order only moves forward.** The hold record has its own growing serial,
-  and its tested snapshot date may not go back. Each machine records the
-  newest of both it has seen (`holdChannels`, `testedSnapshotDates` in
-  `arch-manifest-state.json`) and refuses anything older.
-- **Fail closed.** While a canary key is active (built in, or provided for a
-  test), the hold record must be there and verify. Without an active canary
-  key the updater and installer refuse the channel outright, unless a test
-  medium sets `CYBEXOS_ALLOW_UNPROVISIONED_CANARY=1`.
-- **Calm pause when it goes quiet.** A hold record is valid for 48 hours from
-  when it was issued; the daily canary renews it. A missing (HTTP 404) or
-  expired record pauses updates the same way a hold does: Software Update
-  shows a calm "Updates paused while today's Arch snapshot is checked", not an
-  error, and staging resumes once a fresh record arrives.
-- It publishes no release and pushes nothing to `main`. NixOS release checks
-  stay manual (dispatched `nixos.yml`, see [releasing.md](releasing.md)).
-
-### Daily upload credentials
-
-The GitHub Actions environment `arch-canary` allows only the `main` branch.
-Use a dedicated Cloudflare R2 token with Object Read & Write access only to
-`cybexos-downloads`. Store the bucket's default S3 endpoint and the token's
-two S3 credentials as environment secrets `CYBEXOS_R2_ENDPOINT`,
-`CYBEXOS_R2_ACCESS_KEY_ID` and `CYBEXOS_R2_SECRET_ACCESS_KEY`. Keep the shared
-host credentials off GitHub. The signing secret `CYBEXOS_CANARY_SIGNING_KEY`
-must match `lifecycle/cybexos/arch-canary-1.pub`.
-
-After rotation, run **Arch canary** on `main` with uploads enabled. Check
-that each channel's signed safety record advances and names the tested
-repository and snapshot. A passing VM with missing credentials fails the
-job. For a test with no writes, dispatch with `apply_hold=false`.
+The former daily canary tested each mirror snapshot in a disposable VM.
+Installed Arch systems checked a separate signed hold record before using
+the snapshot. No new snapshots are qualified by this repository.
 
 ## Machine settings
 
@@ -275,104 +228,3 @@ removes the packages the chosen extras need. It runs inside a staged root
 during an update, and on its own when a setting changes (that change is staged
 like an update too). It never edits the running root in place, and it never
 touches files Cybex OS does not manage.
-
-## Installation
-
-The shared live ISO installs both bases. Once it is online, the installer's
-service asks in the background whether Arch Linux can be installed today, from
-the same signed records the review uses (`cybexos-install --arch-availability`):
-at the start, every 30 minutes and when the person picks Arch. Its answer is
-`ok`, `hold` (a hold, or a canary record that is missing or expired) or
-`unreachable` (the records could not be fetched or checked). It informs the
-screen only; the review below decides.
-
-When the person picks Arch Linux:
-
-1. **Review.** The installer fetches and verifies the channel manifest and
-   the canary's hold record, and refuses a held channel. The review binds the
-   generation it showed: the manifest serial, the repository, the mirror, the
-   hold record's serial and the tested snapshot. The confirmation token
-   carries that binding.
-2. **Downloads, nothing erased yet.** It downloads Arch's
-   `archlinux-bootstrap` tarball from an ordinary Arch mirror and verifies it
-   against Arch's release signing key before unpacking it. The ISO doesn't
-   carry an Arch system, so it never installs a stale one. It then downloads
-   the `[cybexos]` database (and its signature) and checks both against the
-   manifest's hashes. The checked copy stays in the bootstrap, at
-   `/var/lib/cybexos-install/repo`, for pacstrap to read. pacman reads it as
-   its unprivileged download user (`alpm`), so every directory down to it is
-   `0755` and each file `0644`, whatever the installer's own private umask.
-   With proprietary applications enabled (the default), the installer also
-   downloads native 1Password directly from its maker and checks its hash
-   against the recipe in the verified `cybexos-system` package before erasing.
-3. **Recheck before erasing.** Both signed records are fetched again: none
-   may be older than before, the manifest serial must be the reviewed one
-   (a mirrored `[cybexos]` has one address for every generation), and a new
-   hold stops the installation. The installer also checks that pacman's
-   download user can read the verified database. Any failure stops here with
-   "Nothing has been erased".
-4. **Disk.** It partitions and formats the disk (ESP, optional LUKS, Btrfs
-   with the subvolumes above).
-5. **Packages.** Inside the bootstrap, pacstrap installs the base system, the
-   `linux` kernel and Cybex OS into `@roots/<first-id>`. Arch's packages come
-   from the canary's tested snapshot; `[cybexos]`'s database comes only from
-   the verified copy, and its packages are checked against it. The installed
-   machine's own `/etc/pacman.d/mirrorlist` names the ordinary mirror; later
-   updates pin each stage to the snapshot of the day.
-   With proprietary applications enabled, the installer checks that Welcome
-   can find the native 1Password launcher and that the browser helper has the
-   required permissions. Software offers the same native package because the
-   Flatpak cannot connect to Chrome.
-   Existing Flatpaks remain available to update or remove.
-   The screen counts pacman's packages as they arrive in the new root
-   ([the package count](installation.md#the-package-count)).
-6. **Settings.** The same steps as an update follow: `machine.json`, DKMS,
-   `/etc`. The chosen locale is enabled in `/etc/locale.gen`, `locale.conf`
-   names it, and `locale-gen` builds it in the new root; the installation
-   stops if `locale -a` does not then list it. The Orca screen reader is
-   installed and off by default. To turn it on at login and start it now,
-   run `systemctl --user enable --now orca.service`.
-   `machine.json` holds the keyboard: the console keymap (`keyboard`), the XKB
-   layout (`desktopKeyboard`) and its variant (`desktopKeyboardVariant`, left out
-   without one). The login screen uses the XKB one through
-   `/etc/cybexos/weston.ini`, when this root's XKB data has it. The Wi-Fi network
-   of the installation is kept
-   ([network](installation.md#network)).
-7. **Boot.** The installer selects the Cybex OS Plymouth theme before building
-   the initramfs, including the disk unlock screen on encrypted installations.
-   It writes the standalone GRUB and the blob store to `/efi` and
-   marks the first root confirmed.
-
-Installer settings for testing and special set-ups:
-
-- `CYBEXOS_EXTRA_KERNEL_PARAMS` (whitespace-separated), `--serial-console`
-  and a plan's `extraKernelParams` add kernel parameters to every boot entry,
-  for example a serial console in VM qualification. They are saved in
-  `machine.json`, so later roots keep them. They are checked by
-  `machine.json`'s own validator, so the installer and the updater accept the
-  same ones: at most 16, and never one that sets what Cybex OS decides itself
-  (the root, `init`, disk unlock, security modules, lockdown, mitigations, or
-  a rescue or emergency target).
-- `CYBEXOS_ARCH_MIRROR` chooses the Arch mirror; it then also serves
-  pacstrap instead of the tested snapshot.
-- `CYBEXOS_ARCH_REPO_URL` downloads `[cybexos]` from a mirror. Its database
-  must still match the signed manifest, and the machine keeps the signed
-  address.
-- `CYBEXOS_TEST_CA_FILE` names a PEM certificate authority that only the
-  bootstrap trusts, for a VM test's local HTTPS mirror. It is installed
-  right before pacman's first download; the new root never gets it.
-
-Secure Boot stays unsupported on Arch as on NixOS: people turn it off
-themselves before installing.
-
-## What "qualified" means on Arch
-
-Arch has no fixed release to qualify once. A qualification records:
-
-- the mirror snapshot (date and mirror) and the signed manifest it used,
-- the Cybex OS version and the exact package list of the root,
-- the hardware, firmware, and features exercised and excluded.
-
-It holds for that snapshot only. The daily canary shows that later snapshots
-still stage and boot in a VM; it is not physical hardware qualification. A
-profile, a build or a passing canary never counts as hardware qualification.
