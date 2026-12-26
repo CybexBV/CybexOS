@@ -33,6 +33,7 @@ function handlerFixture(query = "", argumentMode = false) {
     const Qt = Object.fromEntries(["Escape", "Tab", "Backtab", "Left", "Right", "Home", "End", "1", "8", "Delete", "P", "Return", "Enter", "Down", "Up", "PageDown", "PageUp"].map((name, index) => ["Key_" + name, index + 100]));
     Object.assign(Qt, {ControlModifier: 1, ShiftModifier: 2, AltModifier: 4, MetaModifier: 8});
     const context = {Qt, query, argumentMode, search: {text: query}, selected: 2, rows: [1, 2, 3, 4], cycles: [], activated: [],
+        provider: {id: "apps"},
         LauncherProviders: {cancelPending() {}, canRemove() { return false; }, canPin() { return false; }},
         Launcher: {close() {}},
         cycleTab(offset) { context.cycles.push(offset); context.search.text = ""; },
@@ -43,6 +44,27 @@ function handlerFixture(query = "", argumentMode = false) {
     context.press = (key, modifiers = 0) => context.handleCommandKey({key: Qt["Key_" + key], modifiers});
     return context;
 }
+
+test("Enter starts a pending file search both with stale rows and before the first row", () => {
+    for (const key of ["Return", "Enter"]) {
+        for (const rows of [[], [1, 2, 3]]) {
+            const view = handlerFixture("/notes");
+            view.provider.id = "files";
+            view.rows = rows;
+            let searches = 0;
+            view.LauncherProviders.fileLoading = true;
+            view.LauncherProviders.openFirstFile = () => { searches++; };
+            assert.equal(view.press(key), true);
+            assert.equal(searches, 1);
+            assert.deepEqual(view.activated, []);
+            view.LauncherProviders.fileLoading = false;
+            view.rows = [1, 2, 4];
+            assert.equal(view.press(key), true);
+            assert.deepEqual(view.activated, [[4, false]]);
+            assert.equal(searches, 1);
+        }
+    }
+});
 
 test("nonempty queries and argument prompts retain caret, word and selection navigation", () => {
     for (const query of ["fire fox", "/some/path", ">echo hello", "!action", "=2+2"])

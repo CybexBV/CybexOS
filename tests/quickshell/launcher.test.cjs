@@ -399,8 +399,12 @@ test("launcher match highlights use the contrast-checked accent text token", () 
 test("Enter during pending file or calculator search waits for the new result instead of acting on stale rows", () => {
     const providers = read("Common/LauncherProviders.qml");
     assert.match(providers, /property bool fileOpenPending: false/);
-    assert.match(providers, /case "files":\s*if \(root\.fileLoading\) \{\s*root\.fileOpenPending = true;\s*break;\s*\}/);
-    assert.match(providers, /if \(root\.fileOpenPending\) \{\s*root\.fileOpenPending = false;\s*if \(Launcher\.open && root\.fileResults\.length > 0\)/);
+    assert.match(providers, /case "files":\s*if \(root\.fileLoading\) \{\s*root\.openFirstFile\(\);\s*break;\s*\}/);
+    assert.match(read("LauncherView.qml"), /provider\.id === "files" && LauncherProviders\.fileLoading\)\s*LauncherProviders\.openFirstFile\(\)/);
+    assert.match(providers, /root\.fileOpenPending = true;\s*if \(fileDebounce\.running\) \{\s*fileDebounce\.stop\(\);\s*root\.startFileSearch\(\);/);
+    assert.match(providers, /if \(root\.fileOpenPending\) \{\s*root\.fileOpenPending = false;\s*AppEnvironment\.openDefault\(path\);\s*Launcher\.close\(\)/);
+    assert.match(providers, /generation === root\.fileGeneration\s*&& Launcher\.open && root\.activeProviderId === "files"/);
+    assert.match(providers, /if \(!fileProc\.current \|\| !path\.startsWith\("\/"\)\)\s*return;/);
     assert.match(providers, /function resetPending\(\): void \{[\s\S]*?root\.calcCopyPending = false;\s*root\.fileOpenPending = false;/);
 });
 

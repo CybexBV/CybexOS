@@ -72,7 +72,9 @@ for this account, including terminal folders. You can also ask
 Type to rank app and action matches together. **Apps** lists applications on
 their own. **Files** and the `/` prefix search by filename. Typing in **All**
 offers a link to search files after two characters and waits for you to choose
-it before searching your home folder.
+it before searching your home folder. In **Files**, results appear as they
+arrive. Pressing Enter while typing starts the search immediately and opens
+the first match for the current text.
 
 ## Dock
 
