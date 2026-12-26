@@ -270,8 +270,9 @@ daily on a GitHub-hosted runner:
 - Each proposal must pass the prebuilt check, package build, upstream
   suite and a disposable Hyprland VM. The VM opens Omawrite and Files,
   asks Files to show an item over D-Bus and cancels Open and Save dialogs.
-  Only then does the run offer a `review-folio` or `review-omawrite`
-  artifact for seven days. It contains the patch and `review.md` with
+  Only then does the issue link directly to the `review-folio` or
+  `review-omawrite` artifact for that run attempt. Each stays available for
+  seven days. It contains the patch and `review.md` with
   the base commit, upstream comparison, hash and checks. Inspect the
   source and patch before applying it with `git apply` on a review
   branch at that base. Run the normal checks and land as usual.

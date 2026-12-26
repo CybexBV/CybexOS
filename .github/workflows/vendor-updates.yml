@@ -162,10 +162,64 @@ jobs:
           cat "$RUNNER_TEMP/review/review.md" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: review-${{ matrix.name }}
+          name: review-${{ matrix.name }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/review/
           retention-days: 7
           if-no-files-found: error
+
+  # A slow review doesn't hold up automatic updates. The issue writer
+  # only needs artifact metadata. It never unpacks a candidate.
+  proposals:
+    needs: [pins, review]
+    if: ${{ !cancelled() && needs.pins.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ needs.pins.outputs.commit }}
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: pins
+          path: ${{ runner.temp }}/pins
+      - name: Report pins that need review
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REVIEW: ${{ needs.pins.outputs.review }}
+        run: |
+          set -euo pipefail
+          if [ -z "$REVIEW" ]; then
+            python3 -I -B scripts/github-issue close --label vendor-pins-behind --comment "Every pinned vendor package is current."
+            exit 0
+          fi
+          run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" > "$RUNNER_TEMP/artifacts.json"
+          {
+            echo "These vendor packages need review before updating."
+            echo
+            cat "$RUNNER_TEMP/pins/report.md"
+            echo
+            python3 -I - "$RUNNER_TEMP/artifacts.json" "$run" "$GITHUB_RUN_ATTEMPT" <<'PY'
+          import json, sys
+          source, run, attempt = sys.argv[1:]
+          for artifact in json.load(open(source))['artifacts']:
+              for app in ('folio', 'omawrite'):
+                  if (artifact['name'] == f'review-{app}-{attempt}' and not artifact['expired']
+                          and type(artifact['id']) is int):
+                      print(f"- [{app.title()} patch and test results]({run}/artifacts/{artifact['id']})")
+          PY
+            echo
+            echo "Only passing proposals have download links. They expire after seven days."
+            echo "Check the base commit and upstream changes before landing. [See the checks]($run)."
+            echo "T3 Code needs a manual connected-widget API review."
+          } > "$RUNNER_TEMP/review.md"
+          python3 -I -B scripts/github-issue open --label vendor-pins-behind \
+            --title "Pinned vendor packages behind upstream" --body-file "$RUNNER_TEMP/review.md"
 
   # The source and the package checks need nothing from each other, and each
   # needs a runner's memory for itself: evaluating the whole flake takes
@@ -375,27 +429,6 @@ jobs:
           } > "$RUNNER_TEMP/branch.md"
           python3 -I -B scripts/github-issue open --label vendor-update \
             --title "Vendor updates ready for their full check" --body-file "$RUNNER_TEMP/branch.md"
-
-      - name: Report pins that need review
-        if: always() && needs.pins.result == 'success'
-        run: |
-          if [ -n "${{ needs.pins.outputs.review }}" ]; then
-            {
-              echo "These vendor packages are pinned in Cybex OS and behind upstream. They are not updated automatically:"
-              echo
-              cat "$RUNNER_TEMP/pins/report.md"
-              echo
-              echo "See the [review jobs and artifacts]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID) for Folio and Omawrite."
-              echo "A passing review job attaches a patch and evidence for seven days. Check the base commit and upstream changes before landing."
-              echo "T3 Code still needs a manual connected-widget API review."
-              echo
-              echo "Updated by the [vendor-updates workflow]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/workflows/vendor-updates.yml); see \`scripts/vendor-pins\`."
-            } > "$RUNNER_TEMP/review.md"
-            python3 -I -B scripts/github-issue open --label vendor-pins-behind \
-              --title "Pinned vendor packages behind upstream" --body-file "$RUNNER_TEMP/review.md"
-          else
-            python3 -I -B scripts/github-issue close --label vendor-pins-behind --comment "Every pinned vendor package is current."
-          fi
 
       - name: Report the result
         if: always()
