@@ -555,7 +555,24 @@ Singleton {
             commandTimer.restart();
             return;
         }
+        // These windows already live here. Closing releases the launcher's
+        // keyboard grab, so the next event-loop turn can take focus.
         switch (action.id) {
+        case "software":
+            Qt.callLater(() => Software.show());
+            break;
+        case "updates-open":
+            Qt.callLater(() => Updates.show());
+            break;
+        case "updates-check":
+            Qt.callLater(() => Updates.check(true));
+            break;
+        case "welcome":
+            Qt.callLater(() => Welcome.show(""));
+            break;
+        case "overview":
+            Qt.callLater(() => Overview.show());
+            break;
         case "settings":
             Qt.callLater(() => Settings.showPanel("home"));
             break;

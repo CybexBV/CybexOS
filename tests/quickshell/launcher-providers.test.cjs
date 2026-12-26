@@ -179,7 +179,14 @@ test("launcher searches settle even when their binary never starts", () => {
 
 // ---- Command palette: the curated verb catalogue ---------------------------
 
-const BUILTIN_IDS = ["settings", "wallpaper-shuffle", "dnd-toggle", "lock", "power"];
+const SHELL_ACTIONS = {
+    "software": "Software.show()",
+    "updates-open": "Updates.show()",
+    "updates-check": "Updates.check(true)",
+    "welcome": 'Welcome.show("")',
+    "overview": "Overview.show()"
+};
+const BUILTIN_IDS = [...Object.keys(SHELL_ACTIONS), "settings", "wallpaper-shuffle", "dnd-toggle", "lock", "power"];
 
 test("the catalogue groups every action under one known verb, in verb order", () => {
     const verbs = P.VERBS.map(verb => verb.id);
@@ -205,6 +212,16 @@ test("the catalogue groups every action under one known verb, in verb order", ()
         assert.ok(ids.includes(id), `${id} kept its id`);
 });
 
+test("built-in windows take focus in the shell without a command or a fade timer", () => {
+    const source = fs.readFileSync(path.join(shellDir, "Common/LauncherProviders.qml"), "utf8");
+    const run = source.slice(source.indexOf("function runAction("), source.indexOf("function beginArgument("));
+    for (const [id, call] of Object.entries(SHELL_ACTIONS)) {
+        const start = run.indexOf(`case "${id}":`);
+        assert.ok(start > run.indexOf("Launcher.close();"), id);
+        assert.equal(run.slice(start, run.indexOf("break;", start)).split(":")[1].trim(), `Qt.callLater(() => ${call});`, id);
+    }
+});
+
 test("the catalogue wires every cross-package command exactly as named", () => {
     const byId = Object.fromEntries(P.BUILTIN_ACTIONS.map(action => [action.id, action]));
     const commands = {
@@ -214,8 +231,6 @@ test("the catalogue wires every cross-package command exactly as named", () => {
         "ai-agent-choose": ["cybex", "agent", "--window", "--pick"],
         "ai-agent-launch": ["cybex", "agent", "--window"],
         "game-mode": ["game-mode", "toggle"],
-        "updates-check": ["cybexos-runtime", "ipc", "updates", "check"],
-        "updates-open": ["cybexos-software-update"],
         "screenshot-region": ["screenshot", "region"],
         "screenshot-fullscreen": ["screenshot", "fullscreen"],
         "screenshot-scroll": ["screenshot", "scroll"],
@@ -224,7 +239,6 @@ test("the catalogue wires every cross-package command exactly as named", () => {
         "color-picker": ["color-picker"],
         "screen-ocr": ["screen-ocr"],
         "backup-now": ["cybex", "backup", "now"],
-        "overview": ["cybexos-runtime", "ipc", "overview", "open"],
         "report": ["cybex", "report"]
     };
     for (const [id, command] of Object.entries(commands))
