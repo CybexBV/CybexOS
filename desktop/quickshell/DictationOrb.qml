@@ -8,13 +8,13 @@ import "Common"
 import "Common/VoiceLevel.js" as VoiceLevel
 
 // A dictation on screen (docs/dictation.md): a small glass orb that listens.
-// The light inside it follows the voice; it winds up while the words are
-// understood, turns gold while they are polished and settles in green once
-// they are typed. The words themselves stay off the screen unless Live text is
-// on. It is on the overlay layer and never takes the keyboard, so the window
-// you are dictating into keeps its focus. A line beside it appears only when
-// there is something to say: polishing, what went wrong, or the original words
-// a click away. Drag the orb to keep it somewhere else.
+// The light inside it follows the voice; it gathers into one soft glow that
+// breathes while the words are understood, turns gold while they are polished
+// and opens in green once they are typed. The words themselves stay off the
+// screen unless Live text is on. It is on the overlay layer and never takes the
+// keyboard, so the window you are dictating into keeps its focus. A line beside
+// it appears only when there is something to say: polishing, what went wrong, or
+// the original words a click away. Drag the orb to keep it somewhere else.
 PanelWindow {
     id: root
 
@@ -278,6 +278,8 @@ PanelWindow {
         property real flow: 0
         property real level: 0
         property real swell: 0
+        // Seconds of thinking so far: each time, the light starts drawn in.
+        property real breathing: 0
         property var hearing: VoiceLevel.QUIET
         property var turn: VoiceLevel.UNSPOKEN
 
@@ -316,7 +318,9 @@ PanelWindow {
             if (!animate)
                 return;
             time += seconds;
-            flow += seconds * (0.5 + 2.4 * level + 1.1 * think);
+            // Thinking is calmer than listening, not busier.
+            flow += seconds * (0.5 + 2.4 * level - 0.12 * think);
+            breathing = think > 0.001 ? breathing + seconds * think : 0;
         }
 
         FrameAnimation {
@@ -332,9 +336,14 @@ PanelWindow {
                 easing.type: root.orbShown || !orb.animate ? Easing.OutCubic : Easing.InCubic
             }
         }
-        Behavior on think { NumberAnimation { duration: Theme.seconds(0.45); easing.type: Easing.InOutCubic } }
-        Behavior on warm { NumberAnimation { duration: Theme.seconds(0.6); easing.type: Easing.InOutCubic } }
-        Behavior on done { NumberAnimation { duration: Theme.seconds(0.3); easing.type: Easing.OutCubic } }
+        Behavior on think {
+            NumberAnimation {
+                duration: root.working ? Theme.seconds(0.9) : Theme.seconds(0.6)
+                easing.type: Easing.InOutSine
+            }
+        }
+        Behavior on warm { NumberAnimation { duration: Theme.seconds(1.4); easing.type: Easing.InOutSine } }
+        Behavior on done { NumberAnimation { duration: Theme.seconds(0.5); easing.type: Easing.OutCubic } }
         Behavior on fail { NumberAnimation { duration: Theme.seconds(0.3); easing.type: Easing.OutCubic } }
 
         Loader {
@@ -348,6 +357,8 @@ PanelWindow {
                 readonly property real u_surge: orb.animate ? orb.swell : 0
                 readonly property real u_appear: orb.animate ? orb.appear : 1
                 readonly property real u_think: orb.think
+                // One breath takes 3.4 seconds.
+                readonly property real u_breath: 0.5 - 0.5 * Math.cos(orb.breathing / 3.4 * 2 * Math.PI)
                 readonly property real u_warm: orb.warm
                 readonly property real u_done: orb.done
                 readonly property real u_fail: orb.fail

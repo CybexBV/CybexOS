@@ -2,8 +2,12 @@
 
 // The dictation orb: a glass sphere with light folding inside it, always round
 // and the same size. The voice stirs that light: it surges, runs faster and glows
-// from the middle; thinking winds it up, polishing turns it gold, and done lets
-// it settle in green.
+// from the middle. Thinking gathers it into one soft ball that breathes, polishing
+// warms that to gold, and done opens it in green.
+//
+// Nothing here may multiply a fade (u_think, u_warm, ...) by a running clock
+// (u_time, u_flow): the fade would then race through all the time gone by. What
+// moves only for a while has its own clock in DictationOrb.qml, as u_breath does.
 layout(location = 0) in vec2 qt_TexCoord0;
 layout(location = 0) out vec4 fragColor;
 
@@ -16,7 +20,8 @@ layout(std140, binding = 0) uniform buf {
     float u_swell;    // 0..1, the voice over the last half second
     float u_surge;    // 0..1, how far the voice pushes the light outward
     float u_appear;   // 0 gone, 1 here
-    float u_think;    // 0..1, understanding or polishing
+    float u_think;    // 0..1, understanding or polishing: how far the light is gathered
+    float u_breath;   // 0..1, the gathered light: 0 drawn in, 1 opened a little
     float u_warm;     // 0..1, polishing
     float u_done;     // 0..1
     float u_fail;     // 0..1
@@ -63,8 +68,8 @@ vec3 mood(vec3 cool, vec3 gold, vec3 green, vec3 red) {
 
 void mixInks() {
     ink[0] = mood(vec3(0.05, 0.55, 1.00), vec3(1.00, 0.62, 0.10), vec3(0.04, 0.92, 0.52), vec3(1.00, 0.14, 0.18));
-    ink[1] = mood(vec3(0.36, 0.22, 1.00), vec3(1.00, 0.24, 0.26), vec3(0.06, 0.66, 0.98), vec3(0.62, 0.05, 0.30));
-    ink[2] = mood(vec3(1.00, 0.20, 0.66), vec3(0.96, 0.26, 0.62), vec3(0.10, 0.96, 0.78), vec3(1.00, 0.32, 0.16));
+    ink[1] = mood(vec3(0.36, 0.22, 1.00), vec3(1.00, 0.44, 0.12), vec3(0.06, 0.66, 0.98), vec3(0.62, 0.05, 0.30));
+    ink[2] = mood(vec3(1.00, 0.20, 0.66), vec3(1.00, 0.54, 0.22), vec3(0.10, 0.96, 0.78), vec3(1.00, 0.32, 0.16));
     ink[3] = mood(vec3(0.08, 0.90, 0.92), vec3(1.00, 0.80, 0.30), vec3(0.42, 0.98, 0.40), vec3(0.80, 0.06, 0.22));
 }
 
@@ -109,38 +114,46 @@ void main() {
         float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
         vec3 glow = vec3(0.0);
         mat2 spin = rot(ubuf.u_time * 0.22 + ubuf.u_flow * 0.10);
-        float wind = ubuf.u_think * 2.6;
+        // Gathered, the folds melt together and stay as a faint texture in the ball.
+        float scale = (1.55 - 0.65 * ubuf.u_surge) * (1.0 - 0.16 * ubuf.u_think * ubuf.u_breath);
+        float outer = mix(1.02, 0.84 + 0.12 * ubuf.u_breath, ubuf.u_think);
+        float inner = mix(0.55, 0.05, ubuf.u_think);
         for (int i = 0; i < STEPS; ++i) {
             vec3 s = ro + rd * stepLen * (float(i) + jitter);
             float r = length(s);
             s.xz = spin * s.xz;
-            s.xy = rot(wind * (1.0 - r) + ubuf.u_think * ubuf.u_time * 1.9) * s.xy;
-            float d = silk(s * (1.55 - 0.65 * ubuf.u_surge), ubuf.u_flow);
-            float sheet = 0.0165 / (0.0150 + d * d * (1.55 - 0.5 * ubuf.u_level));
-            float body = smoothstep(1.02, 0.55, r);
-            float hue = 0.30 * d + 0.42 * r + 0.26 * s.y + 0.14 * s.x + 0.05 * ubuf.u_time;
+            float d = silk(s * scale, ubuf.u_flow);
+            float sheet = (0.0165 + 0.030 * ubuf.u_think)
+                        / (0.0150 + 0.055 * ubuf.u_think + d * d * (1.55 - 0.5 * ubuf.u_level));
+            float body = smoothstep(outer, inner, r) * (1.0 - 0.50 * ubuf.u_think);
+            float hue = (0.30 * d + 0.42 * r + 0.26 * s.y + 0.14 * s.x) * (1.0 - 0.45 * ubuf.u_think)
+                      + 0.05 * ubuf.u_time;
             glow += spectrum(hue) * sheet * body;
         }
         // Calm while it waits, brighter once it hears something.
-        glow *= stepLen * (1.00 + 2.30 * ubuf.u_level + 0.85 * ubuf.u_think + 0.75 * ubuf.u_done + 0.75 * ubuf.u_fail);
+        glow *= stepLen * (1.00 + 2.30 * ubuf.u_level + ubuf.u_think * (0.90 + 0.55 * ubuf.u_breath)
+                           + 0.75 * ubuf.u_done + 0.75 * ubuf.u_fail);
+
+        // The gathered light: it breathes, and opens outward once it is done.
+        float opening = ubuf.u_think * ubuf.u_done;
+        float ball = exp(-rr * (5.0 - 2.3 * ubuf.u_breath - 2.0 * opening));
+        vec3 tone = spectrum(0.06 + 0.05 * ubuf.u_time + 0.16 * rr);
+        glow += mix(tone, vec3(1.0), 0.34 * exp(-rr * 8.0)) * ball
+              * ubuf.u_think * (0.62 + 0.42 * ubuf.u_breath + 2.2 * opening);
 
         // A core that lights up with the voice.
         float core = exp(-rr * 5.5);
         glow += mix(spectrum(0.02 + 0.05 * ubuf.u_time), vec3(1.0), 0.40) * core
-              * (0.03 + 1.05 * ubuf.u_level + 0.16 * ubuf.u_think + 0.40 * ubuf.u_done);
+              * (0.03 + 1.05 * ubuf.u_level + 0.40 * ubuf.u_done);
 
         vec3 deep = mix(vec3(0.016, 0.018, 0.060), spectrum(0.35) * 0.10, 0.5);
         vec3 c = deep + glow;
 
         // Rim: thin-film colour where the glass turns away.
         float fres = pow(1.0 - z, 2.6);
-        c += spectrum(angle / TAU + 0.06 * ubuf.u_time + 0.25 * z) * fres * (0.95 + 0.9 * ubuf.u_level);
+        c += spectrum(angle / TAU + 0.06 * ubuf.u_time + 0.25 * z) * fres * (0.95 + 0.9 * ubuf.u_level)
+           * (1.0 - 0.40 * ubuf.u_think);
         c += vec3(1.0) * pow(1.0 - z, 9.0) * 0.38;
-
-        // A comet running around the rim while it thinks.
-        float comet = pow(0.5 + 0.5 * cos(angle + ubuf.u_time * 4.2), 14.0)
-                    + 0.55 * pow(0.5 + 0.5 * cos(angle + ubuf.u_time * 4.2 + 3.1416), 14.0);
-        c += mix(spectrum(0.1), vec3(1.0), 0.6) * comet * pow(1.0 - z, 3.2) * 2.4 * ubuf.u_think;
 
         // Filmic shoulder: bright folds stay coloured instead of clipping.
         c = 1.0 - exp(-c * 1.35);
@@ -158,13 +171,14 @@ void main() {
         cover = 0.965 * inside;
     }
 
-    // Around it: an even halo that brightens with the voice.
+    // Around it: an even halo that brightens with the voice and breathes with the light.
     float outside = 1.0 - inside;
     if (outside > 0.0) {
         float away = max(edge, 0.0);
         float room = 1.0 - smoothstep(0.72, 0.99, dist);
         vec3 hue = spectrum(angle / TAU + 0.06 * ubuf.u_time);
-        float strength = 0.18 + 0.60 * ubuf.u_swell + 0.45 * ubuf.u_level + 0.16 * ubuf.u_think + 0.35 * ubuf.u_done;
+        float strength = 0.18 + 0.60 * ubuf.u_swell + 0.45 * ubuf.u_level + 0.35 * ubuf.u_done
+                       + ubuf.u_think * (0.03 + 0.17 * ubuf.u_breath + 0.90 * ubuf.u_done);
         float halo = (exp(-away * 17.0) * 0.62 + exp(-away * 5.6) * 0.34) * strength;
         halo *= smoothstep(0.0, 0.6, ubuf.u_appear);
         float a = clamp(halo * room, 0.0, 0.85) * outside;

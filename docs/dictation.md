@@ -25,10 +25,11 @@ push-to-talk (Super+I) uses the same daemon and settings
 The orb (`DictationOrb.qml`, `Shaders/voice_orb.frag`) shows each step without
 words. It is small, always round and keeps its size. In silence the light inside
 it is calm; when it hears you, that light surges and glows with your voice (the
-default microphone's peak, scaled to your loudest recent speech). It winds up
-while the words are understood, turns gold while they are polished, settles in
-green once they are typed and turns red when something went wrong. A line beside
-it appears only for polishing, a problem or **Copy original**.
+default microphone's peak, scaled to your loudest recent speech). While the
+words are understood, the light gathers into one soft glow that slowly breathes.
+It turns gold while they are polished, opens in green once they are typed and
+turns red when something went wrong. A line beside it appears only for polishing,
+a problem or **Copy original**.
 
 Drag it to keep it anywhere on the screen; the place is kept as a part of the
 screen's size, so it fits another screen too. **Orb position** in Settings puts

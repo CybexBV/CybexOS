@@ -204,6 +204,19 @@ test("the orb keeps its shape and size whatever it hears", () => {
     assert.match(shader, /glow \*= stepLen \* \([^;]*ubuf\.u_level/);
 });
 
+test("the orb is calm while it thinks, however long it has been in use", () => {
+    const shader = fs.readFileSync(path.join(shellDir, "Shaders/voice_orb.frag"), "utf8")
+        .replace(/\/\/.*$/gm, "");
+    // A fade times a running clock spins through all the time gone by: after a
+    // minute of dictating that was 18 turns in half a second.
+    for (const product of shader.match(/[^;+(),]*\*[^;+(),]*/g))
+        assert.ok(!(/u_(think|warm|done|fail|level|swell|surge)\b/.test(product) && /u_(time|flow)\b/.test(product)), product);
+    // Thinking slows the light down, and each breath starts drawn in.
+    assert.match(orb, /flow \+= seconds \* \(0\.5 \+ 2\.4 \* level - 0\.12 \* think\);/);
+    assert.match(orb, /breathing = think > 0\.001 \? breathing \+ seconds \* think : 0;/);
+    assert.match(orb, /u_breath: 0\.5 - 0\.5 \* Math\.cos\(orb\.breathing/);
+});
+
 test("the orb tells a voice from the room it is in", () => {
     const voiceLevel = load("VoiceLevel.js");
     // Feeds peaks as PwNodePeakMonitor reports them, 60 a second.
