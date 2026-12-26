@@ -68,6 +68,19 @@ class Troubleshooting(unittest.TestCase):
         self.assertFalse(support.recent_settings([changed], healthy, None))
         self.assertFalse(support.recent_settings([changed], now, now))
 
+    def test_power_profile_comparison_excludes_unknown_values_and_trials_already_in_use(self):
+        with patch.object(support, "heat", side_effect=lambda: {"cpuC": 84, "cpuBusyPercent": 76}), \
+                patch.object(support.subprocess, "check_output", side_effect=["power-saver\n", "secret", FileNotFoundError]):
+            self.book.compare("heat", dict(self.heat(53), powerProfile="balanced"))
+            current = support.snapshot("heat", REPORT, self.settings, {}, support.heat_check())
+            result = self.book.compare("heat", current)
+            self.assertIn("powerProfile", result["changedSinceHealthy"])
+            self.assertNotIn("saver", result["possibleTrials"])
+            self.assertNotIn("powerProfile", support.heat_check())
+            self.assertNotIn("powerProfile", support.heat_check())
+        self.assertNotIn("powerProfile", support.clean("heat", dict(current, powerProfile="secret")))
+        self.assertNotIn("powerProfile", support.clean("audio", current))
+
     def test_relative_rise_does_not_replace_baseline_and_only_finished_updates_count(self):
         healthy = self.heat(47)
         self.book.compare("heat", healthy)

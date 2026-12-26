@@ -6,6 +6,7 @@ import contextlib
 import math
 from pathlib import Path
 import re
+import subprocess
 import time
 
 from .history import MONTH_MS, retention
@@ -34,7 +35,8 @@ FIELDS = {
     "desktop": ("configErrors", "safeMode"),
     "services": ("failedSystem", "failedUser"),
 }
-VERSIONS = {"cybexOS": r"[0-9]{1,6}(?:\.[0-9]{1,6}){2}", "kernel": r"[0-9]{1,6}(?:\.[0-9]{1,6}){2}", "packages": r"[a-f0-9]{12}"}
+VERSIONS = {"cybexOS": r"[0-9]{1,6}(?:\.[0-9]{1,6}){2}", "kernel": r"[0-9]{1,6}(?:\.[0-9]{1,6}){1,2}", "packages": r"[a-f0-9]{12}"}
+POWER_PROFILES = ("performance", "balanced", "power-saver")
 PREFERENCES = ("glassEnabled", "reducedMotion")
 STATES = ("ok", "problem", "suggestion", "unknown", "info")
 
@@ -44,9 +46,10 @@ def card(topic, repair=None):
              {"label": "Share", "value": "Readings, versions, update time"},
              {"label": "Include", "value": "Past checks and fixes for this issue"}]
     if topic in ("heat", "desktop"):
-        facts.append({"label": "Settings", "value": "Glass and motion changes"})
+        settings = "Power profile, glass and motion" if topic == "heat" else "Glass and motion changes"
+        facts.append({"label": "Settings", "value": settings})
     if repair:
-        facts.append({"label": "Test", "value": repair})
+        facts.append({"label": "Test", "value": PLANS[repair]})
     return {"kind": "other", "glyph": "monitor_heart", "remember": False,
             "title": "Share with your AI provider?",
             "detail": "Save a summary with Assistant history. No logs, app names or files. This check makes no repairs.",
@@ -88,6 +91,18 @@ def heat(hwmon=Path("/sys/class/hwmon"), stat=Path("/proc/stat")):
                         temperatures.append(value)
     if temperatures:
         readings["cpuC"] = round(max(temperatures) / 1000, 1)
+    return readings
+
+
+def heat_check():
+    readings = heat()
+    # This profile can change outside Settings, including on battery power.
+    # No power management service is also a valid machine configuration.
+    with contextlib.suppress(OSError, subprocess.SubprocessError, UnicodeError):
+        profile = subprocess.check_output(["powerprofilesctl", "get"], text=True,
+                                          stderr=subprocess.DEVNULL, timeout=3).strip()
+        if profile in POWER_PROFILES:
+            readings["powerProfile"] = profile
     return readings
 
 
@@ -140,6 +155,8 @@ def clean(topic, data):
         if isinstance(value, str) and re.fullmatch(pattern, value):
             result[key] = value
     preferences = PREFERENCES if topic in ("heat", "desktop") else ()
+    if topic == "heat" and data.get("powerProfile") in POWER_PROFILES:
+        result["powerProfile"] = data["powerProfile"]
     for key in (*FIELDS[topic], "updateFinishedMs", *preferences):
         value = data.get(key)
         valid = isinstance(value, bool) if key in (*preferences, "safeMode") else _number(value)
@@ -233,7 +250,7 @@ class Notebook:
             result["recentAssistantSettingChangesMs"] = recent_settings(entries, current, reference)
         if reference:
             result["changedSinceHealthy"] = [
-                key for key in (*VERSIONS, *PREFERENCES, "updateFinishedMs", *FIELDS[topic])
+                key for key in (*VERSIONS, *PREFERENCES, "powerProfile", "updateFinishedMs", *FIELDS[topic])
                 if key in reference and key in current and current[key] != reference[key]]
         if repair:
             result["beforeRepair"] = last
@@ -254,6 +271,8 @@ class Notebook:
                     result["possibleTrials"].pop("undo")
                 if current.get("cpuBusyPercent", 0) < 50:
                     result["possibleTrials"].pop("pause-work")
+                if current.get("powerProfile") == "power-saver":
+                    result["possibleTrials"].pop("saver")
         group["last"] = current
         self.save()
         return result

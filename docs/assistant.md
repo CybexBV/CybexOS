@@ -702,7 +702,8 @@ week if the change still holds. The tool keeps the full doctor report local.
 
 The first healthy reading becomes a reference. Ask for another check when
 things work well to refresh it. The heat check samples CPU use for one
-second and takes the highest available CPU temperature. A reading of 80 °C
+second and takes the highest available CPU temperature. It compares the
+power profile too, when available. A reading of 80 °C
 or higher, or a rise of at least 15 °C from the last healthy reading, prompts
 another look. Compare under a similar load. A change since a
 healthy reading only gives a clue.

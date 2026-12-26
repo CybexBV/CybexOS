@@ -173,7 +173,7 @@ class DesktopToolsMixin:
             return {key: reply[key] for key in ("message", "skipped", "placed", "launched", "reused") if key in reply}
         if name == "troubleshoot":
             topic = arguments["topic"]
-            readings = await asyncio.to_thread(troubleshooting.heat) if topic == "heat" else {}
+            readings = await asyncio.to_thread(troubleshooting.heat_check) if topic == "heat" else {}
             try:
                 report = await self._cybex(["doctor", "--json"], 30)
                 current = troubleshooting.snapshot(topic, report, policy.read_json(self.settings_path),
