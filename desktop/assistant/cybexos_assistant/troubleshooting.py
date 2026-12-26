@@ -44,7 +44,7 @@ def card(topic, repair=None):
              {"label": "Share", "value": "Readings, versions, update time"},
              {"label": "Include", "value": "Past checks and fixes for this issue"}]
     if topic in ("heat", "desktop"):
-        facts.append({"label": "Settings", "value": "Glass effect and reduced motion"})
+        facts.append({"label": "Settings", "value": "Glass and motion changes"})
     if repair:
         facts.append({"label": "Test", "value": repair})
     return {"kind": "other", "glyph": "monitor_heart", "remember": False,
@@ -127,8 +127,6 @@ def snapshot(topic, report, settings, status, readings):
         free = [fs["freeBytes"] for fs in facts.get("filesystems", []) if _number(fs.get("freeBytes"))]
         if free:
             data["leastFreeGiB"] = round(min(free) / 2**30, 2)
-    if data["state"] == "ok" and any(data.get(key) is None for key in FIELDS[topic]):
-        data["state"] = "unknown"
     return clean(topic, data)
 
 
@@ -141,13 +139,30 @@ def clean(topic, data):
         value = data.get(key)
         if isinstance(value, str) and re.fullmatch(pattern, value):
             result[key] = value
-    for key in (*FIELDS[topic], "updateFinishedMs", *PREFERENCES):
+    preferences = PREFERENCES if topic in ("heat", "desktop") else ()
+    for key in (*FIELDS[topic], "updateFinishedMs", *preferences):
         value = data.get(key)
-        if isinstance(value, bool) if key in (*PREFERENCES, "safeMode") else _number(value):
+        valid = isinstance(value, bool) if key in (*preferences, "safeMode") else _number(value)
+        if valid:
             result[key] = value
+    if result["state"] == "ok" and any(key not in result for key in FIELDS[topic]):
+        result["state"] = "unknown"
     if data.get("repair") in TOPICS[topic]:
         result["repair"] = data["repair"]
     return result
+
+
+def recent_settings(entries, current, reference):
+    """Only show a change if its new value still holds. Never share questions or change IDs."""
+    since = max((reference or {}).get("atMs", 0), current["atMs"] - 7 * 86400000)
+    found = {}
+    for entry in reversed(entries):
+        key, at = entry.get("key"), entry.get("at")
+        if (entry.get("kind") == "setting" and key in PREFERENCES and key in current and key not in found
+                and entry.get("state") == "applied" and _number(at) and since < at <= current["atMs"]
+                and entry.get("after") is current[key]):
+            found[key] = at
+    return found
 
 
 class Notebook:
@@ -181,7 +196,10 @@ class Notebook:
         changed = kept != self.records
         self.records = kept
         if mode == "session" or not kept:
-            self.path.unlink(missing_ok=True)
+            try:
+                self.path.unlink(missing_ok=True)
+            except OSError:
+                LOG.warning("Could not remove troubleshooting history")
         elif changed:
             self.save()
 
@@ -192,11 +210,13 @@ class Notebook:
             except OSError:
                 LOG.warning("Could not save troubleshooting history")
 
-    def compare(self, topic, current, repair=None):
+    def compare(self, topic, current, repair=None, entries=()):
         self.enforce()
         group = self.records.setdefault(topic, {})
         reference, last = group.get("healthy"), group.get("last")
         result = {"now": current, "lastHealthy": reference, "previousRecovery": group.get("recovery")}
+        if topic in ("heat", "desktop"):
+            result["recentAssistantSettingChangesMs"] = recent_settings(entries, current, reference)
         if reference:
             result["changedSinceHealthy"] = [
                 key for key in (*VERSIONS, *PREFERENCES, "updateFinishedMs", *FIELDS[topic])
@@ -215,6 +235,11 @@ class Notebook:
             group["healthy"] = current
         elif current["state"] in ("problem", "suggestion"):
             result["possibleTrials"] = {name: PLANS[name] for name in TOPICS[topic]}
+            if topic == "heat":
+                if not result["recentAssistantSettingChangesMs"]:
+                    result["possibleTrials"].pop("undo")
+                if current.get("cpuBusyPercent", 0) < 50:
+                    result["possibleTrials"].pop("pause-work")
         group["last"] = current
         self.save()
         return result

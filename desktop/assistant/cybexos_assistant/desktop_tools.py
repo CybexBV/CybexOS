@@ -160,7 +160,7 @@ class DesktopToolsMixin:
                 raise DesktopError("The system check could not run.") from None
             if turn.stopping or turn.finished or not current:
                 raise DesktopError("The check did not finish.")
-            return self.notebook.compare(topic, current, arguments.get("repair"))
+            return self.notebook.compare(topic, current, arguments.get("repair"), self.changes.entries)
         if name == "doctor_run":
             return await self._cybex(["doctor", "--json"], 180)
         if name == "routine_list":
