@@ -614,8 +614,9 @@ Singleton {
     }
 
     Timer {
+        // Five minutes of speech take the slowest model minutes on a CPU.
         id: resultDeadline
-        interval: 120000
+        interval: 600000
         onTriggered: {
             root.failure = "timeout";
             root.finish("failed");

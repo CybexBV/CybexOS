@@ -251,6 +251,9 @@ other key are kept):
 | `streaming.revision_mode` | live text; the shell's recordings go to a file, so a revised guess only edits text in memory |
 | `whisper.initial_prompt` | the vocabulary, or unset |
 
+A `max_duration_secs` still at the 60 that releases up to 1.0.91 seeded becomes
+300; any other value is yours and stays.
+
 The daemon restarts when one of them changes, never during a dictation. A
 fresh account starts from `desktop/defaults/voxtype.toml`. The rest of the
 file (microphone, length limit, voice detection) is yours.

@@ -196,6 +196,16 @@ class ApplyTests(HelperTest):
                          {"changed": [], "restarted": False, "model": "base"})
         self.assertEqual(calls, [])
 
+    def test_the_old_one_minute_limit_is_raised_and_a_persons_own_is_kept(self) -> None:
+        rest = ('[whisper]\nmodel = "base"\nlanguage = "en"\nstreaming = false\n'
+                'on_demand_loading = true\n[streaming]\nrevision_mode = false\n')
+        for limit, changed in ((60, ["audio.max_duration_secs"]), (45, []), (300, []), (900, [])):
+            self.write_config(f"[audio]\nmax_duration_secs = {limit}\n{rest}")
+            calls, runner = self.recorder()
+            self.assertEqual(MODULE.apply("base", "en", False, "", runner)["changed"], changed, limit)
+            if changed:
+                self.assertEqual(calls[0][4:], ["set", "audio.max_duration_secs", "300"])
+
     def test_the_enhanced_model_is_only_named_once_it_is_installed(self) -> None:
         self.write_config('[whisper]\nmodel = "base"\n')
         calls, runner = self.recorder()

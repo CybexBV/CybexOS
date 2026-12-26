@@ -329,6 +329,9 @@ KEEP = object()  # a key Settings leaves as it is
 KEYS = ("parakeet.model", "parakeet.streaming", "parakeet.on_demand_loading",
         "whisper.model", "whisper.language", "whisper.streaming", "whisper.on_demand_loading",
         "streaming.revision_mode", "whisper.initial_prompt", "engine")
+# Not Settings' keys: a value an earlier release seeded, and what it is now. Any
+# other value is the person's own and stays.
+OUTGROWN = {"audio.max_duration_secs": (60, 300)}
 
 
 def vocabulary_line(value: str) -> str:
@@ -377,7 +380,7 @@ def current(path: Path) -> dict:
     except (OSError, tomllib.TOMLDecodeError) as error:
         raise RuntimeError(f"cannot read {path}: {error}") from error
     values = {}
-    for key in KEYS:
+    for key in (*KEYS, *OUTGROWN):
         if "." in key:
             section, name = key.split(".")
             value = config.get(section, {}).get(name)
@@ -414,6 +417,7 @@ def apply(model: str, languages: str, live: bool, vocabulary: str,
     path = config_path()
     want = desired(model, languages, live, vocabulary)
     have = current(path)
+    want |= {key: new for key, (old, new) in OUTGROWN.items() if have[key] == old}
     changed = []
     for key, value in want.items():
         if value is KEEP:
