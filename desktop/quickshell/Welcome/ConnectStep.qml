@@ -188,6 +188,7 @@ Item {
 
         ConnectCard {
             id: passwordCard
+            readonly property bool chromeAddsExtension: Welcome.manager === "onepassword" && Welcome.googleAvailable
             visible: Welcome.passwordAvailable
             width: cards.cardWidth
             height: parent.height
@@ -195,6 +196,7 @@ Item {
             title: Welcome.passwordName
             body: Welcome.manager === "keepassxc"
                 ? I18n.tr("Open or create a database. In KeePassXC settings, turn on Browser Integration and approve the connection.")
+                : chromeAddsExtension ? I18n.tr("Sign in to 1Password to unlock your vault. Chrome adds the extension automatically when online.")
                 : I18n.format("Sign in to %1 to unlock your vault. Add its browser extension to fill in passwords on websites.", [Welcome.passwordName])
             status: Welcome.passwordSignedIn ? I18n.tr("Signed in to 1Password.")
                 : root.offline && Welcome.manager !== "keepassxc" ? I18n.tr("Signing in needs the internet.")
@@ -212,7 +214,7 @@ Item {
                 objectName: "connectExtension"
                 height: Kiosk.px(40)
                 verticalAlignment: Text.AlignVCenter
-                text: I18n.tr("Add to browser…")
+                text: passwordCard.chromeAddsExtension ? I18n.tr("View extension…") : I18n.tr("Add to browser…")
                 size: 16
                 // Still to come with a browser on its way, so it shows, off.
                 visible: DefaultApplications.extensionUrl !== "" || DefaultApplications.pendingExtensionUrl !== ""

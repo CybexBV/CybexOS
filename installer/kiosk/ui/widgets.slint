@@ -392,6 +392,9 @@ export component Field inherits Rectangle {
     public function focus-input() {
         input.focus();
     }
+    public function select-all() {
+        input.select-all();
+    }
     public function caret() -> int {
         return input.cursor-position-byte-offset;
     }

@@ -104,6 +104,14 @@ class PlanTests(unittest.TestCase):
         with self.assertRaises(installer.Failure):
             installer.validate(choice | {'desktopKeyboardVariant': 'intl";'})
 
+    def test_only_nixos_plans_are_accepted(self):
+        for extra in ({}, {'base': 'nixos'}):
+            installer.validate(plan() | extra)
+        for extra in ({'base': 'arch'}, {'base': 'fedora'}, {'base': None}, {'arch': {}},
+                      {'extraKernelParams': []}, {'software': {'apps': []}}):
+            with self.subTest(extra=extra), self.assertRaises(installer.Failure):
+                installer.validate(plan() | extra)
+
     def test_software_choices_are_valid_distinct_package_attributes(self):
         choice = plan(); choice['software'] = {'packages': ['zed-editor', 'kdePackages.okular', 'python3Packages.black']}
         self.assertEqual(installer.validate(choice)['software']['packages'], ['zed-editor', 'kdePackages.okular', 'python3Packages.black'])
@@ -677,13 +685,11 @@ class HeldDiskTests(unittest.TestCase):
     def test_every_writing_command_of_an_installation_is_checked(self):
         """Taken from the source: a new command on the disk cannot skip the check."""
         source = (ROOT / 'installer/cybexos-install').read_text()
-        for base, name, following in (('nixos', 'def install(', '# ── Arch Linux'), ('arch', 'def install_arch(', 'def arch_target_conf(')):
-            body = source[source.index(name):source.index(following, source.index(name))]
-            writes = re.findall(r"\b(\w+)\('(sgdisk|blockdev|mkfs\.\w+|cryptsetup|mount)', ('\w+')?", body)
-            with self.subTest(base=base):
-                self.assertGreater(len(writes), 8)
-                self.assertEqual({(function, command) for function, command, word in writes
-                                  if function != 'write' and word != "'close'"}, set())
+        body = source[source.index('def install('):source.index('def main(')]
+        writes = re.findall(r"\b(\w+)\('(sgdisk|blockdev|mkfs\.\w+|cryptsetup|mount)', ('\w+')?", body)
+        self.assertGreater(len(writes), 8)
+        self.assertEqual({(function, command) for function, command, word in writes
+                          if function != 'write' and word != "'close'"}, set())
 
 
 class LookTests(unittest.TestCase):
@@ -784,7 +790,7 @@ class PlanFileTests(unittest.TestCase):
                     now.update(change)  # While it downloads.
                     installer.disk_guard(candidate)
                     erased.append(candidate['disk'])
-                args = installer.argparse.Namespace(plan_file=plan_file, secrets_fd=read_end, serial_console=False, base=None)
+                args = installer.argparse.Namespace(plan_file=plan_file, secrets_fd=read_end, serial_console=False)
                 with patch.object(installer, 'resolve_source', return_value=('path:/source', 'revision', 'nar', 'beta', 'TEST')), \
                         patch.object(installer, 'ensure_network'), patch.object(installer, 'known_timezone', return_value=True), \
                         patch.object(installer, 'layout', return_value={'minimumDiskGiB': 64, 'espGiB': 16}), \
@@ -804,7 +810,7 @@ class PlanFileTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix='cybexos-plan-file-') as directory:
             plan_file = Path(directory) / 'plan.json'
             plan_file.write_text(json.dumps(plan()))
-            args = installer.argparse.Namespace(plan_file=plan_file, secrets_fd=0, serial_console=False, base=None)
+            args = installer.argparse.Namespace(plan_file=plan_file, secrets_fd=0, serial_console=False)
             with patch.object(installer, 'resolve_source', return_value=('path:/source', 'revision', 'nar', 'beta', 'TEST')), \
                     patch.object(installer, 'ensure_network') as network, patch.object(installer, 'known_timezone', return_value=True), \
                     patch.object(installer, 'layout', return_value={'minimumDiskGiB': 64, 'espGiB': 16}), \
@@ -953,19 +959,17 @@ class DiskPartsTests(unittest.TestCase):
 class FailureCodeTests(unittest.TestCase):
     def test_a_failure_says_what_a_person_can_act_on(self):
         failed, coded = installer.CommandFailure, installer.coded
-        for stage, base, error, code in (
-                (4, 'nixos', coded('network', 'The network did not return within 15 minutes.'), 'network'),
-                (4, 'nixos', failed('nixos-install', 1, 'error: unable to download \'https://cache.nixos.org\''), 'download'),
-                (4, 'nixos', failed('nixos-install', 1, 'error: builder for initrd failed with exit code 1'), 'build'),
-                (4, 'nixos', failed('nix', 1, 'error: writing to file: No space left on device'), 'space'),
-                (3, 'arch', failed('unshare', 1, 'error: Partition /mnt too full\nerror: not enough free disk space'), 'space'),
-                (3, 'arch', failed('unshare', 1, 'error: failed retrieving file'), 'download'),
-                (4, 'nixos', failed('nix', -9), 'interrupted'), (2, 'nixos', failed('/run/bin/cryptsetup', 4), 'disk'), (1, 'nixos', coded('disk', 'Disk identity changed'), 'disk'),
-                (5, 'nixos', failed('nixos-enter', 1), 'account'), (5, 'arch', failed('unshare', 1), 'account'),
-                (6, 'arch', failed('unshare', 1), 'build'), (6, 'nixos', failed('nix', 1), 'download'),
-                (3, 'arch', coded('arch-hold', 'On hold'), 'arch-hold'), (4, 'nixos', OSError(28, 'No space left on device'), 'space'),
-                (4, 'nixos', KeyboardInterrupt(), 'interrupted'), (0, 'nixos', installer.Failure('Secure Boot is on'), 'unknown')):
-            with self.subTest(error=str(error), stage=stage), patch.dict(installer.STARTED, {'stage': stage, 'base': base}):
+        for stage, error, code in (
+                (4, coded('network', 'The network did not return within 15 minutes.'), 'network'),
+                (4, failed('nixos-install', 1, 'error: unable to download \'https://cache.nixos.org\''), 'download'),
+                (4, failed('nixos-install', 1, 'error: builder for initrd failed with exit code 1'), 'build'),
+                (4, failed('nix', 1, 'error: writing to file: No space left on device'), 'space'),
+                (4, failed('nix', -9), 'interrupted'), (2, failed('/run/bin/cryptsetup', 4), 'disk'), (1, coded('disk', 'Disk identity changed'), 'disk'),
+                (5, failed('nixos-enter', 1), 'account'),
+                (6, failed('nix', 1), 'download'),
+                (4, OSError(28, 'No space left on device'), 'space'),
+                (4, KeyboardInterrupt(), 'interrupted'), (0, installer.Failure('Secure Boot is on'), 'unknown')):
+            with self.subTest(error=str(error), stage=stage), patch.dict(installer.STARTED, {'stage': stage}):
                 self.assertEqual(installer.failure_code(error), code)
 
 

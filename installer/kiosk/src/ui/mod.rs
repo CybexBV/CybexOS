@@ -113,7 +113,7 @@ pub struct App {
     retrying: bool,
     /// The pictures behind the screens; none in tests and previews.
     art: Option<Director>,
-    art_shown: Option<(String, bool, bool, u8)>,
+    art_shown: Option<(String, bool, u8)>,
     /// Where the Reduce motion switch outlasts a restart (src/motion.rs).
     motion_file: Option<std::path::PathBuf>,
 }
@@ -194,9 +194,9 @@ impl App {
 
     /// Show what belongs behind the current screen, moving from the last one.
     pub(crate) fn sync_art(&mut self, store: &Store) {
-        let (screen, arch, online) = (store.get_screen().to_string(), store.get_arch(), !store.get_needs_network());
+        let (screen, online) = (store.get_screen().to_string(), !store.get_needs_network());
         let rows = art::rows(store.get_share());
-        let next = (screen.clone(), arch, online, if matches!(screen.as_str(), "installing" | "failed") { rows } else { 0 });
+        let next = (screen.clone(), online, if matches!(screen.as_str(), "installing" | "failed") { rows } else { 0 });
         if self.art_shown.as_ref() == Some(&next) {
             return;
         }
@@ -204,8 +204,8 @@ impl App {
         let cue = match screen.as_str() {
             "installing" | "failed" if last == "review" => Cue::Fly { name: "review-install", reverse: false, then: "offline" },
             "installing" | "failed" => Cue::Rows(rows),
-            same if same == last => Cue::Fade(art::still(&screen, arch, online)),
-            _ => art::cue(&last, &screen, arch, online),
+            same if same == last => Cue::Fade(art::still(&screen, online)),
+            _ => art::cue(&last, &screen, online),
         };
         if let Some(director) = &self.art {
             director.play(if store.get_reduced_motion() { cue.still() } else { cue });
@@ -216,7 +216,7 @@ impl App {
     pub fn resting_art(store: &Store) -> Cue {
         match store.get_screen().as_str() {
             "installing" | "failed" => Cue::Rows(art::rows(store.get_share())),
-            screen => Cue::Cut(art::still(screen, store.get_arch(), !store.get_needs_network())),
+            screen => Cue::Cut(art::still(screen, !store.get_needs_network())),
         }
     }
 
@@ -284,7 +284,7 @@ impl App {
                     !draft.disk.is_empty()
                         && text("disk") == Some(draft.disk.as_str())
                         && text("username") == Some(draft.username.as_str())
-                        && text("base").unwrap_or("nixos") == draft.base
+                        && plan.get("base").is_none_or(|base| base == "nixos")
                         && plan.get("encrypted").and_then(Value::as_bool) == Some(draft.encrypted)
                 })
         }) && store.get_connected()
@@ -490,7 +490,7 @@ impl App {
         let other_installer = state.failure.as_ref().is_some_and(|f| f.code == "other-installer");
         let screen = match state.phase.as_str() {
             "setup" => match draft.screen.as_str() {
-                "system" | "disk" | "account" | "software" => draft.screen.clone(),
+                "disk" | "account" | "software" => draft.screen.clone(),
                 _ => "welcome".into(),
             },
             "review" => "review".into(),
@@ -508,7 +508,7 @@ impl App {
         if store.get_screen() != screen.as_str() {
             store.set_screen(s(&screen));
         }
-        if !matches!(screen.as_str(), "system" | "disk" | "account" | "software") {
+        if !matches!(screen.as_str(), "disk" | "account" | "software") {
             store.set_editing(false);
         }
         if changed_language && self.synced_account {
@@ -540,15 +540,6 @@ impl App {
         // From the confirmation on, the worker has the answer (the service's drafts).
         store.set_keep_network_open(!state.review_pending
             && matches!(state.phase.as_str(), "loading" | "development" | "preflight" | "setup" | "review" | "cancelled"));
-        store.set_arch_state(s(match state.arch.state.as_str() { "hold" => "hold", "unreachable" => "unreachable", _ => "" }));
-        let bases = self.statics.base_choices();
-        store.set_arch(draft.arch());
-        store.set_bases(model(store.get_bases(),
-            bases
-                .iter()
-                .map(|(key, label, detail)| Choice { key: s(key), label: s(label), detail: s(detail), selected: *key == draft.base })
-                .collect(),
-        ));
         store.set_languages(model(store.get_languages(),
             self.statics
                 .languages

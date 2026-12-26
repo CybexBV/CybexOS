@@ -7,7 +7,7 @@
 { pkgs }:
 let
   fixture = pkgs.writeText "installer-disk-fixture.py" ''
-    import argparse, importlib.machinery, importlib.util, json, os, subprocess, sys, tempfile, threading, time, traceback
+    import argparse, importlib.machinery, importlib.util, json, os, subprocess, sys, threading, time, traceback
     from pathlib import Path
     from unittest.mock import MagicMock
     loader = importlib.machinery.SourceFileLoader('installer', '${../../installer/cybexos-install}')
@@ -20,17 +20,10 @@ let
 
     # Only what an installation asks of the medium, the firmware and the network is made up.
     for name, value in {'check_platform': None, 'detect': {'camera': False}, 'validate_hardware': None, 'support_lines': [],
-                        'known_timezone': True, 'vendor_nixpkgs': {}, 'arch_same_state': {},
+                        'known_timezone': True, 'vendor_nixpkgs': {},
                         'resolve_source': ('path:/source', 'revision', 'nar', 'stable', 'TEST'),
-                        'layout': {'minimumDiskGiB': 2, 'espGiB': 1}, 'arch_target_conf': ''', 'arch_software': ([], []),
-                        'arch_package_mirror': 'https://mirror.test'}.items():
+                        'layout': {'minimumDiskGiB': 2, 'espGiB': 1}}.items():
         setattr(installer, name, MagicMock(return_value=value))
-    for name in ('arch_hardware_check', 'arch_manifest', 'arch_channel_binding', 'arch_version', 'arch_machine', 'software_catalogue',
-                 'software_directory', 'arch_system_packages', 'arch_packages', 'arch_check_repo_access'):
-        setattr(installer, name, MagicMock())
-    bootstrap = Path(tempfile.mkdtemp())
-    (bootstrap / 'etc/pacman.d').mkdir(parents=True)
-    installer.arch_prepare = MagicMock(return_value=bootstrap)
 
     TARGET = os.environ.get('TARGET', '/dev/sda')
 
@@ -60,7 +53,7 @@ let
     POINTS = {'download': ([], CHANGED), 'silent': ([], CHANGED), 'last-check': ([], REMOVED), 'first-command': (['sgdisk'], REMOVED),
               'udevadm': (['sgdisk', 'sgdisk', 'blockdev', 'udevadm'], REMOVED)}
 
-    def install(base, point=""):
+    def install(point=""):
         """An automated installation, by the installer's own way in."""
         real, ran = installer.Runner(installer.INSTALL_LOG), []
         def run(*command, **options):
@@ -87,7 +80,7 @@ let
         os.write(write, b'{"password": "private-password-123"}')
         os.close(write)
         try:
-            installer.run_installation(argparse.Namespace(plan_file=Path('/run/plan.json'), secrets_fd=read, base=base, serial_console=False), run)
+            installer.run_installation(argparse.Namespace(plan_file=Path('/run/plan.json'), secrets_fd=read, serial_console=False), run)
         except Stop:
             assert not point, f'the installation went on after the disk was replaced at {point}'
         except installer.Failure as error:
@@ -187,7 +180,6 @@ in pkgs.testers.runNixOSTest {
     ];
     environment.variables.PYTHONPATH = "${../../lifecycle}";
     boot.supportedFilesystems = [ "btrfs" "vfat" ];
-    systemd.tmpfiles.rules = [ "L+ /usr/share/cybexos/hardware/profiles.json - - - - ${../../arch/hardware/profiles.json}" ];
     virtualisation = { memorySize = 2048; cores = 2; qemu.options = [
       "-no-user-config" "-device qemu-xhci,id=usb"
       # Built-in storage of many small laptops; the test makes the file before the machine starts. QEMU's card
@@ -267,10 +259,10 @@ in pkgs.testers.runNixOSTest {
     image("emmc")
     machine.wait_for_unit("multi-user.target")
 
-    for base, busy in (("nixos", False), ("arch", True), ("nixos", True)):
-        with subtest(f"{base} on eMMC storage, " + ("while the system before it is still looked at" if busy else "blank")):
+    for busy in (False, True):
+        with subtest("NixOS on eMMC storage, " + ("while the system before it is still looked at" if busy else "blank")):
             machine.wait_for_file("/dev/mmcblk0")
-            start(f"install {base}", "/dev/mmcblk0", busy)
+            start("install", "/dev/mmcblk0", busy)
             finish()
             machine.succeed("! ls /dev/mapper/cybexos-install-root && ! grep /dev/mmcblk0 /proc/mounts")
 
@@ -280,17 +272,16 @@ in pkgs.testers.runNixOSTest {
         finish()
         detach(disk)
 
-    for base, layout in (("nixos", ("vfat", "crypto_LUKS", "ext4")), ("arch", ("vfat", "crypto_LUKS", "btrfs"))):
-        with subtest(f"every command of {base} runs on the disk it holds"):
-            disk = attach()
-            start(f"install {base}")
-            output = finish()
-            assert written(disk)
-            for filesystem in layout:
-                assert filesystem in output, output
-            # Everything the installer opened on the disk is closed again.
-            machine.succeed("! ls /dev/mapper/cybexos-install-root && ! grep /dev/sda /proc/mounts")
-            detach(disk)
+    with subtest("every command of NixOS runs on the disk it holds"):
+        disk = attach()
+        start("install")
+        output = finish()
+        assert written(disk)
+        for filesystem in ("vfat", "crypto_LUKS", "ext4"):
+            assert filesystem in output, output
+        # Everything the installer opened on the disk is closed again.
+        machine.succeed("! ls /dev/mapper/cybexos-install-root && ! grep /dev/sda /proc/mounts")
+        detach(disk)
 
     with subtest("another disk with the same serial number, model, size and path is not the one that was shown"):
         first = attach()
@@ -303,23 +294,22 @@ in pkgs.testers.runNixOSTest {
         assert not written(second)
         detach(second)
 
-    for base in ("nixos", "arch"):
-        for point in ("download", "last-check", "udevadm"):
-            with subtest(f"{base}: a disk replaced at '{point}' gets no further command, and neither does the other"):
-                first = attach()
-                start(f"install {base} {point}")
-                machine.wait_for_file("/run/swap")
-                detach(first)
-                second = attach()
-                machine.log(machine.succeed("lsblk -o PATH,SERIAL,SIZE,DISK-SEQ; rm /run/swap"))
-                finish()
-                assert not written(second), "the installer wrote to a disk nobody chose"
-                detach(second)
-                machine.wait_until_fails("ls /dev/sd?")
+    for point in ("download", "last-check", "udevadm"):
+        with subtest(f"a disk replaced at '{point}' gets no further command, and neither does the other"):
+            first = attach()
+            start(f"install {point}")
+            machine.wait_for_file("/run/swap")
+            detach(first)
+            second = attach()
+            machine.log(machine.succeed("lsblk -o PATH,SERIAL,SIZE,DISK-SEQ; rm /run/swap"))
+            finish()
+            assert not written(second), "the installer wrote to a disk nobody chose"
+            detach(second)
+            machine.wait_until_fails("ls /dev/sd?")
 
     with subtest("a bay that swaps its disk without a word: after the list nothing is erased, before it the list is right"):
         disk = two_contents()
-        start("install nixos silent")
+        start("install silent")
         machine.wait_for_file("/run/swap")
         swap_contents(disk)
         machine.succeed("rm /run/swap")
@@ -338,7 +328,7 @@ in pkgs.testers.runNixOSTest {
             reader = attach(removable="on")
             machine.succeed("test $(cat /sys/block/sda/removable) = 1")
             card = image()
-            start(f"install nixos {point}")
+            start(f"install {point}")
             machine.wait_for_file("/run/swap")
             # By force: the kernel locks the medium of a disk that is open, which a hand at a card reader doesn't notice.
             answer = machine.send_monitor_command(f"change {reader} -f {images[card]} raw")

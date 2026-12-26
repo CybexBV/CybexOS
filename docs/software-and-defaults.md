@@ -238,7 +238,7 @@ will do before you press anything.
 
 A choice that waits for its app is kept by `cybexos-apps`, so closing Software
 or restarting the shell loses nothing. It applies the next time the app is
-there, within a week (on Arch Linux, after a restart). Software drops it when the install fails or the app is
+there, within a week. Software drops it when the install fails or the app is
 taken out of the install queue. Each switch shows a note with **Undo**, which
 puts back what was there before. **Reset to Cybex picks** appears once any
 job differs from Cybex OS's pick: it forgets this account's choices and
@@ -261,8 +261,7 @@ other applications alone.
 
 ### Ardia
 
-**Ardia** comes from [its official Linux release](https://ardia.dev/downloads/),
-the same checked download on both bases. Super+Shift+B opens a private window.
+**Ardia** comes from [its official Linux release](https://ardia.dev/downloads/). Super+Shift+B opens a private window.
 Web apps open as ordinary pages in Ardia.
 
 Choose **Stable** or **Nightly** in Welcome or in Software's browser picker.
@@ -275,11 +274,9 @@ The packages are `ardia` and `ardia-nightly`.
 
 Updates come through Cybex OS, not Ardia's own updater. On NixOS, the computer
 finds new versions on your channel itself, as it does for Brave Origin
-([app updates](updates.md)). On Arch Linux, both channels move with Cybex OS's
-own packages, so a Nightly there can be some days old. Ardia may announce a
+([app updates](updates.md)). Ardia may announce a
 version before it reaches you, and then says to update it where it was
-installed: that is Cybex OS's Software Update. Don't add Ardia's own pacman
-repository or flake beside it.
+installed. Use Cybex OS's Software Update.
 
 What Cybex OS sets up for Ardia, following
 [Ardia's Linux guide](https://ardia.dev/docs/linux):
@@ -287,7 +284,7 @@ What Cybex OS sets up for Ardia, following
 - **1Password.** 1Password links only to browsers it knows, and Ardia is not
   one of them. Its name is in `/etc/1password/custom_allowed_browsers`, so the
   extension unlocks with the 1Password app. On NixOS, a personal module can add
-  lines to that file; on Arch Linux, lines you add yourself stay.
+  lines to that file.
 - **Saved passwords** are kept in the GNOME keyring
   (`--password-store=gnome-libsecret`), as in Chrome. Before Ardia shows one,
   Polkit asks for your password or fingerprint.
@@ -305,14 +302,17 @@ ChatGPT extensions support it. Without them, Firefox is. Chrome is Nixpkgs'
 passwords stay in the GNOME keyring on Hyprland; its wrapper follows the
 session's `NIXOS_OZONE_WL` to run on Wayland.
 
-Choose a password manager for your account in Welcome or Settings. For a
-supported browser, open its extension page and approve the installation in
-that browser profile. Chrome, Brave Origin, Ardia, Vivaldi and Chromium use
+When Google Chrome and the 1Password desktop app are installed together,
+Chrome downloads the official 1Password extension from the Chrome Web Store
+when online. You can turn it off at `chrome://extensions`. **View extension…**
+in Welcome opens its store listing.
+
+Choose a password manager for your account in Welcome or Settings. For other
+supported combinations, open the extension page and approve the installation
+in that browser profile. Chrome, Brave Origin, Ardia, Vivaldi and Chromium use
 the Chrome Web Store. Firefox, LibreWolf and Zen use Mozilla Add-ons. **None**
-opens no extension page. Changing managers leaves extensions you installed
-yourself in place. Disable an old extension in the browser if both offer to
-fill passwords. If the browser removes an earlier policy-installed 1Password
-extension after an update, you can add it again from the store.
+opens no extension page. Changing managers leaves extensions in place.
+Disable an old extension in the browser if both offer to fill passwords.
 
 1Password, Bitwarden and Proton Pass let you sign in within the extension.
 Desktop unlock depends on the browser and manager. For **KeePassXC**, open
@@ -325,13 +325,14 @@ KeePassXC. The extension
 needs a local connection to KeePassXC, so the picker skips it for sandboxed
 browsers such as Zen.
 
-Chrome, Chromium and Brave Origin read the same enterprise policy file,
+Chrome, Chromium and Brave Origin each read an enterprise policy file,
 `cybexos.json`, from their own folders (`/etc/opt/chrome`, `/etc/chromium` and
 `/etc/brave`, each under `policies/managed`). It installs Claude in Chrome
-and ChatGPT so their agents can use the browser. Both arrive on their own
-(`ExtensionSettings`, `normal_installed`) and can be turned off like any other
-extension. It also restores the last session on start, sets the spelling
-language, and turns off `DefaultBrowserSettingEnabled`: Software and Settings
+and ChatGPT so their agents can use the browser. Only Chrome also adds
+1Password when the desktop app is enabled. These Web Store extensions use
+`ExtensionSettings` with `normal_installed`, so you can turn them off.
+The policy also restores the last session on start, sets the spelling
+language, and turns off `DefaultBrowserSettingEnabled`. Software and Settings
 choose the default browser, so no browser makes itself the default when it
 starts or offers to. Administrators change it with
 `cybexos.browser.policies`; Cybex OS's values are defaults, so a personal

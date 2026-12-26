@@ -1,14 +1,14 @@
 ---
 name: cybexos
-description: Customize or maintain a Cybex OS Hyprland/Quickshell desktop on NixOS or Arch Linux, including personal packages, services, VPNs, widgets, settings, staged updates and recovery. Use on supported Cybex OS installations; not for unrelated NixOS or Arch Linux hosts.
+description: Customize or maintain a Cybex OS Hyprland/Quickshell desktop on NixOS, including personal packages, services, VPNs, widgets, settings, staged updates and recovery. Use only on Cybex OS installations.
 ---
 
 # Cybex OS
 
 Read `/etc/os-release` and `/etc/cybexos/release.json` before making changes.
-When its `base` is `arch`, this computer runs Cybex OS on Arch Linux: read
-[Arch Linux](references/arch.md) first. Its paths and commands replace the
-NixOS ones below, and pacman, makepkg and AUR helpers never change packages.
+Only NixOS is supported. A `base` of `arch` identifies an older installation.
+Do not apply the NixOS steps to it. See [Arch Linux](references/arch.md)
+for the older layout.
 On NixOS (no `base`, or `nixos`), the supported machine configuration is
 `/etc/nixos/flake.nix` and its `flake.lock`; `/etc/nixos` is the machine-owned
 working-configuration symlink.

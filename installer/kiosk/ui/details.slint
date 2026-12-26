@@ -1,10 +1,10 @@
 // The panels behind a screen's "Details": the whole system check, every disk
-// and the layout, the computer's name, and every choice of the plan.
+// and the layout, and every choice of the plan.
 
 import { Theme } from "theme.slint";
 import { Icons } from "icons.slint";
 import { Store, DiskRow, SummaryRow } from "store.slint";
-import { Icon, LinkButton, Btn, Field, Help, Tag, KeyFocus, PressArea } from "widgets.slint";
+import { Icon, LinkButton, Help, Tag, KeyFocus, PressArea } from "widgets.slint";
 import { Panel, SheetTitle, ListArea } from "sheets.slint";
 import { CheckLine } from "screens/shared.slint";
 
@@ -183,57 +183,12 @@ export component DisksSheet inherits Panel {
             color: Theme.ink;
         }
         Text {
-            text: "GPT · " + Store.esp-gib + " GiB EFI (FAT32) · " + (Store.arch ? "Btrfs" : "ext4") + (Store.encrypted ? @tr(" inside LUKS2") : "");
+            text: "GPT · " + Store.esp-gib + " GiB EFI (FAT32) · ext4" + (Store.encrypted ? @tr(" inside LUKS2") : "");
             font-family: Theme.mono;
             font-size: 14px;
             color: Theme.fog;
         }
         Help { text: @tr("Set by the release. A disk needs at least {} GiB.", Store.minimum-gib); }
-    }
-}
-
-export component NameSheet inherits Panel {
-    panel-height: 330px;
-    VerticalLayout {
-        alignment: start;
-        spacing: 14px;
-        SheetTitle {
-            title: @tr("Computer name");
-            subtitle: @tr("What other devices on your network see.");
-        }
-        host-field := Field {
-            in-sheet: true;
-            label: @tr("Computer name");
-            mono: true;
-            text <=> Store.hostname;
-            bad: Store.hostname-tone == 2;
-            edited(text) => {
-                let r = Store.filter-name(text, self.caret());
-                Store.hostname-edited(r.text, r.note);
-                if (r.text != text) {
-                    self.set-caret(r.caret);
-                    self.text = r.text;
-                    self.set-caret(r.caret);
-                }
-            }
-            accepted => { Store.hostname-done(); }
-        }
-        Help {
-            height: 22px;
-            text: Store.hostname-help;
-            tone: Store.hostname-tone;
-        }
-        HorizontalLayout {
-            alignment: end;
-            Btn {
-                in-sheet: true;
-                small: true;
-                kind: "primary";
-                text: @tr("Done");
-                enabled: Store.hostname-tone != 2 && Store.hostname != "";
-                clicked => { Store.hostname-done(); }
-            }
-        }
     }
 }
 

@@ -11,9 +11,8 @@
 # its system entry with its profile's own one removed, Origin either; the
 # host must start through the NixOS setgid helper, accept each browser's
 # executable and reach the running app, and the entries must match the ones
-# this 1Password writes. Chrome, Chromium and Brave read the same policy
-# file: no forced password manager, Claude in Chrome and ChatGPT added
-# and free to turn off, and Chrome's own policy page lists it.
+# this 1Password writes. Only Chrome should add 1Password automatically.
+# The VM is offline, so check the Web Store policy and native link separately.
 #
 # The guide's 1Password card counts the accounts in 1Password's own database:
 # there are none before a sign-in, so it shows no tick. With 1Password
@@ -291,15 +290,14 @@ in pkgs.testers.runNixOSTest {
     machine.succeed("test -e /run/current-system/sw/share/applications/brave-browser.desktop")
     assert "brave-origin" in json.loads(machine.succeed("cat /etc/cybexos/software.json"))["selected"]
 
-    # No password manager is imposed on every account. Claude in Chrome
-    # and ChatGPT arrive and can be turned off.
-    policies = [json.loads(machine.succeed(f"cat /etc/{root}/policies/managed/cybexos.json")) for root in POLICY_ROOTS]
-    assert policies[0] == policies[1] == policies[2], policies
-    policy = policies[0]
-    assert "ExtensionInstallForcelist" not in policy, policy
-    assert policy["ExtensionSettings"] == {
-        extension: {"installation_mode": "normal_installed", "update_url": WEB_STORE} for extension in AGENTS}, policy
-    assert (policy["DefaultBrowserSettingEnabled"], policy["RestoreOnStartup"], policy["SpellcheckLanguage"]) == (False, 1, ["en"]), policy
+    # Each extension can be turned off. Other browsers keep their own choice of password manager.
+    for root in POLICY_ROOTS:
+        policy = json.loads(machine.succeed(f"cat /etc/{root}/policies/managed/cybexos.json"))
+        extensions = (*AGENTS, ONEPASSWORD) if root == "opt/chrome" else AGENTS
+        assert "ExtensionInstallForcelist" not in policy, policy
+        assert policy["ExtensionSettings"] == {
+            extension: {"installation_mode": "normal_installed", "update_url": WEB_STORE} for extension in extensions}, policy
+        assert (policy["DefaultBrowserSettingEnabled"], policy["RestoreOnStartup"], policy["SpellcheckLanguage"]) == (False, 1, ["en"]), policy
 
     # The guide's Connect step opens 1Password from its desktop entry.
     assert user("cybexos-runtime ipc welcome open connect").strip() == "ok"

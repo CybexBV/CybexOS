@@ -1,4 +1,4 @@
-//! The pictures behind the screens: Astra's X and the two base systems' logos.
+//! The pictures behind the screens: Astra's X.
 //!
 //! The installer draws without a GPU, so everything is a ready-made picture
 //! (assets/art). One thread unpacks, scales and blends them and hands finished
@@ -56,12 +56,10 @@ impl Cue {
 }
 
 /// The still a screen rests on. Apps has none: its beams are the picture.
-pub fn still(screen: &str, arch: bool, online: bool) -> &'static str {
+pub fn still(screen: &str, online: bool) -> &'static str {
     match screen {
         "welcome" if online => "start",
         "welcome" => "offline",
-        "system" if arch => "base-arch",
-        "system" => "base-nixos",
         "disk" => "disk",
         "account" => "you",
         "review" => "review",
@@ -72,16 +70,12 @@ pub fn still(screen: &str, arch: bool, online: bool) -> &'static str {
 }
 
 /// How the background gets from one screen to the next.
-pub fn cue(from: &str, to: &str, arch: bool, online: bool) -> Cue {
-    let then = still(to, arch, online);
+pub fn cue(from: &str, to: &str, online: bool) -> Cue {
+    let then = still(to, online);
     let fly = |name, reverse| Cue::Fly { name, reverse, then };
     match (from, to) {
         ("", "welcome") if online => Cue::Strike { off: "offline", on: "start" },
         ("review" | "software", "done") | ("installing", "done") => Cue::Strike { off: "done-dim", on: "done" },
-        ("welcome", "system") if online => fly("start-out", false),
-        ("system", "welcome") if online => fly("start-out", true),
-        ("system", "disk") => fly("in-disk", false),
-        ("disk", "system") => fly("in-disk", true),
         ("disk", "account") => fly("disk-you", false),
         ("account", "disk") => fly("disk-you", true),
         ("account", "software") => fly("you-out", false),
@@ -93,15 +87,14 @@ pub fn cue(from: &str, to: &str, arch: bool, online: bool) -> Cue {
 }
 
 /// Darkness under the text, as (place, opacity) from the bottom up and from
-/// the left: the step line and status bar everywhere, the words on Base and
-/// Review, and the end of the floor the X stands on. It is part of the picture: the renderer's own gradients leave a
-/// bright line at every stop.
+/// the left: the step line and status bar everywhere, the words on Review,
+/// and the end of the floor the X stands on. It is part of the picture
+/// because the renderer's own gradients leave a bright line at every stop.
 type Stops = &'static [(f32, f32)];
 const BARS: Stops = &[(0.0, 0.87), (0.095, 0.67), (0.11, 0.2), (0.17, 0.0), (0.83, 0.0), (1.0, 0.6)];
 
 fn shade(still: &str) -> (Stops, Stops) {
     match still {
-        "base-nixos" | "base-arch" => (&[(0.0, 1.0), (0.11, 1.0), (0.26, 0.67), (0.44, 0.33), (0.5, 0.0)], &[(0.0, 0.0)]),
         "review" => (&[(0.0, 0.92), (0.38, 0.78), (0.5, 0.0), (0.83, 0.0), (1.0, 0.78)],
                      &[(0.0, 0.95), (0.45, 0.9), (0.64, 0.66), (0.8, 0.0)]),
         "" => (BARS, &[(0.0, 0.0)]),
@@ -112,8 +105,6 @@ fn shade(still: &str) -> (Stops, Stops) {
 /// The stills a move leaves and reaches.
 fn ends(name: &str) -> (&'static str, &'static str) {
     match name {
-        "start-out" => ("start", "base-nixos"),
-        "in-disk" => ("base-nixos", "disk"),
         "in-review" => ("", "review"),
         "review-install" => ("review", "offline"),
         _ => ("", ""),
@@ -511,21 +502,21 @@ mod tests {
 
     #[test]
     fn every_step_and_its_way_back_share_one_move() {
-        let steps = ["welcome", "system", "disk", "account", "software", "review"];
+        let steps = ["disk", "account", "software", "review"];
         for pair in steps.windows(2) {
-            let (there, back) = (cue(pair[0], pair[1], false, true), cue(pair[1], pair[0], false, true));
+            let (there, back) = (cue(pair[0], pair[1], true), cue(pair[1], pair[0], true));
             let (Cue::Fly { name, reverse: false, then }, Cue::Fly { name: same, reverse: true, then: home }) = (there, back) else {
                 panic!("{pair:?} has no move");
             };
             assert_eq!(name, same);
-            assert_eq!(then, still(pair[1], false, true));
-            assert_eq!(home, still(pair[0], false, true));
+            assert_eq!(then, still(pair[1], true));
+            assert_eq!(home, still(pair[0], true));
         }
-        assert_eq!(cue("disk", "review", false, true), Cue::Fade("review"), "a jump has no move");
-        assert_eq!(cue("", "welcome", false, false), Cue::Fade("offline"), "no light without a network");
-        assert_eq!(cue("installing", "done", true, true), Cue::Strike { off: "done-dim", on: "done" });
-        assert_eq!(still("system", true, true), "base-arch");
-        assert_eq!(cue("system", "disk", true, true).still(), Cue::Cut("disk"));
+        assert_eq!(cue("welcome", "disk", true), Cue::Fade("disk"));
+        assert_eq!(cue("disk", "welcome", true), Cue::Fade("start"));
+        assert_eq!(cue("disk", "review", true), Cue::Fade("review"), "a jump has no move");
+        assert_eq!(cue("", "welcome", false), Cue::Fade("offline"), "no light without a network");
+        assert_eq!(cue("installing", "done", true), Cue::Strike { off: "done-dim", on: "done" });
     }
 
     #[test]

@@ -31,14 +31,27 @@ let
   webStore = "https://clients2.google.com/service/update2/crx";
   # Chromium-family browsers each read their own system directory: Chrome
   # /etc/opt/chrome, Chromium and Ardia /etc/chromium, Brave Origin /etc/brave.
-  # Whichever of them a person uses gets the same namespaced policy file.
-  policies = lib.mkIf (cfg.browser.policies != { }) { text = builtins.toJSON cfg.browser.policies; };
+  policies = value: lib.mkIf (value != { }) { text = builtins.toJSON value; };
+  onePasswordEnabled = cfg.features.proprietary && config.programs._1password-gui.enable;
+  onePasswordId = "aeblfdkhhhdcdjpifhhbdiojplfjncoa";
+  # The native host alone cannot install the extension. Have Chrome fetch it
+  # from the Web Store, keeping an administrator's extension policy in charge.
+  extensions = cfg.browser.policies.ExtensionSettings or { };
+  chromePolicies = cfg.browser.policies // lib.optionalAttrs
+    (onePasswordEnabled && extensions != { } && !(extensions ? "*")) {
+      ExtensionSettings = {
+        ${onePasswordId} = {
+          installation_mode = "normal_installed";
+          update_url = webStore;
+        };
+      } // extensions;
+    };
   # 1Password writes its browser-extension host into the browser profiles it
   # knows (Chrome's, and Origin's only since 8.12.42), and only once it has
   # run. Chrome also reads /etc/opt/chrome, and Chromium and Brave Origin
   # /etc/chromium. Point those system entries at the NixOS module's setgid
   # helper, with the extension origins 1Password itself allows.
-  onePasswordHost = lib.mkIf (cfg.features.proprietary && config.programs._1password-gui.enable) {
+  onePasswordHost = lib.mkIf onePasswordEnabled {
     text = builtins.toJSON {
       name = "com.1password.1password";
       description = "1Password BrowserSupport";
@@ -46,7 +59,7 @@ let
       type = "stdio";
       allowed_origins = map (id: "chrome-extension://${id}/") [
         "hjlinigoblmkhjejkmbegnoaljkphmgo" "bkpbhnjcbehoklfkljkkbbmipaphipgl" "gejiddohjgogedgjnonbofjigllpkmbf"
-        "khgocmkkpikpnmmkgmdnfckapcdkgfaf" "aeblfdkhhhdcdjpifhhbdiojplfjncoa" "dppgmdbiimibapkepcbdbmkaabgiofem"
+        "khgocmkkpikpnmmkgmdnfckapcdkgfaf" onePasswordId "dppgmdbiimibapkepcbdbmkaabgiofem"
       ];
     };
   };
@@ -285,7 +298,6 @@ in {
       DefaultBrowserSettingEnabled = lib.mkDefault false;
       RestoreOnStartup = lib.mkDefault 1;
       SpellcheckLanguage = lib.mkDefault [ (lib.toLower (lib.head (lib.splitString "_" config.i18n.defaultLocale))) ];
-      # Password extensions are chosen per account in Welcome and Settings.
       # Claude in Chrome and ChatGPT arrive on their own, so the agents can
       # use the browser, and can be turned off like any other extension.
       ExtensionSettings = lib.genAttrs [ "fcoeoabgfenejglbffodgkkbkcdhcgfn" "hehggadaopoacecdllhhajmbjkdcmajg" ] (_: {
@@ -293,16 +305,16 @@ in {
         update_url = lib.mkDefault webStore;
       });
     };
-    environment.etc."opt/chrome/policies/managed/cybexos.json" = policies;
-    environment.etc."chromium/policies/managed/cybexos.json" = policies;
-    environment.etc."brave/policies/managed/cybexos.json" = policies;
+    environment.etc."opt/chrome/policies/managed/cybexos.json" = policies chromePolicies;
+    environment.etc."chromium/policies/managed/cybexos.json" = policies cfg.browser.policies;
+    environment.etc."brave/policies/managed/cybexos.json" = policies cfg.browser.policies;
     # 1Password links only to browsers it knows, and Ardia is not one: its
     # name belongs in this list (ardia.dev, Settings and the Linux notes).
     # There from the start, since 1Password reads it as it starts. 1Password
     # and Ardia want a real file only root can write, hence the mode, which
     # makes NixOS copy it instead of linking to the store. A personal
     # module's own lines are added to it.
-    environment.etc."1password/custom_allowed_browsers" = lib.mkIf (cfg.features.proprietary && config.programs._1password-gui.enable) {
+    environment.etc."1password/custom_allowed_browsers" = lib.mkIf onePasswordEnabled {
       text = "ardia";
       mode = lib.mkDefault "0644";
     };

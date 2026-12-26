@@ -8,7 +8,7 @@ from unittest.mock import Mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'lifecycle'))
-from cybexos.install_progress import PacmanCount, StoreCount, Watch, pacman_label, store_label
+from cybexos.install_progress import StoreCount, Watch, store_label
 
 
 def path(letter, name):
@@ -43,42 +43,6 @@ class StoreCountTests(unittest.TestCase):
     def test_labels_are_what_a_person_knows(self):
         self.assertEqual(store_label(Path(path('a', 'gtk+3-3.24.51-dev')).name), 'gtk+3-3.24.51')
         self.assertEqual(store_label('.links'), '')
-        self.assertEqual(pacman_label('firefox-161.0-1-x86_64.pkg.tar.zst'), 'firefox-161.0')
-        self.assertEqual(pacman_label('ca-certificates-20260101-1-any.pkg.tar.zst'), 'ca-certificates-20260101')
-        self.assertEqual(pacman_label('ffmpeg-2:8.1-3'), 'ffmpeg-8.1')
-
-
-class PacmanCountTests(unittest.TestCase):
-    def test_a_package_counts_when_downloaded_and_again_when_installed(self):
-        with tempfile.TemporaryDirectory() as directory:
-            count = PacmanCount(directory, '/usr/lib/sysimage/pacman')
-            cache, local = Path(directory, 'var/cache/pacman/pkg'), Path(directory, 'usr/lib/sysimage/pacman/local')
-            cache.mkdir(parents=True), local.mkdir(parents=True)
-            self.assertEqual(count.scan(), (0, 0, ''), 'nothing is known before pacman counts its packages')
-            count.feed(b':: Synchronizing...\nPack')
-            count.feed(b'ages (2) zlib-1.3.2-1  linux-6.18.2.arch1-1\n')
-            fetching = cache / 'download-Ab12'
-            fetching.mkdir()
-            (fetching / 'linux-6.18.2.arch1-1-x86_64.pkg.tar.zst.part').touch()
-            (fetching / 'a52dec-0.8.0-3-x86_64.pkg.tar.zst.sig.part').touch()
-            self.assertEqual(count.scan(), (0, 4, 'linux-6.18.2.arch1'))
-            (fetching / 'linux-6.18.2.arch1-1-x86_64.pkg.tar.zst.part').rename(fetching / 'linux-6.18.2.arch1-1-x86_64.pkg.tar.zst')
-            (fetching / 'linux-6.18.2.arch1-1-x86_64.pkg.tar.zst.sig').touch()
-            self.assertEqual(count.scan()[:2], (1, 4))
-            # pacman moves the files out of its folder: none counts twice, none drops out.
-            (fetching / 'linux-6.18.2.arch1-1-x86_64.pkg.tar.zst').unlink()
-            self.assertEqual(count.scan()[:2], (1, 4))
-            for name in ('linux-6.18.2.arch1-1', 'zlib-1.3.2-1'):
-                (cache / f'{name}-x86_64.pkg.tar.zst').touch()
-            (local / 'ALPM_DB_VERSION').write_text('9\n')
-            (local / 'zlib-1.3.2-1').mkdir()
-            self.assertEqual(count.scan()[:2], (2, 4), 'zlib is still being unpacked')
-            (local / 'zlib-1.3.2-1/desc').touch()
-            self.assertEqual(count.scan(), (3, 4, 'zlib-1.3.2'))
-            # The same transaction again after a lost connection.
-            count.feed(b'Packages (2) zlib-1.3.2-1  linux-6.18.2.arch1-1\n')
-            (local / 'linux-6.18.2.arch1-1').mkdir(), (local / 'linux-6.18.2.arch1-1/desc').touch()
-            self.assertEqual(count.scan(), (4, 4, 'linux-6.18.2.arch1'))
 
 
 class WatchTests(unittest.TestCase):

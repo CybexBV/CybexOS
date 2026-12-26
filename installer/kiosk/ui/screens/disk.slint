@@ -101,7 +101,7 @@ export component DiskScreen inherits Rectangle {
                 return accept;
             }
             if (event.text == Key.Escape) {
-                if (!event.repeat) { Store.go-back("system"); }
+                if (!event.repeat) { Store.go-back("welcome"); }
                 return accept;
             }
             if (!Store.disk-chosen && !Store.scanning && (event.text == Key.DownArrow || event.text == Key.UpArrow)) {
@@ -301,7 +301,7 @@ export component DiskScreen inherits Rectangle {
             to: "account";
             ready: Store.disk-chosen && !Store.scanning;
         }
-        Back { clicked => { Store.go-back("system"); } }
+        Back { clicked => { Store.go-back("welcome"); } }
     }
     // Enter, Escape and the arrows work again once a sheet is gone.
     property <string> open-sheet: Store.sheet;

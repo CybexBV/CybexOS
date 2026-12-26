@@ -30,8 +30,7 @@ The two rows of apps wait in the dark; a beam of light stands on the current
 choices, as on the installer's Apps screen. An installed app takes over immediately.
 For other apps, choose one or both and press **Install and use**. You can
 continue while they download. **Review installation in Software…** opens the
-progress and any request to confirm a system change. Arch system apps take
-over after a restart. Your old apps stay installed.
+progress and any request to confirm a system change. Your old apps stay installed.
 
 [Ardia](https://ardia.dev/) comes in two channels, **Stable** and **Nightly**.
 While it is your choice, both stand beside the row's name; see
@@ -49,9 +48,10 @@ rule that lights up once it is connected. Their buttons are secondary:
 assistant. Each opens windows, so the guide steps aside while you use them:
 
 - **Your password manager** comes first once it is installed. Open it to
-  sign in or unlock your database. For supported browsers, **Add to browser…**
-  opens the official extension listing for you to approve; it is off until
-  the browser you chose is installed. The guide comes
+  sign in or unlock your database. Chrome installs the 1Password extension
+  automatically when online. **View extension…** opens its Web Store page.
+  For other combinations, **Add to browser…** opens the official listing
+  once the browser you chose is installed. The guide comes
   back when you close the manager window it opened. **Resume** closes that
   window. Only 1Password shows a signed-in tick. The guide counts accounts
   in its database without reading their contents.
@@ -75,10 +75,9 @@ assistant. Each opens windows, so the guide steps aside while you use them:
   it stands: not signed in, signing in, signed in, or that the sign-in could
   not be checked, with **Try again**. The sign-in opens in your default
   browser. While the browser you chose on Apps is still on its way, the
-  sign-in waits for it: the card says whether it is being installed, needs
-  your confirmation (**Confirm installation…** opens Software, and the guide
-  comes back once the browser is in use) or needs a restart (**Restart now**,
-  on Arch Linux; the guide goes on here afterwards). **Sign in with Google
+  sign-in waits for it. The card shows the progress or asks you to
+  **Confirm installation…** in Software. The guide comes back once the browser
+  is in use. **Sign in with Google
   Chrome instead**, or whichever browser you have now, does not wait.
 
 When you leave the guide, it closes the windows these sign-ins opened, as

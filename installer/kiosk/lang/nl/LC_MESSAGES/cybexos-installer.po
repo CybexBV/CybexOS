@@ -6,9 +6,9 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
-#: app.slint
-msgid "Base"
-msgstr "Basis"
+#: account.slint
+msgid "Hostname:"
+msgstr "Hostnaam:"
 
 #: app.slint
 msgid "Disk"
@@ -99,10 +99,6 @@ msgid "Computer name"
 msgstr "Naam van de computer"
 
 #: details.slint
-msgid "What other devices on your network see."
-msgstr "Wat andere apparaten in je netwerk zien."
-
-#: details.slint
 msgid "Done"
 msgstr "Klaar"
 
@@ -165,14 +161,6 @@ msgstr "Caps Lock staat aan."
 #: account.slint
 msgid "Change the time zone"
 msgstr "Wijzig de tijdzone"
-
-#: account.slint
-msgid "No computer name yet"
-msgstr "Nog geen naam voor de computer"
-
-#: account.slint
-msgid "Change the computer name"
-msgstr "Wijzig de naam van de computer"
 
 #: disk.slint
 msgid "Lock it with my password"
@@ -291,10 +279,6 @@ msgid "Hold the button, or the space bar, for a second."
 msgstr "Houd de knop of de spatiebalk een seconde vast."
 
 #: review.slint
-msgid "Base system"
-msgstr "Basissysteem"
-
-#: review.slint
 msgid "for"
 msgstr "voor"
 
@@ -373,58 +357,6 @@ msgstr "Deze stick heeft geen groepen met apps. Cybex OS installeert de basis. A
 #: software.slint
 msgid "Pick single apps"
 msgstr "Kies losse apps"
-
-#: system.slint
-msgid "Newest. Fresh versions every week."
-msgstr "Nieuwst. Elke week verse versies."
-
-#: system.slint
-msgid "Steady. Most apps change twice a year."
-msgstr "Rustig. Apps vernieuwen twee keer per jaar."
-
-#: system.slint
-msgid "Each batch first has to start in a test machine."
-msgstr "Elke lading moet eerst starten op een testmachine."
-
-#: system.slint
-msgid "Browser, kernel and security fixes keep coming."
-msgstr "Browser, kernel en beveiliging blijven bij."
-
-#: system.slint
-msgid "Downloads everything. Built on pacman."
-msgstr "Downloadt alles. Werkt met pacman."
-
-#: system.slint
-msgid "Mostly on this stick. Configured with Nix."
-msgstr "Grotendeels op deze stick. Ingesteld met Nix."
-
-#: system.slint
-msgid "On hold today. Its daily test hasn't passed."
-msgstr "Vandaag even niet. De dagelijkse test is niet geslaagd."
-
-#: system.slint
-msgid "On hold today."
-msgstr "Vandaag even niet."
-
-#: system.slint
-msgid "Its daily test hasn't passed. Try again tomorrow, or use NixOS."
-msgstr "De dagelijkse test is mislukt. Probeer het morgen, of neem NixOS."
-
-#: system.slint
-msgid "Can't check today's test. It needs the internet."
-msgstr "De test van vandaag is niet te lezen. Daar is internet voor nodig."
-
-#: system.slint
-msgid "Choose your base system."
-msgstr "Kies je basissysteem."
-
-#: system.slint
-msgid "The desktop and apps are the same on both. This is the Linux underneath, and changing it later means installing again."
-msgstr "De desktop en apps zijn op allebei hetzelfde. Dit is de Linux eronder. Later wisselen betekent opnieuw installeren."
-
-#: system.slint
-msgid "On both, an update that won't start is undone."
-msgstr "Op allebei wordt een update die niet start teruggedraaid."
 
 #: welcome.slint
 msgid "Secured"
@@ -815,10 +747,6 @@ msgid "Just the basics. Add apps any time."
 msgstr "Alleen de basis. Apps kunnen altijd nog."
 
 #: software.rs
-msgid "Downloads while it installs"
-msgstr "Downloadt tijdens het installeren"
-
-#: software.rs
 msgid "All on this stick"
 msgstr "Alles staat op deze stick"
 
@@ -865,10 +793,6 @@ msgstr "Alleen de basis"
 #: software.rs
 msgid "add apps any time in Software"
 msgstr "apps toevoegen kan altijd in Software"
-
-#: software.rs
-msgid "downloads while it installs"
-msgstr "downloadt tijdens het installeren"
 
 #: software.rs
 msgid "all on this stick"
@@ -965,18 +889,6 @@ msgstr "Je account en toetsenbord instellen"
 #: screens.rs
 msgid "Keeping the tested sources and finishing"
 msgstr "De geteste bronnen bewaren en afronden"
-
-#: screens.rs
-msgid "Creating snapshots and encryption"
-msgstr "Momentopnames en versleuteling maken"
-
-#: screens.rs
-msgid "Downloading and installing Arch Linux"
-msgstr "Arch Linux downloaden en installeren"
-
-#: screens.rs
-msgid "Installing the boot loader and first snapshot"
-msgstr "Het opstartmenu en de eerste momentopname maken"
 
 #: screens.rs
 msgid "opens the launcher: apps, files, calculator and web apps in one place."
@@ -1143,8 +1055,8 @@ msgid "built in"
 msgstr "ingebouwd"
 
 #: screens.rs
-msgid "At least 8 characters."
-msgstr "Minstens 8 tekens."
+msgid "Use a password of at least 8 characters."
+msgstr "Kies een wachtwoord van minstens 8 tekens."
 
 #: screens.rs
 msgid "Lowercase letters, digits and hyphens. Starts with a letter."
@@ -1251,14 +1163,6 @@ msgid "System"
 msgstr "Systeem"
 
 #: screens.rs
-msgid "Arch Linux"
-msgstr "Arch Linux"
-
-#: screens.rs
-msgid "new versions every week, checked while it installs"
-msgstr "elke week nieuwe versies, gecontroleerd tijdens het installeren"
-
-#: screens.rs
 msgid "not a published release"
 msgstr "geen uitgebrachte versie"
 
@@ -1273,14 +1177,6 @@ msgstr "Computer"
 #: screens.rs
 msgid "Software"
 msgstr "Software"
-
-#: screens.rs
-msgid "of {} packages downloaded"
-msgstr "van {} pakketten gedownload"
-
-#: screens.rs
-msgid "of {} packages installed"
-msgstr "van {} pakketten geïnstalleerd"
 
 #: screens.rs
 msgid "of {} packages"
@@ -1349,10 +1245,6 @@ msgstr "De schijf is te klein voor deze keuzes."
 #: screens.rs
 msgid "Your account couldn't be set up."
 msgstr "Je account kon niet worden ingesteld."
-
-#: screens.rs
-msgid "Arch Linux is on hold today."
-msgstr "Arch Linux kan vandaag even niet."
 
 #: screens.rs
 msgid "The installation was interrupted."
@@ -1965,8 +1857,8 @@ msgid "erases all files and partitions on this disk."
 msgstr "wist alle bestanden en partities op deze schijf."
 
 #: screens.rs
-msgid "Use at least 8 characters. You’ll also need this password to unlock the disk."
-msgstr "Gebruik minstens 8 tekens. Met dit wachtwoord ontgrendel je ook de schijf."
+msgid "Use a password of at least 8 characters. It also unlocks the disk."
+msgstr "Kies een wachtwoord van minstens 8 tekens. Daarmee ontgrendel je ook de schijf."
 
 #: screens.rs
 msgid "The computer name can't end with a hyphen."
@@ -2049,10 +1941,6 @@ msgid "Error code {}"
 msgstr "Foutcode {}"
 
 #: screens.rs
-msgid "Installing apps from their makers"
-msgstr "Apps van hun makers installeren"
-
-#: screens.rs
 msgid "Copying packages from the installation medium"
 msgstr "Pakketten van de installatiestick kopiëren"
 
@@ -2061,24 +1949,8 @@ msgid "Setting up the boot loader"
 msgstr "De opstartlader instellen"
 
 #: screens.rs
-msgid "Building the boot image"
-msgstr "Het opstartbestand maken"
-
-#: screens.rs
 msgid "Writing everything to the disk"
 msgstr "Alles naar de schijf schrijven"
-
-#: screens.rs
-msgid "Downloading Arch Linux's signed installer"
-msgstr "De ondertekende installatie van Arch Linux downloaden"
-
-#: screens.rs
-msgid "Checking Arch Linux's signing keys"
-msgstr "De sleutels van Arch Linux controleren"
-
-#: screens.rs
-msgid "Downloading and checking 1Password"
-msgstr "1Password downloaden en controleren"
 
 #: screens.rs
 msgid "Not recognised"

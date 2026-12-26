@@ -7,9 +7,7 @@ It is not physical hardware or published-channel update qualification.
 """
 import argparse
 import base64
-from contextlib import ExitStack
 import hashlib
-import importlib.util
 import json
 import os
 import re
@@ -18,7 +16,6 @@ import shlex
 import shutil
 import socket
 import subprocess
-import sys
 import tempfile
 import time
 
@@ -26,8 +23,6 @@ try:
     import pexpect
 except ImportError:
     pexpect = None
-
-ROOT = Path(__file__).resolve().parents[1]
 
 PASSWORD = 'Cybexos8!'
 
@@ -677,8 +672,8 @@ QA_DEFAULTS''', timeout=60)
 
     def proprietary_applications(self, expected):
         """Proprietary applications are on by default: Google Chrome is the
-        browser, with its policy (1Password kept installed, the Claude and
-        ChatGPT extensions added), 1Password is installed, the open guide's
+        browser, with the 1Password, Claude and ChatGPT extensions enabled
+        by default. 1Password is installed, the open guide's
         Connect step offers it, and Software adds every unfree catalogue app
         as a vendor download that compiles nothing. Without them (the minimal
         selection) Firefox is the browser and neither 1Password nor those apps
@@ -721,9 +716,10 @@ QA_PROPRIETARY''', timeout=900).strip().splitlines()[-1])
         # Software and Settings own the default; browsers must not take it on start.
         if expected and found['browserPolicy'] is not False:
             problems.append('Chrome default-browser policy is ' + json.dumps(found['browserPolicy']))
-        # No password extension is forced on all accounts. The agent extensions can be turned off.
-        agents = {'fcoeoabgfenejglbffodgkkbkcdhcgfn': 'normal_installed', 'hehggadaopoacecdllhhajmbjkdcmajg': 'normal_installed'}
-        if found['forced'] or found['extensions'] != (agents if expected else {}):
+        # Chrome adds 1Password, Claude and ChatGPT. Each can be turned off.
+        extensions = dict.fromkeys(('aeblfdkhhhdcdjpifhhbdiojplfjncoa', 'fcoeoabgfenejglbffodgkkbkcdhcgfn',
+                                    'hehggadaopoacecdllhhajmbjkdcmajg'), 'normal_installed')
+        if found['forced'] or found['extensions'] != (extensions if expected else {}):
             problems.append('Chrome extension policy is ' + json.dumps({'forced': found['forced'], 'extensions': found['extensions']}))
         if found['onePassword'] != expected:
             problems.append('1Password is ' + ('missing' if expected else 'installed'))
@@ -1117,7 +1113,7 @@ subprocess.run(prefix + ['systemd-run', '--user', '--quiet', '--collect', '--uni
             time.sleep(interval)
         raise RuntimeError(f'Timed out waiting for {what}; last phase {state.get("phase")}, error {state.get("error")!r}')
 
-    def graphical_install(self, encrypted, applications, screenshots=None, base='nixos'):
+    def graphical_install(self, encrypted, applications, screenshots=None):
         """Install through the real tty1 screen with real keyboard and pointer input.
 
         The screen (cybexos-installer) and its state service (cybexos-installerd)
@@ -1156,16 +1152,6 @@ subprocess.run(prefix + ['systemd-run', '--user', '--quiet', '--collect', '--uni
             self.installer_request({'action': 'draft', 'values': {'profiles': [], 'features': {
                 'proprietary': False, 'docker': False, 'connectedWidgets': False}}})
         self.press('ret')
-        state = self.wait_installer(lambda s: s['draft']['screen'] == 'system', 'the operating system step')
-        if state['draft']['base'] != 'nixos':
-            raise RuntimeError('The installer did not default to NixOS')
-        shot('system.png')
-        if base == 'arch':
-            self.press('right')
-            self.wait_installer(lambda s: s['draft']['base'] == 'arch', 'Arch Linux as the base system')
-            time.sleep(1)
-            shot('system-arch.png')
-        self.press('ret')
         state = self.wait_installer(lambda s: s['draft']['screen'] == 'disk', 'the disk step')
         if len([d for d in state['disks'] if d['available']]) == 1 and not state['draft']['disk']:
             raise RuntimeError('The only available disk was not preselected')
@@ -1187,6 +1173,10 @@ subprocess.run(prefix + ['systemd-run', '--user', '--quiet', '--collect', '--uni
         self.type_text(PASSWORD)
         self.press('ret')
         self.type_text(PASSWORD)
+        self.press('ret')
+        self.type_text('cybexos-qa')
+        self.wait_installer(lambda s: s['draft']['hostEdited'] and s['draft']['hostname'] == 'cybexos-qa',
+                            'the hostname typed on the account screen')
         shot('account.png')
         self.press('ret')
         state = self.wait_installer(lambda s: s['draft']['screen'] == 'software', 'the software step')
@@ -1200,13 +1190,14 @@ subprocess.run(prefix + ['systemd-run', '--user', '--quiet', '--collect', '--uni
             self.press('ret')
         state = self.wait_installer(lambda s: s.get('phase') == 'review' and not s.get('reviewPending'), 'the review')
         plan = state['review']
-        expected = {'username': 'cybexqa', 'fullName': 'Cybex QA', 'hostname': 'cybexqa-cybexos', 'encrypted': encrypted, 'autoLogin': encrypted, 'disk': self.target_disk}
+        expected = {'base': 'nixos', 'username': 'cybexqa', 'fullName': 'Cybex QA', 'hostname': 'cybexos-qa',
+                    'encrypted': encrypted, 'autoLogin': encrypted, 'disk': self.target_disk}
         if {key: plan.get(key) for key in expected} != expected:
             raise RuntimeError('Reviewed plan differs from the screen input: ' + json.dumps(plan))
         # Proprietary applications (1Password, vendor apps) are on by default.
         if applications == 'standard' and (plan.get('features') or {}).get('proprietary') is False:
             raise RuntimeError('The default plan turned proprietary applications off: ' + json.dumps(plan.get('features')))
-        evidence['reviewedPlan'] = {key: plan.get(key) for key in ('username', 'fullName', 'hostname', 'timezone', 'keyboard', 'encrypted', 'autoLogin', 'features', 'software')}
+        evidence['reviewedPlan'] = {key: plan.get(key) for key in ('base', 'username', 'fullName', 'hostname', 'timezone', 'keyboard', 'encrypted', 'autoLogin', 'features', 'software')}
         shot('review.png')
         install_started = time.monotonic()
         # A click on the red button must erase nothing; holding it does.
@@ -1807,7 +1798,7 @@ unlink /run/cybexos-kernel-qa/readback''', timeout=300)
         'snapshot and rollback', 'zvol block I/O', 'scrub', 'export and import']}
 
 
-def installation_plan(encrypted, applications='minimal', base='nixos'):
+def installation_plan(encrypted, applications='minimal'):
     """The QA installation plan: one disposable disk, the QA account, serial console."""
     plan = {'disk': '/dev/vda', 'serial': 'CYBEXOS-QA-DISK', 'hostname': 'cybexos-qa', 'username': 'cybexqa',
             'timezone': 'UTC', 'locale': 'en_US.UTF-8', 'keyboard': 'us', 'encrypted': encrypted, 'autoLogin': encrypted,
@@ -1815,96 +1806,21 @@ def installation_plan(encrypted, applications='minimal', base='nixos'):
             'features': {'developer': False, 'proprietary': False, 'steam': False, 'docker': False, 'connectedWidgets': False}}
     if applications == 'standard':
         plan.pop('features')
-    if base == 'arch':
-        plan['base'] = 'arch'
-    elif base != 'nixos':
-        raise ValueError(f'Unsupported base OS: {base!r}')
     return plan
 
 
-def install_plan(vm, plan, *, env=None):
+def install_plan(vm, plan):
     """Install the plan from the live medium's own bundled source, without its screen."""
     import base64
     vm.command(f'printf %s {base64.b64encode(json.dumps(plan).encode()).decode()} | base64 -d > /run/qa-plan.json')
     secrets = json.dumps({'password': PASSWORD})
-    env_prefix = ''
-    if env:
-        assignments = ' '.join(f'{key}={shlex.quote(str(val))}' for key, val in sorted(env.items()))
-        env_prefix = f'env {assignments} '
     try:
         vm.command('systemctl stop cybexos-installer-ui.service cybexos-installerd.service\n'
                    'for n in $(seq 1 30); do pgrep -f "[c]ybexos-install --json-ui" >/dev/null || exit 0; sleep 1; done; exit 1', timeout=90)
-        vm.command(env_prefix + 'cybexos-install --plan-file /run/qa-plan.json --secrets-fd 3 --development-source "$(cat /etc/cybexos/installer-source)" 3< <(printf %s '+shlex.quote(secrets)+')',timeout=10800)
+        vm.command('cybexos-install --plan-file /run/qa-plan.json --secrets-fd 3 --development-source "$(cat /etc/cybexos/installer-source)" 3< <(printf %s '+shlex.quote(secrets)+')',timeout=10800)
     except RuntimeError as error:
         diagnostics = vm.command('tail -c 6000 /run/cybexos-installer.log 2>/dev/null || true')
         raise RuntimeError(str(error) + '\nInstaller diagnostics (disposable QA guest):\n' + diagnostics) from error
-
-
-def _load_arch_module(name, path):
-    spec = importlib.util.spec_from_file_location(name, str(path))
-    if spec is None or spec.loader is None:
-        raise RuntimeError(f'Unable to load Arch test module: {path}')
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[name] = module
-    spec.loader.exec_module(module)
-    return module
-
-
-def start_arch_repo_proxy(repo_dir=None, mirror_url=None, *, channels_dir=None, rolling=False, work_dir=None):
-    """Create a local HTTPS staging repo/mirror proxy for pre-publish Arch ISO testing."""
-    if repo_dir is None and channels_dir is None and not mirror_url and not rolling:
-        return None
-    harness = _load_arch_module('cybexos_arch_vm_harness', ROOT / 'arch/tests/vm_harness.py')
-    return harness.LocalArchRepoServer(repo_dir=repo_dir, mirror_url=mirror_url,
-                                       channels_dir=channels_dir, work_dir=work_dir)
-
-
-def qualify_arch(iso, encrypted, base_dir, lifecycle=True, evidence=None, *, applications='minimal',
-                 screenshots=None, display=(1280, 800), target='virtio', repo_proxy=None, test_keys=None):
-    """Install Arch Linux from the shared live ISO in a disposable UEFI VM and run Arch gates."""
-    del applications, target
-    evidence = {} if evidence is None else evidence
-    milestones = evidence.setdefault('milestones', {})
-    harness = _load_arch_module('cybexos_arch_vm_harness', ROOT / 'arch/tests/vm_harness.py')
-    transactional = _load_arch_module(
-        'cybexos_arch_transactional', ROOT / 'arch/tests/test_transactional_vm.py',
-    )
-    prefix = 'arch-encrypted-' if encrypted else 'arch-plain-'
-    with harness.VMWorkspace(base_dir, prefix=prefix) as ws:
-        disk = ws.disks_dir / 'system.qcow2'
-        harness.create_qcow2(disk, size='40G', env=ws.child_env())
-        with harness.ArchVM(ws, disk, iso=iso, display=display,
-                            test_server=repo_proxy, test_keys=test_keys) as vm:
-            vm.start()
-            vm.login(live=True)
-            milestones['archInstall'] = transactional.install_arch_from_iso(
-                vm, encrypted=encrypted, password=PASSWORD, repo_server=repo_proxy, rolling=lifecycle,
-            )
-            vm.poweroff()
-            vm.iso = None
-            vm.start()
-            vm.login(encrypted=encrypted, password=PASSWORD)
-            gates = list(transactional.GATE_ORDER) if lifecycle else ['boot-layout']
-            evidence['gates'] = transactional.run_gates(
-                vm,
-                gates,
-                encrypted=encrypted,
-                password=PASSWORD,
-                repo_server=repo_proxy,
-                screenshots=screenshots,
-            )
-    evidence.update(
-        result='passed',
-        base='arch',
-        scope=(
-            'actual shared-ISO Arch installation, standalone GRUB, Btrfs @roots layout and '
-            'all transactional acceptance gates; no physical hardware'
-            if lifecycle else
-            'actual shared-ISO Arch installation, standalone GRUB and Btrfs @roots layout; '
-            'no update application'
-        ),
-    )
-    return evidence
 
 
 def qualify(iso, encrypted, base, lifecycle=True, evidence=None, *, interactive=False, applications='minimal', screenshots=None,
@@ -2097,14 +2013,6 @@ QA_SOURCE''').strip())
 
 def build_parser():
     parser=argparse.ArgumentParser();parser.add_argument('iso',type=Path);parser.add_argument('--output',type=Path)
-    parser.add_argument('--base', choices=('nixos', 'arch', 'both'), default='nixos',
-                        help='Base operating system to qualify from the shared ISO (default: nixos)')
-    parser.add_argument('--arch-repo-dir', type=Path, default=None,
-                        help='Local staging [cybexos] repository directory served over HTTPS for pre-publish Arch testing')
-    parser.add_argument('--arch-channels-dir', type=Path, help='Local signed Arch channel manifests')
-    parser.add_argument('--arch-test-keys', type=Path, help='VM-only public keys for local Arch channels')
-    parser.add_argument('--arch-mirror-url', default=None,
-                        help='Upstream Arch mirror snapshot URL proxied to the guest during Arch testing')
     parser.add_argument('--case', choices=('plain', 'encrypted', 'both'), default='both')
     parser.add_argument('--interactive', action='store_true', help='Install through the real tty1 installer screen with keyboard and pointer input, including the erase click')
     parser.add_argument('--applications', choices=('standard', 'minimal'), default='standard', help='Use shared default application groups or the smaller optional selection')
@@ -2125,43 +2033,23 @@ def build_parser():
 def main(argv=None):
     args = build_parser().parse_args(argv)
     iso=args.iso.resolve()
-    result={'kind':'isolated-installation-evidence','base':args.base,'isoSha256':hashlib.file_digest(iso.open('rb'),'sha256').hexdigest(),'checks':{}}
+    result={'kind':'isolated-installation-evidence','base':'nixos','isoSha256':hashlib.file_digest(iso.open('rb'),'sha256').hexdigest(),'checks':{}}
     if args.work_dir:
         args.work_dir.mkdir(parents=True, exist_ok=True)
-    bases = ('nixos', 'arch') if args.base == 'both' else (args.base,)
     cases = (False, True) if args.case == 'both' else (args.case == 'encrypted',)
-    with tempfile.TemporaryDirectory(prefix='cybexos-qualification-', dir=args.work_dir) as temporary, ExitStack() as stack:
-        repo_proxy = None
-        if 'arch' in bases:
-            proxy = start_arch_repo_proxy(args.arch_repo_dir, args.arch_mirror_url,
-                                          channels_dir=args.arch_channels_dir,
-                                          rolling=args.scenario == 'lifecycle', work_dir=Path(temporary))
-            if proxy is not None:
-                repo_proxy = stack.enter_context(proxy)
-        for os_base in bases:
-            for encrypted in cases:
-                if os_base == 'nixos':
-                    name = 'encrypted-install' if encrypted else 'plain-install'
-                else:
-                    name = 'arch-encrypted-install' if encrypted else 'arch-plain-install'
-                evidence = result['checks'][name] = {'result': 'running'}
-                screenshots = args.screenshots.resolve() / name if args.screenshots else None
-                try:
-                    if os_base == 'nixos':
-                        qualify(iso, encrypted, Path(temporary), args.scenario == 'lifecycle', evidence,
-                                interactive=args.interactive, applications=args.applications,
-                                screenshots=screenshots, display=args.display, target=args.disk)
-                    else:
-                        qualify_arch(iso, encrypted, Path(temporary), args.scenario == 'lifecycle', evidence,
-                                     applications=args.applications, screenshots=screenshots,
-                                     display=args.display, target=args.disk, repo_proxy=repo_proxy,
-                                     test_keys=args.arch_test_keys)
-                except Exception as error:
-                    evidence.update(result='failed', error=str(error))
-                if args.output:
-                    args.output.write_text(json.dumps(result, indent=2) + '\n')
-        if repo_proxy is not None:
-            result['archProxyRequests'] = repo_proxy.summary()
+    with tempfile.TemporaryDirectory(prefix='cybexos-qualification-', dir=args.work_dir) as temporary:
+        for encrypted in cases:
+            name = 'encrypted-install' if encrypted else 'plain-install'
+            evidence = result['checks'][name] = {'result': 'running'}
+            screenshots = args.screenshots.resolve() / name if args.screenshots else None
+            try:
+                qualify(iso, encrypted, Path(temporary), args.scenario == 'lifecycle', evidence,
+                        interactive=args.interactive, applications=args.applications,
+                        screenshots=screenshots, display=args.display, target=args.disk)
+            except Exception as error:
+                evidence.update(result='failed', error=str(error))
+            if args.output:
+                args.output.write_text(json.dumps(result, indent=2) + '\n')
     data=json.dumps(result,indent=2)+'\n'
     if args.output:args.output.write_text(data)
     print(data)

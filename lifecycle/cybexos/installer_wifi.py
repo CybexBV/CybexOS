@@ -1,8 +1,7 @@
 """The Wi-Fi network joined in the live installer, kept for the installed system.
 
-NetworkManager owns /etc/NetworkManager/system-connections on both bases, as
-private files of root that no update replaces: NixOS leaves it alone, and an
-Arch update takes the live directory along (backends/arch/etc_merge.py). The
+NetworkManager owns /etc/NetworkManager/system-connections. NixOS leaves
+the private, root-owned files in that directory alone on updates. The
 profile holds the network's password, so it goes from file to file: never to a
 command, a log, the Nix store or the machine's configuration.
 """

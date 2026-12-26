@@ -24,8 +24,8 @@ export struct Filtered { text: string, caret: int, note: string }
 export global Store {
     // Connection and routing.
     in-out property <bool> connected;
-    in-out property <string> screen: "welcome";   // welcome system disk account software review installing done stopped failed
-    in-out property <string> sheet;              // "", wifi, keyboard, language, tools, log, apps, gpu, timezone, checks, disks, hostname, summary
+    in-out property <string> screen: "welcome";   // welcome disk account software review installing done stopped failed
+    in-out property <string> sheet;              // "", wifi, keyboard, language, tools, log, apps, gpu, timezone, checks, disks, summary
     // The picture behind the screen (src/art.rs).
     in-out property <image> art;
     // Review opened a step to change one thing: Continue goes straight back.
@@ -77,12 +77,6 @@ export global Store {
     in-out property <string> layout-code;
     in-out property <[Choice]> languages;
     in-out property <[Choice]> layouts;
-    // The base system: NixOS (the default) or Arch Linux.
-    in-out property <[Choice]> bases;
-    in-out property <bool> arch;
-    // Whether Arch Linux can be installed today: "", hold or unreachable.
-    in-out property <string> arch-state;
-    in-out property <string> base-error;
 
     // Disk.
     in-out property <[DiskRow]> disks;
@@ -106,6 +100,7 @@ export global Store {
     in-out property <string> full-name;
     in-out property <string> username;
     in-out property <string> hostname;
+    in-out property <bool> focus-hostname;
     in-out property <string> password;
     in-out property <string> confirm;
     in-out property <bool> show-password;
@@ -153,7 +148,6 @@ export global Store {
     // Review.
     in-out property <[string]> erase-heading;
     in-out property <string> plan-disk;
-    in-out property <string> plan-base;
     in-out property <string> plan-name;
     in-out property <string> plan-apps;
     in-out property <string> plan-device;          // the disk's path and serial number
@@ -240,7 +234,6 @@ export global Store {
     callback retry();
     callback choose-language(string);
     callback choose-layout(string);
-    callback choose-base(string);
     callback choose-disk(string);
     callback toggle-encrypted();
     callback rescan();
@@ -248,7 +241,6 @@ export global Store {
     pure callback filter-name(string, int) -> Filtered;
     callback username-edited(string, string);
     callback hostname-edited(string, string);
-    callback hostname-done();
     callback erase-press();
     callback erase-release();
     callback confirm-by-presses(bool);

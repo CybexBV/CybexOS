@@ -60,6 +60,7 @@ class ChangedTests(unittest.TestCase):
         self.assertEqual(vm_test.changed_tests(['nix/tests/portal-open.py']), ['hyprland-pointer'])
 
     def test_code_a_test_covers_runs_it(self):
+        self.assertEqual(vm_test.changed_tests(['nix/modules/applications.nix']), ['browser-1password', 'hyprland-pointer'])
         self.assertEqual(vm_test.changed_tests(['assets/scripts/cybexos-apps']), ['hyprland-pointer'])
         self.assertEqual(vm_test.changed_tests(['desktop/hypr/looknfeel.lua']), ['hyprland-pointer'])
 

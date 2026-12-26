@@ -149,6 +149,10 @@ let
     inherit system;
     modules = [ module ./machine.nix ({ lib, ... }: { cybexos.features.proprietary = lib.mkForce true; }) ];
   };
+  chromeExtensions = overrides:
+    let c = (proprietary.extendModules { modules = [ overrides ]; }).config;
+    in (builtins.fromJSON c.environment.etc."opt/chrome/policies/managed/cybexos.json".text).ExtensionSettings;
+  onePasswordId = "aeblfdkhhhdcdjpifhhbdiojplfjncoa";
   # A machine whose Omasnap an app update pinned past the release's own.
   omasnapPinned = (nixpkgs.lib.nixosSystem {
     inherit system;
@@ -251,6 +255,12 @@ assert !generic.programs.uwsm.enable;
 # Desktop requests run through `pkexec cybexos-request`; NixOS 26.11 made the
 # setuid wrapper opt-in, and the payload installs without proprietary apps.
 assert payload.security.wrappers.pkexec.enable && generic.security.wrappers.pkexec.enable;
+# Chrome adds the extension only with the desktop app. Local restrictions take priority.
+assert !(chromeExtensions { programs._1password-gui.enable = false; } ? ${onePasswordId});
+assert (chromeExtensions {
+  cybexos.browser.policies.ExtensionSettings.${onePasswordId}.installation_mode = "blocked";
+}).${onePasswordId} == { installation_mode = "blocked"; };
+assert !(chromeExtensions { cybexos.browser.policies.ExtensionSettings."*".installation_mode = "blocked"; } ? ${onePasswordId});
 # Settings -> Security -> Sudo without password (docs/sudo.md): the switch's
 # rule directory is sudoers' last line, so its NOPASSWD rule wins over wheel's.
 assert lib.hasSuffix "@includedir /var/lib/cybexos/passwordless-sudo\n\n" generic.security.sudo.configFile;
