@@ -261,6 +261,9 @@ daily on a GitHub-hosted runner:
   When Folio splits its tests, the job recognises their CMake declarations,
   checks the LocalSend, thumbnail and file operation patch targets, moves
   the substitutions and runs the full registered suite through CTest.
+  The plugin tests get private copies of `env` and `true` because Folio
+  checks every parent directory and the Nix store can be group writable.
+  The permission checks and the application stay unchanged.
   An unfamiliar layout or a failed substitution stops the proposal.
 - Each proposal must pass the prebuilt check, package build, upstream
   suite and a disposable Hyprland VM. The VM opens Omawrite and Files,

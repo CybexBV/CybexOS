@@ -56,7 +56,17 @@ def adapt_folio(recipe, tree):
                 raise ValueError(f'Upstream changed the patch target in {path} for {pattern!r}')
         recipe = recipe.replace(old, path, 1)
         notes.append(f'Matched the patch from `{old}` in `{path}`.')
-    recipe = once(recipe, './folio_tests', 'ctest --output-on-failure --no-tests=error')
+    # The plugin suite needs two real, trusted absolute executables. On a
+    # multi-user Nix store /nix/store is writable by the build group. Keep
+    # every permission check and supply the same binaries under the private
+    # build directory. This only changes PATH while running the tests.
+    commands = '''# Folio checks every ancestor of absolute commands. The Nix store
+    # can be group writable. Give the plugin tests private copies.
+    install -Dm755 -t "$TMPDIR/commands" ${coreutils}/bin/{env,true}
+    export PATH="$TMPDIR/commands:$PATH"
+    ctest --output-on-failure --no-tests=error'''
+    recipe = once(recipe, './folio_tests', commands)
+    notes.append('Run all registered tests with private copies of coreutils env and true for the plugin checks.')
     recipe = once(recipe, 'Run the suite directly: ctest hides its output.', 'Run every registered CTest suite.')
     return recipe, notes
 

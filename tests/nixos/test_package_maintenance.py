@@ -132,6 +132,9 @@ class VendorReview(unittest.TestCase):
                 self.assertIn(self.digest, updated)
                 if name == 'folio':
                     self.assertIn('ctest --output-on-failure --no-tests=error', updated)
+                    self.assertIn('install -Dm755 -t "$TMPDIR/commands" ${coreutils}/bin/{env,true}', updated)
+                    self.assertIn('export PATH="$TMPDIR/commands:$PATH"', updated)
+                    self.assertNotIn('src/plugins.cpp', updated)
                     self.assertNotIn('tests/folio_tests.cpp', updated)
                     self.assertEqual(original.count('--replace-fail'), updated.count('--replace-fail'))
                 path.write_text(original)
@@ -139,7 +142,9 @@ class VendorReview(unittest.TestCase):
     def test_unrecognised_layout_missing_patch_target_and_unsafe_version_stop_review(self):
         recipe = MONOLITH
         adapted, notes = review.adapt_folio(recipe, self.tree)
-        self.assertEqual(len(notes), 3)
+        self.assertEqual(len(notes), 4)
+        self.assertEqual(sum('Matched the patch' in note for note in notes), 3)
+        self.assertIn('private copies', notes[-1])
         self.assertIn('tests/test_fileops.cpp', adapted)
         with self.assertRaises(ValueError):
             review.prepare('folio', '1.2.3";', recipe)
