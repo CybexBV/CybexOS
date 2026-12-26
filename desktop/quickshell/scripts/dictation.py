@@ -22,7 +22,11 @@ usage:
       window with wtype (the clipboard where it cannot), and history. Prints
       one JSON object per line: {"event": "tidying"}, {"event": "typing",
       "text": ...}, then {"event": "result", ...}. Exit 0 typed, 2 copied to
-      the clipboard instead, 3 nothing to type, 1 failed.
+      the clipboard instead, 3 nothing to type, 4 held, 1 failed. With a
+      "target" in the options it prints {"event": "ready", "window": ADDRESS}
+      before it types and reads the answer, "type" or "hold", from stdin.
+  dictation.py again [--options JSON]
+      Types the last dictation once more, with the same events and codes.
   dictation.py history list|clear|delete ID|edit ID TEXT|type ID|copy ID
                        |play ID|retranscribe ID|forget HEARD WRITE
       The saved dictations ($XDG_STATE_HOME/cybexos/dictation). `list` prints
@@ -329,6 +333,9 @@ KEEP = object()  # a key Settings leaves as it is
 KEYS = ("parakeet.model", "parakeet.streaming", "parakeet.on_demand_loading",
         "whisper.model", "whisper.language", "whisper.streaming", "whisper.on_demand_loading",
         "streaming.revision_mode", "whisper.initial_prompt", "engine")
+# Not Settings' keys: a value an earlier release seeded, and what it is now. Any
+# other value is the person's own and stays.
+OUTGROWN = {"audio.max_duration_secs": (60, 300)}
 
 
 def vocabulary_line(value: str) -> str:
@@ -377,7 +384,7 @@ def current(path: Path) -> dict:
     except (OSError, tomllib.TOMLDecodeError) as error:
         raise RuntimeError(f"cannot read {path}: {error}") from error
     values = {}
-    for key in KEYS:
+    for key in (*KEYS, *OUTGROWN):
         if "." in key:
             section, name = key.split(".")
             value = config.get(section, {}).get(name)
@@ -414,6 +421,7 @@ def apply(model: str, languages: str, live: bool, vocabulary: str,
     path = config_path()
     want = desired(model, languages, live, vocabulary)
     have = current(path)
+    want |= {key: new for key, (old, new) in OUTGROWN.items() if have[key] == old}
     changed = []
     for key, value in want.items():
         if value is KEEP:
@@ -776,6 +784,55 @@ def is_code(window_class: str) -> bool:
     return bool(window_class) and bool(CODE_CLASSES.match(window_class))
 
 
+# ---- whether to type -----------------------------------------------------------
+
+HELD = 4  # deliver's and again's exit code for words that wait for a window
+UNTYPED = ("failed", "held")  # kept whatever Settings says: no window has these words
+MODIFIERS = ("Alt_L", "Alt_R", "ISO_Level3_Shift", "Control_L", "Control_R", "Shift_L", "Shift_R",
+             "Super_L", "Super_R")
+KEYS_UP = ("if hl.is_key_down then for _, key in ipairs({%s}) do "
+           "assert(not hl.is_key_down(key), 'held ' .. key) end end"
+           % ", ".join(f"'{key}'" for key in MODIFIERS))
+
+
+def keys_up(runner: Callable[[list[str]], subprocess.CompletedProcess] = run,
+            pause: Callable[[float], None] = time.sleep) -> bool:
+    """Waits for the shortcut that asked for the words to be let go.
+
+    Hyprland adds a held modifier to every key typed, wtype's too: with
+    Alt+Shift down each space would be Alt+Shift+Space again.
+    """
+    for _ in range(40):
+        try:
+            if "held " not in (runner(["hyprctl", "eval", KEYS_UP]).stdout or ""):
+                return True
+        except (OSError, subprocess.TimeoutExpired):
+            return True
+        pause(0.05)
+    return False
+
+
+def locked(runner: Callable[[list[str]], subprocess.CompletedProcess] = run) -> bool:
+    try:
+        state = json.loads(runner(["hyprctl", "-j", "locked"]).stdout or "{}")
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return False
+    return isinstance(state, dict) and state.get("locked") is True
+
+
+def may_type(events: Callable[[dict], None], runner: Callable[[list[str]], subprocess.CompletedProcess],
+             answer: Callable[[], str]) -> bool:
+    """Asks the shell, which knows where the words were meant to go.
+
+    The last thing before typing: it is told the window in use now and
+    answers "type" or "hold". A shell that is gone answers nothing: hold.
+    """
+    if not keys_up(runner) or locked(runner):
+        return False
+    events({"event": "ready", "window": str(focused_window(runner).get("address") or "")})
+    return answer().strip() == "type"
+
+
 # ---- typing ------------------------------------------------------------------
 
 def type_text(text: str, runner: Callable[[list[str]], subprocess.CompletedProcess] = run) -> int:
@@ -855,17 +912,30 @@ def save_entries(entries: list[dict]) -> None:
     _write_json(history_path(), {"version": 1, "entries": entries[:HISTORY_MAX]})
 
 
+def last_path() -> Path:
+    """What Alt+Shift+Space types: gone when you log out, as the transcript is."""
+    return Path(os.environ.get("XDG_RUNTIME_DIR") or "/tmp") / "cybexos-dictation/last.json"
+
+
+def remember(entry: dict | None, text: str) -> None:
+    """By its entry, so that a correction counts; its words only when it has none."""
+    try:
+        _write_json(last_path(), {"id": entry["id"]} if entry else {"text": text})
+    except OSError as error:
+        print(f"last dictation: {error}", file=sys.stderr)
+
+
 def recording_of(entry_id: str) -> Path:
     return audio_dir() / f"{entry_id}.wav"
 
 
 def prune(entries: list[dict], retention: str, now: float | None = None) -> list[dict]:
-    """What the retention keeps. Failed dictations stay until retried or deleted."""
+    """What the retention keeps. Untyped dictations stay until typed or deleted."""
     now = time.time() if now is None else now
     limit = RETENTION.get(retention, RETENTION["month"])
     kept = []
     for entry in entries:
-        keep = entry.get("status") == "failed" or limit is None or now - float(entry.get("time", 0)) < limit
+        keep = entry.get("status") in UNTYPED or limit is None or now - float(entry.get("time", 0)) < limit
         if keep and len(kept) < HISTORY_MAX:
             kept.append(entry)
         else:
@@ -876,7 +946,7 @@ def prune(entries: list[dict], retention: str, now: float | None = None) -> list
 def record(entry: dict, retention: str, recording: Path | None, keep_audio: bool) -> dict | None:
     entries = prune(load_entries(), retention)
     stored = None
-    if entry["status"] == "failed" or retention != "session":
+    if entry["status"] in UNTYPED or retention != "session":
         stored = entry
         if recording is not None and keep_audio and recording.is_file():
             audio_dir().mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -891,6 +961,19 @@ def record(entry: dict, retention: str, recording: Path | None, keep_audio: bool
     if recording is not None:
         recording.unlink(missing_ok=True)
     return stored
+
+
+def typed_again(entries: list[dict], entry: dict, retention: str, app: str = "", window_class: str = "") -> None:
+    """An entry that was still waiting has reached a window."""
+    if entry.get("status") not in UNTYPED:
+        return
+    entry["status"] = "typed"
+    if app:
+        entry.update(app=app, appClass=window_class)
+    if retention == "session":
+        entries.remove(entry)
+        remember(None, entry["text"])
+    save_entries(entries)
 
 
 def find(entries: list[dict], entry_id: str) -> dict:
@@ -911,7 +994,7 @@ def history_list(retention: str = "month", now: float | None = None) -> dict:
     if len(entries) != len(stored):
         save_entries(entries)
     week = sum(int(entry.get("words", 0)) for entry in entries
-               if now - float(entry.get("time", 0)) < WEEK and entry.get("status") != "failed")
+               if now - float(entry.get("time", 0)) < WEEK and entry.get("status") not in UNTYPED)
     return {"entries": entries, "suggestions": suggestions(), "weekWords": week}
 
 
@@ -988,15 +1071,36 @@ def options_of(raw: str) -> dict:
     agent = options.get("agent") if options.get("agent") in ("claude", "codex") else "claude"
     history = options.get("history") if options.get("history") in RETENTION else "month"
     corrections = options.get("corrections") if isinstance(options.get("corrections"), list) else []
+    # Where the shell says the words go. Without it they are typed unasked.
+    target = options.get("target") if isinstance(options.get("target"), dict) else None
     languages = [code for code in str(options.get("languages", "en")).split(",") if re.fullmatch(r"[a-z]{2,3}", code)]
-    return {"tidy": tidy, "agent": agent, "history": history, "corrections": corrections,
+    return {"tidy": tidy, "agent": agent, "history": history, "corrections": corrections, "target": target,
             "skipCode": options.get("skipCode", True) is not False,
             "keepAudio": options.get("keepAudio") is True, "languages": languages or ["en"]}
 
 
+def place(target: dict | None, runner: Callable[[list[str]], subprocess.CompletedProcess]) -> tuple[str, str]:
+    """The class and the name of what the words are for."""
+    if target is not None:
+        window_class = str(target.get("appClass") or "")
+        return window_class, str(target.get("name") or "") or app_name(window_class)
+    window = focused_window(runner)
+    window_class = str(window.get("class") or window.get("initialClass") or "")
+    return window_class, app_name(window_class)
+
+
+def send(text: str, target: dict | None, events: Callable[[dict], None],
+         runner: Callable[[list[str]], subprocess.CompletedProcess], answer: Callable[[], str]) -> tuple[int, str]:
+    if target is not None and not may_type(events, runner, answer):
+        return HELD, "held"
+    events({"event": "typing", "text": text})
+    code = type_text(text, runner)
+    return code, {0: "typed", 2: "copied", 3: "empty"}.get(code, "failed")
+
+
 def deliver(transcript: Path, options: dict, events: Callable[[dict], None] = emit_json,
             runner: Callable[[list[str]], subprocess.CompletedProcess] = run,
-            polisher: Callable[..., str] = polish) -> int:
+            polisher: Callable[..., str] = polish, answer: Callable[[], str] = sys.stdin.readline) -> int:
     try:
         heard = transcript.read_text(encoding="utf-8").strip()
     except OSError as error:
@@ -1010,8 +1114,7 @@ def deliver(transcript: Path, options: dict, events: Callable[[dict], None] = em
         recording.unlink(missing_ok=True)
         events({"event": "result", "status": "empty"})
         return 3
-    window = focused_window(runner)
-    window_class = str(window.get("class") or window.get("initialClass") or "")
+    window_class, app = place(options["target"], runner)
     tidy = options["tidy"]
     if options["skipCode"] and is_code(window_class):
         tidy = "off"
@@ -1035,24 +1138,48 @@ def deliver(transcript: Path, options: dict, events: Callable[[dict], None] = em
         if original_flag.exists():
             text, applied = original, "off"
     # From here the words go out: a late "type the original" cannot apply.
-    events({"event": "typing", "text": text})
-    code = type_text(text, runner)
-    status = {0: "typed", 2: "copied", 3: "empty"}.get(code, "failed")
+    code, status = send(text, options["target"], events, runner, answer)
+    if code == HELD:
+        window_class, app = "", ""
     entry = None
     if code != 3:
         entry = record({
             "id": uuid.uuid4().hex[:12], "time": round(time.time(), 3),
-            "app": app_name(window_class), "appClass": window_class,
+            "app": app, "appClass": window_class,
             "text": text, "original": original, "words": words(text),
             "tidy": applied, "status": status, "audio": False,
         }, options["history"], recording, options["keepAudio"])
+        remember(entry, text)
     else:
         recording.unlink(missing_ok=True)
     original_flag.unlink(missing_ok=True)
     events({"event": "result", "status": status, "text": text, "original": original,
             "tidied": applied != "off" and text != original, "tidy": applied,
-            "polishFailed": polish_failed, "words": words(text), "app": app_name(window_class),
+            "polishFailed": polish_failed, "words": words(text), "app": app,
             "id": entry["id"] if entry else ""})
+    return code
+
+
+def again(options: dict, events: Callable[[dict], None] = emit_json,
+          runner: Callable[[list[str]], subprocess.CompletedProcess] = run,
+          answer: Callable[[], str] = sys.stdin.readline) -> int:
+    """Types the last dictation once more, into the window in use now."""
+    entries = prune(load_entries(), options["history"])
+    last = _read_json(last_path(), {})
+    entry = next((item for item in entries if item["id"] == last.get("id")), None)
+    text = entry["text"] if entry else str(last.get("text") or "")
+    if text == "" and entries:
+        entry = entries[0]
+        text = entry["text"]
+    if text == "":
+        events({"event": "result", "status": "none"})
+        return 3
+    window_class, app = place(options["target"], runner)
+    code, status = send(text, options["target"], events, runner, answer)
+    if entry and code == 0:
+        typed_again(entries, entry, options["history"], app, window_class)
+    events({"event": "result", "status": status, "text": text, "words": words(text),
+            "app": "" if code == HELD else app, "id": entry["id"] if entry else ""})
     return code
 
 
@@ -1070,6 +1197,7 @@ def history_command(args, retention: str) -> int:
         for entry in entries:
             recording_of(entry["id"]).unlink(missing_ok=True)
         save_entries([])
+        last_path().unlink(missing_ok=True)
         emit_json({"cleared": len(entries)})
         return 0
     try:
@@ -1100,12 +1228,15 @@ def history_command(args, retention: str) -> int:
     if action == "type":
         # The history panel has just closed: let the window below take focus.
         time.sleep(0.3)
+        remember(entry, entry["text"])
+        window = focused_window() if keys_up() and not locked() else {}
+        if not window.get("address"):
+            emit_json({"status": "held"})
+            return 1
         code = type_text(entry["text"])
-        if code == 0 and entry.get("status") == "failed":
-            entry["status"] = "typed"
-            if retention == "session":
-                entries.remove(entry)
-            save_entries(entries)
+        if code == 0:
+            window_class = str(window.get("class") or "")
+            typed_again(entries, entry, retention, app_name(window_class), window_class)
         emit_json({"status": {0: "typed", 2: "copied"}.get(code, "failed")})
         return 0 if code in (0, 2) else 1
     if action == "play":
@@ -1168,6 +1299,8 @@ def main(argv: list[str]) -> int:
     delivering = commands.add_parser("deliver")
     delivering.add_argument("file")
     delivering.add_argument("--options", default="{}")
+    repeating = commands.add_parser("again")
+    repeating.add_argument("--options", default="{}")
     history = commands.add_parser("history")
     history.add_argument("action", choices=("list", "clear", "delete", "edit", "type", "copy",
                                             "play", "retranscribe", "forget"))
@@ -1205,6 +1338,8 @@ def main(argv: list[str]) -> int:
         return 0
     if args.command == "deliver":
         return deliver(Path(args.file), options_of(args.options))
+    if args.command == "again":
+        return again(options_of(args.options))
     return history_command(args, args.retention)
 
 

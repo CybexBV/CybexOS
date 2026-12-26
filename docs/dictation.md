@@ -2,11 +2,15 @@
 
 Press **Alt+Space** (or **F9**, **Super+Ctrl+X**, or the microphone mute key)
 and speak. A small glass [orb](#the-orb) near the top of the screen listens and
-shows your voice. Stop speaking and it stops after two seconds of silence, or
-press the key again: the finished words are tidied up and typed into the window
-you were using, which keeps its focus the whole time. A click on the orb also
-stops it. The menubar's microphone action does the same; a middle click on it,
-or **Super+Ctrl+Shift+X**, opens the [history](#history).
+shows your voice. Take your time: a pause ends nothing. Press the key again, or
+**Escape**, when you are done: the finished words are tidied up and typed into
+the window you were using, which keeps its focus the whole time. A click on the
+orb also stops it. The menubar's microphone action does the same; a middle click
+on it, or **Super+Ctrl+Shift+X**, opens the [history](#history).
+
+The orb names the [window your words go to](#the-right-window). Did they end up
+somewhere else? Go to the right window and press **Alt+Shift+Space**: the last
+dictation is typed there.
 
 Dictation comes with the developer tooling feature
 (`cybexos.features.developer`, default on). When it was left out at
@@ -25,16 +29,38 @@ push-to-talk (Super+I) uses the same daemon and settings
 The orb (`DictationOrb.qml`, `Shaders/voice_orb.frag`) shows each step without
 words. It is small, always round and keeps its size. In silence the light inside
 it is calm; when it hears you, that light surges and glows with your voice (the
-default microphone's peak, scaled to your loudest recent speech). It winds up
-while the words are understood, turns gold while they are polished, settles in
-green once they are typed and turns red when something went wrong. A line beside
-it appears only for polishing, a problem or **Copy original**.
+default microphone's peak, scaled to your loudest recent speech). While the
+words are understood, the light gathers into one soft glow that slowly breathes.
+It turns gold while they are polished, opens in green once they are typed and
+turns red when something went wrong. The line beside it names the window while
+you speak, and afterwards appears only for polishing, a problem or **Copy
+original**.
 
 Drag it to keep it anywhere on the screen; the place is kept as a part of the
 screen's size, so it fits another screen too. **Orb position** in Settings puts
 it back. Only the sphere and its line take the pointer. With reduced motion only
 its light changes; with optical effects off or no GPU, a plain disc with an icon
 shows the same steps and fills with light while it hears you.
+
+### The right window
+
+Focus follows the mouse, so a nudge while you talk can put another window in
+use. The orb therefore shows the icon and name of the window in use, with its
+title when the app has more than one. It follows you: go to the right window
+and keep talking. With no window in use it turns amber and says so.
+
+Stopping fixes the place. The words are typed only if the same window (or the
+same box of the shell's own, such as the launcher or Ask Cybex) still has the
+keyboard when they are ready. If you went to another window meanwhile, none is
+in use, the screen is locked or a password is asked for, the orb holds them and
+says *Not typed yet*: click the right window and press **Alt+Shift+Space**. The
+orb leaves after 15 seconds; the key keeps working.
+
+**Alt+Shift+Space** types the last dictation once more, whatever became of it.
+It waits until you let go of the keys, since Hyprland would take the words for
+shortcuts otherwise. A window can be right while no text field in it has the
+cursor. Apps do not report that reliably, so the orb cannot warn you; the key is
+the way back.
 
 ## First use
 
@@ -81,11 +107,12 @@ indicator's module options (`modOpts.indicators.dictation*` in `shell.json`).
     which the shell does not offer). It tells them apart by itself; a later
     change to a language it does not know falls back to Accurate, or
     Standard. It cannot take the names and terms below.
-  - **Stop when you stop speaking**: **After 2 seconds** of silence (default),
-    3 or 5, or **Off**. It waits for your first words as long as you need, and
-    a sound in the room must last a moment to count as speech
-    (`Common/VoiceLevel.js`). Steady music or talk around you can keep it
-    listening; the shortcut always stops it.
+  - **Stop when you stop speaking**: **Off** (default), or after 3, 5 or 10
+    seconds of silence. Off, only you end a dictation. So that the microphone
+    is not left on by accident, one also ends after 30 seconds without a first
+    word, a minute of silence after the last, or five minutes in all
+    (`max_duration_secs`). A sound in the room must last a moment to count as
+    speech (`Common/VoiceLevel.js`), and steady music or talk around you counts.
   - **Orb position**: **Top** (default), **Center** or **Bottom** of the
     screen you are on, or where you dragged it.
   - **Live text** (default off): your words while you speak, beside the orb and
@@ -165,9 +192,12 @@ window underneath (the panel closes first), copied, corrected, deleted, and,
 with a recording, played (`pw-play`) or transcribed again with the current
 speech model (`voxtype transcribe`). Escape or a click elsewhere closes it.
 
-Words that could not be typed (no virtual keyboard and no clipboard) are
-kept even with Don't save, until you type them again or delete them; the
-orb offers **Open history**. Expired entries and their recordings are
+Words that were held, or could not be typed (no virtual keyboard and no
+clipboard), are kept even with Don't save, until you type them again or delete
+them; the orb offers **Open history**. For Alt+Shift+Space, the last dictation
+is remembered in `$XDG_RUNTIME_DIR/cybexos-dictation/last.json` (mode 0600):
+which entry it is, or with Don't save its words, until the next one, **Clear
+history** or logging out. Expired entries and their recordings are
 removed the next time the history is read or written.
 
 With **Keep recordings**, each dictation's audio (16 kHz 16-bit mono WAV,
@@ -220,15 +250,24 @@ When `PATH.done` reports the words, `scripts/dictation.py deliver` applies
 the corrections and tidy-up, types them with `wtype`, and records the
 dictation in the history, keeping or deleting `PATH.wav`. It reports each
 step to the shell as a JSON line (`tidying`, `typing` with the text, then
-`result`). Where no virtual keyboard is available the words are copied to
+`result`). Right before it types it reports `ready` with the window Hyprland
+says is in use, and the shell (`Common/DictationTarget.qml`) answers `type` or
+`hold`; no answer is a hold. Where no virtual keyboard is available the words are copied to
 the clipboard instead, with a notification. A `PATH.original` file, which
 a click on the orb creates while tidy-up runs, makes it type the words as
 heard. Voxtype's state file
 (`$XDG_RUNTIME_DIR/voxtype/state`) keeps the menubar's microphone action
 honest for every recording, including ones the shell did not start.
 
+Escape belongs to the window you are using, except while the orb listens: the
+shell then has Hyprland hold it (`Common/DictationEscape.js`), and lets go as
+soon as it stops listening.
+
 Silence produces nothing (Voxtype's energy voice detection), instead of
-Whisper's invented "Thank you."
+Whisper's invented "Thank you." The orb says *No speech heard* and leaves. A
+sound without words in it, such as a knock, passes that detection but yields an
+empty transcript, for which Voxtype publishes no outcome: a second after it goes
+idle without one, the orb says *No words recognized* and leaves too.
 
 ### Configuration
 
@@ -246,6 +285,9 @@ other key are kept):
 | `whisper.on_demand_loading` | the opposite of live text: streaming needs the model loaded |
 | `streaming.revision_mode` | live text; the shell's recordings go to a file, so a revised guess only edits text in memory |
 | `whisper.initial_prompt` | the vocabulary, or unset |
+
+A `max_duration_secs` still at the 60 that releases up to 1.0.91 seeded becomes
+300; any other value is yours and stays.
 
 The daemon restarts when one of them changes, never during a dictation. A
 fresh account starts from `desktop/defaults/voxtype.toml`. The rest of the
@@ -318,12 +360,12 @@ and Settings do: `toggle`, `start`, `stop`, `cancel`, `status` (JSON),
 `language CODE|off`, `model base|large-v3-turbo|parakeet`,
 `liveText true|false`, `tidy off|basic|polish`, `addCorrection HEARD WRITE`,
 `removeCorrection HEARD`, `keepRecordings true|false`, `offer`,
-`dismissOffer`, `refreshModel`, `history`, `closeHistory` and `settings`
+`dismissOffer`, `refreshModel`, `again`, `history`, `closeHistory` and `settings`
 (opens the page above).
 
 `scripts/dictation.py history list|clear|delete ID|edit ID TEXT|type ID|copy
 ID|play ID|retranscribe ID|forget HEARD WRITE` is what the history panel
-runs.
+runs, and `scripts/dictation.py again` what Alt+Shift+Space does.
 
 ## Validation
 
@@ -331,6 +373,8 @@ runs.
 through F9, the real Voxtype daemon and PipeWire, with espeak-ng speech
 played into a null sink as the microphone: dictation without and with live words, typing
 into a focused terminal that keeps its focus, the history entry it leaves,
+typing it once more with Alt+Shift+Space, holding the words on an empty
+workspace,
 the first-use offer (recommending Parakeet for English), the history panel
 from its shortcut, a correction, Polish falling back to basic tidy-up
 without a signed-in agent, a kept recording, live text off, a second language written
@@ -340,7 +384,8 @@ an English and a Dutch sentence with one key, Parakeet with live words.
 `tests/nixos/test_dictation_helper.py` covers the downloads' integrity,
 resume, cancellation and space checks, the configuration it writes (the
 Parakeet section before the engine), corrections, tidy-up, the Polish
-commands and their limits, delivery to code windows, the history's
+commands and their limits, delivery to code windows, holding and typing again,
+the history's
 retention, edits and suggestions, recordings and the clipboard fallback.
 Polish against a real Claude Code and Codex account was tried by hand.
 None of it qualifies a physical microphone, a GPU, or recognition quality on

@@ -8,6 +8,13 @@ local function check(value, message)
   assert(value, message)
 end
 local function fails(callback, message) check(not pcall(callback), message) end
+-- A Cybex OS machine has the titlebar plugin itself. Here none is installed
+-- until this fixture puts its own in place, whatever machine it runs on.
+local machine_open = io.open
+io.open = function(path, mode)
+  if path == "/etc/cybexos/titlebars.so" then return nil, path .. ": No such file or directory" end
+  return machine_open(path, mode)
+end
 -- Native Hyprland reaps popen helpers through SIGCHLD before Lua pclose;
 -- preserve the successful check token while modeling its actual ECHILD return.
 local native_popen, preparations = io.popen, 0

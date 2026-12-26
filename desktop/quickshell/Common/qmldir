@@ -59,6 +59,7 @@ singleton Recorder Recorder.qml
 singleton GameMode GameMode.qml
 singleton ScreenCover ScreenCover.qml
 singleton Dictation Dictation.qml
+singleton DictationTarget DictationTarget.qml
 singleton Assistant Assistant.qml
 singleton AssistantTools AssistantTools.qml
 singleton Reminders Reminders.qml

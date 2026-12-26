@@ -39,6 +39,15 @@ function step(state, peak, seconds) {
 var UNSPOKEN = { sounding: 0, spoke: false, silent: 0 };
 var SPOKEN = 0.1;
 
+// Seconds of silence that end a dictation: `chosen` in Settings, or 0 when only
+// the speaker does. Even then a microphone nobody talks to is not left on.
+var UNUSED = 30;
+var FORGOTTEN = 60;
+
+function patience(turn, chosen) {
+    return !turn.spoke ? UNUSED : chosen > 0 ? chosen : FORGOTTEN;
+}
+
 function listen(turn, voice, seconds) {
     const sounding = voice > 0.15 ? turn.sounding + seconds : 0;
     const speaking = sounding >= SPOKEN;
@@ -46,4 +55,5 @@ function listen(turn, voice, seconds) {
 }
 
 if (typeof module !== "undefined" && module.exports)
-    module.exports = { QUIET: QUIET, step: step, UNSPOKEN: UNSPOKEN, listen: listen };
+    module.exports = { QUIET: QUIET, step: step, UNSPOKEN: UNSPOKEN, UNUSED: UNUSED, FORGOTTEN: FORGOTTEN,
+        patience: patience, listen: listen };

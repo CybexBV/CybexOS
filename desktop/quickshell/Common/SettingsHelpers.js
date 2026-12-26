@@ -300,7 +300,7 @@ function defaultModOpts() {
             dictationSecondaryLanguage: "off",
             dictationModel: "base",
             dictationLiveText: false,
-            dictationAutoStop: 2,
+            dictationAutoStop: 0,
             dictationOrb: "top",
             dictationOrbX: 0.5,
             dictationOrbY: 0.5,
@@ -768,7 +768,8 @@ var MOD_OPT_CHECKS = {
         dictationModel: function(v, d) { return enumIn(v, DICTATION_MODELS, d); },
         dictationLiveText: boolIn,
         // Seconds of silence after which a dictation stops by itself; 0 never.
-        dictationAutoStop: function(v, d) { return enumIn(v, [0, 2, 3, 5], d); },
+        // 2 was the default up to 1.0.91 and is saved as such: it reads as today's.
+        dictationAutoStop: function(v, d) { return enumIn(v, [0, 3, 5, 10], d); },
         // Where the orb floats while you dictate; "custom" is where it was
         // dragged, as parts of the screen's width and height.
         dictationOrb: function(v, d) { return enumIn(v, ["top", "center", "bottom", "custom"], d); },
