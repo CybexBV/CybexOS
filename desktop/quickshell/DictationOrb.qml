@@ -5,6 +5,7 @@ import Quickshell
 import Quickshell.Services.Pipewire
 import Quickshell.Wayland
 import "Common"
+import "Common/KeybindEditor.js" as KeybindEditor
 import "Common/VoiceLevel.js" as VoiceLevel
 
 // A dictation on screen (docs/dictation.md): a small glass orb that listens.
@@ -12,9 +13,10 @@ import "Common/VoiceLevel.js" as VoiceLevel
 // breathes while the words are understood, turns gold while they are polished
 // and opens in green once they are typed. The words themselves stay off the
 // screen unless Live text is on. It is on the overlay layer and never takes the
-// keyboard, so the window you are dictating into keeps its focus. A line beside
-// it appears only when there is something to say: polishing, what went wrong, or
-// the original words a click away. Drag the orb to keep it somewhere else.
+// keyboard, so the window you are dictating into keeps its focus. The line
+// beside it names that window while you speak, and afterwards appears only when
+// there is something to say: polishing, what went wrong, or the original words
+// a click away. Drag the orb to keep it somewhere else.
 PanelWindow {
     id: root
 
@@ -27,12 +29,17 @@ PanelWindow {
     readonly property bool tidying: phase === "tidying"
     readonly property bool working: phase === "finishing" || phase === "typing" || tidying
     readonly property bool problem: phase === "failed" || phase === "empty"
+    // The words wait for a window: none was in use, or another than before.
+    readonly property bool held: phase === "held"
+    // Where the words go: what is in use now, and once stopped what was then.
+    readonly property var goal: listening ? DictationTarget : working ? Dictation.target : null
+    readonly property bool nowhere: listening && !DictationTarget.present
     // The orb leaves soon after the words are typed; its line may stay.
     readonly property bool orbShown: phase !== "" && !(phase === "done" && settled)
     property bool settled: false
     // The one action a finished dictation offers.
     readonly property string action: phase === "done" && result.tidied === true ? I18n.tr("Copy original")
-        : phase === "failed" && result.id ? I18n.tr("Open history") : ""
+        : held || phase === "failed" && result.id ? I18n.tr("Open history") : ""
     readonly property string agentName: Settings.modOpts.indicators.dictationPolishAgent === "codex"
         ? "Codex" : "Claude"
 
@@ -44,6 +51,18 @@ PanelWindow {
             settle.stop();
         if (phase === "starting")
             orb.begin();
+    }
+
+    // The key to type held words with, as it is set now; "" when it has none.
+    readonly property string againKey: {
+        if (!Keybindings.loaded)
+            return "Alt+Shift+Space";
+        const keys = Keybindings.keysFor("dictation.again");
+        return keys.length > 0 ? KeybindEditor.display(keys[0]).join("+") : "";
+    }
+    Claim {
+        active: root.held && !Keybindings.loaded
+        onClaimed: Keybindings.refresh()
     }
 
     Timer {
@@ -129,9 +148,10 @@ PanelWindow {
     WlrLayershell.namespace: "qs-dictation"
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
 
-    // Only its line takes clicks here; the sphere's are the handle's.
+    // Its line takes clicks only for its button, so that it is never in the way
+    // of the window you want; the sphere's are the handle's.
     mask: Region {
-        item: caption
+        item: root.action !== "" ? caption : null
     }
 
     // What the pointer holds. It stays put during a drag, while the orb's own
@@ -179,7 +199,8 @@ PanelWindow {
             hoverEnabled: true
             cursorShape: root.dragging ? Qt.ClosedHandCursor : clickable ? Qt.PointingHandCursor : Qt.OpenHandCursor
             Accessible.role: Accessible.StatusBar
-            Accessible.name: root.words !== "" ? root.words + ". " + root.statusText : root.statusText
+            Accessible.name: [root.words, root.goal ? root.goal.name : "", root.nowhere ? root.captionText : "",
+                root.statusText].filter(part => part !== "").join(". ")
 
             onPressed: event => {
                 grabbed = Qt.point(event.x, event.y);
@@ -239,8 +260,14 @@ PanelWindow {
             return result.polishFailed === true
                 ? I18n.format("Typed with basic tidy-up: %1 did not answer", [agentName])
                 : I18n.format("Typed %1 words · tidied", [result.words || 0]);
+        case "held":
+            return againKey !== "" ? I18n.format("Not typed yet. Click the right window and press %1.", [againKey])
+                : I18n.tr("Not typed yet. Your words are in history.");
         case "copied": return I18n.tr("Copied to the clipboard. Paste with Ctrl+V.");
-        case "empty": return Dictation.failure === "words" ? I18n.tr("No words recognized") : I18n.tr("No speech heard");
+        case "empty":
+            return Dictation.failure === "words" ? I18n.tr("No words recognized")
+                : Dictation.failure === "nothing" ? I18n.tr("There is no dictation to type again")
+                : I18n.tr("No speech heard");
         case "failed":
             switch (Dictation.failure) {
             case "microphone": return I18n.tr("The microphone did not start");
@@ -252,8 +279,10 @@ PanelWindow {
         default: return "";
         }
     }
-    readonly property string captionText: words !== "" ? words
-        : tidying && Dictation.tidyMode === "polish" || problem || phase === "copied" || doneNote ? statusText : ""
+    readonly property string captionText: nowhere ? I18n.tr("No window in use. Click where the words should go.")
+        : words !== "" ? words
+        : tidying && Dictation.tidyMode === "polish" || problem || held || phase === "copied" || doneNote ? statusText
+        : goal ? goal.name : ""
 
     // ---- the orb ------------------------------------------------------------------------
     PwNodePeakMonitor {
@@ -285,7 +314,7 @@ PanelWindow {
 
         property real appear: root.orbShown ? 1 : 0
         property real think: root.working ? 1 : 0
-        property real warm: root.tidying && Dictation.tidyMode === "polish" ? 1 : 0
+        property real warm: root.tidying && Dictation.tidyMode === "polish" || root.held || root.nowhere ? 1 : 0
         property real done: root.phase === "done" || root.phase === "copied" ? 1 : 0
         property real fail: root.problem ? 1 : 0
 
@@ -397,7 +426,7 @@ PanelWindow {
                     anchors.centerIn: parent
                     name: root.listening ? "mic" : root.tidying ? "sparkles" : root.working ? "more_horiz"
                         : root.phase === "done" ? "check" : root.phase === "copied" ? "content_paste"
-                        : root.phase === "empty" ? "mic_off" : "error"
+                        : root.phase === "empty" ? "mic_off" : root.held ? "pause" : "error"
                     size: Theme.iconMedium
                     color: Theme.textHi
                 }
@@ -427,11 +456,17 @@ PanelWindow {
         // The last line stays while it fades out.
         property string line: ""
         property string button: ""
+        property string icon: ""
+        property string detail: ""
+        // Words that have nowhere to go are not wrong, but need you.
+        readonly property bool asks: root.held || root.nowhere
 
         function take() {
             if (shown) {
                 line = root.captionText;
                 button = root.action;
+                icon = root.goal ? root.goal.icon : "";
+                detail = root.goal && line === root.goal.name ? root.goal.detail : "";
             }
         }
         onShownChanged: take()
@@ -439,6 +474,13 @@ PanelWindow {
             target: root
             function onCaptionTextChanged() { caption.take(); }
             function onActionChanged() { caption.take(); }
+            function onGoalChanged() { caption.take(); }
+        }
+        // Another window can have the same name.
+        Connections {
+            target: DictationTarget
+            function onIconChanged() { caption.take(); }
+            function onDetailChanged() { caption.take(); }
         }
 
         // On the side of the sphere with the most room, over the faint end of
@@ -454,7 +496,7 @@ PanelWindow {
         // Not blurred behind (looknfeel.lua), so nearly solid.
         color: Qt.alpha(Theme.background, Settings.highContrast ? 1 : 0.94)
         border.width: Math.max(1, Theme.surfaceBorderWidth)
-        border.color: root.problem ? Theme.redBorder
+        border.color: root.problem ? Theme.redBorder : asks ? Theme.amberBorder
             : Theme.surfaceBorderWidth > 0 ? Theme.surfaceBorderColor : Theme.popBorder
         opacity: shown ? 1 : 0
 
@@ -470,18 +512,45 @@ PanelWindow {
             anchors.centerIn: parent
             spacing: Theme.controlSpacing
 
+            Image {
+                id: captionIcon
+                anchors.verticalCenter: parent.verticalCenter
+                visible: caption.icon !== "" && status !== Image.Error
+                width: Theme.scaled(18)
+                height: width
+                sourceSize: Qt.size(width * Screen.devicePixelRatio, height * Screen.devicePixelRatio)
+                source: caption.icon
+                asynchronous: true
+            }
+
             Text {
+                id: captionLine
                 anchors.verticalCenter: parent.verticalCenter
                 width: Math.min(implicitWidth, root.maxCaptionWidth - Theme.scaled(28)
+                    - (captionIcon.visible ? captionIcon.width + Theme.controlSpacing : 0)
                     - (actionButton.visible ? actionButton.width + Theme.controlSpacing : 0))
                 text: caption.line
+                textFormat: Text.PlainText
                 wrapMode: Text.WordWrap
                 maximumLineCount: 2
                 elide: Text.ElideRight
                 horizontalAlignment: Text.AlignHCenter
                 font.family: Theme.fontMenu
                 font.pixelSize: Theme.typography.secondary
-                color: root.problem ? Theme.redText : Theme.textHi
+                color: root.problem ? Theme.redText : caption.asks ? Theme.amber : Theme.textHi
+            }
+
+            // Which of an app's windows it is.
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                visible: caption.detail !== ""
+                width: Math.min(implicitWidth, Theme.scaled(220))
+                text: caption.detail
+                textFormat: Text.PlainText
+                elide: Text.ElideRight
+                font.family: Theme.fontMenu
+                font.pixelSize: Theme.typography.metadata
+                color: Theme.textLow
             }
 
             // Copy original, or Open history for words that were not typed.

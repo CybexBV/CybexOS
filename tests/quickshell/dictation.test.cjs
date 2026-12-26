@@ -99,7 +99,7 @@ test("neither surface takes the keyboard from the window being dictated into", (
     assert.equal(orb.match(/WlrLayershell\.keyboardFocus: WlrKeyboardFocus\.None/g).length, 2);
     assert.equal(orb.match(/WlrLayershell\.layer: WlrLayer\.Overlay/g).length, 2);
     // The glow around the sphere lets clicks through.
-    assert.match(orb, /mask: Region \{\s*item: caption\s*\}/);
+    assert.match(orb, /mask: Region \{\s*item: root\.action !== "" \? caption : null\s*\}/);
     assert.match(orb, /mask: Region \{\s*item: sphere\s*shape: RegionShape\.Ellipse\s*\}/);
     assert.match(offer, /WlrLayershell\.keyboardFocus: shown \? WlrKeyboardFocus\.OnDemand : WlrKeyboardFocus\.None/);
     assert.doesNotMatch(offer, /WlrKeyboardFocus\.Exclusive/);
@@ -288,7 +288,7 @@ test("a sound without words in it ends the dictation", () => {
     assert.match(dictation, /if \(state === "idle" && sawRecording && phase === "finishing"\)\s*noOutcome\.restart\(\);\s*else\s*noOutcome\.stop\(\);/);
     assert.match(dictation, /id: noOutcome\s*interval: 1000\s*onTriggered: \{\s*if \(root\.phase !== "finishing"\)\s*return;\s*root\.failure = "words";\s*root\.finish\("empty"\);/);
     assert.match(dictation, /function finish\(outcome\) \{[^}]*noOutcome\.stop\(\);/);
-    assert.match(orb, /case "empty": return Dictation\.failure === "words" \? "No words recognized" : "No speech heard";/);
+    assert.match(orb, /case "empty":\s*return Dictation\.failure === "words" \? "No words recognized"\s*: Dictation\.failure === "nothing" \? "There is no dictation to type again"\s*: "No speech heard";/);
 });
 
 test("Escape ends a dictation, and is the window's own the rest of the time", () => {
@@ -323,4 +323,39 @@ print(timers[1].after)` });
     assert.match(dictation, /function finishListening\(\) \{\s*if \(phase === "starting" \|\| phase === "listening"\)\s*stop\(\);/);
     const shell = read("shell.qml");
     assert.match(shell, /name: "dictationFinish"[^}]*onPressed: Dictation\.finishListening\(\)/);
+});
+
+test("words go only where they were going, and wait otherwise", () => {
+    const { allows } = load("DictationTargetHelpers.js");
+    const at = (address, box = "", blocked = false) => ({address, box, blocked});
+    assert.ok(allows(at("abc"), at("abc")));
+    assert.ok(allows(at("", "Ask Cybex"), at("", "Ask Cybex")), "a box of the shell's own on an empty desktop");
+    assert.ok(!allows(at("abc"), at("def")), "another window");
+    assert.ok(!allows(at("abc"), at("")), "it closed");
+    assert.ok(!allows(at("abc"), at("abc", "Launcher")), "the launcher opened over it");
+    assert.ok(!allows(at("", "Launcher"), at("")), "the launcher closed");
+    assert.ok(!allows(at(""), at("")), "no window at all");
+    assert.ok(!allows(at("abc"), at("abc", "", true)), "a password is asked for");
+    assert.ok(!allows(null, at("abc")));
+
+    assert.match(dictation, /onPhaseChanged: \{\s*if \(phase === "finishing"\)\s*target = DictationTarget\.snapshot\(\);/);
+    assert.match(dictation, /stdinEnabled: true/);
+    // After a restart of the shell no event has named the window in use yet.
+    const place = read("Common/DictationTarget.qml");
+    assert.match(place, /running: true\s*command: \["hyprctl", "-j", "activewindow"\][\s\S]*?if \(root\.heard\)\s*return;/);
+    assert.match(dictation, /deliverProc\.write\(DictationTarget\.allows\(root\.target, event\.window\) \? "type\\n" : "hold\\n"\)/);
+    assert.match(dictation, /code === 4\) \{\s*root\.finish\("held"\);/);
+    // Held words stay while you go to the right window.
+    assert.match(dictation, /interval: root\.phase === "held" \? 15000/);
+});
+
+test("Alt+Shift+Space types the last dictation again", () => {
+    const bindings = fs.readFileSync(path.join(repo, "desktop/hypr/bindings.lua"), "utf8");
+    assert.match(bindings, /bind\("ALT \+ SHIFT \+ SPACE", hl\.dsp\.global\("quickshell:dictationAgain"\),/);
+    assert.match(read("shell.qml"), /name: "dictationAgain"[^}]*onPressed: Dictation\.typeLast\(\)/);
+    assert.match(dictation, /function typeLast\(\) \{\s*if \(busy \|\| sessionActive \|\| deliverProc\.running\)\s*return;/);
+    // The orb names the key as it is set, and is not in the way of the window.
+    assert.match(orb, /Keybindings\.keysFor\("dictation\.again"\)/);
+    assert.match(orb, /item: root\.action !== "" \? caption : null/);
+    assert.match(orb, /readonly property var goal: listening \? DictationTarget : working \? Dictation\.target : null/);
 });

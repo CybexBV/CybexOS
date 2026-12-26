@@ -71,7 +71,8 @@ class HelperTest(unittest.TestCase):
         environment = mock.patch.dict(os.environ, {
             "XDG_DATA_HOME": str(self.root / "data"),
             "XDG_CONFIG_HOME": str(self.root / "config"),
-            "XDG_STATE_HOME": str(self.root / "state")})
+            "XDG_STATE_HOME": str(self.root / "state"),
+            "XDG_RUNTIME_DIR": str(self.root / "run")})
         environment.start()
         self.addCleanup(environment.stop)
         for name, value in (("ENHANCED", FAKE), ("MODELS", FAKE_MODELS), ("PARAKEET_DIR", "parakeet-test")):
@@ -615,8 +616,14 @@ class DeliverTests(HelperTest):
         self.typed = []
         self.window = {"class": "org.mozilla.thunderbird"}
         self.type_code = 0
+        self.locked = False
+        self.held = []
 
     def runner(self, command):
+        if command[:2] == ["hyprctl", "eval"]:
+            return Done(stdout=self.held.pop(0) if self.held else "ok")
+        if command == ["hyprctl", "-j", "locked"]:
+            return Done(stdout=json.dumps({"locked": self.locked}))
         if command[0] == "hyprctl":
             return Done(stdout=json.dumps(self.window))
         if command[0] == "wtype":
@@ -690,6 +697,76 @@ class DeliverTests(HelperTest):
         self.type_code = 0
         self.deliver("another one here", history="session")
         self.assertEqual(len(MODULE.load_entries()), 1, "a typed dictation is not saved")
+
+    def aimed(self, text: str, reply: str = "type\n", **options) -> int:
+        """A dictation the shell gave a place, and what it answers when asked."""
+        self.transcript.write_text(text)
+        chosen = MODULE.options_of(json.dumps({"target": {"appClass": "slack", "name": "Slack"}} | options))
+        return MODULE.deliver(self.transcript, chosen, self.events.append, self.runner,
+                              lambda *a, **k: self.fail("no polish"), lambda: reply)
+
+    def again(self, reply: str = "type\n", **options) -> int:
+        chosen = MODULE.options_of(json.dumps({"target": {"appClass": "signal", "name": "Signal"}} | options))
+        return MODULE.again(chosen, self.events.append, self.runner, lambda: reply)
+
+    def test_the_shell_is_asked_right_before_the_words_go_out(self) -> None:
+        self.window = {"address": "0xabc", "class": "slack"}
+        self.assertEqual(self.aimed("hello there friend"), 0)
+        self.assertEqual([event["event"] for event in self.events], ["tidying", "ready", "typing", "result"])
+        self.assertEqual(self.events[1]["window"], "0xabc")
+        self.assertEqual((self.typed, self.events[-1]["app"]), (["Hello there friend."], "Slack"))
+
+    def test_words_without_their_window_are_held_and_typed_with_the_key(self) -> None:
+        self.assertEqual(self.aimed("hello there friend", "hold\n", history="session"), MODULE.HELD)
+        self.assertEqual((self.typed, self.events[-1]["status"], self.events[-1]["app"]), ([], "held", ""))
+        self.assertEqual([(e["status"], e["text"]) for e in MODULE.load_entries()], [("held", "Hello there friend.")])
+        self.assertEqual(MODULE.history_list("session")["weekWords"], 0)
+        self.assertEqual(self.again("hold\n", history="session"), MODULE.HELD)
+        self.assertEqual(self.typed, [])
+        self.assertEqual(self.again(history="session"), 0)
+        self.assertEqual(MODULE.load_entries(), [], "Don't save lets go of it once it is typed")
+        # And once more, although nothing is saved.
+        self.assertEqual(self.again(history="session"), 0)
+        self.assertEqual(self.typed, ["Hello there friend."] * 2)
+        self.assertEqual(oct(MODULE.last_path().stat().st_mode & 0o777), "0o600")
+
+    def test_a_shell_that_is_gone_or_a_locked_screen_gets_no_words(self) -> None:
+        self.assertEqual(self.aimed("one two three", ""), MODULE.HELD)
+        self.locked = True
+        self.assertEqual(self.aimed("four five six"), MODULE.HELD)
+        self.assertEqual(self.typed, [])
+        self.assertEqual(len(MODULE.load_entries()), 2)
+
+    def test_typing_waits_until_the_shortcut_is_let_go(self) -> None:
+        pauses = []
+        self.held = ["error: held Alt_L", "error: held Shift_L"]
+        self.assertTrue(MODULE.keys_up(self.runner, pauses.append))
+        self.assertEqual(len(pauses), 2)
+        self.held = ["error: held Super_L"] * 100
+        self.assertFalse(MODULE.keys_up(self.runner, pauses.append))
+        # A Hyprland that cannot say does not keep the words.
+        self.held = ["error: attempt to call a nil value"]
+        self.assertTrue(MODULE.keys_up(self.runner, self.fail))
+
+    def test_the_key_types_what_the_history_says_now(self) -> None:
+        self.assertEqual(self.again(), 3)
+        self.assertEqual(self.events[-1]["status"], "none")
+        self.aimed("send it to voxtipe", tidy="off")
+        self.aimed("a later one", tidy="off")
+        later, first = MODULE.load_entries()
+        with mock.patch.object(MODULE, "emit_json"):
+            MODULE.history_command(mock.Mock(action="edit", value=[later["id"], "the later one"]), "month")
+        self.typed.clear()
+        self.again()
+        self.assertEqual(self.typed, ["the later one"])
+        self.assertEqual(MODULE.load_entries()[0]["app"], "Slack", "it had reached its window before")
+        with mock.patch.object(MODULE, "emit_json"):
+            MODULE.history_command(mock.Mock(action="delete", value=[later["id"]]), "month")
+        self.again()
+        self.assertEqual(self.typed[-1], first["text"])
+        with mock.patch.object(MODULE, "emit_json"):
+            MODULE.history_command(mock.Mock(action="clear", value=[]), "month")
+        self.assertEqual(self.again(), 3)
 
     def test_a_recording_is_kept_only_when_asked(self) -> None:
         recording = Path(str(self.transcript) + ".wav")
@@ -767,10 +844,20 @@ class HistoryTests(HelperTest):
     def test_typing_a_failed_dictation_again_marks_it_typed(self) -> None:
         failed = self.entry("words", 1, "failed")
         MODULE.save_entries([failed])
-        with mock.patch.object(MODULE, "emit_json"), mock.patch.object(MODULE, "type_text", return_value=0), \
-                mock.patch.object(MODULE.time, "sleep"):
-            self.assertEqual(MODULE.history_command(mock.Mock(action="type", value=[failed["id"]]), "month"), 0)
-        self.assertEqual(MODULE.load_entries()[0]["status"], "typed")
+        window = {}
+        with mock.patch.object(MODULE, "emit_json") as said, mock.patch.object(MODULE.time, "sleep"), \
+                mock.patch.object(MODULE, "type_text", return_value=0) as typing, \
+                mock.patch.object(MODULE, "keys_up", return_value=True), \
+                mock.patch.object(MODULE, "locked", return_value=False), \
+                mock.patch.object(MODULE, "focused_window", side_effect=lambda: window):
+            again = mock.Mock(action="type", value=[failed["id"]])
+            self.assertEqual(MODULE.history_command(again, "month"), 1)
+            said.assert_called_with({"status": "held"})
+            typing.assert_not_called()
+            window = {"address": "0xabc", "class": "slack"}
+            self.assertEqual(MODULE.history_command(again, "month"), 0)
+        entry = MODULE.load_entries()[0]
+        self.assertEqual((entry["status"], entry["app"]), ("typed", "Slack"))
 
     def test_an_unknown_id_is_an_error(self) -> None:
         with mock.patch.object(MODULE, "emit_json") as said:

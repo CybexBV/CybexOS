@@ -157,6 +157,15 @@ ShellRoot {
         onPressed: Dictation.finishListening()
     }
 
+    // Alt+Shift+Space: the last dictation again, for when it went to the wrong
+    // window or to none.
+    GlobalShortcut {
+        appid: "quickshell"
+        name: "dictationAgain"
+        description: I18n.tr("Type the last dictation again")
+        onPressed: Dictation.typeLast()
+    }
+
     // Super+Ctrl+Shift+X: the dictation history.
     GlobalShortcut {
         appid: "quickshell"
@@ -172,6 +181,7 @@ ShellRoot {
         function start(): void { Dictation.start(); }
         function stop(): void { Dictation.stop(); }
         function cancel(): void { Dictation.cancel(); }
+        function again(): void { Dictation.typeLast(); }
         // The enhanced-model offer the first typed dictation shows.
         function offer(): void { Dictation.showOffer(); }
         function dismissOffer(): void { Dictation.dismissOffer(); }

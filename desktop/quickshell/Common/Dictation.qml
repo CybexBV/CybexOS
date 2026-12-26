@@ -44,7 +44,8 @@ Singleton {
 
     // This shell's own dictation: "" (none), "starting", "listening",
     // "finishing", "tidying", "typing", then briefly "done", "copied",
-    // "empty" or "failed" for the orb to say how it ended.
+    // "empty", "held" or "failed" for the orb to say how it ended. Held words
+    // had no window to go to, or another than when the dictation was stopped.
     property string phase: ""
     readonly property bool sessionActive: phase === "starting" || phase === "listening"
         || phase === "finishing" || phase === "tidying" || phase === "typing"
@@ -59,8 +60,15 @@ Singleton {
     // How the last dictation ended: {status, text, original, tidied, tidy,
     // polishFailed, words, app, id} from scripts/dictation.py deliver.
     property var lastResult: ({})
+    // Where the words go: what was in use when the dictation was stopped.
+    property var target: null
+    onPhaseChanged: {
+        if (phase === "finishing")
+            target = DictationTarget.snapshot();
+    }
     // Why a dictation failed: microphone, timeout, typing or transcription; or
-    // why it is empty: "words" when there was sound but no words came of it.
+    // why it is empty: "words" when there was sound but no words came of it,
+    // "nothing" when there is no last dictation to type again.
     property string failure: ""
     property bool sawRecording: false
     // A stop pressed before Voxtype began recording is sent once it has.
@@ -249,9 +257,23 @@ Singleton {
         }
     }
 
+    // Alt+Shift+Space: the last dictation once more, into the window in use now.
+    function typeLast() {
+        if (busy || sessionActive || deliverProc.running)
+            return;
+        endHold.stop();
+        failure = "";
+        lastResult = ({});
+        target = DictationTarget.snapshot();
+        phase = "typing";
+        deliverProc.command = ["python3", root.script, "again", "--options", JSON.stringify(deliveryOptions())];
+        deliverProc.running = true;
+    }
+
     // What the helper needs to finish a dictation, from Settings.
     function deliveryOptions() {
         return {
+            target: {appClass: target ? target.appClass : "", name: target ? target.name : ""},
             corrections: options.dictationCorrections || [],
             tidy: options.dictationTidy,
             agent: options.dictationPolishAgent,
@@ -457,6 +479,7 @@ Singleton {
             enhancedInstalled: enhancedInstalled, parakeetInstalled: parakeetInstalled,
             download: download, downloadModel: downloadModel, downloadProgress: downloadProgress,
             downloadError: downloadError, offerShown: offerShown, applyError: applyError,
+            target: sessionActive && target && !ownsEscape ? target.name : DictationTarget.name,
             applied: applied, applying: applyProc.running || applyTimer.running,
             model: options.dictationModel, effectiveModel: effectiveModel,
             recommendedModel: recommendedModel, languages: languages, cpuSupported: cpuSupported,
@@ -658,10 +681,10 @@ Singleton {
     }
 
     // A tidied dictation stays a little longer, for Copy original; a failed
-    // one for Open history.
+    // one for Open history, and a held one while you go to the right window.
     Timer {
         id: endHold
-        interval: root.phase === "failed" && root.lastResult.id
+        interval: root.phase === "held" ? 15000 : root.phase === "failed" && root.lastResult.id
             || root.phase === "done" && root.lastResult.tidied ? 3500 : 1800
         onTriggered: {
             if (!root.sessionActive) {
@@ -674,6 +697,7 @@ Singleton {
     // Corrections, tidy-up, typing and history (scripts/dictation.py deliver).
     Process {
         id: deliverProc
+        stdinEnabled: true
         stdout: SplitParser {
             onRead: line => {
                 let event = {};
@@ -685,6 +709,9 @@ Singleton {
                 if (event.event === "tidying") {
                     root.tidyMode = event.mode || "basic";
                     root.phase = "tidying";
+                } else if (event.event === "ready") {
+                    // The words are about to go out: is it still the place?
+                    deliverProc.write(DictationTarget.allows(root.target, event.window) ? "type\n" : "hold\n");
                 } else if (event.event === "typing") {
                     root.phase = "typing";
                     if (typeof event.text === "string" && event.text !== "")
@@ -705,7 +732,11 @@ Singleton {
                         && root.options.dictationModel === "base" && !root.recommendedInstalled)
                     root.showOffer();
             } else if (code === 3) {
+                if (root.lastResult.status === "none")
+                    root.failure = "nothing";
                 root.finish("empty");
+            } else if (code === 4) {
+                root.finish("held");
             } else {
                 root.failure = "typing";
                 root.finish("failed");
@@ -731,6 +762,8 @@ Singleton {
                     root.historyLoaded = true;
                 } else if (result.suggestions) {
                     root.suggestions = result.suggestions;
+                } else if (result.status === "held" && !root.sessionActive) {
+                    root.finish("held");
                 }
             }
         }

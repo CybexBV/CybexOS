@@ -24,7 +24,9 @@ the selection**) opens the panel with the selected text attached. See
 
 `Alt+Space`, `F9` or `Super+Ctrl+X` (**Dictation: Start or stop dictation**)
 dictates into the focused window: an orb listens, and your words are typed when
-you press it again or press `Escape`. See [Dictation](dictation.md).
+you press it again or press `Escape`. `Alt+Shift+Space` (**Dictation: Type the
+last dictation again**) types the last one into the window you are in now. See
+[Dictation](dictation.md).
 
 `Super+Tab` (**Windows: Overview**) opens the window overview: every
 workspace's windows as live thumbnails, with arrow-key, filter and

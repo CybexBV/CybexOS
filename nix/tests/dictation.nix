@@ -248,6 +248,36 @@ in pkgs.testers.runNixOSTest {
     ipc("keepRecordings false")
     ipc("removeCorrection test")
 
+    # Alt+Shift+Space types the last dictation once more.
+    before = typed()
+    machine.send_key("alt-shift-spc")
+    wait(lambda: typed()[len(before):].lower() == corrected, 20, "the last dictation again")
+    wait(lambda: dictation()["phase"] in ("", "done"), 10, "the end of it")
+
+    # With no window in use the words are held, until the key types them.
+    def workspace(name):
+        user(f"hyprctl -i 0 dispatch 'hl.dsp.focus({{ workspace = \"{name}\" }})'")
+    before = typed()
+    home = json.loads(user("hyprctl -i 0 -j activewindow"))["workspace"]["id"]
+    assert dictation()["target"] != "", dictation()
+    workspace(9)
+    wait(lambda: dictation()["target"] == "", 10, "no window in use")
+    machine.send_key("f9")
+    wait(lambda: dictation()["phase"] == "listening", 30, "held: listening")
+    machine.screenshot("nowhere-orb")
+    user("pw-play --target cxmic ${speech}/english.wav")
+    time.sleep(1)
+    machine.send_key("f9")
+    wait(lambda: dictation()["phase"] == "held", 180, "held words")
+    machine.screenshot("held-orb")
+    assert typed() == before and history()[0]["status"] == "held", history()[0]
+    workspace(home)
+    wait(lambda: dictation()["target"] != "", 10, "the window in use again")
+    machine.send_key("alt-shift-spc")
+    wait(lambda: "morning" in typed()[len(before):].lower(), 20, "the held words")
+    wait(lambda: history()[0]["status"] == "typed", 10, "the entry typed")
+    wait(lambda: not dictation()["phase"], 10, "the orb gone")
+
     # Live text on: the model stays loaded and the words come while speech plays.
     pid = voxtype_pid()
     ipc("liveText true")

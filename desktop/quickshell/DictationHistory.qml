@@ -328,7 +328,7 @@ PanelWindow {
                         required property var modelData
                         readonly property bool heading: modelData.kind === "day"
                         readonly property var entry: modelData.entry || ({})
-                        readonly property bool failed: entry.status === "failed"
+                        readonly property bool failed: entry.status === "failed" || entry.status === "held"
                         readonly property bool editingThis: root.editing !== "" && root.editing === entry.id
                         // A row built or reused for the entry being corrected
                         // takes up its draft.
