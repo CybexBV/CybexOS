@@ -34,7 +34,7 @@ FIELDS = {
     "desktop": ("configErrors", "safeMode"),
     "services": ("failedSystem", "failedUser"),
 }
-VERSIONS = {"cybexOS": r"\d+\.\d+\.\d+", "kernel": r"\d+\.\d+\.\d+", "packages": r"[a-f0-9]{12}"}
+VERSIONS = {"cybexOS": r"[0-9]{1,6}(?:\.[0-9]{1,6}){2}", "kernel": r"[0-9]{1,6}(?:\.[0-9]{1,6}){2}", "packages": r"[a-f0-9]{12}"}
 PREFERENCES = ("glassEnabled", "reducedMotion")
 STATES = ("ok", "problem", "suggestion", "unknown", "info")
 
@@ -191,6 +191,10 @@ class Notebook:
             if isinstance(group, dict):
                 for key in ("healthy", "last", "recovery"):
                     item = clean(topic, group.get(key))
+                    if key == "healthy" and item.get("state") != "ok":
+                        continue
+                    if key == "recovery" and (item.get("state") != "ok" or "repair" not in item):
+                        continue
                     if item and item["atMs"] >= cutoff:
                         kept.setdefault(topic, {})[key] = item
         changed = kept != self.records
@@ -214,7 +218,17 @@ class Notebook:
         self.enforce()
         group = self.records.setdefault(topic, {})
         reference, last = group.get("healthy"), group.get("last")
+        # Flag an unusual rise even below the absolute threshold. Neither rule
+        # diagnoses overheating, especially when the CPU load also rose.
+        if (topic == "heat" and reference and current["state"] == "ok"
+                and current["cpuC"] - reference["cpuC"] >= 15):
+            current = dict(current, state="suggestion")
         result = {"now": current, "lastHealthy": reference, "previousRecovery": group.get("recovery")}
+        if topic == "heat":
+            result["screeningRule"] = ("80 °C or 15 °C above the last healthy check. Compare CPU use and "
+                                       "repeat under a similar load. One sample cannot prove overheating.")
+        if reference and reference["atMs"] < current.get("updateFinishedMs", 0) <= current["atMs"]:
+            result["updateSinceHealthy"] = True
         if topic in ("heat", "desktop"):
             result["recentAssistantSettingChangesMs"] = recent_settings(entries, current, reference)
         if reference:
