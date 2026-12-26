@@ -2,15 +2,15 @@
   "schema": 1,
   "id": "ardia-nightly",
   "name": "Ardia Nightly",
-  "version": "0.2.53-nightly.9",
+  "version": "0.2.53",
   "proprietary": false,
-  "url": "https://github.com/ardia-browser/ardia/releases/download/v0.2.53-nightly.9/Ardia-0.2.53-nightly.9-linux-x64.tar.xz",
-  "sha256": "34ca4eae8cce8b99908d9bba37d853e22612f46e73ecb866ed5bb552f0a3ba00",
+  "url": "https://github.com/ardia-browser/ardia/releases/download/v0.2.53/Ardia-0.2.53-linux-x64.tar.xz",
+  "sha256": "d7de386dd2307b7b50ec9f72070c76d72b86705d5d9f0065143a89f1efb2ebd9",
   "source": {
     "kind": "github-release",
     "repository": "ardia-browser/ardia",
-    "tag": "v0.2.53-nightly.9",
-    "checksumAsset": "Ardia-0.2.53-nightly.9-linux-x64.tar.xz.sha256"
+    "tag": "v0.2.53",
+    "checksumAsset": "Ardia-0.2.53-linux-x64.tar.xz.sha256"
   },
   "package": {
     "name": "ardia-nightly",
