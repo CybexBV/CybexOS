@@ -42,6 +42,8 @@ COVERS = {
                          'nix/modules/applications.nix', 'desktop/hypr/**',
                          'desktop/quickshell/AssistantWindow.qml', 'desktop/quickshell/Common/Assistant.qml',
                          'desktop/quickshell/shell.qml'),
+    # Chrome's extension policy and the browsers' native links to 1Password.
+    'browser-1password': ('nix/modules/applications.nix',),
     # Ardia's link with the real 1Password, its Polkit question and keyring,
     # and the guide's sign-in opening in it.
     'browser-ardia': ('nix/packages/ardia.nix', 'arch/vendor/ardia.json'),

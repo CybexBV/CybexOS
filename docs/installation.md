@@ -592,7 +592,8 @@ and website shortcut applied and reset through the shipped Settings
 `keybindings` service with `user.lua` unchanged, Settings opened on
 **Keyboard shortcuts**, and no onboarding QML errors in the shell's journal.
 Proprietary applications are on by default (`proprietaryApplications`): the
-reviewed plan keeps them, 1Password is installed, the open guide's Connect
+reviewed plan keeps them, 1Password is installed, Chrome is set to add its
+extension along with Claude and ChatGPT, the open guide's Connect
 step offers it, and `cybex software check` rates every unfree catalogue app
 as a vendor download that compiles nothing. `--applications minimal`
 explicitly selects fewer optional groups, without proprietary applications,

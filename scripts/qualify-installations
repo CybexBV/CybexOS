@@ -672,8 +672,8 @@ QA_DEFAULTS''', timeout=60)
 
     def proprietary_applications(self, expected):
         """Proprietary applications are on by default: Google Chrome is the
-        browser, with its policy (1Password kept installed, the Claude and
-        ChatGPT extensions added), 1Password is installed, the open guide's
+        browser, with the 1Password, Claude and ChatGPT extensions enabled
+        by default. 1Password is installed, the open guide's
         Connect step offers it, and Software adds every unfree catalogue app
         as a vendor download that compiles nothing. Without them (the minimal
         selection) Firefox is the browser and neither 1Password nor those apps
@@ -716,9 +716,10 @@ QA_PROPRIETARY''', timeout=900).strip().splitlines()[-1])
         # Software and Settings own the default; browsers must not take it on start.
         if expected and found['browserPolicy'] is not False:
             problems.append('Chrome default-browser policy is ' + json.dumps(found['browserPolicy']))
-        # No password extension is forced on all accounts. The agent extensions can be turned off.
-        agents = {'fcoeoabgfenejglbffodgkkbkcdhcgfn': 'normal_installed', 'hehggadaopoacecdllhhajmbjkdcmajg': 'normal_installed'}
-        if found['forced'] or found['extensions'] != (agents if expected else {}):
+        # Chrome adds 1Password, Claude and ChatGPT. Each can be turned off.
+        extensions = dict.fromkeys(('aeblfdkhhhdcdjpifhhbdiojplfjncoa', 'fcoeoabgfenejglbffodgkkbkcdhcgfn',
+                                    'hehggadaopoacecdllhhajmbjkdcmajg'), 'normal_installed')
+        if found['forced'] or found['extensions'] != (extensions if expected else {}):
             problems.append('Chrome extension policy is ' + json.dumps({'forced': found['forced'], 'extensions': found['extensions']}))
         if found['onePassword'] != expected:
             problems.append('1Password is ' + ('missing' if expected else 'installed'))

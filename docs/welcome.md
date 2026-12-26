@@ -48,9 +48,10 @@ rule that lights up once it is connected. Their buttons are secondary:
 assistant. Each opens windows, so the guide steps aside while you use them:
 
 - **Your password manager** comes first once it is installed. Open it to
-  sign in or unlock your database. For supported browsers, **Add to browser…**
-  opens the official extension listing for you to approve; it is off until
-  the browser you chose is installed. The guide comes
+  sign in or unlock your database. Chrome installs the 1Password extension
+  automatically when online. **View extension…** opens its Web Store page.
+  For other combinations, **Add to browser…** opens the official listing
+  once the browser you chose is installed. The guide comes
   back when you close the manager window it opened. **Resume** closes that
   window. Only 1Password shows a signed-in tick. The guide counts accounts
   in its database without reading their contents.
