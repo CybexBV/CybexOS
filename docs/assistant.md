@@ -313,6 +313,8 @@ acting on windows and workspaces are not, and closing a window always asks:
 | Tool | What it does | Without asking |
 | --- | --- | --- |
 | `troubleshoot` | Compare a symptom with earlier checks and verify a trial | Always asks before sharing, main question only |
+| `desktop_sessions` | List [saved desktops](overview-and-dock.md#saved-desktops) by name and window and workspace counts | Yes |
+| `desktop_save`, `desktop_restore` | Save a new desktop or reopen one by name. Terminal folders stay local | Always asks, main question only |
 | `desktop_status`, `settings_search`, `settings_get`, `settings_suggest`, `wallpaper_search`, `software_search`, `doctor_run`, `routine_list` | Look: windows, workspaces, displays, theme; Settings' rows, with the values of those `settings_set` may change; Wallhaven; Flathub; the system check; routines | Yes, also alongside and in routines |
 | `settings_set`, `wallpaper_set` | Change a preference (checked exactly as the Settings window checks it; the assistant's own settings are refused) or the wallpaper (a Wallhaven image is downloaded into the wallpaper folder) | Yes; listed under Changed |
 | `routine_create`, `routine_delete` | Create or remove a routine | Yes; listed under Changed |
@@ -687,8 +689,6 @@ Authentication commands follow the official [OpenAI authentication
 documentation](https://developers.openai.com/codex/auth/) and [Claude Code CLI
 reference](https://code.claude.com/docs/en/cli-reference).
 
-<a id="whiz-elsewhere"></a>
-
 ## Troubleshooting
 
 Ask “Why is my laptop suddenly running hot?” or “Why have my speakers
@@ -716,6 +716,8 @@ The service keeps the latest reading, healthy reference and last recovery
 with its trial name for each symptom in `troubleshooting.json` beside
 Assistant history. It follows the same retention choice, stays in memory
 in session mode and clears with Clear history. Nothing runs in the background.
+
+<a id="whiz-elsewhere"></a>
 
 ## History
 
