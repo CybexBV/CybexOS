@@ -21,7 +21,7 @@ import time
 import urllib.parse
 import urllib.request
 
-from . import desktop, policy, prompt, steps
+from . import desktop, policy, prompt, steps, troubleshooting
 from .protocol import BUSY, LOG, NOT_FOUND, UNAVAILABLE, RpcFault, encode, notification, now_ms
 from .turn import DECLINED_MESSAGE, INSTALL_DECLINED_MESSAGE
 
@@ -85,6 +85,11 @@ class DesktopToolsMixin:
 
     async def _desktop_decision(self, name, spec, arguments, turn=None):
         kind = spec["kind"]
+        if name == "troubleshoot":
+            topic, repair = arguments["topic"], arguments.get("repair")
+            if topic not in troubleshooting.TOPICS or (repair is not None and repair not in troubleshooting.TOPICS[topic]):
+                raise DesktopError("Unknown symptom or trial for this symptom.")
+            return policy.Decision("ask", card=troubleshooting.card(topic, repair), always=True, changes=True)
         if kind == desktop.LOOK:
             return policy.allow()
         if kind == desktop.INSTALL:
@@ -143,6 +148,19 @@ class DesktopToolsMixin:
             self.changes.save()
             self.publish_changes()
             return {"done": True, "change": entry["id"]}
+        if name == "troubleshoot":
+            topic = arguments["topic"]
+            readings = await asyncio.to_thread(troubleshooting.heat) if topic == "heat" else {}
+            try:
+                report = await self._cybex(["doctor", "--json"], 30)
+                current = troubleshooting.snapshot(topic, report, policy.read_json(self.settings_path),
+                                                   policy.read_json(self.status_path), readings)
+            except (DesktopError, KeyError, TypeError, AttributeError, ValueError):
+                # Doctor's stderr and malformed output must never reach the provider.
+                raise DesktopError("The system check could not run.") from None
+            if turn.stopping or turn.finished or not current:
+                raise DesktopError("The check did not finish.")
+            return self.notebook.compare(topic, current, arguments.get("repair"))
         if name == "doctor_run":
             return await self._cybex(["doctor", "--json"], 180)
         if name == "routine_list":

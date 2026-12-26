@@ -25,7 +25,7 @@ permission prompt for these tools is always answered yes (policy.py).
 
 from __future__ import annotations
 
-from . import NAME
+from . import NAME, troubleshooting
 
 
 SERVER = "cybexos"
@@ -165,6 +165,14 @@ TOOLS = {
                        "asks, on a card naming the app.",
         "schema": _schema({"id": {"type": "string"}, "name": {"type": "string"}}, ["id"]),
     },
+    "troubleshoot": {
+        "kind": ACT, "where": "service", "label": "Compared system checks",
+        "description": "Asks before sharing a focused comparison with the last healthy check and past recovery. "
+                       "Use first for symptoms. Makes no repairs. After one agreed trial, run again with the same "
+                       "topic and the repair tried within an hour to verify it. Never set repair on the first call.",
+        "schema": _schema({"topic": {"type": "string", "enum": list(troubleshooting.TOPICS)},
+                           "repair": {"type": "string", "enum": list(troubleshooting.PLANS)}}, ["topic"]),
+    },
     "doctor_run": {
         "kind": LOOK, "where": "service", "label": "Checked this computer",
         "description": "Runs the read-only system check (cybex doctor --json) and returns its report.",
@@ -204,7 +212,7 @@ PRESENT = {
     "software_search": "Searching Flathub", "flatpak_install": "Installing an app",
     "flatpak_remove": "Removing an app", "doctor_run": "Checking this computer",
     "routine_list": "Looking at your routines", "routine_create": "Creating a routine",
-    "routine_delete": "Removing a routine",
+    "routine_delete": "Removing a routine", "troubleshoot": "Comparing system checks",
 }
 
 
@@ -228,7 +236,7 @@ def kind(name):
 def detail(name, arguments):
     """The grey part of a step: what the tool was pointed at."""
     arguments = arguments if isinstance(arguments, dict) else {}
-    for key in ("key", "row", "query", "app", "id", "wallhaven", "file", "question"):
+    for key in ("topic", "key", "row", "query", "app", "id", "wallhaven", "file", "question"):
         value = arguments.get(key)
         if isinstance(value, str) and value.strip():
             text = " ".join(value.split())

@@ -73,6 +73,7 @@ class FakeTurn:
 
 # Every look, change and install tool, with the kind the character shows.
 DESKTOP_KINDS = {
+    "troubleshoot": "change",
     "settings_suggest": "read", "desktop_status": "read", "settings_get": "read", "doctor_run": "read", "routine_list": "read",
     "settings_search": "search", "wallpaper_search": "search", "software_search": "search",
     "settings_set": "change", "wallpaper_set": "change", "app_open": "change", "window_focus": "change",
@@ -827,6 +828,34 @@ class DesktopCallTest(ServiceTest):
     async def call(self, tool, arguments, lane="main"):
         return await self.tools.result("desktop.call", {"tool": "mcp__cybexos__" + tool, "arguments": arguments,
                                                         "lane": lane})
+
+    async def test_troubleshooting_always_asks_and_only_shares_the_selected_summary(self):
+        await self.ask("hang")
+        server = self.harness.server
+        report = {"checks": [{"id": "audio", "state": "ok", "summary": "private",
+                              "facts": {"soundCards": 1, "outputs": [{"description": "private"}]}}]}
+        with patch.object(server, "_cybex", return_value=report) as doctor:
+            invalid = await self.call("troubleshoot", {"topic": "audio", "repair": "pause-work"})
+            self.assertTrue(invalid["isError"])
+            for decision in ("deny", "allow"):
+                self.client.notifications.clear()
+                task = asyncio.create_task(self.call("troubleshoot", {"topic": "audio"}))
+                card = (await self.client.turn(lambda turn: turn["approvals"]))["approvals"][0]
+                self.assertIn("provider", card["title"])
+                self.assertFalse(card["remember"])
+                doctor.assert_not_called()
+                await self.client.result("approval.respond", {"id": card["id"], "decision": decision})
+                reply = await task
+                self.assertEqual(reply["isError"], decision == "deny")
+            doctor.assert_awaited_once_with(["doctor", "--json"], 30)
+            self.assertEqual(json.loads(reply["text"])["now"]["outputs"], 1)
+            self.assertNotIn("private", reply["text"])
+            path = server.notebook.path
+            self.assertNotIn("private", path.read_text())
+            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+            await self.client.result("conversation.clear")
+            self.assertFalse(path.exists())
+            self.assertFalse(server.notebook.records)
 
     async def test_tools_run_through_the_shell_and_are_listed_as_steps(self):
         idle = await self.call("settings_get", {})

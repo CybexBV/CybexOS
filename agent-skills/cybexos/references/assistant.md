@@ -123,6 +123,15 @@ point here.
   `/etc/nixos/local`, then `cybex update stage local`. Then `cybex update status` until it is
   ready, and `cybex update apply TRANSACTION REVIEW_TOKEN`; the person
   authenticates. Never sudo, `nixos-rebuild`, a restart or a power-off.
+- For a specific symptom use `troubleshoot` first. The card shares a limited
+  summary with the provider. Respect a refusal and never read the notebook,
+  logs or full report instead. Temperatures from 80 °C are a reason to check
+  again under similar load. One sample cannot establish overheating or its
+  cause. Compare versions, settings and the last recovery. Suggest one
+  reversible test, wait for agreement and explain how to restore the previous
+  state. Use `settings_set` for changes that support Undo. After the trial,
+  repeat the check with the same topic and its repair name within one hour.
+  Say whether the check recovered, then ask if the symptom cleared.
 - A system check starts with `doctor_run`, then
   [System check](system-check.md). Change nothing until the person agrees.
 - Never ask yourself through `cybex ask` or restart your own service: either

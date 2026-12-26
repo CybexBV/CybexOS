@@ -312,6 +312,7 @@ acting on windows and workspaces are not, and closing a window always asks:
 
 | Tool | What it does | Without asking |
 | --- | --- | --- |
+| `troubleshoot` | Compare a symptom with earlier checks and verify a trial | Always asks before sharing, main question only |
 | `desktop_status`, `settings_search`, `settings_get`, `settings_suggest`, `wallpaper_search`, `software_search`, `doctor_run`, `routine_list` | Look: windows, workspaces, displays, theme; Settings' rows, with the values of those `settings_set` may change; Wallhaven; Flathub; the system check; routines | Yes, also alongside and in routines |
 | `settings_set`, `wallpaper_set` | Change a preference (checked exactly as the Settings window checks it; the assistant's own settings are refused) or the wallpaper (a Wallhaven image is downloaded into the wallpaper folder) | Yes; listed under Changed |
 | `routine_create`, `routine_delete` | Create or remove a routine | Yes; listed under Changed |
@@ -687,6 +688,32 @@ documentation](https://developers.openai.com/codex/auth/) and [Claude Code CLI
 reference](https://code.claude.com/docs/en/cli-reference).
 
 <a id="whiz-elsewhere"></a>
+
+## Troubleshooting
+
+Ask “Why is my laptop suddenly running hot?” or “Why have my speakers
+disappeared?” Ask Cybex offers a check for heat, sound, storage, desktop or
+failed services. Each check asks before sending the selected provider a
+summary. It includes the symptom readings, time, OS, kernel and package
+versions, last completed update time when available, and earlier results
+for this symptom. Heat and desktop checks can also include Glass effect
+and reduced motion. The tool keeps the full doctor report local.
+
+The first healthy reading becomes a reference. Ask for another check when
+things work well to refresh it. The heat check samples CPU use for one
+second and takes the highest available CPU temperature. A reading of 80 °C
+or higher prompts another look. It cannot prove a fault. A change since a
+healthy reading only gives a clue.
+
+Ask Cybex suggests a reversible trial and waits for agreement. For example,
+pause a busy task, check again, then resume it. Within an hour, a repeat
+check with the trial name can show whether a flagged reading returned to
+normal. This does not prove which change helped or that the symptom is gone.
+
+The service keeps the latest reading, healthy reference and last recovery
+with its trial name for each symptom in `troubleshooting.json` beside
+Assistant history. It follows the same retention choice, stays in memory
+in session mode and clears with Clear history. Nothing runs in the background.
 
 ## History
 

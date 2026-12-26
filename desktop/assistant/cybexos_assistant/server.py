@@ -39,6 +39,7 @@ import time
 
 from . import auth, history as history_module, mcp, policy, prompt, routines, speech, steps
 from .changes import ChangeLog
+from .troubleshooting import Notebook
 from .claude import ClaudeAgent, media_type
 from .codex import CodexAgent
 from .conversations import ConversationsMixin
@@ -83,6 +84,7 @@ class Server(ConversationsMixin, DesktopToolsMixin):
         state = Path(state_dir or default_state_dir(self.home))
         self.state_path = state / "state.json"
         read_settings = lambda: policy.read_json(self.settings_path)  # noqa: E731
+        self.notebook = Notebook(state / "troubleshooting.json", read_settings)
         self.history = History(state / "conversations", read_settings)
         self.changes = ChangeLog(state / "changes", read_settings, self.home, self.settings_path)
         self.routines = routines.Routines(state / "routines.json")
@@ -706,6 +708,7 @@ class Server(ConversationsMixin, DesktopToolsMixin):
 
     def _load(self):
         self.history.load(("failed", RESTARTED, "crashed"))
+        self.notebook.load()
         self.changes.load()
         self.routines.load()
         data = policy.read_json(self.state_path)
