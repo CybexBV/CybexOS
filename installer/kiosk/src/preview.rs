@@ -46,7 +46,7 @@ fn base_state() -> Value {
     json!({
         "type": "state", "schema": "cybexos.installer-state.v1", "phase": "setup",
         "message": "", "error": "", "preflight": null, "progress": null, "failure": null,
-        "arch": {"state": "ok", "reason": ""}, "stage": 0, "stages": 6, "elapsed": 0,
+        "stage": 0, "stages": 6, "elapsed": 0,
         "release": "Cybex OS 1.0.0 • bundled source verified", "unreleased": false,
         "disks": [
             {"path": "/dev/nvme0n1", "serial": "S6Z1NJ0W812345L", "model": "Samsung SSD 990 PRO 1TB", "size": 1000204886016u64,
@@ -104,7 +104,7 @@ fn state(patch: Value) -> Message {
     if value["phase"] == "review" {
         // The worker reviewed exactly what the draft says.
         let draft = value["draft"].clone();
-        value["review"] = json!({"base": draft["base"].as_str().unwrap_or("nixos"), "disk": draft["disk"],
+        value["review"] = json!({"base": "nixos", "disk": draft["disk"],
                                  "username": draft["username"], "encrypted": draft["encrypted"]});
         value["reviewId"] = json!("preview");
     }
@@ -147,12 +147,6 @@ fn scenarios() -> Vec<(&'static str, Value, Setup)> {
             "region": {"message": "Your time zone could not be detected. Choose it from the list.", "detected": ""}}), none),
         ("02f-welcome-network-boot", json!({"networkBoot": true}), none),
         ("02g-welcome-unsupported-graphics", json!({"hardware": {"blockers": ["No packaged NVIDIA driver supports all detected GPUs (10de:0fc6). Use a supported graphics card."]}}), none),
-        ("02a-system", json!({"draft": {"screen": "system"}}), none),
-        ("02c-system-hold", json!({"draft": {"screen": "system"}, "arch": {"state": "hold", "reason": "The daily Arch test has not passed."}}), none),
-        ("02d-system-error", json!({"draft": {"screen": "system", "base": "arch"}, "arch": {"state": "unreachable", "reason": ""},
-            "error": "The signed Cybex OS repository for Arch Linux is not available: the connection timed out. Install NixOS or try again later. Nothing has been erased."}), none),
-        ("02b-system-arch", json!({"draft": {"screen": "system", "base": "arch"},
-            "network": {"kind": "wifi", "name": "Lovelace Research Laboratory 5G"}}), none),
         ("03-welcome-development", json!({"phase": "development", "message": "This is an unreleased development build. Use it only for testing on a backed-up or disposable disk.", "disks": []}), none),
         // After consenting to an unreleased build: still marked as a test build.
         ("03a-welcome-test-build", json!({"unreleased": true}), none),
@@ -161,7 +155,6 @@ fn scenarios() -> Vec<(&'static str, Value, Setup)> {
         ("04-welcome-offline", json!({"phase": "preflight", "preflight": {"kind": "network"}, "error": "DNS could not resolve cache.nixos.org. Open the network menu and check the DNS provider and any VPN DNS settings, then retry. No disk has been erased.",
             "network": {"connected": false, "ethernetCable": false, "kind": "", "address": ""}, "disks": []}), none),
         ("05-disk", json!({"draft": {"screen": "disk"}}), none),
-        ("05a-disk-arch", json!({"draft": {"screen": "disk", "base": "arch"}}), none),
         ("05b-disk-open", json!({"draft": {"screen": "disk", "encrypted": false}}), none),
         ("05c-disk-none", json!({"disks": [], "draft": {"screen": "disk", "disk": ""}}), none),
         ("05f-disk-refused", refused(), none),
@@ -185,7 +178,6 @@ fn scenarios() -> Vec<(&'static str, Value, Setup)> {
         ("07c-account-password-too-long", json!({"draft": {"screen": "account"}}), |store| password(store, &"é".repeat(129), &"é".repeat(129))),
         ("07d-account-hostname", json!({"draft": {"screen": "account"}}), |store| {
             password(store, "correct horse battery", "correct horse battery");
-            store.invoke_open_sheet("hostname".into());
             store.invoke_hostname_edited("ada-".into(), "".into());
         }),
         ("08-account-lowercase", json!({"draft": {"screen": "account", "fullName": "", "username": ""}}), |store| {
@@ -218,19 +210,14 @@ fn scenarios() -> Vec<(&'static str, Value, Setup)> {
             "withheld": 3}}), |store| {
             store.invoke_open_sheet(SharedString::from("apps"));
         }),
-        ("10g-software-arch", json!({"draft": {"screen": "software", "base": "arch"}}), none),
         ("10h-software-checking", json!({"draft": {"screen": "software"}, "reviewPending": true}), none),
         ("11-review", json!({"phase": "review", "draft": {"screen": "software"}}), none),
         ("11g-review-checking", json!({"phase": "review", "reviewPending": true, "draft": {"screen": "software"}}), none),
         ("11h-review-battery-network-boot", several(json!({"phase": "review", "networkBoot": true, "onBattery": true,
             "draft": {"screen": "software", "fullName": "Christopher Alexander van Zuid-Holland"}})), none),
         ("11i-review-open", json!({"phase": "review", "draft": {"screen": "software", "encrypted": false}}), none),
-        ("11d-review-arch", json!({"phase": "review", "draft": {"screen": "software", "base": "arch"}}), none),
         ("11e-review-summary", json!({"phase": "review", "draft": {"screen": "software"}}), |store| {
             store.invoke_open_sheet(SharedString::from("summary"));
-        }),
-        ("11f-review-hostname", json!({"phase": "review", "draft": {"screen": "software"}}), |store| {
-            store.invoke_open_sheet(SharedString::from("hostname"));
         }),
         ("11a-review-software", several(json!({"phase": "review", "draft": {"screen": "software"}})), none),
         ("11b-review-test-build", json!({"phase": "review", "unreleased": true, "draft": {"screen": "software"}}), none),
@@ -242,15 +229,10 @@ fn scenarios() -> Vec<(&'static str, Value, Setup)> {
         ("12e-installing-boot-loader", json!({"phase": "installing", "stage": 4, "elapsed": 1130, "diskTouched": true, "networkBoot": true,
             "message": "Building and downloading packages", "step": "Setting up the boot loader…",
             "progress": {"done": 3376, "total": 3376, "name": ""}}), none),
-        ("12f-installing-arch-apps", json!({"phase": "installing", "stage": 4, "elapsed": 1130, "diskTouched": true, "onBattery": true,
-            "draft": {"base": "arch"}, "step": "Installing chatgpt from its vendor…", "progress": {"done": 1342, "total": 1342, "name": ""}}), none),
         ("12b-installing-prepare", json!({"phase": "installing", "stage": 2, "elapsed": 9, "diskTouched": true,
             "message": "Creating the encrypted disk"}), none),
         ("12c-installing-finish", json!({"phase": "installing", "stage": 5, "elapsed": 1210, "diskTouched": true,
             "message": "Creating your account", "progress": {"done": 3376, "total": 3376, "name": ""}}), none),
-        ("12a-installing-arch", json!({"phase": "installing", "stage": 3, "elapsed": 754, "diskTouched": true,
-            "draft": {"base": "arch"}, "message": "Downloading and installing Arch Linux and Cybex OS…",
-            "progress": {"done": 201, "total": 1342, "name": "hyprland-0.57.1"}}), none),
         ("13-done", json!({"phase": "complete", "stage": 6, "diskTouched": true,
             "result": {"username": "ada", "hostname": "ada-cybexos", "encrypted": true}}), none),
         ("13a-done-unencrypted", json!({"phase": "complete", "stage": 6, "diskTouched": true,

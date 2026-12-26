@@ -41,7 +41,7 @@ pub(super) fn bind(app: &Shared, window: &InstallerWindow) {
             return;
         }
         let reviewing = current == "review" || store.get_editing();
-        if store.get_editing() && !matches!(screen.as_str(), "system" | "disk" | "account" | "software") {
+        if store.get_editing() && !matches!(screen.as_str(), "disk" | "account" | "software") {
             // Before the first step a change goes back where it came from.
             this.request_review(&store);
             return;
@@ -104,19 +104,15 @@ pub(super) fn bind(app: &Shared, window: &InstallerWindow) {
         this.confirm_by_presses(&store, false);
         store.set_sheet(sheet);
     });
-    on!(on_close_sheet, |this, store| {
-        if store.get_sheet() == "hostname" {
-            // Closed without Done: the name stays what it was.
-            this.restore_hostname(&store);
-        }
+    on!(on_close_sheet, |_this, store| {
         store.set_sheet(s(""));
     });
     on!(on_start, |this, store| {
         if !store.get_can_start() {
             return;
         }
-        store.set_screen(s("system"));
-        this.draft(json!({"screen": "system"}));
+        store.set_screen(s("disk"));
+        this.draft(json!({"screen": "disk"}));
         this.sync_art(&store);
     });
     on!(on_accept_development, |this, store| {
@@ -140,13 +136,6 @@ pub(super) fn bind(app: &Shared, window: &InstallerWindow) {
             store.set_password(s(""));
             store.set_confirm(s(""));
             this.send(json!({"action": "keyboard", "layout": key.as_str()}));
-        }
-    });
-    on!(on_choose_base, |this, store, key: SharedString| {
-        store.set_sheet(s(""));
-        let Some(state) = this.state.as_ref() else { return };
-        if key.as_str() != state.draft.base && this.statics.base_choices().iter().any(|b| b.0 == key.as_str()) {
-            this.draft(json!({"base": key.as_str()}));
         }
     });
     on!(on_choose_disk, |this, store, path: SharedString| {
@@ -219,17 +208,8 @@ pub(super) fn bind(app: &Shared, window: &InstallerWindow) {
         if store.get_review_busy() { return; }
         store.set_hostname(text.clone());
         this.host_edited = !text.is_empty();
+        this.draft(json!({"hostname": text.as_str(), "hostEdited": !text.is_empty()}));
         this.update_account(&store, "", &note);
-    });
-    // Sent once it is a name: every change of a reviewed plan is reviewed again.
-    on!(on_hostname_done, |this, store| {
-        if store.get_review_busy() { return; }
-        if store.get_hostname_tone() == 2 || store.get_hostname().is_empty() {
-            return;
-        }
-        let edited = this.host_edited;
-        this.draft(json!({"hostname": store.get_hostname().as_str(), "hostEdited": edited}));
-        store.set_sheet(s(""));
     });
     let pressed = Rc::downgrade(app);
     store.on_erase_press(move || {
@@ -255,8 +235,7 @@ pub(super) fn bind(app: &Shared, window: &InstallerWindow) {
         // Offline, a download profile can't be added, but a chosen one stays
         // and can be dropped.
         let chosen = state.draft.profiles.iter().any(|p| p == id.as_str());
-        let medium = !state.draft.arch();
-        let available = this.statics.software.profiles.iter().any(|p| p.id == id.as_str() && ((medium && p.on_medium) || state.network.connected));
+        let available = this.statics.software.profiles.iter().any(|p| p.id == id.as_str() && (p.on_medium || state.network.connected));
         if !available && !chosen {
             return;
         }
@@ -353,7 +332,10 @@ pub(super) fn bind(app: &Shared, window: &InstallerWindow) {
     on!(on_change, |this, store, action: SharedString| {
         if store.get_restart_required() || store.get_review_busy() { return; }
         match action.as_str() {
-            "system" | "account" | "disk" | "software" => {
+            "hostname" | "account" | "disk" | "software" => {
+                let hostname = action == "hostname";
+                store.set_focus_hostname(hostname);
+                let action = if hostname { s("account") } else { action };
                 store.set_sheet(s(""));
                 this.leave_review(&store);
                 store.set_editing(true);

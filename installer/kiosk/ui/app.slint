@@ -16,9 +16,9 @@ import { Theme } from "theme.slint";
 import { Icons } from "icons.slint";
 import { Store, Check, Choice, DiskRow, ZoneRow, SummaryRow, DiskPart, WifiRow, AppTile, ProfileCard, CustomRow, UsbRow, Filtered } from "store.slint";
 import { Icon, SlotIcon, Chip, KeyFocus, PressArea, Mark } from "widgets.slint";
-import { WelcomeScreen, SystemScreen, DiskScreen, AccountScreen, SoftwareScreen, ReviewScreen, InstallingScreen, DoneScreen, StoppedScreen, FailedScreen } from "screens.slint";
+import { WelcomeScreen, DiskScreen, AccountScreen, SoftwareScreen, ReviewScreen, InstallingScreen, DoneScreen, StoppedScreen, FailedScreen } from "screens.slint";
 import { WifiSheet, KeyboardSheet, LanguageSheet, ToolsMenu, LogSheet, AppsSheet, GpuSheet, TimezoneSheet } from "sheets.slint";
-import { ChecksSheet, DisksSheet, NameSheet, SummarySheet } from "details.slint";
+import { ChecksSheet, DisksSheet, SummarySheet } from "details.slint";
 
 export { Store, Check, Choice, DiskRow, ZoneRow, SummaryRow, DiskPart, WifiRow, AppTile, ProfileCard, CustomRow, UsbRow, Filtered }
 
@@ -55,9 +55,9 @@ component Line inherits Rectangle {
 }
 
 component Steps inherits Rectangle {
-    in property <int> current;            // 1 to 5
-    property <[string]> names: [@tr("Base"), @tr("Disk"), @tr("You"), @tr("Apps"), @tr("Review")];
-    property <[string]> screens: ["system", "disk", "account", "software", "review"];
+    in property <int> current;            // 1 to 4
+    property <[string]> names: [@tr("Disk"), @tr("You"), @tr("Apps"), @tr("Review")];
+    property <[string]> screens: ["disk", "account", "software", "review"];
     out property <length> end: 56px + (root.current - 1) * 180px + measure.preferred-width + 8px;
     measure := Text {
         visible: false;
@@ -205,8 +205,8 @@ export component InstallerWindow inherits Window {
             page-focus.focus();
         }
     }
-    property <int> step: Store.screen == "system" ? 1 : Store.screen == "disk" ? 2 : Store.screen == "account" ? 3
-        : Store.screen == "software" ? 4 : Store.screen == "review" ? 5 : 0;
+    property <int> step: Store.screen == "disk" ? 1 : Store.screen == "account" ? 2
+        : Store.screen == "software" ? 3 : Store.screen == "review" ? 4 : 0;
     canvas := Rectangle {
         x: (parent.width - 1280px) / 2;
         y: (parent.height - 800px) / 2;
@@ -271,7 +271,6 @@ export component InstallerWindow inherits Window {
                 enabled: Store.sheet == "" && Store.connected && !Store.power-busy;
                 focus-on-tab-navigation: false;
                 if Store.screen == "welcome": Entrance { WelcomeScreen { } }
-                if Store.screen == "system": Entrance { SystemScreen { } }
                 if Store.screen == "disk": Entrance { DiskScreen { } }
                 if Store.screen == "account": Entrance { AccountScreen { } }
                 if Store.screen == "software": Entrance { SoftwareScreen { } }
@@ -307,7 +306,6 @@ export component InstallerWindow inherits Window {
             if Store.sheet == "language": LanguageSheet { }
             if Store.sheet == "checks": ChecksSheet { }
             if Store.sheet == "disks": DisksSheet { }
-            if Store.sheet == "hostname": NameSheet { }
             if Store.sheet == "summary": SummarySheet { }
             if Store.sheet == "tools": ToolsMenu { }
             if Store.sheet == "log": LogSheet { }

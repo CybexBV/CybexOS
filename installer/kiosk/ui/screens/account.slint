@@ -1,5 +1,4 @@
 import { Theme } from "../theme.slint";
-import { Icons } from "../icons.slint";
 import { Store } from "../store.slint";
 import { Subject, LinkButton, Field, Note } from "../widgets.slint";
 import { Next, Back } from "shared.slint";
@@ -17,8 +16,8 @@ component Label inherits Text {
 export component AccountScreen inherits Rectangle {
     width: 1280px;
     height: 800px;
-    // The fields stand beside the longer of the two labels.
-    property <length> column: max(182px, 78px + max(user-label.preferred-width, password-label.preferred-width));
+    // The fields stand beside the widest label.
+    property <length> column: max(182px, 78px + max(host-label.preferred-width, max(user-label.preferred-width, password-label.preferred-width)));
     Subject {
         x: 56px;
         y: 148px;
@@ -56,13 +55,13 @@ export component AccountScreen inherits Rectangle {
         color: Theme.fog;
     }
     user-label := Label {
-        y: 430px;
+        y: 388px;
         text: @tr("Username");
     }
     user-field := Field {
         enabled: !Store.review-busy;
         x: root.column;
-        y: 430px;
+        y: 388px;
         width: 420px;
         height: 56px;
         plain: true;
@@ -85,7 +84,7 @@ export component AccountScreen inherits Rectangle {
     }
     Note {
         x: root.column + 440px;
-        y: 430px;
+        y: 388px;
         height: 56px;
         width: 320px;
         wrap: word-wrap;
@@ -94,13 +93,13 @@ export component AccountScreen inherits Rectangle {
         tone: 3;
     }
     password-label := Label {
-        y: 504px;
+        y: 452px;
         text: @tr("Password");
     }
     password-field := Field {
         enabled: !Store.review-busy;
         x: root.column;
-        y: 504px;
+        y: 452px;
         width: 200px;
         height: 56px;
         plain: true;
@@ -111,18 +110,12 @@ export component AccountScreen inherits Rectangle {
         bad: Store.password-too-long;
         text <=> Store.password;
         edited(text) => { Store.passwords-edited(); }
-        accepted => {
-            if (Store.can-review && !Store.review-busy && Store.confirm != "") {
-                Store.finish-step("software");
-            } else {
-                confirm-field.focus-input();
-            }
-        }
+        accepted => { confirm-field.focus-input(); }
     }
     confirm-field := Field {
         enabled: !Store.review-busy;
         x: root.column + 220px;
-        y: 504px;
+        y: 452px;
         width: 200px;
         height: 56px;
         plain: true;
@@ -133,16 +126,12 @@ export component AccountScreen inherits Rectangle {
         bad: !Store.password-too-long && Store.confirm-tone == 2;
         text <=> Store.confirm;
         edited(text) => { Store.passwords-edited(); }
-        accepted => {
-            if (Store.can-review && !Store.review-busy) {
-                Store.finish-step("software");
-            }
-        }
+        accepted => { host-field.focus-input(); host-field.select-all(); }
     }
     LinkButton {
         enabled: !Store.review-busy;
         x: root.column + 440px;
-        y: 504px;
+        y: 452px;
         height: 56px;
         font-size: 18px;
         vertical-alignment: center;
@@ -150,17 +139,59 @@ export component AccountScreen inherits Rectangle {
         accessible-label: Store.show-password ? @tr("Hide password") : @tr("Show password");
         clicked => { Store.show-password = !Store.show-password; }
     }
+    host-label := Label {
+        y: 516px;
+        text: @tr("Hostname:");
+    }
+    host-field := Field {
+        enabled: !Store.review-busy;
+        x: root.column;
+        y: 516px;
+        width: 420px;
+        height: 56px;
+        plain: true;
+        mono: true;
+        size: 21px;
+        label: host-label.text;
+        placeholder: @tr("Computer name");
+        bad: Store.hostname-tone == 2;
+        text <=> Store.hostname;
+        edited(text) => {
+            let r = Store.filter-name(text, self.caret());
+            Store.hostname-edited(r.text, r.note);
+            if (r.text != text) {
+                self.set-caret(r.caret);
+                self.text = r.text;
+                self.set-caret(r.caret);
+            }
+        }
+        accepted => {
+            if (Store.can-review && !Store.review-busy) {
+                Store.finish-step("software");
+            }
+        }
+    }
+    Note {
+        x: root.column + 440px;
+        y: 516px;
+        height: 56px;
+        width: 320px;
+        wrap: word-wrap;
+        visible: Store.hostname-tone >= 2 || host-field.has-focus;
+        text: Store.hostname-help;
+        tone: Store.hostname-tone >= 2 ? 3 : 1;
+    }
     Note {
         x: root.column;
-        y: 566px;
+        y: 572px;
         width: 755px;
         height: 56px;
         wrap: word-wrap;
         text: Store.review-busy ? @tr("Checking your choices…")
             : Store.account-error != "" ? Store.account-error : Store.caps-lock ? @tr("Caps Lock is on.")
-            : Store.name-help != "" ? Store.name-help : Store.hostname-tone == 2 ? Store.hostname-help
+            : Store.name-help != "" ? Store.name-help
             : Store.confirm-help != "" ? Store.confirm-help : Store.unlock-note;
-        tone: Store.review-busy ? 1 : Store.account-error != "" || Store.caps-lock || Store.name-help != "" || Store.hostname-tone == 2 || Store.confirm-tone == 2 ? 3 : 1;
+        tone: Store.review-busy ? 1 : Store.account-error != "" || Store.caps-lock || Store.name-help != "" || Store.confirm-tone == 2 ? 3 : 1;
     }
     HorizontalLayout {
         x: 56px;
@@ -184,23 +215,6 @@ export component AccountScreen inherits Rectangle {
             vertical-alignment: center;
             clicked => { Store.open-sheet("timezone"); }
         }
-        Rectangle { width: 22px; }
-        Text {
-            max-width: 324px;
-            overflow: elide;
-            text: Store.hostname == "" ? @tr("No computer name yet") : Store.hostname;
-            font-size: 17px;
-            font-family: Theme.mono;
-            color: Store.hostname-tone == 2 ? Theme.amber : Theme.ink;
-            vertical-alignment: center;
-        }
-        LinkButton {
-            enabled: !Store.review-busy;
-            text: @tr("Change");
-            accessible-label: @tr("Change the computer name");
-            vertical-alignment: center;
-            clicked => { Store.open-sheet("hostname"); }
-        }
     }
     Next {
         to: "software";
@@ -210,7 +224,10 @@ export component AccountScreen inherits Rectangle {
     property <string> open-sheet: Store.sheet;
     changed open-sheet => { if (self.open-sheet == "") { password-field.focus-input(); } }
     init => {
-        if (Store.username == "") {
+        if (Store.focus-hostname) {
+            Store.focus-hostname = false;
+            host-field.focus-input(); host-field.select-all();
+        } else if (Store.username == "") {
             name-field.focus-input();
         } else {
             password-field.focus-input();

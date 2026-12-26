@@ -7,36 +7,12 @@ They offer the same features and read the release's software catalogue
 under the same rules.
 
 `flathub` is deliberately not a feature here: its module default governs it.
-
-Both bases install from the same catalogue. NixOS plans carry the apps' Nix
-attribute paths; Arch Linux plans carry the apps' stable catalogue ids, which
-the Arch installer resolves to pacman packages (or Flathub and vendor apps)
-itself, so an Arch plan never depends on a Nix attribute being well formed.
 """
 from pathlib import Path
 import re
 
 from .common import Failure, read
 from .software import ATTRIBUTE
-
-# The base operating systems a fresh installation can choose (owner's
-# decision, 2026-12-19): key, name, description. NixOS stays the default.
-BASES = (
-    ('nixos', 'NixOS', 'Software versions are tested together and stay consistent between releases. Choose this if you prefer fewer changes.'),
-    ('arch', 'Arch Linux', 'Get newer software and drivers sooner. Frequent changes can mean occasional issues after an update.'),
-)
-BASE_KEYS = tuple(key for key, _, _ in BASES)
-DEFAULT_BASE = 'nixos'
-
-
-def base(value):
-    """A plan's base operating system; a plan without one installs NixOS."""
-    if value is None:
-        return DEFAULT_BASE
-    if value not in BASE_KEYS:
-        raise Failure('Choose NixOS or Arch Linux as the base system')
-    return value
-
 
 # Every cybexos.features option an installation plan sets. Software profiles
 # switch on their own (developer, steam); the assistant is always included.
@@ -133,33 +109,11 @@ def without_reassurance(message):
     return REASSURANCE.sub('', message)
 
 
-# Arch Linux package names, as pacman accepts them.
-PACKAGE = re.compile(r'[a-z0-9@_+][a-z0-9@._+-]{0,127}')
-
-
-def valid_app(app, base='nixos'):
-    """A catalogue app the given base can install.
-
-    NixOS needs the app's Nix attribute path. Arch Linux needs only its stable
-    id: the attribute is a NixOS detail, and an optional `arch` names the
-    pacman package where it differs from what the Arch installer derives.
-    """
+def valid_app(app):
     if not isinstance(app, dict) or not isinstance(app.get('id'), str) or ID.fullmatch(app['id']) is None:
         return False
-    if base == 'arch':
-        package = app.get('arch')
-        return package is None or (isinstance(package, str) and PACKAGE.fullmatch(package) is not None)
     return (isinstance(app.get('attribute'), str) and len(app['attribute']) <= ATTRIBUTE_LIMIT
             and ATTRIBUTE.fullmatch(app['attribute']) is not None)
-
-
-def app_ids(value):
-    """Validated, sorted stable app ids: the Software step's choice on Arch Linux."""
-    if (not isinstance(value, list) or len(value) > 512
-            or any(not isinstance(item, str) or ID.fullmatch(item) is None for item in value)
-            or len(set(value)) != len(value)):
-        raise Failure('Choose up to 512 distinct apps from the catalogue.')
-    return sorted(value)
 
 
 def valid_profile(profile):
@@ -168,14 +122,13 @@ def valid_profile(profile):
             and isinstance(profile.get('features', {}), dict))
 
 
-def software_catalogue(directory, strict=True, base='nixos'):
+def software_catalogue(directory, strict=True):
     """The catalogue in `directory`, with its apps and profiles checked.
 
     A missing or unreadable catalogue, or one without app and profile lists,
     always raises Failure. With `strict`, so does any app or profile that is
     not well formed: use it when a selection becomes an installation plan.
     Without it such entries are left out, for what a screen only displays.
-    `base` chooses which apps are well formed (valid_app).
     """
     try:
         data = read(Path(directory) / 'catalogue.json')
@@ -183,7 +136,7 @@ def software_catalogue(directory, strict=True, base='nixos'):
         raise Failure(UNUSABLE) from error
     if not isinstance(data, dict) or not isinstance(data.get('apps'), list) or not isinstance(data.get('profiles'), list):
         raise Failure(UNUSABLE)
-    apps = [app for app in data['apps'] if valid_app(app, base)]
+    apps = [app for app in data['apps'] if valid_app(app)]
     profiles = [profile for profile in data['profiles'] if valid_profile(profile)]
     if strict and (len(apps) != len(data['apps']) or len(profiles) != len(data['profiles'])):
         raise Failure(UNUSABLE)

@@ -120,7 +120,7 @@ screen restart, whether for a keyboard change, a crash or Ctrl+Alt+Backspace
 unit uses `KillMode=process`, and the worker keeps installing if its output is
 lost, so a restarted screen or service never interrupts an installation.
 
-The flow is **Start → Base → Disk → You → Apps → Review → Installing → Done**. One line runs along the bottom of every
+Cybex OS installs NixOS. The flow is **Start → Disk → You → Apps → Review → Installing → Done**. One line runs along the bottom of every
 screen: it shows the steps, any finished one can be opened again, and it becomes the progress line of the installation.
 
 - **Start** says **Install Cybex OS.** and sets the language, keyboard and time zone together. The time zone is detected
@@ -130,11 +130,6 @@ screen: it shows the steps, any finished one can be opened again, and it becomes
   here, and **Start** stays off. Without a network the screen says **Get online first** and lists the Wi-Fi networks right
   there. That is a step, not an error: the medium itself was checked. Final media never ask about beta or test builds; an
   unreleased build says **Test build** above the heading.
-- **Base** chooses the Linux under Cybex OS, by its logo. The desktop and apps are the same on both, and changing it
-  later means installing again. **NixOS** is selected by default: most of it is on the medium, most apps change twice a
-  year with a stable release, and browser, kernel and security fixes keep coming. **[Arch Linux](arch.md)** downloads
-  the system during installation and brings new versions every week, each batch after it started in a test machine. When
-  [that daily test](arch.md#canary-and-hold) has not passed, Arch Linux says **On hold today** here and can't be chosen.
 - **Disk** shows the chosen disk large, with its model, path and serial number, what was found on it, and that Cybex OS
   erases all files and partitions. The only usable disk is preselected, unless it is an external one, which could be
   somebody's backup; an external disk says how it is connected. What was found is what the filesystems say. A disk on
@@ -144,9 +139,9 @@ screen: it shows the steps, any finished one can be opened again, and it becomes
   layout. **Search again** reads the disks again. A choice stands only for the very disk it was made for: a disk that was
   plugged in again or replaced, even by one with the same serial number, is chosen again. Encryption (LUKS2), **Lock it with my
   password**, is on by default; the layout (16 GiB ESP, 64 GiB minimum) is the shared module contract.
-- **You** asks for a name, a username and the password twice, and says so when Caps Lock is on. The time zone and the
-  computer name, which follows the username, are one line with **Change**. The password stays in the screen until the
-  Apps step's **Review** asks for the review.
+- **You** asks for a name, username, password, password confirmation and hostname. Press Enter after the second
+  password to select the suggested hostname. Type directly after **Hostname:** to replace it, or press Enter to keep it
+  and continue. **Change** opens the time zone picker. The password stays in the screen until you ask for a review.
 - **Apps** picks groups of apps by turning on their beam of light (see [Software profiles](#software-profiles)).
   Development starts on. **Pick single apps** turns single apps and system features on or off.
 - **Review** asks **Erase this disk?** and says that all files and partitions will be lost. It shows the disk with its
@@ -222,8 +217,8 @@ One confirmation belongs to one plan, on one disk, as it was shown:
   formatted, but the new card can have lost its partition table by then. A bay that never reports a change is not noticed
   after the last look, and neither are two disks without any identifier, such as two blank ones. Leave cards and disks
   where they are until the installation ends.
-- The red button works only while the reviewed plan's disk, base, account and encryption are the ones on the screen. The
-  service compares the whole plan once more, uses the worker's token once, and hands over the password only then.
+- The red button works only for a NixOS plan whose disk, account and encryption match the screen.
+  The service compares the whole plan once more, uses the worker's token once, and hands over the password only then.
 - When the chosen disk is lost while a step is changed, that step leads to **Disk**, not back to Review.
 - A password submitted twice, a changed keyboard, a lost connection to the service or a handoff that fails drops the
   password, on the screen and in the service, and it is typed again. A screen that goes away during Review takes the
@@ -260,15 +255,10 @@ While packages are copied, downloaded or built, the service reports how many
 are done, how many there are and which one is being handled. The numbers are
 counted in the new system, about twice a second, without a process per package
 (`lifecycle/cybexos/install_progress.py`), so a download that starts over
-counts once:
-
-- **NixOS:** the store paths of the chosen machine that are complete in the
-  target's Nix store. The total is the paths copied from the medium plus what
-  a dry run says is still to be downloaded or built. That answer comes a
-  moment after the copy starts and raises the total once.
-- **Arch Linux:** pacman's own number of packages, each counted when its file
-  is downloaded and again when it is installed, so the total is twice the
-  number of packages.
+counts once. Each completed store path in the target's Nix store counts
+towards the total. The total includes the paths copied from the medium plus
+what a dry run says is still to be downloaded or built. That answer comes
+a moment after the copy starts and raises the total once.
 
 The count never goes down or past its total. If counting fails, the
 installation goes on without it. The private log records the last count.
@@ -277,7 +267,7 @@ installation goes on without it. The private log records the last count.
 
 A failed installation names what kind of problem it was: `network` (the
 connection did not return), `download`, `build`, `disk`, `space`, `account`,
-`arch-hold`, `interrupted` (the worker was stopped) or `unknown`, with the
+`interrupted` (the worker was stopped) or `unknown`, with the
 stage and the time it took. The technical message and the log stay available.
 A transfer that stalls is tried three times before that.
 
@@ -285,8 +275,7 @@ A transfer that stalls is tried three times before that.
 the disk again, and returns to the review with the same choices. It must be the
 same disk, attached since; nothing is erased until the person confirms
 it there once more. It needs the password the service still holds in memory,
-and is not offered against a hold on Arch Linux, a full disk or a disk that is
-still in use.
+and is unavailable if the disk is full or still in use.
 
 If the installation target cannot be unmounted, the worker retains its workspace
 and reports the target path in Installation details and on stderr. Unmount it
@@ -315,7 +304,7 @@ The service turns the choice into the plan. Its `features` switch on what the
 chosen profiles bring (Development: `developer`, `docker`, `podman`; Gaming:
 `steam`) plus the system features from **Pick single apps**: Docker, Podman,
 Tailscale, local network discovery, connected desktop widgets and proprietary
-applications. Proprietary apps start enabled on both bases. Docker and Podman follow Development in and out; a switch flipped
+applications. Proprietary apps start enabled. Docker and Podman follow Development in and out; a switch flipped
 afterwards is kept. The assistant is always included. Its `software.packages`
 are the chosen profiles' app attributes, minus the apps turned off and, without
 proprietary applications, minus the unfree apps and Steam. Claude Code, Google
@@ -345,7 +334,7 @@ group name of the installed product, recorded on the medium in
 `/etc/cybexos/installer-reserved-names.json`. The worker validates again. The
 optional name becomes the account's description; it may not contain colons,
 commas, backslashes, double quotes, dollar signs, backticks or control
-characters. The computer name follows `USERNAME-cybexos` until edited and has the
+characters. The hostname follows `USERNAME-cybexos` until edited and has the
 same character rules, and may not end with a hyphen.
 
 One password of at least eight characters, without character-class rules, sets
@@ -435,7 +424,7 @@ on by default), so its desktop starts online. The worker copies
 NetworkManager's own profile to the new system's
 `/etc/NetworkManager/system-connections`, readable by root only, and leaves out
 what was true of this boot alone, such as the adapter's name. NixOS does not
-manage that folder, and Arch updates carry it along. The password goes from
+manage that folder. The password goes from
 file to file: never into a log, a command, the Nix store or the machine's
 configuration. A company network is kept when it needs only a user name and
 password; one with a certificate or key file is not. A network that cannot be
@@ -472,6 +461,9 @@ configuration are built during installation; the other profiles, unfree apps
 (proprietary applications, Steam) and NVIDIA drivers still download.
 
 ### Previews
+
+[Before and after](measurements/installer-2026-12-26/README.md) shows the direct route to Disk
+and the inline hostname in English and Dutch.
 
 `installer-preview` renders every screen with the real UI, pictures and software renderer; look at those renders when
 changing a screen. The pictures themselves are made ahead of time ([installer/kiosk/art](../installer/kiosk/art/README.md)).
@@ -555,6 +547,7 @@ refuses to install while it is on, before anything is erased, and its stop
 screen offers **Restart into firmware settings** so you can turn it off. See
 [hardware blockers](hardware-security.md).
 
+An installation plan can omit `base` or set it to `"nixos"`. Any other value is rejected.
 Automated isolated installation accepts a non-secret JSON plan with `disk`,
 `serial`, `hostname`, `username`, `timezone`, `locale`, `keyboard`, `encrypted`,
 `autoLogin`, `nvidiaOpen`, optionally `fullName`, `features`,
@@ -583,7 +576,8 @@ case at a size whose frame is not a whole number of memory pages, such as
 `--interactive` installs through the real tty1 screen with QMP keyboard and
 pointer input: Enter for development consent and navigation, a pointer click on
 the encryption switch (plain case), typing a name and `CybexQA` (the service must
-receive `cybexqa`), both passwords, and a pointer click on **Erase … & install**.
+receive `cybexqa`), both passwords and the hostname `cybexos-qa`. It checks that
+the NixOS review shows that hostname and only a hold starts the installation.
 The serial console only observes the service's snapshots; QA-only choices (the
 installed serial console, the smaller application set) go through the same
 service. It checks plain and encrypted installed password login, then exercises

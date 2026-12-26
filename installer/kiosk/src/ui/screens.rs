@@ -23,16 +23,6 @@ const STAGES: [&str; 6] = [
     text!("Keeping the tested sources and finishing"),
 ];
 
-// The worker's Arch Linux stages (installer/cybexos-install, install_arch).
-const ARCH_STAGES: [&str; 6] = [
-    text!("Preparing the disk"),
-    text!("Creating snapshots and encryption"),
-    text!("Downloading and installing Arch Linux"),
-    text!("Recording hardware and your configuration"),
-    text!("Setting up your account and keyboard"),
-    text!("Installing the boot loader and first snapshot"),
-];
-
 const TIPS: [(&[&str], &str); 6] = [
     (&["Super", "Space"], text!("opens the launcher: apps, files, calculator and web apps in one place.")),
     (&["Super", "Return"], text!("opens a terminal. Fish is already set up.")),
@@ -200,7 +190,6 @@ impl App {
             store.set_disk_parts(model(store.get_disk_parts(), parts(disk)));
         }
         store.set_other_disks(state.disks.iter().filter(|d| d.available && d.path != state.draft.disk).count() as i32);
-        store.set_base_error(s(if state.phase == "setup" && state.draft.screen == "system" { said(&state.error) } else { String::new() }));
         store.set_disk_error(s(if state.phase == "setup" && state.draft.screen == "disk" { said(&state.error) } else { String::new() }));
     }
 
@@ -222,9 +211,9 @@ impl App {
             self.update_account(store, "", "");
         }
         store.set_unlock_note(s(if draft.encrypted {
-            t("Use at least 8 characters. You’ll also need this password to unlock the disk.")
+            t("Use a password of at least 8 characters. It also unlocks the disk.")
         } else {
-            t("At least 8 characters.")
+            t("Use a password of at least 8 characters.")
         }));
         let error = if state.phase == "setup" && state.draft.screen == "account" { said(&state.error) } else { String::new() };
         store.set_account_error(s(&error));
@@ -256,8 +245,10 @@ impl App {
             (tf("“{}” is reserved by the system.", &[&hostname]), 2)
         } else if !host_note.is_empty() {
             (host_note.to_string(), 3)
+        } else if hostname.is_empty() && username.is_empty() {
+            (String::new(), 0)
         } else if !host_valid {
-            (t("Lowercase letters, digits and hyphens. Starts with a letter."), if hostname.is_empty() { 0 } else { 2 })
+            (t("Lowercase letters, digits and hyphens. Starts with a letter."), 2)
         } else if self.state.as_ref().is_none_or(|st| st.draft.feature("localNetworkServices")) {
             (tf("Visible on your network as {}.local", &[&hostname]), 0)
         } else {
@@ -277,7 +268,7 @@ impl App {
         } else if forbidden {
             (text!("Use a password without line breaks."), 2)
         } else if length < 8 && (length > 0 || !confirm.is_empty()) {
-            (text!("At least 8 characters."), if confirm.is_empty() { 0 } else { 2 })
+            (text!("Use a password of at least 8 characters."), if confirm.is_empty() { 0 } else { 2 })
         } else if confirm.is_empty() {
             ("", 0)
         } else if confirm == password {
@@ -307,18 +298,6 @@ impl App {
         self.leaving_review = true;
         store.set_review_busy(false);
         self.send(json!({"action": "back"}));
-    }
-
-    /// The computer name the service has, or the one that follows the username.
-    pub(super) fn restore_hostname(&mut self, store: &Store) {
-        let Some(draft) = self.state.as_ref().map(|state| state.draft.clone()) else { return };
-        self.host_edited = draft.host_edited;
-        store.set_hostname(s(if draft.host_edited && !draft.hostname.is_empty() {
-            draft.hostname
-        } else {
-            names::hostname_for(&store.get_username())
-        }));
-        self.update_account(store, "", "");
     }
 
     /// Ask the worker for a review of the plan. The passwords stay here until then.
@@ -389,13 +368,12 @@ impl App {
         let software = &self.statics.software;
         let online = state.network.connected;
         let proprietary = draft.feature("proprietary");
-        let arch = draft.arch();
         let cards: Vec<ProfileCard> = software
             .profiles
             .iter()
             .map(|profile| {
-                let available = (profile.on_medium && !arch) || online;
-                let (size, tone) = software::size_tag(profile, online, arch);
+                let available = profile.on_medium || online;
+                let (size, tone) = software::size_tag(profile, online);
                 ProfileCard {
                     id: s(&profile.id),
                     name: s(t(software::beam(profile))),
@@ -409,7 +387,7 @@ impl App {
             })
             .collect();
         store.set_profiles(model(store.get_profiles(), cards));
-        store.set_software_note(s(software::note(software, &state.software, arch)));
+        store.set_software_note(s(software::note(software, &state.software)));
         store.set_software_error(s(if state.phase == "setup" && draft.screen == "software" { said(&state.error) } else { String::new() }));
 
         // The Customize sheet: each chosen profile's apps, then the switches.
@@ -432,7 +410,6 @@ impl App {
                 let Some(app) = software.apps.get(id) else { continue };
                 let allowed = app.free || proprietary;
                 let detail = match (app.free, proprietary) {
-                    (true, _) if arch => text!("Downloads while it installs"),
                     (true, _) => text!("From NixOS"),
                     (false, true) => text!("Straight from the maker · proprietary"),
                     (false, false) => text!("Proprietary · turned off below"),
@@ -494,7 +471,6 @@ impl App {
         store.set_erase_heading(model(store.get_erase_heading(), vec![s(t("Erase this disk?"))]));
         store.set_plan_disk(s(format!("{} · {}", human_size(disk.size), disk_name(disk))));
         store.set_plan_device(s(device(disk)));
-        store.set_plan_base(s(if draft.arch() { "Arch Linux" } else { "NixOS" }));
         store.set_plan_name(s(names::given_or_user(&draft.full_name, &draft.username)));
         store.set_plan_apps(s(software::plan(&self.statics.software, &state.software)));
         let labels = disk_labels(disk);
@@ -552,21 +528,17 @@ impl App {
                 false,
             ));
         }
-        // The base system and where it comes from share one row, so the
-        // review keeps four rows a side and needs no scrolling.
-        let system = if draft.arch() {
-            row(text!("System"), text!("Arch Linux").into(), text!("new versions every week, checked while it installs").into(), "system", text!("Change"), false, false)
-        } else if state.unreleased {
-            row(text!("System"), format!("NixOS · {}", tf("Test build {}", &[&self.statics.version])), text!("not a published release").into(), "system", text!("Change"), true, false)
+        let system = if state.unreleased {
+            row(text!("System"), format!("NixOS · {}", tf("Test build {}", &[&self.statics.version])), text!("not a published release").into(), "", "", true, false)
         } else {
-            row(text!("System"), format!("NixOS · Cybex OS {}", self.statics.version), text!("on this stick, checked").into(), "system", text!("Change"), false, false)
+            row(text!("System"), format!("NixOS · Cybex OS {}", self.statics.version), text!("on this stick, checked").into(), "", "", false, false)
         };
         let right = vec![
             system,
             row(text!("Computer"), hostname, String::new(), "hostname", text!("Change"), false, true),
             row(text!("Language"), format!("{language} · {}", tf("{} keyboard", &[&t(layout.map_or(draft.layout.as_str(), |l| l.1.as_str()))])), format!("{} · {console}", draft.locale), "language", text!("Change"), false, false),
             {
-                let (value, detail) = software::review(&self.statics.software, &state.software, draft.feature("proprietary"), draft.arch());
+                let (value, detail) = software::review(&self.statics.software, &state.software, draft.feature("proprietary"));
                 row(text!("Software"), value, detail, "software", text!("Change"), false, false)
             },
         ];
@@ -576,14 +548,14 @@ impl App {
 
     pub(super) fn apply_progress(&mut self, store: &Store, state: &State, other_installer: bool) {
         let stage = state.stage.clamp(0, 6) as i32;
-        let stages = if state.draft.arch() { &ARCH_STAGES } else { &STAGES };
+        let stages = &STAGES;
         // What happens now, before and after the packages: the worker's name
         // for it when it has one, else the stage's.
         let title = stages[(stage.max(1) as usize - 1).min(stages.len() - 1)];
-        let (title, doing) = match step_name(&state.step) {
-            Some((name, doing)) => (name, doing),
-            None if stage == 0 && state.phase == "installing" => (text!("Checking the disk and your choices"), ""),
-            None => (title, ""),
+        let title = match step_name(&state.step) {
+            Some(name) => name,
+            None if stage == 0 && state.phase == "installing" => text!("Checking the disk and your choices"),
+            None => title,
         };
         store.set_stage_title(s(t(title)));
         let step = tf("Step {} of {}", &[&stage.max(1).to_string(), &stages.len().to_string()]);
@@ -594,7 +566,7 @@ impl App {
         } else {
             t("Getting ready")
         }));
-        let copying = if state.draft.arch() { 3 } else { 4 };
+        let copying = 4;
         let counted = state.progress.as_ref().filter(|p| p.total > 0);
         let done = counted.map_or(0.0, |p| p.done.min(p.total) as f32 / p.total as f32);
         // The line and the rows are full only when everything is: the last
@@ -606,25 +578,14 @@ impl App {
             _ => 0.0,
         });
         let counting = stage == copying && counted.is_some_and(|p| p.done < p.total) || state.phase == "error" && counted.is_some();
-        // On Arch Linux every package is two steps, downloaded and then
-        // installed: the screen counts the packages of one of them.
         let (count, of, name, what) = match counted {
-            Some(p) if counting && state.draft.arch() => {
-                let packages = p.total / 2;
-                let (done, what) = if p.done < packages {
-                    (p.done, tf("of {} packages downloaded", &[&number(packages)]))
-                } else {
-                    (p.done - packages, tf("of {} packages installed", &[&number(packages)]))
-                };
-                (number(done), number(packages), p.name.clone(), what)
-            }
             Some(p) if counting => (number(p.done), number(p.total), p.name.clone(), tf("of {} packages", &[&number(p.total)])),
             _ => Default::default(),
         };
         store.set_count_what(s(what));
         store.set_count(s(&count));
         store.set_count_of(s(&of));
-        store.set_count_name(s(if name.is_empty() && state.phase == "installing" { doing } else { &name }));
+        store.set_count_name(s(&name));
         // A new tip every twenty seconds.
         let (keys, text) = TIPS[(state.elapsed.max(0) as usize / 20) % TIPS.len()];
         store.set_tip_keys(model(store.get_tip_keys(), keys.iter().map(|k| s(*k)).collect()));
@@ -681,7 +642,6 @@ impl App {
             "disk" => text!("Something went wrong with the disk."),
             "space" => text!("The disk is too small for these choices."),
             "account" => text!("Your account couldn't be set up."),
-            "arch-hold" => text!("Arch Linux is on hold today."),
             "interrupted" => text!("The installation was interrupted."),
             _ => text!("Something went wrong during the installation."),
         })));
@@ -757,31 +717,16 @@ fn grey(icon: &Image) -> Image {
     Image::from_rgba8(pixels)
 }
 
-/// The worker's steps that have a name of their own (its `step`), and what they are busy with.
-fn step_name(step: &str) -> Option<(&'static str, &str)> {
-    if let Some(app) = step.strip_prefix("Installing ").and_then(|rest| rest.strip_suffix(" from its vendor…")) {
-        // The worker names them by their recipes (arch/vendor).
-        let name = match app {
-            "chrome" => "Google Chrome",
-            "1password" => "1Password",
-            "claude-code" => "Claude Code",
-            "chatgpt" => "ChatGPT",
-            other => other,
-        };
-        return Some((text!("Installing apps from their makers"), name));
-    }
+/// The worker's steps that have a name of their own.
+fn step_name(step: &str) -> Option<&'static str> {
     let name = match step {
         "Copying prebuilt packages from the installation medium…" => text!("Copying packages from the installation medium"),
         "Building and downloading packages" => text!("Building and installing your desktop"),
         "Setting up the boot loader…" => text!("Setting up the boot loader"),
-        "Building the boot image…" => text!("Building the boot image"),
         "Writing everything to the disk…" => text!("Writing everything to the disk"),
-        "Downloading Arch Linux's signed bootstrap…" => text!("Downloading Arch Linux's signed installer"),
-        "Refreshing Arch Linux's signing keys…" => text!("Checking Arch Linux's signing keys"),
-        "Downloading and checking 1Password…" => text!("Downloading and checking 1Password"),
         _ => return None,
     };
-    Some((name, ""))
+    Some(name)
 }
 
 fn serial(disk: &Disk) -> String {

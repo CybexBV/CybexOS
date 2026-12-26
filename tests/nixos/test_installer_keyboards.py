@@ -2,7 +2,7 @@
 
 The screen uses the XKB layout (libxkbcommon and xkeyboard-config), the unlock
 prompt the console keymap (kbd). Both come from the pinned Nixpkgs through the
-dev shell; Arch Linux ships the same keymaps under the same names.
+dev shell.
 """
 import ctypes
 import os

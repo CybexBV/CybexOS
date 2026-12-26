@@ -4,13 +4,13 @@
 #   straight to KMS/DRM and driven by libinput through a logind seat. No
 #   compositor, browser, Qt or GPU stack.
 # cybexos-installerd: the root service that owns the draft plan, Wi-Fi, time
-#   zone detection and diagnostics, and drives the unchanged cybexos-install
+#   zone detection and diagnostics, and drives the cybexos-install
 #   worker over its private JSON protocol.
 # share/cybexos-installer/software: the release's software catalogue and app
 #   icons for the Software step. The service reads the catalogue and gives
 #   the screen each icon's path.
-# share/cybexos-installer/art: the ready-made pictures of the X and the base
-#   systems' logos (installer/kiosk/art has what they are made from).
+# share/cybexos-installer/art: the ready-made pictures of the X
+#   (installer/kiosk/art has what they are made from).
 { lib, stdenvNoCC, rustPlatform, source, python3, makeWrapper, callPackage, pkg-config,
   fontconfig, libinput, libxkbcommon, udev, seatd, networkmanager, coreutils, iproute2, iw,
   kbd, util-linux, systemd, pciutils, tzdata, makeFontsConf, dejavu_fonts }:

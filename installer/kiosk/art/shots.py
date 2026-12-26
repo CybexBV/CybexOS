@@ -10,9 +10,7 @@ P=dict(
  disk   =dict(cam=(-68,10,64.5,125,(0,3.7,13.1),-.330,-.022),fit=(.86,1900,1130),spread=1,level=100,red=1,floor=0),
  you    =dict(cam=(66,10,60,130,(0,1.5,13.1),-.302,-.026),fit=(.62,1870,945),spread=0,level=0,red=1,floor=0),
  review =dict(cam=(36,17,23,82,(2,.6,15.4),0,0),fit=(1,0,0),roll=4,spread=0,level=0,red=1,floor=0),
- # off the picture: where the X waits while Base and Apps have the stage to themselves
- right  =dict(cam=(20,6,58,140,(0,1.5,13.1),-.77,-.03),fit=(.88,1850,1075),spread=0,level=0,red=1,floor=0),
- left   =dict(cam=(-88,8,62,125,(0,3.,13.1),-.73,-.02),fit=(.86,1900,1130),spread=.6,level=100,red=1,floor=0),
+ # off the picture while the apps are in view
  up     =dict(cam=(58,-22,58,120,(0,1.5,13.1),-.30,-.74),fit=(.7,1870,945),spread=0,level=0,red=1,floor=0),
  above  =dict(cam=(42,30,34,90,(1,.8,14.6),-.10,-.80),fit=(1,0,0),roll=2,spread=0,level=0,red=1,floor=0))
 P['install']=dict(P['start'],red=0); P['offline']=P['install']; P['done']=dict(P['start'],level=100); P['doneoff']=dict(P['done'],red=0)

@@ -36,7 +36,7 @@ from cybexos.common import Failure
 from cybexos.credentials import validate_install_password
 from cybexos.hardware import detect, validate_hardware
 from cybexos import install_features
-from cybexos.install_features import BASE_KEYS, BASES, FEATURES, ID, LAYOUTS, SYSTEM_FEATURES, UNFREE_FEATURES
+from cybexos.install_features import FEATURES, ID, LAYOUTS, SYSTEM_FEATURES, UNFREE_FEATURES
 
 SCHEMA = 'cybexos.installer-state.v1'
 ETC = Path(os.environ.get('CYBEXOS_INSTALLER_ETC', '/etc/cybexos'))
@@ -54,15 +54,11 @@ MAX_LINE = 1024 * 1024
 NAME = re.compile(r'[a-z][a-z0-9-]{0,30}')
 STAGES = 6
 PROGRESS_INTERVAL = 0.25
-FAILURES = ('network', 'download', 'build', 'disk', 'space', 'account', 'arch-hold', 'interrupted', 'unknown')
+FAILURES = ('network', 'download', 'build', 'disk', 'space', 'account', 'interrupted', 'unknown')
 # Another worker has the installer lock: this service can't know yet what it does to a disk.
 OTHER_INSTALLER = 'other-installer'
-# Trying again does not help against a hold or a disk that is too small.
-FINAL_FAILURES = ('arch-hold', 'space')
-# Seconds the last answer about Arch Linux stands. One that could not be had is
-# asked for again sooner.
-ARCH_INTERVAL = 30 * 60
-ARCH_RETRY = 60
+# Trying again does not help against a disk that is too small.
+FINAL_FAILURES = ('space',)
 RETYPE = 'Type your password again to continue.'
 # Installing downloads packages, so review and install wait for a connection.
 OFFLINE = 'Connect to the internet to continue: Cybex OS downloads its packages while it installs. Your choices are kept.'
@@ -78,9 +74,9 @@ LANGUAGES = [
 # The release's software catalogue (desktop/software). The package sets this;
 # a source checkout finds its own copy, for previews and tests.
 SOFTWARE = Path(os.environ.get('CYBEXOS_INSTALLER_SOFTWARE') or Path(__file__).resolve().parents[1] / 'desktop/software')
-SCREENS = ('welcome', 'system', 'disk', 'account', 'software')
+SCREENS = ('welcome', 'disk', 'account', 'software')
 DRAFT_STRINGS = {'screen': 64, 'disk': 64, 'fullName': 64, 'username': 31, 'hostname': 31,
-                 'timezone': 64, 'tzSource': 16, 'locale': 32, 'layout': 16, 'base': 16}
+                 'timezone': 64, 'tzSource': 16, 'locale': 32, 'layout': 16}
 DRAFT_BOOLS = ('encrypted', 'userEdited', 'hostEdited', 'nvidiaOpen', 'keepNetwork')
 
 
@@ -414,7 +410,7 @@ class Daemon:
         self.disk_device = saved['diskDevice'] if isinstance(saved.get('diskDevice'), str) else ''
         # A disk that was chosen is gone or changed. The person chooses the next one, also when it is the only one.
         self.choose_again = saved.get('chooseAgain') is True
-        self.draft = {'screen': 'welcome', 'base': install_features.DEFAULT_BASE, 'disk': '', 'encrypted': True,
+        self.draft = {'screen': 'welcome', 'disk': '', 'encrypted': True,
                       'fullName': '', 'username': '',
                       'userEdited': False, 'hostname': '', 'hostEdited': False,
                       'timezone': canonical_zone(region.get('timezone', 'UTC'), self.static) or 'UTC',
@@ -444,11 +440,7 @@ class Daemon:
                       'passwordReset': 0,
                       # A failure left the disk in use, or nobody knows: only a restart helps.
                       'restartRequired': False,
-                      # Whether Arch Linux can be installed today (check_arch).
-                      'arch': {'state': 'unknown', 'reason': ''},
                       'power': {'busy': False, 'kind': '', 'error': ''}}
-        self.arch_task = None
-        self.arch_checked = None
         self.region_attempted = False
         self.region_task = None
         self.network_task = None
@@ -469,8 +461,6 @@ class Daemon:
         return {'type': 'static', 'schema': SCHEMA, **table,
                 'layouts': [list(entry) for entry in LAYOUTS], 'languages': [list(entry) for entry in LANGUAGES],
                 'features': [list(entry) for entry in SYSTEM_FEATURES],
-                # The base operating systems: key, name, description. NixOS is the default.
-                'bases': [list(entry) for entry in BASES],
                 'defaults': {key: bool(defaults.get(key, True)) for key in FEATURES},
                 'software': {'profiles': catalogue['profiles'],
                              'apps': {key: {field: app[field] for field in ('name', 'free', 'icon', 'downloadBytes')}
@@ -884,7 +874,7 @@ class Daemon:
             return None
         return {key: plan.get(key) for key in ('base', 'disk', 'serial', 'hostname', 'username', 'fullName', 'timezone',
                                                'locale', 'keyboard', 'desktopKeyboard', 'desktopKeyboardVariant', 'encrypted', 'autoLogin', 'nvidiaOpen',
-                                               'features', 'software', 'arch')}
+                                               'features', 'software')}
 
     # ── software ─────────────────────────────────────────────────────────────
     def provided(self, profiles=None):
@@ -900,11 +890,8 @@ class Daemon:
         keeps them: installing needs the internet anyway, so review and install
         wait for it instead. Features come from the profiles and
         the system feature switches; unfree features need proprietary too.
-        Arch Linux downloads every app while it installs: nothing comes from
-        the medium, and the medium's NixOS size estimates do not apply.
         """
         draft, apps = self.draft, self.catalogue['apps']
-        arch = draft['base'] == 'arch'
         online = bool(self.state['network'].get('connected'))
         toggles = draft['features']
         proprietary = toggles.get('proprietary', True)
@@ -924,7 +911,7 @@ class Daemon:
             if key in UNFREE_FEATURES and not proprietary:
                 features[key] = False
         download = 0
-        for profile in [] if arch else chosen:
+        for profile in chosen:
             if profile['onMedium']:
                 continue
             # A profile's estimate already counts the dependencies its apps
@@ -937,8 +924,8 @@ class Daemon:
                    'appsOff': sum(app in off for app in members),
                    'withheld': sum(app not in off and not apps[app]['free'] and not proprietary for app in members),
                    'vendor': sum(not apps[app]['free'] for app in installed) + sum(features[key] for key in UNFREE_FEATURES),
-                   'online': online, 'base': draft['base']}
-        return {'packages': sorted(apps[app]['attribute'] for app in installed), 'apps': sorted(installed),
+                   'online': online}
+        return {'packages': sorted(apps[app]['attribute'] for app in installed),
                 'features': features, 'summary': summary}
 
     # ── plan ─────────────────────────────────────────────────────────────────
@@ -962,7 +949,7 @@ class Daemon:
             raise Failure('Choose a time zone from the list.')
         console = next(entry[2] for entry in LAYOUTS if entry[0] == draft['layout'])
         layout, variant = install_features.split_layout(draft['layout'])
-        plan = {'base': draft['base'], 'disk': disk['path'], 'serial': disk['identity'], 'hostname': hostname,
+        plan = {'base': 'nixos', 'disk': disk['path'], 'serial': disk['identity'], 'hostname': hostname,
                 'username': draft['username'],
                 'timezone': zone, 'locale': draft['locale'], 'keyboard': console, 'desktopKeyboard': layout,
                 **({'desktopKeyboardVariant': variant} if variant else {}),
@@ -970,8 +957,7 @@ class Daemon:
                 'nvidiaOpen': bool(draft['nvidiaOpen']), 'keepNetwork': bool(draft['keepNetwork'])}
         software = self.software()
         plan['features'] = software['features']
-        # Arch Linux plans name the catalogue's stable app ids (cybexos-install).
-        plan['software'] = {'apps': software['apps']} if draft['base'] == 'arch' else {'packages': software['packages']}
+        plan['software'] = {'packages': software['packages']}
         if draft['fullName'].strip():
             plan['fullName'] = draft['fullName'].strip()
         return plan
@@ -989,8 +975,6 @@ class Daemon:
     def apply_draft_value(self, key, value):
         if key in DRAFT_STRINGS and isinstance(value, str) and len(value) <= DRAFT_STRINGS[key]:
             if key == 'screen' and value not in SCREENS:
-                return False
-            if key == 'base' and value not in BASE_KEYS:
                 return False
             if key == 'layout' and value not in {entry[0] for entry in LAYOUTS}:
                 return False
@@ -1052,9 +1036,7 @@ class Daemon:
                     self.draft['features'][key] = key in after
         if 'timezone' in changed and values.get('tzSource') is None:
             self.draft['tzSource'] = 'manual'
-        if 'base' in changed and self.draft['base'] == 'arch':
-            self.check_arch()
-        plan_keys = set(changed) - {'screen', 'userEdited', 'hostEdited', 'tzSource'}
+        plan_keys = set(changed) - {'screen', 'userEdited', 'tzSource'}
         if self.reviewing() and plan_keys:
             # Customizing on the review page re-reviews with the held password,
             # so the final click is always bound to exactly what is shown.
@@ -1309,7 +1291,6 @@ class Daemon:
             if self.state['network'].get('connected'):
                 if not self.region_attempted:
                     self.start_region()
-                self.refresh_arch()
                 # A returned connection cures only a missing network; a problem
                 # with the medium waits for its own Retry.
                 if self.state['phase'] == 'preflight' and self.preflight_kind == 'network':
@@ -1327,34 +1308,6 @@ class Daemon:
             if self.network_task is None or self.network_task.done():
                 self.network('snapshot', None)
             await asyncio.sleep(10 if self.state['network'].get('connected') else 4)
-
-    # ── Arch Linux ───────────────────────────────────────────────────────────
-    def refresh_arch(self):
-        """Once a network is up, and again when the last answer is old."""
-        wait = ARCH_INTERVAL if self.state['arch']['state'] in ('ok', 'hold') else ARCH_RETRY
-        if self.arch_checked is None or time.monotonic() - self.arch_checked >= wait:
-            self.check_arch()
-
-    def check_arch(self):
-        """Ask whether Arch Linux can be installed today, in the background. The review still checks for itself."""
-        if ((self.arch_task is not None and not self.arch_task.done()) or not self.state['network'].get('connected')
-                or self.state['phase'] in ('installing', 'complete', 'error', 'cancelled')):
-            return
-        self.arch_checked = time.monotonic()
-        # An earlier answer stands until the new one is there.
-        if self.state['arch']['state'] not in ('ok', 'hold'):
-            self.state['arch'] = {'state': 'checking', 'reason': ''}
-        self.arch_task = asyncio.create_task(self.ask_arch())
-        self.push()
-
-    async def ask_arch(self):
-        result = await self.worker_answer(['--arch-availability', str(RUNTIME / 'arch')], 90)
-        state = result.get('state') if result else None
-        if state not in ('ok', 'hold', 'unreachable'):
-            result = {'state': 'unreachable', 'reason': 'The check of Arch Linux’s records did not finish.'}
-        self.state['arch'] = {'state': result['state'], 'reason': str(result.get('reason') or '')[:300]}
-        self.arch_checked = time.monotonic()
-        self.push()
 
     # ── region ───────────────────────────────────────────────────────────────
     def start_region(self, manual=False):
@@ -1530,10 +1483,6 @@ class Daemon:
         await stop.wait()
         for task in tasks:
             task.cancel()
-        if self.arch_task is not None:
-            self.arch_task.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await self.arch_task
         if self.network_task is not None:
             self.network_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):

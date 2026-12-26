@@ -3,7 +3,6 @@
 import json
 import re
 import time
-from urllib.parse import urlsplit
 
 from .common import CommandFailure, Failure, coded
 
@@ -12,45 +11,11 @@ TRANSIENT = re.compile(
     r'unable to download|could not resolve|couldn.t connect|connection (?:reset|refused|timed out)|'
     r'network is unreachable|temporary failure in name resolution|timeout was reached|'
     r'HTTP (?:error |status )?5\d\d|curl error|'
-    # pacman, whose mirror stalled or lacked a file: what it has stays in its cache.
     r'operation too slow|failed retrieving file', re.IGNORECASE)
 
 CACHE_URL = 'https://cache.nixos.org/nix-cache-info'
 DNS_ERROR = ('DNS could not resolve cache.nixos.org. Open the network menu and '
              'check the DNS provider and any VPN DNS settings, then retry. No disk has been erased.')
-# Arch Linux installs from Arch's mirrors and Cybex OS's own repository, not
-# from cache.nixos.org: its check reaches both. The default mirror is Arch's
-# own GeoIP redirector; CYBEXOS_ARCH_MIRROR names another (a CI staging proxy).
-ARCH_MIRROR = 'https://geo.mirror.pkgbuild.com/$repo/os/$arch'
-# The signed channel manifest itself: the directory has no index to probe.
-CYBEX_URL = 'https://download.cybex.net/arch/channels/stable.json'
-
-
-def arch_probe(mirror):
-    """A small file every Arch mirror (and pacman proxy) serves: core's database."""
-    return mirror.replace('$repo', 'core').replace('$arch', 'x86_64').rstrip('/') + '/core.db'
-
-
-def _arch_internet(run, notify, note, suffix, mirror, cybex):
-    notify('Checking the connection to Arch Linux and Cybex OS…')
-    diagnostics(run, note)
-    for url in (arch_probe(mirror), cybex):
-        host = urlsplit(url).hostname or url
-        try:
-            run('curl', '--fail', '--silent', '--show-error', '--location', '--proto', '=https', '--proto-redir', '=https',
-                '--connect-timeout', '5', '--max-time', '20', '--output', '/dev/null', url, timeout=25)
-        except CommandFailure as error:
-            note(f'Internet check of {host} failed (curl exit {error.returncode}).')
-            if error.returncode == 6:
-                raise coded('network', f'DNS could not resolve {host}. Open the network menu and check the DNS provider '
-                              'and any VPN DNS settings, then retry.' + suffix) from error
-            raise coded('network', f'{host} could not be reached. Arch Linux downloads its packages from it while it '
-                          'installs. Check the internet connection, proxy and system clock, then retry.' + suffix) from error
-        except (Failure, OSError) as error:
-            note('Internet check did not complete.')
-            raise coded('network', 'The internet check did not complete. Check the network connection and retry.' + suffix) from error
-        note('Verified HTTPS access to ' + url + '.')
-    notify('Internet connection ready.')
 
 
 def diagnostics(run, note):
@@ -72,11 +37,8 @@ def diagnostics(run, note):
         note('Tailscale status unavailable.')
 
 
-def ensure_internet(run, notify=lambda _message: None, note=lambda _message: None, *, disk_touched=False,
-                    base='nixos', mirror=ARCH_MIRROR, cybex=CYBEX_URL):
+def ensure_internet(run, notify=lambda _message: None, note=lambda _message: None, *, disk_touched=False):
     suffix = '' if disk_touched else ' No disk has been erased.'
-    if base == 'arch':
-        return _arch_internet(run, notify, note, suffix, mirror, cybex)
     notify('Checking the internet connection…')
     diagnostics(run, note)
     try:

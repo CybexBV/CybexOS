@@ -80,12 +80,10 @@ pub fn beam(profile: &Profile) -> &str {
 }
 
 /// What the chosen groups cost, beside the question.
-pub fn note(software: &Software, summary: &SoftwareSummary, arch: bool) -> String {
+pub fn note(software: &Software, summary: &SoftwareSummary) -> String {
     let chosen: Vec<&Profile> = software.profiles.iter().filter(|p| summary.profiles.contains(&p.id)).collect();
     if chosen.is_empty() {
         t("Just the basics. Add apps any time.")
-    } else if arch {
-        t("Downloads while it installs")
     } else if summary.download_bytes == 0 || chosen.iter().all(|p| p.on_medium) {
         t("All on this stick")
     } else {
@@ -115,13 +113,9 @@ pub fn gigabytes(bytes: u64) -> String {
 }
 
 /// A beam's size and its tone: on the medium, the download, or needs internet.
-/// Arch Linux takes nothing from the medium, and the medium's sizes are
-/// NixOS's, so its apps simply download.
-pub fn size_tag(profile: &Profile, online: bool, arch: bool) -> (String, &'static str) {
-    if !online && (arch || !profile.on_medium) {
+pub fn size_tag(profile: &Profile, online: bool) -> (String, &'static str) {
+    if !online && !profile.on_medium {
         (t("Needs internet"), "amber")
-    } else if arch {
-        (t("Downloads"), "")
     } else if profile.on_medium {
         (t("On this stick"), "")
     } else {
@@ -130,15 +124,13 @@ pub fn size_tag(profile: &Profile, online: bool, arch: bool) -> (String, &'stati
 }
 
 /// The Software row of every choice: its value and detail.
-pub fn review(software: &Software, summary: &SoftwareSummary, proprietary: bool, arch: bool) -> (String, String) {
+pub fn review(software: &Software, summary: &SoftwareSummary, proprietary: bool) -> (String, String) {
     let chosen: Vec<&Profile> = software.profiles.iter().filter(|p| summary.profiles.contains(&p.id)).collect();
     if chosen.is_empty() {
         return (t("Just the basics"), t("add apps any time in Software"));
     }
     let value = chosen.iter().map(|p| t(beam(p))).collect::<Vec<_>>().join(", ");
-    let mut details = vec![if arch {
-        t("downloads while it installs")
-    } else if chosen.iter().all(|p| p.on_medium) {
+    let mut details = vec![if chosen.iter().all(|p| p.on_medium) {
         t("all on this stick")
     } else {
         tf("{} to download", &[&gigabytes(summary.download_bytes)])
@@ -212,31 +204,26 @@ mod tests {
     }
 
     #[test]
-    fn sizes_and_the_plan_follow_the_medium_the_network_and_the_base() {
+    fn sizes_and_the_plan_follow_the_medium_and_the_network() {
         let software = catalogue();
         let (development, graphics) = (&software.profiles[0], &software.profiles[1]);
-        assert_eq!(size_tag(development, false, false), ("On this stick".into(), ""));
-        assert_eq!(size_tag(graphics, true, false), ("1.6 GB".into(), ""));
-        assert_eq!(size_tag(graphics, false, false), ("Needs internet".into(), "amber"));
-        // Arch Linux takes nothing from the medium: every group downloads.
-        assert_eq!(size_tag(development, true, true), ("Downloads".into(), ""));
-        assert_eq!(size_tag(development, false, true), ("Needs internet".into(), "amber"));
+        assert_eq!(size_tag(development, false), ("On this stick".into(), ""));
+        assert_eq!(size_tag(graphics, true), ("1.6 GB".into(), ""));
+        assert_eq!(size_tag(graphics, false), ("Needs internet".into(), "amber"));
         let summary = |profiles: &[&str], bytes| SoftwareSummary {
             profiles: profiles.iter().map(|p| p.to_string()).collect(), download_bytes: bytes, online: true, ..SoftwareSummary::default()
         };
-        assert_eq!(note(&software, &summary(&["development"], 0), false), "All on this stick");
-        assert_eq!(note(&software, &summary(&["development", "graphics"], 1_577_781_783), false), "1.6 GB to download");
-        assert_eq!(note(&software, &summary(&["development"], 0), true), "Downloads while it installs");
-        assert_eq!(note(&software, &summary(&[], 0), false), "Just the basics. Add apps any time.");
+        assert_eq!(note(&software, &summary(&["development"], 0)), "All on this stick");
+        assert_eq!(note(&software, &summary(&["development", "graphics"], 1_577_781_783)), "1.6 GB to download");
+        assert_eq!(note(&software, &summary(&[], 0)), "Just the basics. Add apps any time.");
         assert_eq!(plan(&software, &summary(&[], 0)), "just the basic apps");
         assert_eq!(plan(&software, &summary(&["development"], 0)), "code apps");
         assert_eq!(plan(&software, &summary(&["development", "graphics"], 1)), "code and design apps");
         let mut two_off = summary(&["development", "graphics"], 1_577_781_783);
         two_off.apps_off = 2;
-        assert_eq!(review(&software, &two_off, true, false), ("Code, Design".into(), "2 apps off · 1.6 GB to download".into()));
+        assert_eq!(review(&software, &two_off, true), ("Code, Design".into(), "2 apps off · 1.6 GB to download".into()));
         two_off.apps_off = 1;
-        assert_eq!(review(&software, &two_off, false, false).1, "1 app off · 1.6 GB to download · no proprietary apps");
-        assert_eq!(review(&software, &summary(&["development"], 0), true, true).1, "downloads while it installs");
-        assert_eq!(review(&software, &summary(&[], 0), true, false).0, "Just the basics");
+        assert_eq!(review(&software, &two_off, false).1, "1 app off · 1.6 GB to download · no proprietary apps");
+        assert_eq!(review(&software, &summary(&[], 0), true).0, "Just the basics");
     }
 }

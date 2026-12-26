@@ -18,8 +18,8 @@ libseat backend through logind rather than direct device access as root.
 | Path | Role |
 |---|---|
 | `ui/app.slint` | window, 1280×800 canvas, top bar, screen and sheet routing |
-| `ui/screens.slint`, `ui/screens/` | start, base, disk, you, apps, review, installing, done, stop and failure screens |
-| `ui/sheets.slint`, `ui/details.slint` | Wi-Fi, keyboard, language, menu, log and USB save, single apps, NVIDIA driver, time zone picker; system check, disks, computer name and every choice |
+| `ui/screens.slint`, `ui/screens/` | start, disk, you, apps, review, installing, done, stop and failure screens |
+| `ui/sheets.slint`, `ui/details.slint` | Wi-Fi, keyboard, language, menu, log and USB save, single apps, NVIDIA driver, time zone picker; system check, disks and every choice |
 | `ui/store.slint` | the `Store` global: every property the screens show and every request they make |
 | `ui/widgets.slint`, `ui/theme.slint` | controls and brand tokens; `KeyFocus` and `PressArea` keep focus rings to keyboard use |
 | `ui/screens/shared.slint` | pieces several screens share: Continue, Back, the words under the line |
@@ -65,7 +65,7 @@ zone tests read the host's TZif files (`TZDIR`).
 Black, off-white and red. Amber means "this needs you"; the interface has no
 blue. One very large line per screen, no boxes on a screen (sheets are the
 exception), pill buttons and underlined links. The X stands on every screen
-except Base, where the two systems' logos are, and Apps, where the beams are.
+except Apps, where the beams are.
 Slint has no line height, letter-spacing per line or rounded clipping in its
 software renderer: `Heading` places its lines itself, and shapes get their
 round corners from their own background.
@@ -214,16 +214,3 @@ Font SHA-256 at import: SpaceGrotesk-Regular
 JetBrainsMono-Regular `a0bf60ef0f83c5ed4d7a75d45838548b1f6873372dfac88f71804491898d138f`,
 Medium `31c92d01a8a08528b718a43addf0ad3df0af2ca4b7b3290a452f70f358e14d3d`, Bold
 `5590990c82e097397517f275f430af4546e1c45cff408bde4255dad142479dcb`.
-
-## Operating system logos
-
-The installer embeds both logos for offline use. The marks identify the
-base systems on the System cards and in the Review picker.
-
-- [NixOS snowflake](https://github.com/NixOS/nixos-artwork/blob/master/logo/nix-snowflake-colours.svg)
-  by Simon Frankau, Tim Cuthbertson and the NixOS community, under
-  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
-  The SVG omits editor metadata and unused styling.
-- [Arch Linux](https://archlinux.org/art/) by the Arch Linux project.
-  The blue symbol is extracted from the official SVG without the wordmark.
-  The [Arch Linux trademark policy](https://terms.archlinux.org/docs/trademark-policy/) applies.

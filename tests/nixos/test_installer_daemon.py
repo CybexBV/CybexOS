@@ -31,8 +31,6 @@ RELEASED = daemon.disk_released
 
 WORKER = r'''#!PYTHON
 import json, os, sys
-if '--arch-availability' in sys.argv:
-    print(open(os.environ['FAKE_ARCH']).read()); sys.exit()
 log = open(os.environ['FAKE_WORKER_LOG'], 'a')
 def emit(**values):
     print(json.dumps(values), flush=True)
@@ -155,7 +153,7 @@ class DaemonTests(unittest.IsolatedAsyncioTestCase):
             patch.object(daemon, 'detect', return_value={'nvidia': False}),
             patch.dict(os.environ, {'PATH': f'{binary}{os.pathsep}{os.environ.get("PATH", "")}',
                                     'FAKE_WORKER_LOG': str(self.log), 'FAKE_WORKER_FAILURE': str(self.root / 'failure.json'),
-                                    'FAKE_ARCH': str(self.root / 'arch.json'), 'TZDIR': str(zoneinfo(self.root / 'zoneinfo')),
+                                    'TZDIR': str(zoneinfo(self.root / 'zoneinfo')),
                                     'CYBEXOS_INSTALLER_GROUP': 'nonexistent-group'}),
         ]
         for fixture in fixtures:
@@ -1008,14 +1006,14 @@ class DaemonTests(unittest.IsolatedAsyncioTestCase):
     async def test_try_again_is_offered_only_when_it_can_work(self):
         await self.setup_phase()
         service = self.service
-        for value, code in (({'code': 'arch-hold'}, 'arch-hold'), ({'code': 'space'}, 'space'), ({'code': 'nonsense'}, 'unknown'),
+        for value, code in (({'code': 'space'}, 'space'), ({'code': 'nonsense'}, 'unknown'),
                             ({}, 'unknown'), ({'code': 'build'}, 'build')):
             with self.subTest(value=value):
                 service.password, service.reviewed = PASSWORD, {'disk': '/dev/vda', 'serial': 'QA-DISK'}
                 service.update(phase='installing')
                 service.handle_event({'event': 'started'})
                 service.handle_event({'event': 'error', 'message': 'Stopped.', **value})
-                retry = code not in ('arch-hold', 'space')
+                retry = code != 'space'
                 self.assertEqual({key: service.snapshot()['failure'][key] for key in ('code', 'retry')}, {'code': code, 'retry': retry})
                 self.assertEqual(bool(service.password), retry, 'a password no second try needs is dropped')
         # Another keyboard and a power action drop the password, and with it the second try.
@@ -1043,39 +1041,6 @@ class DaemonTests(unittest.IsolatedAsyncioTestCase):
         service.update(phase='loading')
         service.handle_event({'event': 'error', 'code': 'unknown', 'message': 'Secure Boot is on.'})
         self.assertEqual((service.snapshot()['failure']['retry'], service.password), (False, ''))
-
-    async def test_arch_availability_is_asked_in_the_background_and_when_chosen(self):
-        state = await self.setup_phase()
-        self.assertEqual(state['arch'], {'state': 'unknown', 'reason': ''})
-        service, answer = self.service, self.root / 'arch.json'
-        service.state['network']['connected'] = False
-        service.refresh_arch()
-        self.assertIsNone(service.arch_task, 'nothing is asked without a network')
-        service.state['network']['connected'] = True
-        held = {'state': 'hold', 'reason': 'Arch canary safety check record has expired.'}
-        answer.write_text(json.dumps(held))
-        service.refresh_arch()
-        await self.until(lambda m: m['type'] == 'state' and m['arch']['state'] == 'checking')
-        await self.until(lambda m: m['type'] == 'state' and m['arch'] == held)
-        first = service.arch_task
-        service.refresh_arch()
-        self.assertIs(service.arch_task, first, 'the answer stands for a while')
-        # Choosing Arch asks again; the earlier answer stands meanwhile.
-        answer.write_text('{"state": "ok", "reason": ""}')
-        await self.send(action='draft', values={'base': 'arch'})
-        await self.until(lambda m: m['type'] == 'state' and m['draft']['base'] == 'arch' and m['arch'] == held)
-        await self.until(lambda m: m['type'] == 'state' and m['arch'] == {'state': 'ok', 'reason': ''})
-        service.arch_checked -= daemon.ARCH_INTERVAL
-        for broken in ('not json', '{"state": "maybe"}'):
-            answer.write_text(broken)
-            service.refresh_arch()
-            await service.arch_task
-            self.assertEqual(service.state['arch']['state'], 'unreachable')
-            service.arch_checked -= daemon.ARCH_RETRY
-        service.update(phase='installing')
-        done = service.arch_task
-        service.refresh_arch()
-        self.assertIs(service.arch_task, done, 'an installation is left alone')
 
     async def test_started_event_does_not_claim_erasure_before_disk_writing(self):
         await self.setup_phase()
@@ -1389,53 +1354,32 @@ class DaemonTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len([r for r in self.requests() if r['action'] == 'review']), 1)
         self.assertFalse([r for r in self.requests() if r['action'] == 'install'])
 
-    async def test_the_base_system_defaults_to_nixos_and_an_arch_plan_names_app_ids(self):
+    async def test_only_nixos_is_reviewed_and_the_hostname_is_in_the_draft(self):
         static = await self.until(lambda m: m['type'] == 'static')
-        self.assertEqual([entry[0] for entry in static['bases']], ['nixos', 'arch'])
-        self.assertEqual(static['bases'][1][2],
-                         'Get newer software and drivers sooner. Frequent changes can mean occasional issues after an update.')
+        self.assertNotIn('bases', static)
         state = await self.until(lambda m: m['type'] == 'state' and m['phase'] == 'setup')
-        self.assertEqual(state['draft']['base'], 'nixos')
+        self.assertNotIn('arch', state)
+        self.assertNotIn('base', state['draft'])
         self.service.state['network']['connected'] = True
         service = self.service
-        for value in ('debian', 'Arch', '', None, 1, 'a' * 17):
+        for value in ('arch', 'debian', 'Arch', '', None, 1, 'a' * 17):
             with self.subTest(value=value):
-                service.change_draft({'base': value})
-                self.assertEqual(service.draft['base'], 'nixos')
+                service.change_draft({'screen': 'system', 'base': value})
+                self.assertNotIn('base', service.draft)
+                self.assertEqual(service.draft['screen'], 'welcome')
         service.change_draft({'profiles': ['development', 'graphics']})
         nixos = service.software()
         self.assertGreater(nixos['summary']['downloadBytes'], 0)
-        self.assertEqual(nixos['summary']['base'], 'nixos')
         self.assertTrue(nixos['features']['proprietary'])
 
-        # Arch downloads everything while it installs: no medium estimates, ids instead of attributes.
-        await self.send(action='draft', values={'screen': 'system', 'base': 'arch'})
-        await self.until(lambda m: m['type'] == 'state' and m['draft']['screen'] == 'system' and m['draft']['base'] == 'arch')
-        restarted = daemon.Daemon([], network_helper='')
-        self.assertEqual((restarted.draft['screen'], restarted.draft['base']), ('system', 'arch'))
-        arch = service.software()
-        self.assertEqual(arch['summary']['downloadBytes'], 0)
-        self.assertEqual(arch['summary']['base'], 'arch')
-        self.assertEqual(arch['features'], nixos['features'], 'the same features on either base')
-        self.assertEqual(arch['apps'], ['blender', 'bruno', 'darktable', 'dbeaver', 'gimp', 'inkscape', 'krita', 'meld',
-                                        'scribus', 'zed'])
-
-        await self.send(action='draft', values={'username': 'ada', 'screen': 'software'})
-        await self.until(lambda m: m['type'] == 'state' and m['draft']['username'] == 'ada')
-        self.assertEqual(json.loads((self.root / 'run/draft.json').read_text())['draft']['base'], 'arch',
-                         'a daemon restart keeps the chosen base')
+        await self.send(action='draft', values={'username': 'ada', 'hostname': 'office', 'hostEdited': True, 'screen': 'software'})
+        await self.until(lambda m: m['type'] == 'state' and m['draft']['hostname'] == 'office')
+        self.assertEqual(daemon.Daemon([], network_helper='').draft['hostname'], 'office')
         await self.send(action='review', password=PASSWORD, confirm=PASSWORD)
         review = await self.until(lambda m: m['type'] == 'state' and m['phase'] == 'review' and not m['reviewPending'])
         plan = self.requests()[-1]['plan']
-        self.assertEqual(plan['base'], 'arch')
-        self.assertEqual(plan['software'], {'apps': arch['apps']})
-        self.assertEqual((review['review']['base'], review['review']['software']), ('arch', {'apps': arch['apps']}))
-        # Switching back on the review page re-reviews a NixOS plan with attributes.
-        await self.send(action='draft', values={'base': 'nixos'})
-        await self.until(lambda m: m['type'] == 'state' and m['phase'] == 'review' and m['draft']['base'] == 'nixos'
-                         and not m['reviewPending'])
-        plan = self.requests()[-1]['plan']
-        self.assertEqual(plan['base'], 'nixos')
+        self.assertEqual((plan['base'], plan['hostname']), ('nixos', 'office'))
+        self.assertEqual(review['review']['hostname'], 'office')
         self.assertIn('zed-editor', plan['software']['packages'])
         self.assertNotIn('apps', plan['software'])
 

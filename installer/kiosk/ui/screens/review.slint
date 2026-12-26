@@ -196,12 +196,7 @@ export component ReviewScreen inherits Rectangle {
             }
             Say { text: "·"; font-size: 22px; }
             Say { text: @tr("Cybex OS on"); font-size: 22px; }
-            Part {
-                about: @tr("Base system");
-                text: Store.plan-base;
-                font-size: 22px;
-                clicked => { Store.change("system"); }
-            }
+            Say { text: "NixOS"; font-size: 22px; }
             Say { text: @tr("for"); font-size: 22px; }
             Part {
                 about: @tr("Account");

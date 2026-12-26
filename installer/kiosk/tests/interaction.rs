@@ -84,7 +84,7 @@ fn close_is_reachable_and_tab_stays_in_every_sheet() {
     let count = background.clone();
     store.on_start(move || count.set(count.get() + 1));
     for sheet in [
-        "log", "wifi", "keyboard", "language", "checks", "disks", "hostname", "summary", "apps", "gpu", "timezone",
+        "log", "wifi", "keyboard", "language", "checks", "disks", "summary", "apps", "gpu", "timezone",
     ] {
         store.invoke_open_sheet(sheet.into());
         draw(&surface);
@@ -989,136 +989,35 @@ fn reduced_motion_stops_the_activity_tick_and_every_movement() {
     assert!(moved <= 1, "the disk step moved with reduced motion on ({moved} frames)");
 }
 
-// ── the base system: NixOS or Arch Linux (2026-12-19) ───────────────────────
-
-/// The rows of one review column.
-fn summary(rows: slint::ModelRc<cybexos_installer::SummaryRow>) -> Vec<cybexos_installer::SummaryRow> {
-    (0..rows.row_count()).map(|i| rows.row_data(i).unwrap()).collect()
-}
-
 #[test]
-fn choose_the_system_between_welcome_and_disk() {
+fn welcome_goes_straight_to_disk_and_back() {
     let (ui, app, surface, sent) = software_setup(serde_json::json!({"screen": "welcome"}), true);
     let store = ui.global::<Store>();
     let screen = |name| serde_json::json!({"action": "draft", "values": {"screen": name}});
-    let arch = serde_json::json!({"action": "draft", "values": {"base": "arch"}});
-    let nixos = serde_json::json!({"action": "draft", "values": {"base": "nixos"}});
-    let refresh = |base: &str| {
-        app.borrow_mut().apply_state(state_from(serde_json::json!({
-            "type": "state", "schema": "cybexos.installer-state.v1", "phase": "setup",
-            "network": {"connected": true}, "draft": {"screen": "system", "base": base}
-        })));
-        draw(&surface);
-    };
-
     key(&ui, &surface, Key::Return);
-    assert_eq!(sent.take(), [screen("system")]);
-    refresh("nixos");
-    assert_eq!(store.get_screen(), "system");
-    let bases = nodes(&ui, AccessibleRole::RadioButton);
-    assert_eq!(bases.iter().map(Node::label).collect::<Vec<_>>(), ["NixOS", "Arch Linux"]);
-    assert_eq!(bases.iter().map(Node::checked).collect::<Vec<_>>(), [true, false]);
-    assert!(bases[0].said(Said::Description).contains("Most apps change twice a year"));
-    assert!(bases[1].said(Said::Description).contains("Fresh versions every week"));
-    assert!(bases[1].said(Said::Description).contains("Downloads everything"));
-    bases[0].activate();
-    assert!(sent.take().is_empty());
-    key(&ui, &surface, Key::RightArrow);
-    assert_eq!(sent.take(), [arch.clone()]);
-    refresh("arch");
-    assert!(store.get_arch());
-    assert_eq!(nodes(&ui, AccessibleRole::RadioButton).iter().map(Node::checked).collect::<Vec<_>>(), [false, true]);
-    key(&ui, &surface, Key::LeftArrow);
-    assert_eq!(sent.take(), [nixos]);
-    refresh("nixos");
-    click(&ui, &surface, 900., 400.);
-    assert_eq!(sent.take(), [arch]);
-    refresh("arch");
-    node(&ui, AccessibleRole::Button, "Continue").activate();
-    draw(&surface);
     assert_eq!(sent.take(), [screen("disk")]);
-    key(&ui, &surface, Key::Escape);
-    assert_eq!(sent.take(), [screen("system")]);
-    assert!(store.get_arch());
+    app.borrow_mut().apply_state(setup_state("disk", serde_json::json!({})));
+    draw(&surface);
+    assert_eq!(store.get_screen(), "disk");
+    assert!(!nodes(&ui, AccessibleRole::Button).iter().any(|n| n.label() == "Base"));
     key(&ui, &surface, Key::Escape);
     assert_eq!(sent.take(), [screen("welcome")]);
-    node(&ui, AccessibleRole::Button, "Start").activate();
-    draw(&surface);
-    assert_eq!(sent.take(), [screen("system")]);
-    key(&ui, &surface, Key::Return);
-    assert_eq!(sent.take(), [screen("disk")]);
-    node(&ui, AccessibleRole::Button, "Back").activate();
-    assert_eq!(sent.take(), [screen("system")]);
 }
 
 #[test]
-fn arch_downloads_every_profile_and_the_review_changes_its_base_in_place() {
-    // Offline on Arch Linux, even the medium's own profile needs the internet.
-    let (ui, app, surface, sent) = software_setup(serde_json::json!({"base": "arch", "profiles": []}), false);
+fn review_shows_the_verified_nixos_release_without_a_system_picker() {
+    let (ui, _app, _surface, _sent) = on_review();
     let store = ui.global::<Store>();
-    let cards = store.get_profiles();
-    let development = (0..cards.row_count()).map(|i| cards.row_data(i).unwrap()).find(|c| c.id == "development").unwrap();
-    assert!(!development.available, "Arch takes nothing from the medium");
-    assert_eq!(development.size.as_str(), "Needs internet");
-    store.invoke_toggle_profile("development".into());
-    assert_eq!(sent.take(), Vec::<serde_json::Value>::new());
-
-    let review = |base: &str| serde_json::json!({"type": "state", "schema": "cybexos.installer-state.v1", "phase": "review",
-        "network": {"connected": true}, "draft": {"screen": "software", "base": base, "profiles": ["development"], "disk": "/dev/vda"},
-        "disks": [{"path": "/dev/vda", "size": 85899345920u64, "available": true, "model": "QA"}],
-        "software": {"profiles": ["development"], "online": true}});
-    app.borrow_mut().apply_state(state_from(review("arch")));
-    draw(&surface);
-    assert_eq!(store.get_screen(), "review");
-    let right = summary(store.get_summary_right());
-    let system = &right[0];
-    assert_eq!((system.label.as_str(), system.value.as_str()), ("System", "Arch Linux"));
-    assert_eq!((system.action.as_str(), system.action_label.as_str()), ("system", "Change"));
-    assert!(system.detail.contains("checked while it installs") && !system.warn);
-    // Four rows a side: the base replaces the release row instead of adding one.
-    assert_eq!((summary(store.get_summary_left()).len(), right.len()), (3, 4));
-    assert!(right.iter().all(|r| r.label != "Release"));
-    let software = right.iter().find(|r| r.label == "Software").unwrap();
-    assert_eq!(software.detail.as_str(), "downloads while it installs");
-    // Change opens the step itself, and its Continue comes back here.
-    store.invoke_change("system".into());
-    assert_eq!(store.get_screen(), "system");
-    assert!(store.get_editing());
-    sent.take();
-    let mut step = review("nixos");
-    (step["phase"], step["draft"]["screen"]) = ("setup".into(), "system".into());
-    app.borrow_mut().apply_state(state_from(step));
-    app.borrow_mut().apply_state(state_from(review("nixos")));
-    draw(&surface);
-    let system = summary(store.get_summary_right()).remove(0);
+    let right = store.get_summary_right();
+    assert_eq!(right.row_count(), 4);
+    let system = right.row_data(0).unwrap();
     assert_eq!(system.label.as_str(), "System");
-    assert!(system.value.starts_with("NixOS · Cybex OS") && system.detail == "on this stick, checked");
-    assert_eq!(summary(store.get_summary_right()).iter().find(|r| r.label == "Software").unwrap().detail.as_str(),
-               "all on this stick");
+    assert!(system.value.starts_with("NixOS · Cybex OS") && system.detail == "on this stick, checked" && !system.warn);
+    assert!(system.action.is_empty() && system.action_label.is_empty());
+    assert_eq!(right.row_data(3).unwrap().detail.as_str(), "all on this stick");
 }
 
-#[test]
-fn arch_installations_show_their_own_stages() {
-    let (ui, app, surface, _sent) = software_setup(serde_json::json!({}), true);
-    let store = ui.global::<Store>();
-    let installing = |base: &str| serde_json::json!({"type": "state", "schema": "cybexos.installer-state.v1", "phase": "installing",
-        "stage": 3, "network": {"connected": true}, "diskTouched": true, "draft": {"base": base}});
-    app.borrow_mut().apply_state(state_from(installing("arch")));
-    draw(&surface);
-    assert_eq!(store.get_stage_title(), "Downloading and installing Arch Linux");
-    // pacman's two steps per package: first the downloads, then the installs.
-    for (done, count, what) in [(300, "300", "of 671 packages downloaded"), (671, "0", "of 671 packages installed"), (1000, "329", "of 671 packages installed")] {
-        let mut state = installing("arch");
-        state["progress"] = serde_json::json!({"done": done, "total": 1342, "name": "hyprland-0.57.1"});
-        app.borrow_mut().apply_state(state_from(state));
-        assert_eq!((store.get_count().as_str(), store.get_count_what().as_str()), (count, what));
-    }
-    app.borrow_mut().apply_state(state_from(installing("nixos")));
-    draw(&surface);
-    assert_eq!(store.get_stage_title(), "Recording hardware and your configuration");
-}
-
-// ── the red button, changes from Review and an Arch hold (2026-12-23) ──────
+// ── the red button and changes from Review ──────────────────────────────────
 
 fn on_review() -> (InstallerWindow, cybexos_installer::ui::Shared, Rc<MinimalSoftwareWindow>, cybexos_installer::client::Recorder) {
     let (ui, app, surface, sent) = software_setup(serde_json::json!({"username": "ada", "fullName": "Ada Lovelace"}), true);
@@ -1201,26 +1100,6 @@ fn a_change_from_review_goes_straight_back_to_it() {
     press(&ui, &surface, "Back to Review");
     let requests = sent.take();
     assert_eq!((requests.len(), &requests[0]["action"]), (1, &serde_json::json!("review")), "{requests:?}");
-}
-
-#[test]
-fn arch_on_hold_cannot_be_chosen_and_says_so() {
-    let (ui, app, surface, sent) = software_setup(serde_json::json!({"screen": "system"}), true);
-    let state = |arch: &str| state_from(serde_json::json!({"type": "state", "schema": "cybexos.installer-state.v1", "phase": "setup",
-        "network": {"connected": true}, "draft": {"screen": "system"}, "arch": {"state": arch, "reason": "test"}}));
-    app.borrow_mut().apply_state(state("hold"));
-    draw(&surface);
-    sent.take();
-    let bases = nodes(&ui, AccessibleRole::RadioButton);
-    assert!(bases[1].said(Said::Description).contains("On hold today"));
-    assert_eq!(bases[1].said(Said::Enabled), "false");
-    click(&ui, &surface, 900., 400.);
-    key(&ui, &surface, Key::RightArrow);
-    assert!(sent.take().iter().all(|r| r["values"]["base"] != "arch"));
-    app.borrow_mut().apply_state(state("ok"));
-    draw(&surface);
-    click(&ui, &surface, 900., 400.);
-    assert_eq!(sent.take(), [serde_json::json!({"action": "draft", "values": {"base": "arch"}})]);
 }
 
 #[test]
@@ -1397,11 +1276,11 @@ fn a_double_click_on_the_other_way_erases_nothing() {
 fn leaving_review_is_not_undone_by_a_snapshot_from_before() {
     let (ui, app, surface, sent) = on_review();
     let store = ui.global::<Store>();
-    store.invoke_change("system".into());
+    store.invoke_change("disk".into());
     app.borrow_mut().apply_state(review_state(serde_json::json!({"network": {"connected": true, "busy": true}})));
-    assert_eq!((store.get_screen().as_str(), store.get_editing()), ("system", true));
+    assert_eq!((store.get_screen().as_str(), store.get_editing()), ("disk", true));
     let step = |extra: serde_json::Value| {
-        let mut patch = serde_json::json!({"phase": "setup", "draft": {"screen": "system", "username": "ada", "fullName": "Ada Lovelace", "disk": "/dev/vda"}});
+        let mut patch = serde_json::json!({"phase": "setup", "draft": {"screen": "disk", "username": "ada", "fullName": "Ada Lovelace", "disk": "/dev/vda"}});
         for (key, value) in extra.as_object().unwrap() { patch[key] = value.clone(); }
         review_state(patch)
     };
@@ -1416,7 +1295,7 @@ fn leaving_review_is_not_undone_by_a_snapshot_from_before() {
     // Back on the first step goes back to Review instead of nowhere.
     app.borrow_mut().apply_state(step(serde_json::json!({"phase": "setup"})));
     draw(&surface);
-    // The same refusal twice is still an answer, and Base shows it.
+    // The same refusal twice is still an answer, and Disk shows it.
     for _ in 0..2 {
         key(&ui, &surface, Key::Escape);
         let requests = sent.take();
@@ -1425,59 +1304,63 @@ fn leaving_review_is_not_undone_by_a_snapshot_from_before() {
         // A snapshot from before the request is no answer.
         app.borrow_mut().apply_state(step(serde_json::json!({"network": {"connected": true, "busy": true}})));
         assert!(store.get_review_busy());
-        app.borrow_mut().apply_state(step(serde_json::json!({"error": "Arch Linux updates are on hold.", "reviewRequest": requests[0]["reviewRequest"]})));
+        app.borrow_mut().apply_state(step(serde_json::json!({"error": "Please check the disk.", "reviewRequest": requests[0]["reviewRequest"]})));
         assert!(!store.get_review_busy());
         draw(&surface);
     }
-    assert_eq!(store.get_base_error(), "Arch Linux updates are on hold.");
+    assert_eq!(store.get_disk_error(), "Please check the disk.");
 }
 
 #[test]
-fn a_computer_name_is_sent_once_it_is_one() {
+fn the_hostname_is_typed_in_place_and_survives_a_username_change() {
+    let (ui, _app, surface, sent) = software_setup(serde_json::json!({"screen": "account", "username": "ada"}), true);
+    let store = ui.global::<Store>();
+    assert_eq!(store.get_hostname(), "ada-cybexos");
+    for _ in 0..2 {
+        key(&ui, &surface, "password");
+        key(&ui, &surface, Key::Return);
+    }
+    assert_eq!(focused_label(&ui), "Hostname:");
+    assert_eq!(store.get_sheet(), "");
+    key(&ui, &surface, "NixOS");
+    assert_eq!(store.get_hostname(), "nixos");
+    assert!(!store.get_can_review());
+    key(&ui, &surface, "-");
+    assert!(store.get_hostname_help().contains("hyphen"));
+    key(&ui, &surface, Key::Return);
+    assert_eq!(store.get_screen(), "account");
+    key(&ui, &surface, "pc");
+    assert_eq!(store.get_hostname(), "nixos-pc");
+    assert!(store.get_can_review());
+    assert_eq!(sent.take().last().unwrap()["values"], serde_json::json!({"hostname": "nixos-pc", "hostEdited": true}));
+    store.invoke_username_edited("grace".into(), "".into());
+    assert_eq!(store.get_hostname(), "nixos-pc");
+    key(&ui, &surface, Key::Return);
+    assert_eq!(store.get_screen(), "software");
+}
+
+#[test]
+fn changing_the_hostname_from_review_focuses_the_inline_field_and_rechecks_the_plan() {
     let (ui, app, surface, sent) = on_review();
     let store = ui.global::<Store>();
-    store.invoke_change("hostname".into());
+    store.invoke_open_sheet("summary".into());
     draw(&surface);
-    for name in ["n", "nixos"] {
-        store.invoke_hostname_edited(name.into(), "".into());
-    }
-    store.invoke_hostname_done();
-    assert_eq!(store.get_sheet(), "hostname", "nixos is not a name to use");
-    assert!(sent.take().is_empty(), "every letter was sent and reviewed");
-    store.invoke_hostname_edited("nixos-pc".into(), "".into());
-    store.invoke_hostname_done();
-    assert_eq!(store.get_sheet(), "");
-    let requests = sent.take();
-    assert_eq!((requests.len(), &requests[0]["values"]), (1, &serde_json::json!({"hostname": "nixos-pc", "hostEdited": true})));
-    // A name that would stop the build after the disk is erased.
-    app.borrow_mut().apply_state(review_state(serde_json::json!({"reviewRequest": requests[0]["reviewRequest"]})));
-    store.invoke_change("hostname".into());
-    store.invoke_hostname_edited("ada-".into(), "".into());
-    assert!(store.get_hostname_help().contains("hyphen"));
-    store.invoke_hostname_done();
-    assert_eq!(store.get_sheet(), "hostname");
-    store.invoke_close_sheet();
-    // Closed without Done, the name stays what the service has.
-    store.invoke_change("hostname".into());
-    store.invoke_hostname_edited("half-a-na".into(), "".into());
-    store.invoke_close_sheet();
-    assert_eq!(store.get_hostname(), "ada-cybexos");
-    assert!(sent.take().is_empty());
+    press(&ui, &surface, "Change Computer");
+    app.borrow_mut().apply_state(setup_state("account", serde_json::json!({})));
+    draw(&surface);
+    assert_eq!((store.get_screen().as_str(), store.get_sheet().as_str()), ("account", ""));
+    assert_eq!(focused_label(&ui), "Hostname:");
+    sent.take();
+    key(&ui, &surface, "office");
+    assert_eq!(sent.take(), [serde_json::json!({"action": "draft", "values": {"hostname": "office", "hostEdited": true}})]);
+    key(&ui, &surface, Key::Return);
+    assert_eq!(sent.take()[0]["action"], "review");
 }
 
 #[test]
-fn keys_work_again_after_a_sheet_and_a_chosen_base_can_go_on_hold() {
-    let (ui, app, surface, sent) = software_setup(serde_json::json!({"screen": "system"}), true);
+fn keys_work_again_after_a_sheet() {
+    let (ui, _app, surface, sent) = software_setup(serde_json::json!({"screen": "welcome"}), true);
     let store = ui.global::<Store>();
-    let state = |arch: &str| state_from(serde_json::json!({"type": "state", "schema": "cybexos.installer-state.v1", "phase": "setup",
-        "network": {"connected": true}, "draft": {"screen": "system", "base": "arch"}, "arch": {"state": arch, "reason": "test"}}));
-    app.borrow_mut().apply_state(state("hold"));
-    draw(&surface);
-    sent.take();
-    assert_eq!(node(&ui, AccessibleRole::Button, "Continue").said(Said::Enabled), "false");
-    key(&ui, &surface, Key::Return);
-    assert!(sent.take().is_empty(), "went on with a base that is on hold");
-    app.borrow_mut().apply_state(state("ok"));
     store.invoke_open_sheet("wifi".into());
     draw(&surface);
     key(&ui, &surface, Key::Escape);
@@ -1534,13 +1417,13 @@ fn everything_is_locked_while_the_plan_is_checked_and_back_unlocks_it() {
         if let Some(snapshot) = snapshot { app.borrow_mut().apply_state(setup_state("software", snapshot)); }
         draw(&surface);
         assert!(store.get_review_busy());
-        for sheet in ["keyboard", "language", "timezone", "hostname", "disks", "apps", "gpu", "summary"] {
+        for sheet in ["keyboard", "language", "timezone", "disks", "apps", "gpu", "summary"] {
             store.invoke_open_sheet(sheet.into());
             assert_eq!(store.get_sheet(), "", "{sheet} opened over a plan that is being checked");
         }
         store.invoke_choose_layout("de".into());
         store.invoke_choose_language("de_DE.UTF-8".into());
-        store.invoke_choose_base("arch".into());
+        store.invoke_hostname_edited("work".into(), "".into());
         store.invoke_toggle_encrypted();
         store.invoke_toggle_profile("office".into());
         store.invoke_toggle_feature("docker".into());
@@ -1691,14 +1574,14 @@ fn a_disk_lost_while_changing_a_step_leads_to_the_disk_step() {
         alone(move || {
             let (ui, app, surface, sent) = on_review();
             let store = ui.global::<Store>();
-            store.invoke_change("system".into());
+            store.invoke_change("software".into());
             let lost = |screen: &str, disk: &str| setup_state(screen, serde_json::json!({
                 "draft": {"screen": screen, "profiles": ["development"], "disk": disk, "username": "ada", "fullName": "Ada Lovelace"}}));
-            app.borrow_mut().apply_state(lost("system", ""));
+            app.borrow_mut().apply_state(lost("software", ""));
             draw(&surface);
             sent.take();
-            // Back and Continue would both ask for a review that can't be.
-            if button { press(&ui, &surface, "Back to Review"); } else { key(&ui, &surface, Key::Escape); }
+            // Neither Back nor Continue may skip a new disk choice.
+            if button { press(&ui, &surface, "Back to Review"); } else { store.invoke_go_back("welcome".into()); }
             assert_eq!(sent.take(), [serde_json::json!({"action": "draft", "values": {"screen": "disk"}})]);
             assert_eq!((store.get_screen().as_str(), store.get_editing()), ("disk", true));
             // With another disk chosen, Continue is back at the review.
@@ -1826,7 +1709,7 @@ fn passwords_are_checked_as_the_new_system_will_use_them() {
         store.invoke_passwords_edited();
         (store.get_can_review(), store.get_confirm_help().to_string(), store.get_confirm_tone())
     };
-    assert_eq!(enter("short", ""), (false, "At least 8 characters.".into(), 0));
+    assert_eq!(enter("short", ""), (false, "Use a password of at least 8 characters.".into(), 0));
     assert_eq!(enter("correct horse", "correct"), (false, "Finish repeating your password.".into(), 0));
     assert_eq!(enter("correct horse", "correct house"), (false, "The two passwords differ.".into(), 2));
     assert_eq!(enter("correct horse", "correct horse"), (true, String::new(), 1));
@@ -1895,10 +1778,10 @@ fn each_step_after_the_packages_has_a_name() {
         [store.get_stage_step(), store.get_stage_title(), store.get_count_name()].map(|text| text.to_string())
     };
     assert_eq!(show(0, "", false), ["Nothing is erased yet", "Checking the disk and your choices", ""]);
-    assert_eq!(show(0, "Downloading Arch Linux's signed bootstrap…", true), ["Getting ready", "Downloading Arch Linux's signed installer", ""]);
+    assert_eq!(show(0, "", true), ["Getting ready", "Checking the disk and your choices", ""]);
     assert_eq!(show(4, "", true), ["Step 4 of 6", "Building and installing your desktop", ""]);
     assert_eq!(show(4, "Setting up the boot loader…", true)[1], "Setting up the boot loader");
-    assert_eq!(show(4, "Installing chatgpt from its vendor…", true), ["Step 4 of 6", "Installing apps from their makers", "ChatGPT"]);
+    assert_eq!(show(6, "Writing everything to the disk…", true)[1], "Writing everything to the disk");
     // A name the screen doesn't know never reaches it.
     assert_eq!(show(5, "sgdisk --zap-all /dev/vda", true)[1], "Setting up your account and keyboard");
 }

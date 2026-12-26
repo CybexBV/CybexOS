@@ -32,8 +32,12 @@ class InstallerLanguageTests(unittest.TestCase):
         worker = (ROOT / 'installer/cybexos-install').read_text()
         screens = (ROOT / 'installer/kiosk/src/ui/screens.rs').read_text()
         steps = re.findall(r"""\bstep\((?:"([^"]+)"|'([^']+)')\)""", worker)
-        self.assertGreater(len(steps), 5)
-        for step in map(''.join, steps):
+        steps = {''.join(parts) for parts in steps}
+        self.assertEqual(steps, {
+            'Copying prebuilt packages from the installation medium…', 'Building and downloading packages',
+            'Setting up the boot loader…', 'Writing everything to the disk…',
+        })
+        for step in steps:
             self.assertIn(f'"{step}" => text!(', screens, 'the screen has no name for this step')
         dutch = TEXTS['catalogue']()
         # The disk's own checks, as the screen receives them (disk_guard), with the medium's minimum size.
