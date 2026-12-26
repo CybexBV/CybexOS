@@ -86,8 +86,10 @@ class DesktopSessions(unittest.TestCase):
         sessions.run(["startup", "Work"])
         self.windows.pop()
         self.popen.side_effect = lambda *a, **k: self.windows.append(client("kitty", "0x3"))
-        with patch.object(sessions.time, "sleep"):
+        with patch.object(sessions.time, "sleep"), patch.object(sessions.subprocess, "run") as probe:
+            probe.side_effect = [Mock(returncode=1), Mock(returncode=0)]
             result = sessions.run(["startup-restore"])
+            self.assertEqual(probe.call_count, 2)
         self.assertEqual((result["launched"], result["reused"], result["skipped"]), (1, 1, 0))
         self.assertEqual(self.popen.call_args.args[0], ["cybexos-launch", "kitty", "--directory", str(self.cwd)])
         self.assertNotIn(str(self.cwd), "".join(self.calls))

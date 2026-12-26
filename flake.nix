@@ -198,6 +198,7 @@
         voxtype = machine.config.cybexos.dictationPackage.overrideAttrs { doCheck = true; };
         # Installing apps leaves the shell and the assistant running; their own changes still reach them.
         session-restarts = import ./nix/tests/session-restarts.nix { inherit pkgs; module = checkModule; };
+        desktop-sessions = import ./nix/tests/desktop-sessions.nix { inherit pkgs; module = checkModule; };
         # Settings -> Security -> Sudo without password: Polkit, the helper and real sudo.
         passwordless-sudo = import ./nix/tests/passwordless-sudo.nix { inherit pkgs; module = checkModule; };
         # Update history, build logs and the update steps that install nothing

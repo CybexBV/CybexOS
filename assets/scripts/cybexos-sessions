@@ -115,15 +115,27 @@ def apps():
 
 
 def directory(pid):
-    # The terminal process often stays in its start folder while its shell
-    # changes directory. Do not guess which tab is active in a shared process.
+    # A terminal can also have helper children. Find the process that owns
+    # its pseudo-terminal, including children started from a worker thread.
+    # Several tabs may have different directories. Don't guess between them.
     proc = Path("/proc") / str(int(pid))
     try:
-        children = (proc / "task" / proc.name / "children").read_text().split()
-        if len(children) > 1:
+        terminals = []
+        for task in (proc / "task").iterdir():
+            try:
+                children = (task / "children").read_text().split()
+            except FileNotFoundError:
+                continue
+            for child in children:
+                candidate = Path("/proc") / child
+                try:
+                    if os.readlink(candidate / "fd/0").startswith("/dev/pts/"):
+                        terminals.append(candidate)
+                except OSError:
+                    continue
+        if len(terminals) != 1:
             return ""
-        if children:
-            proc = Path("/proc") / children[0]
+        proc = terminals[0]
         path = os.readlink(proc / "cwd")
         if Path(path).is_dir() and path.isprintable():
             return path
@@ -221,6 +233,19 @@ def window_count(count):
     return f"{count} window" + ("" if count == 1 else "s")
 
 
+def wait_for_shell():
+    # The user unit starts as soon as the bar's process exists. Wait for
+    # its IPC endpoint before measuring the usable space on each screen.
+    deadline = time.monotonic() + 45
+    while time.monotonic() < deadline:
+        probe = subprocess.run(["cybexos-runtime", "ipc", "welcome", "status"],
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+        if probe.returncode == 0:
+            return
+        time.sleep(0.5)
+    raise SessionError("The desktop was not ready at sign-in.")
+
+
 def restore(session, result):
     deadline = time.monotonic() + 22
     entries, lookup = apps()
@@ -289,6 +314,7 @@ def restore(session, result):
             skip(result, "Hyprland could not position a window.")
     if focus and time.monotonic() < deadline + 5:
         hypr("eval", f'require("workspaces").activate("{focus}")')
+    result["placed"] = placed
     result["message"] = f"Restored {window_count(placed)}."
 
 
@@ -316,6 +342,8 @@ def run(args):
         if command == "startup-restore":
             name = doc["startup"]
             command = "restore" if name else "list"
+            if name:
+                wait_for_shell()
         if command == "save" and name in sessions:
             raise SessionError("A session with this name already exists.")
         if command not in ("list", "save") and name and name not in sessions:
