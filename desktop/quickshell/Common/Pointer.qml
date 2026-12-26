@@ -73,6 +73,7 @@ Singleton {
     function launch(desktopEntry, args, origin) {
         if (!desktopEntry)
             return;
+        WindowFlights.started(desktopEntry, origin);
         // The packaged Software entries are also ordinary app rows in
         // the launcher and dock. Honour any customised command as written.
         const id = String(desktopEntry.id || "").replace(/\.desktop$/, "");
@@ -80,13 +81,12 @@ Singleton {
                 && desktopEntry.command[0] === id
                 && (id === "cybexos-software" || id === "cybexos-software-update")) {
             Qt.callLater(() => id === "cybexos-software" ? Software.show() : Updates.show());
-            return;
+        } else {
+            const context = PointerHelpers.launchContext(desktopEntry, current, args,
+                AppEnvironment.overrides);
+            context.command = AppEnvironment.scoped(context.command);
+            Quickshell.execDetached(context);
         }
-        WindowFlights.started(desktopEntry, origin);
-        const context = PointerHelpers.launchContext(desktopEntry, current, args,
-            AppEnvironment.overrides);
-        context.command = AppEnvironment.scoped(context.command);
-        Quickshell.execDetached(context);
         launched(desktopEntry.id || "");
     }
 
