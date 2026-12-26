@@ -682,6 +682,40 @@ function M.toggle_floating(target)
   hl.dispatch(hl.dsp.window.float({ action = "toggle", window = window }))
   schedule()
 end
+-- A saved desktop refers to numbered workspaces, never transient monitor
+-- indices. Per-monitor assignments take precedence over a stale connector.
+function M.place_saved(target, workspace_id, connector, selected, floated, full, client, x, y, width, height)
+  local window = live_window(target)
+  assert(model.regular(window.workspace) and not window.pinned and not window.group, "window no longer independent")
+  local box = validate_geometry({ x = x, y = y, width = width, height = height })
+  assert(type(floated) == "boolean" and data.integer(full, 0, 3) and data.integer(client, 0, 3))
+  assert(id(workspace_id))
+  local existing = hl.get_workspace(tostring(workspace_id))
+  assert(not existing or model.regular(existing), "workspace has been renamed")
+  local monitor
+  if preferences.mode == "shared" then
+    for _, item in ipairs(monitors()) do if item.name == connector then monitor = item end end
+    monitor = monitor or target_monitor(existing and monitor_name(existing.monitor))
+  else
+    monitor = destination(workspace_id)
+  end
+  if selected ~= "unmanaged" then check_layout(selected) end
+  show(monitor, workspace_id)
+  if selected ~= "unmanaged" and selected ~= effective_layout(workspace_id) then
+    M.set_layout(workspace_id, selected)
+  end
+  if (window.fullscreen or 0) ~= 0 then
+    hl.dispatch(hl.dsp.window.fullscreen_state({ internal = 0, client = 0, action = "set", window = window }))
+  end
+  if window.workspace.id ~= workspace_id then perform_move(window, workspace_id, monitor) end
+  layout:arrange({ window })
+  if window.floating ~= floated then M.toggle_floating(target) end
+  if floated then floating.place(window, box) end
+  if full ~= 0 or client ~= 0 then
+    hl.dispatch(hl.dsp.window.fullscreen_state({ internal = full, client = client, action = "set", window = window }))
+  end
+  schedule()
+end
 -- Windows fly into their dock icon and out of it (window_flight.lua). That is
 -- only for show: without it, or if it fails, the window simply moves.
 local function flight(step, window)

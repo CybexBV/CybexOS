@@ -384,6 +384,17 @@ for _, version in ipairs({ "0.56.2", "0.57.0", "unknown" }) do
   check(internal.active_workspace.id == 3 and world.focused == internal and #world.config_errors == 0,
     "a bar click did not show an existing workspace under Hyprland " .. version)
 end
+-- Saved floating positions refer to the current usable area. A missing
+-- connector falls back to the workspace's current monitor.
+ws.place_saved("0x30", 3, "unplugged", "floating", true, 0, 0, 0.9, 0.8, 0.5, 0.5)
+flush()
+check(occupied.floating and occupied.monitor == internal and occupied.size.x == 1280 and occupied.size.y == 684
+  and occupied.at.x == 1280 and occupied.at.y == 716, "restored window escaped the usable area")
+ws.place_saved("0x30", 3, "eDP-1", "dwindle", false, 2, 2, 0, 0, 1, 1)
+flush()
+check(not occupied.floating and occupied.fullscreen == 2 and snapshot_row(ws, 3).layout == "dwindle",
+  "restored layout or fullscreen state did not apply")
+ws.set_layout(3, "default")
 world.hyprland_version, internal.active_workspace = pinned_version, workspace(1)
 for i, win in ipairs(world.windows) do if win == occupied then table.remove(world.windows, i); break end end
 for i, row in ipairs(world.workspaces) do if row.id == 3 then table.remove(world.workspaces, i); break end end
