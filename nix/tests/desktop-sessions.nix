@@ -40,8 +40,7 @@ in pkgs.testers.runNixOSTest (session.over {
     machine.shutdown()
     machine.start()
     machine.wait_for_unit("display-manager.service")
-    machine.wait_until_succeeds(f"runuser -u tester -- env {session} systemctl --user is-active quickshell.service", timeout=180)
-    machine.wait_until_succeeds(f"runuser -u tester -- env {session} cybexos-runtime ipc welcome status", timeout=180)
+    wait_for_desktop(service_timeout=180, ipc_timeout=180)
     unit = "cybexos-restore-desktop.service"
     try:
         machine.wait_until_succeeds(f"runuser -u tester -- env {session} systemctl --user is-active {unit}", timeout=30)

@@ -277,8 +277,11 @@ in {
             button(False)
 
     # ---- the session ----------------------------------------------------------
-    machine.wait_until_succeeds(f"runuser -u tester -- env {session} systemctl --user is-active quickshell.service", timeout=600)
-    machine.wait_until_succeeds(f"runuser -u tester -- env {session} cybexos-runtime ipc welcome status", timeout=300)
+    def wait_for_desktop(service_timeout=600, ipc_timeout=300):
+        machine.wait_until_succeeds(f"runuser -u tester -- env {session} systemctl --user is-active quickshell.service", timeout=service_timeout)
+        machine.wait_until_succeeds(f"runuser -u tester -- env {session} cybexos-runtime ipc welcome status", timeout=ipc_timeout)
+
+    wait_for_desktop()
     assert wait(lambda: json.loads(ipc("welcome", "status"))["open"], 60)
     ipc("welcome", "close")
     assert wait(lambda: ipc("wallpaper", "set", "lake.jpg") == "ok", 10), ipc("wallpaper", "list")
