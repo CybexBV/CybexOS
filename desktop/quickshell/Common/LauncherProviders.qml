@@ -305,7 +305,7 @@ Singleton {
             return root.windowRows;
         case "clipboard":
             return ProviderHelpers.shownClipboard(ProviderHelpers.clipboardRows(
-                root.removing === "" ? root.clipboardEntries : root.clipboardEntries.filter(raw => raw !== root.removing),
+                root.clipboardEntries.filter(raw => raw !== root.removing && root.removed.indexOf(raw) === -1),
                 root.term, root.clipboardLimit, {
                     pins: root.clipboardPins,
                     previews: root.clipboardPreviews,
@@ -621,6 +621,10 @@ Singleton {
     // leaves the list at once and cliphist a little later, so Ctrl+Z can
     // still bring it back. Closing the launcher settles it.
     property string removing: ""
+    // Gone for good, and those of them cliphist still has to be told about.
+    // Its lines are numbered, so one never comes back as another.
+    property var removed: []
+    property var removals: []
 
     function remove(row): void {
         if (!root.canRemove(row))
@@ -643,11 +647,21 @@ Singleton {
     }
 
     function settleRemoval(): void {
-        if (root.removing === "" || clipboardDeleteProc.running)
-            return;
         removalTimer.stop();
+        if (root.removing === "")
+            return;
+        root.removed = root.removed.concat([root.removing]).slice(-500);
+        root.removals = root.removals.concat([root.removing]);
+        root.removing = "";
+        root.removeNext();
+    }
+
+    function removeNext(): void {
+        if (root.removals.length === 0 || clipboardDeleteProc.running)
+            return;
         clipboardDeleteProc.command = ["sh", "-c",
-            "printf '%s' " + root.shellQuote(root.removing) + " | cliphist delete"];
+            "printf '%s' " + root.shellQuote(root.removals[0]) + " | cliphist delete"];
+        root.removals = root.removals.slice(1);
         clipboardDeleteProc.running = true;
     }
 
@@ -1112,6 +1126,9 @@ Singleton {
                 return;
             root.calcLoading = false;
             const code = exitSeen ? lastExit : ProcHelpers.NOT_STARTED;
+            // No answer: what stood there was another sum's.
+            if (code !== 0)
+                root.calcResult = "";
             if (code !== 0 && root.calcError === "")
                 root.calcError = ProcHelpers.commandError("Calculator", code, "");
         }
@@ -1339,15 +1356,14 @@ Singleton {
 
     Process {
         id: clipboardDeleteProc
-        onExited: (exitCode, exitStatus) => root.refreshClipboard()
-        // The list is read again first, so the entry doesn't flash back.
-        onRunningChanged: if (!running) removed.restart()
-    }
-
-    Timer {
-        id: removed
-        interval: 400
-        onTriggered: if (!removalTimer.running) root.removing = ""
+        onRunningChanged: {
+            if (running)
+                return;
+            if (root.removals.length > 0)
+                Qt.callLater(() => root.removeNext());
+            else
+                root.refreshClipboard();
+        }
     }
 
     // The two MIME-specific watchers make clipboard history useful for both

@@ -31,6 +31,8 @@ var POPULAR = ["😂", "❤️", "👍", "😊", "🙏", "🎉", "🔥", "😍",
     "😭", "🥰", "😉", "🤔", "👀", "🚀", "✨", "💯", "🙌", "👋", "😎", "🤣"];
 var USED_LIMIT = 24;
 var USED_KEPT = 72;
+// Twenty-five lines of them: past that, another letter is quicker.
+var FOUND_LIMIT = 300;
 
 function plain(value) {
     return String(value || "").replace(/\ufe0f/g, "");
@@ -78,7 +80,11 @@ function tokenScore(text, token) {
         text.lower = text.name.toLowerCase();
         text.parts = split(text.name);
         text.lowerWords = text.words.map(function(word) { return word.toLowerCase(); });
+        text.all = text.lower + "|" + text.lowerWords.join("|");
     }
+    // Most emoji are ruled out here, so a key costs little.
+    if (text.all.indexOf(token) === -1)
+        return -1;
     if (text.lower === token)
         return 1000;
     if (text.parts.indexOf(token) !== -1)
@@ -87,6 +93,9 @@ function tokenScore(text, token) {
         return 700;
     if (text.parts.some(function(part) { return part.indexOf(token) === 0; }))
         return 600;
+    // One letter starts a word of nearly every emoji.
+    if (token.length < 2)
+        return -1;
     if (text.lowerWords.some(function(word) {
         return word.indexOf(token) === 0 || word.indexOf(" " + token) !== -1;
     }))
@@ -151,7 +160,7 @@ function search(entries, query, options) {
             + (at === -1 ? 0 : 150 - Math.min(100, at)) };
     }).filter(Boolean).sort(function(a, b) {
         return b.score - a.score || a.entry.index - b.entry.index;
-    }).map(function(found) { return row(found.entry, options.language, options.tone, "found"); });
+    }).slice(0, FOUND_LIMIT).map(function(found) { return row(found.entry, options.language, options.tone, "found"); });
 }
 
 // Nothing typed: the ones used last (popular ones on a new account), then

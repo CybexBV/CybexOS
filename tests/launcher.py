@@ -183,11 +183,11 @@ def check(session):
     session.until("an entry to go", count=len(COPIED) - 1, selected="example.com/releases")
     session.keys("ctrl+z")
     session.until("it to come back", count=len(COPIED), removing="")
-    session.keys("Home", "shift+Delete")
-    session.until("it to go again", count=len(COPIED) - 1)
-    assert session.copied.read_text() == "\n".join(COPIED), "cliphist loses it later"
+    session.keys("Home", "shift+Delete", "shift+Delete", "shift+Delete")
+    session.until("three to go", count=len(COPIED) - 3)
+    assert COPIED[2] in session.copied.read_text(), "cliphist loses the last one later"
     session.launcher("close")
-    session.wait(lambda: session.copied.read_text() == "\n".join(COPIED[1:]), "cliphist to lose the entry")
+    session.wait(lambda: session.copied.read_text() == "\n".join(COPIED[3:]), "cliphist to lose all three")
 
     # Emoji: a grid, found by meaning, in the skin tone of choice.
     seen = session.open("emoji")

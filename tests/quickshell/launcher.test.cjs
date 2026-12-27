@@ -131,6 +131,8 @@ test("a click never deletes, and what is removed can come back", () => {
         assert.match(presses[0], /openMenu\(\)|menuAsked\(/);
     }
     assert.match(providers, /root\.removing = row\.raw;\s*removalTimer\.restart\(\);/);
+    // Removed one after another while cliphist is still busy, each has its turn.
+    assert.match(providers, /if \(root\.removals\.length > 0\)\s*Qt\.callLater\(\(\) => root\.removeNext\(\)\);/);
     assert.match(providers, /function undoRemove\(\): bool \{[\s\S]*?removalTimer\.stop\(\);\s*root\.removing = "";/);
     assert.match(providers, /function onOpenChanged\(\) \{\s*if \(Launcher\.open\)\s*return;\s*root\.cancelFileSearch\(\);\s*root\.settleRemoval\(\);/);
 });
