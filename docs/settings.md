@@ -1,57 +1,73 @@
 # Settings
 
-The Settings window (Super+, or **Cybex OS Settings** in the launcher) is the
-shell's own preferences and the system settings it manages. This page records
-how it is organised since the October 2026 redesign; the code is
-`desktop/quickshell/Settings/` with the page list in `Common/Settings.qml`.
+Open **Cybex OS Settings** from the launcher or press **Super+,**.
+The window brings together desktop preferences and system settings.
+The pages live in `desktop/quickshell/Settings/` and the page list in
+`Common/Settings.qml`.
 
 ## Layout
 
-- **Rail.** At the top, Search opens the palette. Below it come **Home** and
-  three groups of six pages:
-  - **Personalize:** Appearance, Wallpaper, Bar & Control Center, Workspaces &
-    dock, Notifications and Plugins.
-  - **Devices:** Displays, Sound, Network, Touchpad, Keyboard and Power.
-  - **System:** Security, Online accounts, Assistant, Applications, Region &
-    language and Backup & storage.
+The sidebar starts with search and **Home**. Each page has a label and a
+coloured icon, also used in search results. The three groups are
 
-  Every page has its own glyph. The rail fits without scrolling at the default
-  size, which is 960 × 700 at a 12 px base and about 1120 × 817 at the default
-  14 px. In a shorter window it scrolls. Below about 860 units of width it
-  compresses to its glyphs.
+- **Personalize** — Appearance, Wallpaper, Bar & Control Center, Workspaces &
+  dock, Notifications and Plugins.
+- **Devices** — Displays, Sound, Network, Touchpad, Keyboard and Power.
+- **System** — Security, Online accounts, Assistant, Applications, Region &
+  language and Backup & storage.
 
-  The current page is a selected row in the
-  [shared state system](shell-states.md): an accent tint, a 3 px edge on its
-  leading side, the accent on its icon and the label in `textHi`. Hover is the
-  neutral chip and keyboard focus is only the ring, which shows while the
-  keyboard is in use. When a page changes from elsewhere (Back, a Home
-  reading, a search), focus moves with the selection, so the ring is never on
-  one page while another is selected. In the icon rail every page and the
-  search glyph name themselves in a tip on hover and on keyboard focus, and
-  as their accessible name; a page with changes waiting adds that to both
-  ("Touchpad: changes waiting"). The icon rail also shows "Press / to search
-  pages" once above the page, as a plain tip with an info mark rather than a
-  filled box, so it is never taken for a second search field. Dismissing it,
-  opening the palette or closing the window retires it. The window keeps no
-  state on disk, so this lasts for the session.
-- **Header.** It holds Back (also Alt+Left), then the page and what it is
-  about, the save state ("Saving… / Saved", with Undo after a reset), the
-  **Changes** chip and Close. While changes wait, the chip is the only status:
-  "Saved" beside "1 change waiting" read as if the waiting change were saved,
-  so the brief saving note steps back. Errors and Undo still show. Back walks the pages visited since the window
-  opened, and shows only while there is a page to go back to; on the first
-  page the title takes its place. Closing the window forgets that trail.
-  The chip's **Review** is a secondary action: a page's own Apply or
-  **Prepare change** is that screen's one primary. Home lists the same
-  waiting changes under Needs attention with their own Review, so the chip
-  steps back there and the page keeps one way in.
-- **Tabs.** A page that holds more than one view shows underlined tabs above its
-  content:
-  - **Keyboard:** Layouts and Shortcuts.
-  - **Backup & storage:** Backups, Recovery points and Disk space.
+The selected page has a tinted background, a leading edge and an accented
+label. A separate [focus ring](shell-states.md#settings) shows where the
+keyboard is. A dot marks pages with changes waiting. The sidebar scrolls to
+keep the selection in sight, including after a jump from search or Home.
 
-  Tabs only switch the view. A segmented control only ever changes a value, so
-  the two never look alike.
+Below 740 scaled pixels, search moves to the top and **All settings** opens
+the full list of pages. The search field shows the **/** shortcut on first
+use. Four tabs keep **Style**, **Wallpaper**, **Menu bar** and **Dock &
+workspaces** within reach while customising a small desktop. They open
+the same pages as the sidebar. Use the arrow keys to move between tabs.
+
+The header names the page and any open section. **Back** or **Alt+Left**
+returns from an Appearance section to the overview, then walks through
+visited pages. Closing Settings clears this history. The header shows
+**Undo**, save errors and **Retry** when available. While changes wait for
+review, the **Changes** button replaces the brief saving status. On Home,
+**Needs attention** lists those changes with their own review actions.
+
+Underlined tabs also switch views within Keyboard, Assistant and Backup &
+storage. Segmented controls such as **Mode** change a preference.
+
+## Appearance
+
+The preview shows your wallpaper, bar layout, local time, colours and a
+small Control Center. It uses the current connection and volume, shows
+brightness when available and draws the dock when enabled for the workspace.
+It draws a miniature desktop without capturing open windows. In a narrow
+window a smaller wallpaper and window sample sits next to **Mode**.
+
+- Pick **Light**, **Dark** or **Auto**. Auto follows the system colour scheme
+  reported by Qt and uses dark colours when there is no preference. The
+  saved choice stays Auto. A theme saved from Auto records the light or
+  dark colours currently on screen. Changing mode leaves the wallpaper alone.
+- Pick an **Accent colour**, or choose the picture icon to **Match wallpaper**.
+  To choose a custom hue, open **More colours** (the three dots) and select
+  **Fixed**. The arrow keys move between swatches.
+- Toggle **Glass effect** to change panel transparency. High contrast keeps
+  panels solid.
+
+These choices apply immediately. **Undo** in the header is available for
+eight seconds. Picking a fixed accent while matching the wallpaper changes
+the colour and its source together, so one Undo restores both.
+
+Open **Alpine desktop**, **Colour themes**, **Text & size**, **Pointer**,
+**Accessibility** or **Motion & effects** for more options. The last one
+also contains panel borders, corners and plugin appearance. **Escape** or
+**Back** returns to the overview. Search and Ask Cybex can open a control
+inside a section directly. **Reset Appearance to defaults** is at the foot
+of the overview when a value has changed.
+
+See the [before and after screenshots](measurements/settings-2026-12-27/README.md)
+for full and compact windows.
 
 ## Home
 
@@ -194,7 +210,7 @@ running trial and drops edits that were not applied.
 
 ## Alpine desktop
 
-Open **Appearance** and choose **Lake · Light** or **Aurora · Dark**. **Full look**
+Open **Appearance → Alpine desktop** and choose **Lake · Light** or **Aurora · Dark**. **Full look**
 pairs the picture with its colours, a full-width glass bar, system icons and the
 compact Control Center. It leaves your dock, widgets, custom shortcuts, fonts,
 rotation schedule and accessibility preferences alone. High contrast keeps panels
@@ -211,7 +227,7 @@ If you hide the cards or sliders, **More** keeps their detail pages available.
 
 ## Optical effects
 
-**Appearance → Theme → Optical effects** (`opticalEffects`, on by default) adds optional GPU-accelerated glass rims, backlit OSD levels, wallpaper transitions, a living media aura, atmospheric weather skies, caustic dock lighting, the moving light in the dictation and Ask Cybex orbs, biometric touch halos, overview depth, a gliding launcher lens and a toast arrival sheen (`desktop/quickshell/Shaders/`, baked with `scripts/build-shaders`). It turns off automatically under **Reduce motion**, **High contrast**, **Power saver**, an idle session or software rendering.
+**Appearance → Motion & effects → Optical effects** (`opticalEffects`, on by default) adds optional GPU-accelerated glass rims, backlit OSD levels, wallpaper transitions, a living media aura, atmospheric weather skies, caustic dock lighting, the moving light in the dictation and Ask Cybex orbs, biometric touch halos, overview depth, a gliding launcher lens and a toast arrival sheen (`desktop/quickshell/Shaders/`, baked with `scripts/build-shaders`). It turns off automatically under **Reduce motion**, **High contrast**, **Power saver**, an idle session or software rendering.
 
 Switching between dark and light also belongs to it: the whole screen melts from one look to the other, apps included (`Common/ScreenCover.qml`). A still picture of the screen covers it while the shell, the windows' borders and the apps change behind it, for 0.8 seconds at most, and then fades in 0.3 seconds. When no picture comes in that time, the change simply happens. **Game mode** turns it off too.
 
@@ -420,8 +436,9 @@ first view.
 
 - `tests/settings-pages.py` runs the real shell under a private headless Sway.
   It opens every page and tab and follows the legacy ids. It also drives Back,
-  the icon rail's one-time search tip ("/" opens the palette and retires it),
-  the palette (Enter and Ctrl+Enter), Recently changed with Undo, and two
+  compact navigation, Appearance details, the live preview, Auto mode,
+  accent and glass changes with Undo, the search tip and palette (Enter and
+  Ctrl+Enter), Recently changed with Undo, and two
   drafts reviewed and applied from the Changes sheet. A recording `cybex`
   checks that the sheet sends one combined `cybex config region` call. Its
   Pointer section lists stand-in themes and one of the person's own. It

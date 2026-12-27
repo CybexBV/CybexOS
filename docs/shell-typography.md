@@ -20,7 +20,7 @@ buttons, and **JetBrains Mono** for labels, keycaps, versions and data.
 | `Theme.fontLabel` | JetBrains Mono | Uppercase section labels and kickers (`Popovers/SectionLabel`, `Settings/SectionHeader`, `Ui/PanelSectionHeader`) |
 | `Theme.fontMono` | JetBrains Mono | Keycaps and other strictly monospaced text |
 
-`fontMenu` follows Settings → Appearance → Interface font, whose choices are
+`fontMenu` follows Settings → Appearance → Text & size → Interface font, whose choices are
 `SettingsHelpers.FONT_CHOICES`. Space Grotesk (`grotesk`) is the default for
 fresh settings and an Appearance reset; JetBrains Mono (`mono`) remains a
 choice for an all-monospace shell. With Figtree, Google Sans Flex, Urbanist,
@@ -51,7 +51,7 @@ below are retained except for `heading`, which uses 18/14 of the effective
 base. Geometry retains its 12px reference so panels and spacing grow with the
 larger text; wrapping rows grow to their content and panels clamp to the output.
 Fresh installations and appearance resets use 14px. Existing saved font sizes
-are preserved; select 14px under Appearance → Advanced text options to adopt
+are preserved; select 14px under Appearance → Text & size → Advanced text options to adopt
 the new size on an existing installation.
 
 ## Historical comparison with Omarchy (12px base)
