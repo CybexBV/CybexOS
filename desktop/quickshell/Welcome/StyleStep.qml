@@ -123,7 +123,7 @@ Item {
                 delegate: Item {
                     id: mode
                     required property var modelData
-                    readonly property bool chosen: Settings.themeMode === modelData.value
+                    readonly property bool chosen: Settings.effectiveMode === modelData.value
                     implicitWidth: word.implicitWidth + Kiosk.px(14) + modeRadio.width
                     implicitHeight: Kiosk.px(58)
                     activeFocusOnTab: true

@@ -23,7 +23,8 @@ function plainObject(value) {
 // SettingsHelpers.normalizeKey; anything it would alter is refused rather
 // than silently replaced by a default. Returns null for an invalid patch.
 function patchIn(raw, normalizeKey) {
-    if (!plainObject(raw))
+    // Auto belongs to this desktop. A portable pack has a concrete mode.
+    if (!plainObject(raw) || (raw.themeMode !== "light" && raw.themeMode !== "dark"))
         return null;
     var keys = Object.keys(raw);
     if (keys.some(function(key) { return PATCH_KEYS.indexOf(key) === -1; })

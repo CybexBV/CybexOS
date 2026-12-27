@@ -131,7 +131,10 @@ Singleton {
         error = "";
         message = "";
         saveRequest.command = ["python3", "-B", root.script, "save", "--name", trimmed];
-        saveRequest.inputText = JSON.stringify(Settings.snapshot()) + "\n";
+        // A portable theme records the colours on screen, even in Auto.
+        const currentLook = Settings.snapshot();
+        currentLook.themeMode = Settings.effectiveMode;
+        saveRequest.inputText = JSON.stringify(currentLook) + "\n";
         saveRequest.running = true;
         return true;
     }

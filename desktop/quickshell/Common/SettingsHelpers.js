@@ -1103,7 +1103,7 @@ function merge(raw) {
         wall: nameIn(parsed.wall, d.wall),
         wallDir: pathIn(parsed.wallDir, d.wallDir),
         shuffle: enumIn(parsed.shuffle, ["Off", "15m", "1h", "1d"], d.shuffle),
-        themeMode: enumIn(parsed.themeMode, ["dark", "light"], d.themeMode),
+        themeMode: enumIn(parsed.themeMode, ["dark", "light", "auto"], d.themeMode),
         glassEnabled: boolIn(parsed.glassEnabled, d.glassEnabled),
         opticalEffects: boolIn(parsed.opticalEffects, d.opticalEffects),
         highContrast: boolIn(parsed.highContrast, d.highContrast),

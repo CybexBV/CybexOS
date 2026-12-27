@@ -45,6 +45,10 @@ Singleton {
     property string wallDir: defaults.wallDir
     property string shuffle: defaults.shuffle
     property string themeMode: defaults.themeMode
+    // Keep the choice in shell.json. A change of platform preference updates
+    // surfaces and palettes without writing a new user setting.
+    readonly property string effectiveMode: themeMode !== "auto" ? themeMode
+        : Application.styleHints.colorScheme === Qt.ColorScheme.Light ? "light" : "dark"
     property bool glassEnabled: defaults.glassEnabled
     property bool opticalEffects: defaults.opticalEffects
     property bool highContrast: defaults.highContrast
@@ -200,7 +204,7 @@ Singleton {
     // values without changing paletteMode when Matugen is unavailable.
     readonly property string effectiveAccent: accent
     readonly property string effectiveBarColor: SettingsHelpers.resolveBarColor(
-        barColorMode, themeMode, barCustomHue, barCustomSaturation, barCustomLightness)
+        barColorMode, effectiveMode, barCustomHue, barCustomSaturation, barCustomLightness)
 
     // The Settings sidebar, in order: Home, then one entry per page grouped
     // by what the person is doing rather than by where the value is stored
@@ -617,7 +621,7 @@ Singleton {
     }
 
     function previewBarColor(mode) {
-        return SettingsHelpers.resolveBarColor(mode, themeMode, barCustomHue,
+        return SettingsHelpers.resolveBarColor(mode, effectiveMode, barCustomHue,
             barCustomSaturation, barCustomLightness);
     }
 

@@ -90,6 +90,10 @@ test("theme keys fill missing settings and preserve explicit palettes", () => {
     assert.equal(T.differsFromDefault(d, d), false);
 });
 
+test("the Auto preference is local to Settings, never imported from a theme pack", () => {
+    assert.equal(T.patchIn({ ...byId("nord").patch, themeMode: "auto" }, H.normalizeKey), null);
+});
+
 test("the helper's appearance defaults are SettingsHelpers'", () => {
     const code = "import json, sys\nsys.path.insert(0, sys.argv[1])\nimport theme_packs as t\n"
         + "print(json.dumps({'defaults': t.APPEARANCE_DEFAULTS, 'fonts': t.FONTS,"

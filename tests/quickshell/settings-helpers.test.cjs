@@ -449,6 +449,8 @@ test("merge falls back on invalid enums, colors and names", () => {
     assert.equal(H.merge({ v: H.VERSION, font: "grotesk" }).font, "grotesk",
         "the previous menu face stays selectable");
     assert.equal(H.merge({ themeMode: "sepia" }).themeMode, "dark");
+    assert.equal(H.merge({ themeMode: "auto" }).themeMode, "auto");
+    assert.equal(H.normalizeKey("themeMode", "auto"), "auto");
     assert.equal(H.merge({ v: H.VERSION, paletteMode: "auto" }).paletteMode,
         "fixed");
     assert.equal(H.merge({ v: H.VERSION, barStyle: "island" }).barStyle, "hug");
