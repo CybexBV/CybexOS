@@ -527,7 +527,7 @@ SettingsPage {
                     destination: "access"
                     glyph: "eye"
                     value: Settings.highContrast ? I18n.tr("High contrast")
-                        : Settings.reducedMotion ? I18n.tr("Reduce motion") : ""
+                        : Theme.reducedMotion ? I18n.tr("Reduce motion") : ""
                 }
                 Destination {
                     destination: "effects"
@@ -583,7 +583,12 @@ SettingsPage {
                 width: parent.width
                 label: I18n.tr("Reduce motion")
                 settingKey: "reducedMotion"
-                description: I18n.tr("Turns off panel, reveal and hover animations")
+                // The overview shows the effect in use. Keep the switch on
+                // the saved choice and explain any temporary override.
+                description: !checked && Theme.reducedMotion
+                    ? (Activity.powerSaver ? I18n.tr("Power saver is reducing motion")
+                        : I18n.tr("Motion is reduced for this session"))
+                    : I18n.tr("Turns off panel, reveal and hover animations")
             }
         }
 
