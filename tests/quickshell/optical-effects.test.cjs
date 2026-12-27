@@ -18,7 +18,6 @@ function read(relative) {
 }
 
 const EXPECTED_SHADERS = [
-    "ask_wave",
     "bar_sheen",
     "biometric_halo",
     "dock_caustic",
@@ -101,7 +100,6 @@ test("every GPU ShaderEffect is gated on opticalEffects, GPU availability and ac
         "Popovers/WeatherPopover.qml",
         "DockWindow.qml",
         "Common/VoiceOrb.qml",
-        "Assistant/AssistantVisualizer.qml",
         "PolkitPrompt.qml"
     ];
 
@@ -114,11 +112,15 @@ test("every GPU ShaderEffect is gated on opticalEffects, GPU availability and ac
         assert.match(src, /\.frag\.qsb/, `${rel} must load a compiled .frag.qsb pack`);
     }
 
+    const orb = read("Common/VoiceOrb.qml");
+    assert.match(orb, /glassActive: Theme\.opticalEffects && gpuReady && visible/);
+    assert.match(orb, /active: orb\.glassActive/);
+    assert.match(read("Assistant/AssistantVisualizer.qml"), /FrameAnimation \{\s*running: orb\.glassActive/);
+
     // Infinite UniformAnimators must run only while visible and active (0 fps at rest).
     const loopingHolders = [
         ["Popovers/MediaPopover.qml", /running:\s*root\.visible && root\.playing && Theme\.opticalEffects/],
         ["Popovers/WeatherPopover.qml", /running:\s*skyBackdrop\.activeSky/],
-        ["Assistant/AssistantVisualizer.qml", /running:\s*root\.silkActive/],
         ["PolkitPrompt.qml", /running:\s*root\.waitingHalo && root\.visible && Theme\.opticalEffects/]
     ];
     for (const [rel, pattern] of loopingHolders) {

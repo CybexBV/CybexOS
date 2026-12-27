@@ -769,10 +769,15 @@ def main():
             assert session.ipc("toasts") == "1", "the click reached the toast"
             session.ipc("clearNotifications")
             session.wait(lambda: session.ipc("toasts") == "0", "the toast cleared")
+            ready = session.item("assistantReadyOrb")
+            assert ready["visible"] and ready["width"] == ready["height"] > 0, ready
             session.screenshot("assistant-typing.png")
             session.ipc("record")
             session.wait(lambda: session.ipc("preview") == "I need an app to edit my podcast.", "live voice preview")
-            assert session.item("assistantRibbon")["visible"]
+            orb = session.item("assistantListeningOrb")
+            assert orb["visible"] and orb["width"] == orb["height"] > ready["width"], orb
+            assert abs(orb["x"] + orb["width"] / 2 - 720) <= 1, orb
+            assert not session.item("assistantReadyOrb")["visible"]
             assert not session.ipc("draft") and not session.turn(), "partial words were committed"
             session.screenshot("assistant-listening.png")
             session.ipc("setting", "themeMode", '"light"')
@@ -787,7 +792,8 @@ def main():
             session.ipc("setting", "themeMode", '"dark"')
             session.ipc("stopVoice")
             session.wait(lambda: session.ipc("draft") == "Edit my podcast.", "the final words for review")
-            assert not session.item("assistantRibbon")["visible"] and not session.ipc("preview")
+            assert not session.item("assistantListeningOrb")["visible"] and not session.ipc("preview")
+            assert session.item("assistantReadyOrb")["visible"]
             assert not session.turn(), "reviewing text must not submit it"
             session.ipc("clearDraft")
             session.ipc("record")
@@ -980,6 +986,8 @@ def main():
             session.ipc("ask", "Show me your steps again")
             session.wait(lambda: (session.turn() or {}).get("stepKind") == "read", "an active step")
             session.wait(lambda: session.item("assistantWorking").get("visible"), "progress in the panel")
+            assert session.item("assistantThinkingOrb")["visible"]
+            session.screenshot("assistant-thinking.png")
             session.ipc("setting", "reducedMotion", "true")
             time.sleep(0.6)
             drawn = session.frames(1)
@@ -1000,6 +1008,8 @@ def main():
             assert not session.shell_state()["shown"]
             session.ipc("work")
             session.wait(lambda: session.item("assistantReply").get("visible"), "read reply from clock")
+            assert session.item("assistantReplyOrb")["visible"]
+            assert not session.item("assistantThinkingOrb")["visible"]
             assert not session.shell_state()["unread"]
             session.wait(lambda: session.item("assistantReplyField").get("focus"), "keyboard on restored reply")
             session.press("-k", "Escape")
@@ -1017,6 +1027,7 @@ def main():
             assert card["command"] == "rm -rf ~/Downloads/old-isos", card
             session.wait(lambda: session.shell_state().get("turn") == "waiting", "the shell to show the card")
             session.wait(lambda: session.item("assistantWorking").get("visible"), "the pending decision")
+            assert not session.item("assistantThinkingOrb")["visible"]
             session.screenshot("assistant-approval.png")
             assert session.call("approval.respond", {"id": card["id"], "decision": "deny"})["result"] == {"ok": True}
             denied = session.finished("Clean up my old downloads")

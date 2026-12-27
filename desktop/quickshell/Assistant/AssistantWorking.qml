@@ -79,30 +79,19 @@ AssistantSurface {
         height: Theme.scaled(32)
 
         Item {
-            id: spinner
+            id: statusMark
             anchors.left: parent.left
-            anchors.leftMargin: Theme.scaled(4)
             anchors.verticalCenter: parent.verticalCenter
-            width: Theme.iconMedium
-            height: Theme.iconMedium
+            width: Theme.scaled(27)
+            height: width
 
-            Sym {
-                anchors.fill: parent
+            AssistantVisualizer {
+                objectName: "assistantThinkingOrb"
+                anchors.centerIn: parent
                 visible: !Assistant.waiting
-                name: "progress_activity"
-                size: Theme.iconMedium
-                color: Theme.accentText
-
-                RotationAnimator on rotation {
-                    running: !Assistant.waiting && header.visible && !Theme.reducedMotion
-                    from: 0
-                    to: 360
-                    duration: Theme.turn
-                    loops: Animation.Infinite
-                }
+                thinking: true
             }
 
-            // Its own glyph: a stopped spinner would leave it tilted.
             Sym {
                 anchors.fill: parent
                 visible: Assistant.waiting
@@ -113,7 +102,7 @@ AssistantSurface {
         }
 
         AnimatedText {
-            anchors.left: spinner.right
+            anchors.left: statusMark.right
             anchors.leftMargin: Theme.scaled(10)
             anchors.right: elapsed.left
             anchors.rightMargin: Theme.scaled(8)
@@ -176,27 +165,13 @@ AssistantSurface {
         }
     }
 
-    // Living cyan-blue silk ribbon while Ask Cybex thinks and streams so the
-    // signature futuristic wave appears during typed turns too, stopping at
-    // 0 fps once hidden, waiting or idle.
-    AssistantVisualizer {
-        id: thinkingRibbon
-        x: -root.padding + 1
-        width: parent.width + root.padding * 2 - 2
-        height: visible ? Theme.scaled(36) : 0
-        visible: header.visible && !Assistant.waiting && root.visible && Theme.opticalEffects
-        level: 0.34
-        running: visible
-    }
-
     // Keep Stop and Minimise available even when app permissions, a second
     // question or several approvals need more than the remaining height.
     Flickable {
         id: tasks
         width: parent.width
         height: Math.min(contentHeight, Math.max(0, root.room - root.padding * 2
-            - (header.visible ? header.height + root.spacing : 0)
-            - (thinkingRibbon.visible ? thinkingRibbon.height + root.spacing : 0)))
+            - (header.visible ? header.height + root.spacing : 0)))
         // Children determine contentHeight and inherit visibility. Hiding
         // at zero would prevent the first streamed line from appearing.
         contentWidth: width
@@ -225,7 +200,7 @@ AssistantSurface {
                         ? String(root.turn.text).slice(-4 * AssistantTurnViews.STREAM_TAIL) : "") : ""
                 readonly property real lineHeight: Math.ceil(streamText.font.pixelSize * 1.35)
                 readonly property real cap: Math.max(lineHeight * 2, Math.min(lineHeight * 5, root.room * 0.3))
-                readonly property real inset: Theme.scaled(4) + Theme.iconMedium + Theme.scaled(10)
+                readonly property real inset: statusMark.width + Theme.scaled(10)
                 width: parent.width
                 visible: tail !== ""
                 height: visible ? Math.min(streamText.implicitHeight, cap) : 0
