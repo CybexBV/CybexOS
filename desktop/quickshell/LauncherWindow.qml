@@ -14,7 +14,7 @@ import "Common"
 // not the whole output. The compositor blurs every pixel of a blurred layer
 // surface, transparent or not, so a full-output overlay paid for ~8 MP of
 // blur on a 4K output — every open frame, keystroke and cursor blink — to
-// show a ~560 px card. Clicks outside the surface reach whatever is under
+// show a ~760 px card. Clicks outside the surface reach whatever is under
 // them and clear the focus grab, which closes the launcher.
 PanelWindow {
     id: root
@@ -35,9 +35,8 @@ PanelWindow {
     readonly property real outputHeight: root.screen ? root.screen.height : 0
     readonly property int travel: Theme.launcherTravel
     readonly property int shadowPad: Theme.scaled(24)
-    // The card's top edge stays put while the result list grows and
-    // shrinks; it sits where the fully populated compact launcher would
-    // centre (tabs, search tile and eight single-line rows).
+    // The card's top edge stays put while the results grow and shrink; it
+    // sits where the full card would be centred.
     readonly property real cardTop: Math.max(root.travel + root.shadowPad,
         Math.round((root.outputHeight - launcherView.fullHeight) / 2))
 
@@ -111,7 +110,7 @@ PanelWindow {
             Launcher.toggle();
         }
 
-        // Opens on a tab (All, Apps, Files, Actions, Emoji, History) or a prefix
+        // Opens on a tab (apps, files, actions, clipboard, emoji) or a prefix
         // provider (files, command, calculator, web, windows).
         function open(providerId: string): void {
             Launcher.openProvider(providerId);

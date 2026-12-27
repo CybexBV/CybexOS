@@ -11,33 +11,32 @@ var PROVIDERS = [
     { id: "clipboard", prefix: ";", label: "CLIPBOARD", glyph: "content_paste", enter: "copy" },
     { id: "emoji", prefix: ":", label: "EMOJI", glyph: "mood", enter: "paste" },
     { id: "actions", prefix: "!", label: "ACTIONS", glyph: "bolt", enter: "run" },
-    // The Apps tab: the application directory alone, without actions.
-    { id: "applications", prefix: "", label: "APPS", glyph: "apps", enter: "launch" },
-    // The default "All" tab keeps the id "apps" that IPC, Super+Space and
-    // the overview already ask for: apps and matching actions in one list.
-    { id: "apps", prefix: "", label: "ALL", glyph: "search", enter: "launch" }
+    // The first tab, and where the launcher opens. Empty it is the apps
+    // themselves; whatever is typed there is looked for everywhere.
+    { id: "apps", prefix: "", label: "APPS", glyph: "search", enter: "launch" }
 ];
 
-// These are the persistent, discoverable launcher tabs, in display order:
-// All, Apps, Files, Actions, Emoji and History. The remaining providers stay
-// available as explicit keyboard prefixes. A typed prefix lights the tab it
-// belongs to ("/" Files, "!" Actions, ":" Emoji, ";" History).
-var TAB_IDS = ["apps", "applications", "files", "actions", "emoji", "clipboard"];
+// The tabs, in display order. The remaining providers stay available as
+// explicit keyboard prefixes. A typed prefix lights the tab it belongs to
+// ("/" Files, "!" Actions, ";" Clipboard, ":" Emoji).
+var TAB_IDS = ["apps", "files", "actions", "clipboard", "emoji"];
+var TAB_LABELS = { apps: "Apps", files: "Files", actions: "Actions", clipboard: "Clipboard", emoji: "Emoji" };
 
 // What Enter does on each provider's rows, for the launcher's key hint.
 var ENTER_LABELS = {
     files: "Open", command: "Run", calculator: "Copy", web: "Search",
     windows: "Switch", clipboard: "Paste", emoji: "Paste", actions: "Run",
-    applications: "Open", apps: "Open"
+    apps: "Open"
 };
 
 function enterLabel(providerId) {
     return ENTER_LABELS[String(providerId || "")] || "Open";
 }
 
-// The Actions provider is a curated command palette. Every entry belongs to
-// one verb group; the groups keep the full list scannable and give the
-// blended Apps results a short, honest label. Order here is display order.
+// The Actions tab is a curated command palette. `verb` is what an entry does,
+// and is searched with it; `group` is the heading it stands under. What people
+// reach for daily comes first and what is set up once comes late. Order here
+// is display order.
 var VERBS = [
     { id: "install", label: "Install" },
     { id: "remove", label: "Remove" },
@@ -47,6 +46,14 @@ var VERBS = [
     { id: "capture", label: "Capture" },
     { id: "system", label: "System" }
 ];
+var ACTION_GROUPS = [
+    { id: "system", label: "System" },
+    { id: "capture", label: "Capture" },
+    { id: "toggle", label: "On or off" },
+    { id: "setup", label: "Apps and setup" },
+    { id: "more", label: "More" },
+    { id: "own", label: "Your actions" }
+];
 
 // Commands resolve packaged helpers through the managed desktop's PATH.
 // "{argument}" is replaced by
@@ -55,6 +62,7 @@ var VERBS = [
 // An entry is one of:
 //   command:      argv run detached once the launcher has closed
 //   settingsPage: a Cybex OS Settings page id (settingsKey scrolls to a row)
+//   tab:          one of the launcher's own tabs
 //   neither:      a built-in handled by id in LauncherProviders.qml
 // `argument` asks for one text value first; `choices` picks one item from a
 // list the shell loads (installed web apps); `requires` hides an entry while
@@ -64,10 +72,151 @@ var VERBS = [
 // Factory reset is deliberately absent: it stays behind Settings' own
 // confirmation and is never one mistyped Enter away.
 var BUILTIN_ACTIONS = [
-    { id: "software", verb: "install", name: "Open Software…", subtitle: "Discover and install prebuilt apps", keywords: ["install", "remove", "packages", "applications"], glyph: "apps" },
+    {
+        id: "settings",
+        shortcut: "shell.settings",
+        verb: "system", group: "system",
+        name: "Settings",
+        subtitle: "Appearance, bar, widgets and system",
+        keywords: ["preferences", "configuration", "shell"],
+        glyph: "settings"
+    },
+    {
+        id: "updates-open",
+        verb: "update", group: "system",
+        name: "Software Update",
+        subtitle: "Review and install system, app and device firmware updates",
+        keywords: ["upgrade", "install", "update", "pending", "kernel", "security", "software update", "firmware", "bios", "uefi"],
+        glyph: "circle-arrow-up"
+    },
+    {
+        id: "lock",
+        shortcut: "shell.lock",
+        verb: "system", group: "system",
+        name: "Lock screen",
+        subtitle: "Your password opens it again",
+        keywords: ["session", "security"],
+        glyph: "lock"
+    },
+    {
+        id: "overview",
+        shortcut: "windows.overview",
+        verb: "system", group: "system",
+        name: "Show overview",
+        subtitle: "See every window and workspace",
+        keywords: ["windows", "workspaces", "expose", "mission"],
+        glyph: "layout-grid"
+    },
+    {
+        id: "screenshot-region",
+        shortcut: "capture.region",
+        verb: "capture", group: "capture",
+        name: "Screenshot a region or window",
+        subtitle: "Drag a region or click a window",
+        keywords: ["screenshot", "capture", "screen", "print"],
+        glyph: "camera",
+        settle: true,
+        command: ["screenshot", "region"]
+    },
+    {
+        id: "color-picker",
+        shortcut: "capture.pick-a-colour",
+        verb: "capture", group: "capture",
+        name: "Pick a colour",
+        subtitle: "Copy the hex value of any pixel",
+        keywords: ["color", "colour", "picker", "eyedropper", "hex"],
+        glyph: "droplet-half-2",
+        settle: true,
+        command: ["color-picker"]
+    },
+    {
+        id: "screenshot-fullscreen",
+        shortcut: "capture.screenshot-the-whole-screen",
+        verb: "capture", group: "capture",
+        name: "Screenshot the whole screen",
+        subtitle: "Capture the focused monitor",
+        keywords: ["screenshot", "capture", "screen", "print", "monitor"],
+        glyph: "device-desktop",
+        settle: true,
+        command: ["screenshot", "fullscreen"]
+    },
+    {
+        id: "screen-record",
+        shortcut: "capture.start-or-stop-screen-recording",
+        verb: "capture", group: "capture",
+        name: "Start or stop screen recording",
+        subtitle: "Record a region of the screen",
+        keywords: ["record", "recording", "video", "screencast", "capture"],
+        glyph: "video",
+        settle: true,
+        command: ["screen-record"]
+    },
+    {
+        id: "screenshot-scroll",
+        shortcut: "capture.scrolling-screenshot",
+        verb: "capture", group: "capture",
+        name: "Take a scrolling screenshot",
+        subtitle: "Capture a long page while it scrolls",
+        keywords: ["screenshot", "capture", "scroll", "long", "page"],
+        glyph: "arrow-down",
+        settle: true,
+        command: ["screenshot", "scroll"]
+    },
+    {
+        id: "screen-record-webcam",
+        shortcut: "capture.record-with-webcam",
+        verb: "capture", group: "capture",
+        name: "Record with webcam",
+        subtitle: "Record the screen with a webcam overlay",
+        keywords: ["record", "recording", "video", "camera", "webcam", "capture"],
+        glyph: "video",
+        settle: true,
+        command: ["screen-record", "--webcam"]
+    },
+    {
+        id: "screen-ocr",
+        shortcut: "capture.copy-text-or-qr-code-from-a-region",
+        verb: "capture", group: "capture",
+        name: "Copy text or QR code from a region",
+        subtitle: "Recognize text or decode a QR code on screen",
+        keywords: ["ocr", "text", "qr", "scan", "capture"],
+        glyph: "qrcode",
+        settle: true,
+        command: ["screen-ocr"]
+    },
+    {
+        id: "capture-studio",
+        shortcut: "capture.studio",
+        verb: "capture", group: "capture",
+        name: "Open Capture Studio",
+        subtitle: "Screenshot, record, scan text or pick a colour",
+        keywords: ["capture", "studio", "screenshot", "record", "ocr", "qr", "colour", "color"],
+        glyph: "camera",
+        settle: true,
+        command: ["cybexos-runtime", "ipc", "capture", "open"]
+    },
+    {
+        id: "dnd-toggle",
+        verb: "toggle", group: "toggle",
+        name: "Toggle Focus",
+        subtitle: "Enable or disable notification toasts",
+        keywords: ["notifications", "quiet", "dnd", "do not disturb"],
+        glyph: "notifications_off"
+    },
+    {
+        id: "game-mode",
+        shortcut: "shell.game-mode",
+        verb: "toggle", group: "toggle",
+        name: "Toggle game mode",
+        subtitle: "Turn off effects and notifications while playing",
+        keywords: ["gaming", "games", "steam", "performance", "fullscreen"],
+        glyph: "device-gamepad-2",
+        command: ["game-mode", "toggle"]
+    },
+    { id: "software", verb: "install", group: "setup", name: "Software", subtitle: "Discover and install prebuilt apps", keywords: ["install", "remove", "packages", "applications"], glyph: "apps" },
     {
         id: "webapp-install",
-        verb: "install",
+        verb: "install", group: "setup",
         name: "Install web app…",
         subtitle: "Add a website as an app with its own launcher entry",
         keywords: ["webapp", "pwa", "site", "url", "add", "web"],
@@ -83,8 +232,18 @@ var BUILTIN_ACTIONS = [
             "--url", "{argument}"]
     },
     {
+        id: "webapp-remove",
+        verb: "remove", group: "setup",
+        name: "Remove web app…",
+        subtitle: "Remove a web app and its launcher entry",
+        keywords: ["webapp", "uninstall", "delete", "pwa", "web"],
+        glyph: "trash",
+        choices: "webapps",
+        command: ["cybexos-webapp", "remove", "--notify", "{argument}"]
+    },
+    {
         id: "theme-install",
-        verb: "install",
+        verb: "install", group: "setup",
         name: "Install theme from Git…",
         subtitle: "Add a desktop theme from a Git repository",
         keywords: ["theme", "appearance", "colors", "omarchy", "repository", "git"],
@@ -98,22 +257,21 @@ var BUILTIN_ACTIONS = [
         },
         command: ["cybex", "theme", "install", "{argument}"]
     },
+    { id: "default-applications", verb: "setup", group: "setup", name: "Default applications", subtitle: "Choose your browser, terminal, editor and viewers", keywords: ["browser", "terminal", "editor", "defaults"], glyph: "apps", settingsPage: "applications" },
     {
-        id: "webapp-remove",
-        verb: "remove",
-        name: "Remove web app…",
-        subtitle: "Remove a web app and its launcher entry",
-        keywords: ["webapp", "uninstall", "delete", "pwa", "web"],
-        glyph: "trash",
-        choices: "webapps",
-        command: ["cybexos-webapp", "remove", "--notify", "{argument}"]
+        id: "ai-agent-choose",
+        verb: "setup", group: "setup",
+        name: "Choose default AI agent",
+        subtitle: "Select and launch OpenCode, Claude Code, or Codex",
+        keywords: ["ai", "default", "provider", "model", "agent", "code"],
+        glyph: "robot",
+        requires: "developerTools",
+        command: ["cybex", "agent", "--window", "--pick"]
     },
-    { id: "welcome", verb: "setup", name: "Welcome to Cybex OS", subtitle: "Make yourself at home with the welcome guide", keywords: ["welcome", "setup", "tour", "getting started"], glyph: "sparkles" },
-    { id: "default-applications", verb: "setup", name: "Default applications", subtitle: "Choose your browser, terminal, editor and viewers", keywords: ["browser", "terminal", "editor", "defaults"], glyph: "apps", settingsPage: "applications" },
-    { id: "storage-cleanup", verb: "setup", name: "Storage & cleanup", subtitle: "Review disk space and retained recovery points", keywords: ["disk", "space", "cleanup", "garbage", "retention"], glyph: "archive", settingsPage: "storage" },
+    { id: "storage-cleanup", verb: "setup", group: "setup", name: "Storage & cleanup", subtitle: "Review disk space and retained recovery points", keywords: ["disk", "space", "cleanup", "garbage", "retention"], glyph: "archive", settingsPage: "storage" },
     {
         id: "security-fingerprint",
-        verb: "setup",
+        verb: "setup", group: "setup",
         name: "Set up fingerprint",
         subtitle: "Enroll a fingerprint for unlocking and sign-in",
         keywords: ["fingerprint", "biometric", "login", "security", "unlock"],
@@ -122,7 +280,7 @@ var BUILTIN_ACTIONS = [
     },
     {
         id: "security-key",
-        verb: "setup",
+        verb: "setup", group: "setup",
         name: "Set up security key",
         subtitle: "Register a FIDO2 security key",
         keywords: ["yubikey", "fido", "u2f", "passkey", "security", "key"],
@@ -131,166 +289,61 @@ var BUILTIN_ACTIONS = [
     },
     {
         id: "backup-setup",
-        verb: "setup",
+        verb: "setup", group: "setup",
         name: "Set up backups",
         subtitle: "Choose what to back up and where",
         keywords: ["backup", "restore", "copy"],
         glyph: "archive",
         settingsPage: "backup"
     },
+    { id: "welcome", verb: "setup", group: "setup", name: "Welcome to Cybex OS", subtitle: "Make yourself at home with the welcome guide", keywords: ["welcome", "setup", "tour", "getting started"], glyph: "sparkles" },
     {
-        id: "ai-agent-choose",
-        verb: "setup",
-        name: "Choose default AI agent",
-        subtitle: "Select and launch OpenCode, Claude Code, or Codex",
-        keywords: ["ai", "default", "provider", "model", "agent", "code"],
-        glyph: "robot",
-        requires: "developerTools",
-        command: ["cybex", "agent", "--window", "--pick"]
+        id: "clipboard-history",
+        shortcut: "clipboard.history",
+        verb: "system", group: "more",
+        name: "Clipboard history",
+        subtitle: "Everything you copied",
+        keywords: ["paste", "copied", "history"],
+        glyph: "clipboard",
+        tab: "clipboard"
     },
     {
-        id: "game-mode",
-        shortcut: "shell.game-mode",
-        verb: "toggle",
-        name: "Toggle game mode",
-        subtitle: "Turn off effects and notifications while playing",
-        keywords: ["gaming", "games", "steam", "performance", "fullscreen"],
-        glyph: "device-gamepad-2",
-        command: ["game-mode", "toggle"]
+        id: "emoji",
+        verb: "system", group: "more",
+        name: "Emoji",
+        subtitle: "Find one and paste it",
+        keywords: ["smiley", "symbol", "emoticon"],
+        glyph: "mood-smile",
+        tab: "emoji"
     },
     {
-        id: "dnd-toggle",
-        verb: "toggle",
-        name: "Toggle Focus",
-        subtitle: "Enable or disable notification toasts",
-        keywords: ["notifications", "quiet", "dnd", "do not disturb"],
-        glyph: "notifications_off"
+        id: "power",
+        shortcut: "shell.control-panel",
+        verb: "system", group: "more",
+        name: "Open Control Center",
+        subtitle: "Lock, suspend, log out, restart or shut down",
+        keywords: ["session", "shutdown", "restart", "suspend"],
+        glyph: "power_settings_new"
+    },
+    {
+        id: "wallpaper-shuffle",
+        verb: "system", group: "more",
+        name: "Shuffle wallpaper",
+        subtitle: "Choose another wallpaper from the configured folder",
+        keywords: ["background", "random"],
+        glyph: "wallpaper"
     },
     {
         id: "updates-check",
-        verb: "update",
+        verb: "update", group: "more",
         name: "Check for updates",
         subtitle: "Look for Cybex OS and system package updates",
         keywords: ["upgrade", "nix", "update"],
         glyph: "refresh"
     },
     {
-        id: "updates-open",
-        verb: "update",
-        name: "Open Software Update…",
-        subtitle: "Review and install system, app and device firmware updates",
-        keywords: ["upgrade", "install", "update", "pending", "kernel", "security", "software update", "firmware", "bios", "uefi"],
-        glyph: "circle-arrow-up"
-    },
-    {
-        id: "screenshot-region",
-        shortcut: "capture.region",
-        verb: "capture",
-        name: "Screenshot a region or window",
-        subtitle: "Drag a region or click a window",
-        keywords: ["screenshot", "capture", "screen", "print"],
-        glyph: "camera",
-        settle: true,
-        command: ["screenshot", "region"]
-    },
-    {
-        id: "screenshot-fullscreen",
-        shortcut: "capture.screenshot-the-whole-screen",
-        verb: "capture",
-        name: "Screenshot the whole screen",
-        subtitle: "Capture the focused monitor",
-        keywords: ["screenshot", "capture", "screen", "print", "monitor"],
-        glyph: "device-desktop",
-        settle: true,
-        command: ["screenshot", "fullscreen"]
-    },
-    {
-        id: "screenshot-scroll",
-        shortcut: "capture.scrolling-screenshot",
-        verb: "capture",
-        name: "Take a scrolling screenshot",
-        subtitle: "Capture a long page while it scrolls",
-        keywords: ["screenshot", "capture", "scroll", "long", "page"],
-        glyph: "arrow-down",
-        settle: true,
-        command: ["screenshot", "scroll"]
-    },
-    {
-        id: "screen-record",
-        shortcut: "capture.start-or-stop-screen-recording",
-        verb: "capture",
-        name: "Start or stop screen recording",
-        subtitle: "Record a region of the screen",
-        keywords: ["record", "recording", "video", "screencast", "capture"],
-        glyph: "video",
-        settle: true,
-        command: ["screen-record"]
-    },
-    {
-        id: "screen-record-webcam",
-        shortcut: "capture.record-with-webcam",
-        verb: "capture",
-        name: "Record with webcam",
-        subtitle: "Record the screen with a webcam overlay",
-        keywords: ["record", "recording", "video", "camera", "webcam", "capture"],
-        glyph: "video",
-        settle: true,
-        command: ["screen-record", "--webcam"]
-    },
-    {
-        id: "color-picker",
-        shortcut: "capture.pick-a-colour",
-        verb: "capture",
-        name: "Pick a colour",
-        subtitle: "Copy the hex value of any pixel",
-        keywords: ["color", "colour", "picker", "eyedropper", "hex"],
-        glyph: "droplet-half-2",
-        settle: true,
-        command: ["color-picker"]
-    },
-    {
-        id: "screen-ocr",
-        shortcut: "capture.copy-text-or-qr-code-from-a-region",
-        verb: "capture",
-        name: "Copy text or QR code from a region",
-        subtitle: "Recognize text or decode a QR code on screen",
-        keywords: ["ocr", "text", "qr", "scan", "capture"],
-        glyph: "qrcode",
-        settle: true,
-        command: ["screen-ocr"]
-    },
-    {
-        id: "capture-studio",
-        shortcut: "capture.studio",
-        verb: "capture",
-        name: "Open Capture Studio",
-        subtitle: "Screenshot, record, scan text or pick a colour",
-        keywords: ["capture", "studio", "screenshot", "record", "ocr", "qr", "colour", "color"],
-        glyph: "camera",
-        settle: true,
-        command: ["cybexos-runtime", "ipc", "capture", "open"]
-    },
-    {
-        id: "settings",
-        shortcut: "shell.settings",
-        verb: "system",
-        name: "Open Cybex OS Settings",
-        subtitle: "Appearance, bar, widgets and system",
-        keywords: ["preferences", "configuration", "shell"],
-        glyph: "settings"
-    },
-    {
-        id: "security-open",
-        verb: "system",
-        name: "Open Security settings",
-        subtitle: "Fingerprint, security keys and sign-in",
-        keywords: ["security", "fingerprint", "yubikey", "passkey", "login"],
-        glyph: "shield-lock",
-        settingsPage: "security"
-    },
-    {
         id: "backup-now",
-        verb: "system",
+        verb: "system", group: "more",
         name: "Back up now",
         subtitle: "Start a backup with the saved settings",
         keywords: ["backup", "copy", "save"],
@@ -298,18 +351,9 @@ var BUILTIN_ACTIONS = [
         command: ["cybex", "backup", "now"]
     },
     {
-        id: "overview",
-        shortcut: "windows.overview",
-        verb: "system",
-        name: "Show overview",
-        subtitle: "See every window and workspace",
-        keywords: ["windows", "workspaces", "expose", "mission"],
-        glyph: "layout-grid"
-    },
-    {
         id: "ai-agent-launch",
         shortcut: "apps.ai-agent",
-        verb: "system",
+        verb: "system", group: "more",
         name: "Launch default AI agent",
         subtitle: "Open the selected coding agent in ~/Code",
         keywords: ["ai", "code", "assistant", "terminal", "agent"],
@@ -318,49 +362,32 @@ var BUILTIN_ACTIONS = [
         command: ["cybex", "agent", "--window"]
     },
     {
-        id: "wallpaper-shuffle",
-        verb: "system",
-        name: "Shuffle wallpaper",
-        subtitle: "Choose another wallpaper from the configured folder",
-        keywords: ["background", "random"],
-        glyph: "wallpaper"
-    },
-    {
-        id: "lock",
-        shortcut: "shell.lock",
-        verb: "system",
-        name: "Lock screen",
-        subtitle: "Start Hyprlock",
-        keywords: ["session", "security"],
-        glyph: "lock"
-    },
-    {
-        id: "power",
-        shortcut: "shell.control-panel",
-        verb: "system",
-        name: "Open Control Center",
-        subtitle: "Lock, suspend, log out, restart or shut down",
-        keywords: ["session", "shutdown", "restart", "suspend"],
-        glyph: "power_settings_new"
-    },
-    {
-        id: "report",
-        verb: "system",
-        name: "Report a problem",
-        subtitle: "Collect diagnostics to share with Cybex OS",
-        keywords: ["bug", "issue", "feedback", "diagnostics", "support"],
-        glyph: "message-circle-exclamation",
-        command: ["cybex", "report"]
+        id: "security-open",
+        verb: "system", group: "more",
+        name: "Open Security settings",
+        subtitle: "Fingerprint, security keys and sign-in",
+        keywords: ["security", "fingerprint", "yubikey", "passkey", "login"],
+        glyph: "shield-lock",
+        settingsPage: "security"
     },
     {
         id: "recovery",
-        verb: "system",
+        verb: "system", group: "more",
         name: "Open recovery points",
         subtitle: "Restore the system from a recovery point",
         keywords: ["restore", "snapshot", "rollback", "recovery"],
         glyph: "history",
         settingsPage: "about",
         settingsKey: "recoveryPoints"
+    },
+    {
+        id: "report",
+        verb: "system", group: "more",
+        name: "Report a problem",
+        subtitle: "Collect diagnostics to share with Cybex OS",
+        keywords: ["bug", "issue", "feedback", "diagnostics", "support"],
+        glyph: "message-circle-exclamation",
+        command: ["cybex", "report"]
     }
 ];
 
@@ -472,52 +499,108 @@ function textScoreForNeedle(value, needle) {
     return 4000;
 }
 
-function appScore(app, query, usageBoost) {
-    var q = String(query || "").toLowerCase();
-    // Preserve the existing empty-directory contract: alphabetical first,
-    // with history affecting relevance only once the user has typed.
+// How well an app matches, in the same steps as an action's score: 10000 its
+// name, 8000 the start of it, 6000 the start of a word in it, 5800 its first
+// letters ("vsc"), 5000 what else describes it, and less where the letters
+// only turn up inside a word. What an app is called counts for more than what
+// it says about itself: "s" is Signal before it is "Streaming and recording".
+// The fields come lowered (LauncherProviders.qml's index does it once).
+function appScore(app, query) {
+    var q = String(query || "").trim().toLowerCase();
     if (q === "")
         return 1;
     if (!app)
         return -1;
-    var boost = Number(usageBoost) || 0;
-    var name = app.name ? String(app.name).toLowerCase() : "";
-    var generic = app.genericName ? String(app.genericName).toLowerCase() : "";
-    var id = app.id ? stripDesktopSuffix(String(app.id).toLowerCase()) : "";
-    if (name === q || generic === q || id === q)
-        return 10000 + boost;
-    var pName = name.indexOf(q);
-    if (pName === 0)
-        return 8000 + boost;
-    var pGen = generic.indexOf(q);
-    if (pGen === 0)
-        return 8000 + boost;
-    var pId = id.indexOf(q);
-    if (pId === 0)
-        return 8000 + boost;
-    var keywords = "";
-    var kwList = app.keywords;
-    if (kwList && typeof kwList.join === "function") {
-        if (typeof kwList.length === "number") {
-            if (kwList.length === 1)
-                keywords = (kwList[0] === null || kwList[0] === undefined ? "" : String(kwList[0])).toLowerCase();
-            else if (kwList.length > 1)
-                keywords = kwList.join(" ").toLowerCase();
-        } else {
-            keywords = kwList.join(" ").toLowerCase();
-        }
-    }
-    var pKw = keywords === "" ? -1 : keywords.indexOf(q);
-    if (pName === -1 && pGen === -1 && pId === -1 && pKw === -1)
+    var name = String(app.name || "");
+    if (name === q)
+        return 10000;
+    var at = name.indexOf(q);
+    if (at === 0)
+        return 8000;
+    var alnum = isAlnumNeedle(q);
+    if (at !== -1 && (!alnum || hasWordPrefixFrom(name, q, at)))
+        return 6000;
+    if (q.length > 1 && String(app.initials || "").indexOf(q) === 0)
+        return 5800;
+    if (!alnum && everyWordStarts(name, q))
+        return 5700;
+    var rest = String(app.rest || "");
+    var other = rest.indexOf(q);
+    if (other !== -1 && hasWordPrefixFrom(rest, q, other))
+        return 5000;
+    if (!alnum && everyWordStarts(name + " " + rest, q))
+        return 5000;
+    // Letters in the middle of a word say little on their own.
+    if (q.length < 2)
         return -1;
-    if (isAlnumNeedle(q) && (
-        (pName !== -1 && hasWordPrefixFrom(name, q, pName)) ||
-        (pGen !== -1 && hasWordPrefixFrom(generic, q, pGen)) ||
-        (pId !== -1 && hasWordPrefixFrom(id, q, pId)) ||
-        (pKw !== -1 && hasWordPrefixFrom(keywords, q, pKw))
-    ))
-        return 6000 + boost;
-    return 4000 + boost;
+    return at !== -1 ? 4000 : other !== -1 && q.length > 2 ? 3000 : -1;
+}
+
+// "web install" fits "Install web app…": every word typed starts one there.
+function everyWordStarts(text, query) {
+    var typed = query.split(/\s+/).filter(Boolean);
+    return typed.length > 1 && typed.every(function(word) {
+        return hasWordPrefixFrom(text, word, text.indexOf(word));
+    });
+}
+
+// What appScore reads of a desktop entry.
+function appSearch(app) {
+    var name = String(app.name || "").toLowerCase();
+    var keywords = app.keywords && typeof app.keywords.join === "function" ? app.keywords.join(" ") : "";
+    return {
+        name: name,
+        initials: name.split(/[^a-z0-9]+/).filter(Boolean).map(function(word) { return word.charAt(0); }).join(""),
+        rest: [app.genericName, stripDesktopSuffix(String(app.id || "").toLowerCase()).replace(/[._]/g, " "), keywords]
+            .join(" ").toLowerCase()
+    };
+}
+
+// How many letters are wrong, missing, extra or swapped; more than `most`
+// counts as most + 1.
+function typingErrors(a, b, most) {
+    if (Math.abs(a.length - b.length) > most)
+        return most + 1;
+    var before = [], previous = [], current = [];
+    for (var j = 0; j <= b.length; j++)
+        previous[j] = j;
+    for (var i = 1; i <= a.length; i++) {
+        current = [i];
+        for (j = 1; j <= b.length; j++) {
+            var same = a.charAt(i - 1) === b.charAt(j - 1);
+            current[j] = Math.min(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + (same ? 0 : 1));
+            if (i > 1 && j > 1 && a.charAt(i - 1) === b.charAt(j - 2) && a.charAt(i - 2) === b.charAt(j - 1))
+                current[j] = Math.min(current[j], before[j - 2] + 1);
+        }
+        before = previous;
+        previous = current;
+    }
+    return Math.min(previous[b.length], most + 1);
+}
+
+// Apps whose name is a typing error away ("crome", "frefox"), for a query
+// nothing matches. Only app names: guessing at an action would run it.
+var GUESS_MIN = 4;
+var GUESS_LIMIT = 2;
+
+function guessedApps(appRows, query) {
+    var q = String(query || "").trim().toLowerCase();
+    if (q.length < GUESS_MIN || !isAlnumNeedle(q))
+        return [];
+    var most = q.length < 7 ? 1 : 2;
+    return appRows.map(function(row) {
+        var errors = String(row.title || "").toLowerCase().split(/[^a-z0-9]+/).reduce(function(least, word) {
+            // The first letter is rarely the wrong one.
+            return word.length < GUESS_MIN || word.charAt(0) !== q.charAt(0) ? least
+                : Math.min(least, typingErrors(q, word, most));
+        }, most + 1);
+        return { row: row, errors: errors };
+    }).filter(function(entry) { return entry.errors <= most; }).sort(function(a, b) {
+        return a.errors - b.errors || (Number(b.row.usage) || 0) - (Number(a.row.usage) || 0)
+            || a.row.title.localeCompare(b.row.title);
+    }).slice(0, GUESS_LIMIT).map(function(entry) {
+        return Object.assign({}, entry.row, { section: "closest", highlight: false });
+    });
 }
 
 function windowScore(title, windowClass, query, active) {
@@ -809,141 +892,6 @@ function clipboardRows(lines, query, limit, options) {
     return pinned;
 }
 
-var EMOJI_LINE_RE = /^\s*[0-9A-F ]+\s*;\s*fully-qualified\s*#\s*(\S+)\s+E[0-9.]+\s+(.+?)\s*$/;
-
-function parseEmojiData(text) {
-    var raw = String(text || "");
-    var len = raw.length;
-    var entries = [];
-    var lowers = [];
-    var lineStart = 0;
-    while (lineStart <= len) {
-        var lineEnd = raw.indexOf("\n", lineStart);
-        if (lineEnd === -1)
-            lineEnd = len;
-        if (lineEnd > lineStart && raw.charCodeAt(lineStart) !== 35) {
-            var fq = raw.indexOf("fully-qualified", lineStart);
-            if (fq !== -1 && fq < lineEnd) {
-                var match = EMOJI_LINE_RE.exec(raw.slice(lineStart, lineEnd));
-                if (match) {
-                    entries.push({ emoji: match[1], name: match[2] });
-                    lowers.push(match[2].toLowerCase());
-                }
-            }
-        }
-        if (lineEnd === len)
-            break;
-        lineStart = lineEnd + 1;
-    }
-    Object.defineProperty(entries, "_lower", { value: lowers });
-    return entries;
-}
-
-function emojiRows(entries, query, limit) {
-    var max = Math.max(0, Math.floor(Number(limit) || 0));
-    if (max === 0)
-        return [];
-    var source = (Array.isArray(entries) || entries instanceof Array) ? entries : [];
-    var srcLen = source.length;
-    var needle = String(query || "").trim().toLowerCase();
-    var emojiGlyph = providerById("emoji").glyph;
-    if (needle === "") {
-        var count = srcLen < max ? srcLen : max;
-        var emptyRows = new Array(count);
-        for (var i = 0; i < count; i++) {
-            var e0 = source[i];
-            emptyRows[i] = {
-                providerId: "emoji",
-                kind: "emoji",
-                title: String(e0 && e0.name || ""),
-                subtitle: "Emoji · press Enter to paste",
-                iconText: String(e0 && e0.emoji || ""),
-                glyph: emojiGlyph,
-                value: String(e0 && e0.emoji || ""),
-                score: 1,
-                sourceIndex: i
-            };
-        }
-        return emptyRows;
-    }
-    var needleAlnum = isAlnumNeedle(needle);
-    var needleLen = needle.length;
-    var lowers = source._lower && source._lower.length === srcLen ? source._lower : null;
-    var b0 = [];
-    var b1 = [];
-    var b2 = [];
-    var b3 = [];
-    var c0 = 0;
-    var c1 = 0;
-    var c2 = 0;
-    var c3 = 0;
-    for (var index = 0; index < srcLen; index++) {
-        var target;
-        if (lowers !== null) {
-            target = lowers[index];
-        } else {
-            var entry = source[index];
-            if (!entry)
-                continue;
-            target = String(entry.name || "").toLowerCase();
-        }
-        if (c0 + c1 >= max) {
-            if (target.length === needleLen && target === needle) {
-                b0.push(index);
-                c0++;
-                if (c0 === max)
-                    break;
-            }
-            continue;
-        }
-        var pos = target.indexOf(needle);
-        if (pos === -1)
-            continue;
-        if (pos === 0) {
-            if (target.length === needleLen) {
-                b0.push(index);
-                c0++;
-                if (c0 === max)
-                    break;
-            } else {
-                b1.push(index);
-                c1++;
-            }
-        } else if (needleAlnum && hasWordPrefixFrom(target, needle, pos)) {
-            if (c0 + c1 + c2 < max) {
-                b2.push(index);
-                c2++;
-            }
-        } else if (c0 + c1 + c2 + c3 < max) {
-            b3.push(index);
-            c3++;
-        }
-    }
-    var rows = [];
-    var buckets = [b0, b1, b2, b3];
-    var bucketScores = [10000, 8000, 6000, 4000];
-    for (var bi = 0; bi < 4 && rows.length < max; bi++) {
-        var bucket = buckets[bi];
-        var bScore = bucketScores[bi];
-        for (var j = 0; j < bucket.length && rows.length < max; j++) {
-            var idx = bucket[j];
-            var item = source[idx];
-            rows.push({
-                providerId: "emoji",
-                kind: "emoji",
-                title: String(item.name || ""),
-                subtitle: "Emoji · press Enter to paste",
-                iconText: String(item.emoji || ""),
-                glyph: emojiGlyph,
-                value: String(item.emoji || ""),
-                score: bScore,
-                sourceIndex: idx
-            });
-        }
-    }
-    return rows;
-}
-
 function cleanString(value, maxLength) {
     return typeof value === "string" ? value.trim().slice(0, maxLength) : "";
 }
@@ -1002,14 +950,6 @@ function verbLabel(verb) {
     return "";
 }
 
-function verbRank(verb) {
-    for (var i = 0; i < VERBS.length; i++) {
-        if (VERBS[i].id === verb)
-            return i;
-    }
-    return VERBS.length;
-}
-
 // Every word of a multi-word query starts a word of the text, in any order:
 // "web install" finds "Install web app…".
 function tokenScore(value, query) {
@@ -1034,8 +974,8 @@ function actionScore(action, query) {
     var keywords = (Array.isArray(action.keywords) || action.keywords instanceof Array) ? action.keywords.join(" ") : "";
     var scores = [
         tokenScore(action.name, query),
-        tokenScore(keywords + " " + verbLabel(action.verb), query) - 1000,
-        tokenScore(action.subtitle, query) - 2000
+        Math.min(6000, tokenScore(keywords + " " + verbLabel(action.verb), query)) - 1000,
+        Math.min(6000, tokenScore(action.subtitle, query)) - 2000
     ];
     var best = Math.max.apply(null, scores);
     return best < 0 ? -1 : best;
@@ -1049,125 +989,178 @@ function availableActions(actions, flags) {
     });
 }
 
-function actionRow(action, score, index, blended) {
-    var tag = blended ? "Action" : (action.user ? "Custom" : verbLabel(action.verb));
+function actionRow(action, score, index) {
     return {
         providerId: "actions",
         kind: "action",
+        section: action.user ? "own" : String(action.group || "more"),
         title: String(action.name || ""),
         subtitle: String(action.subtitle || ""),
         glyph: String(action.glyph || "bolt"),
-        tag: tag,
-        blended: !!blended,
         action: action,
+        match: score,
         score: score,
         sourceIndex: index
     };
 }
 
-// The Actions list: an empty query shows every entry grouped by verb in
-// catalogue order; a query ranks by match quality, then by group.
-function actionRows(actions, query, limit) {
-    var max = Math.max(0, Number(limit) || 0);
-    return ((Array.isArray(actions) || actions instanceof Array) ? actions : []).map(function(action, index) {
-        var score = actionScore(action, query);
-        return score < 0 ? null : actionRow(action, score, index, false);
-    }).filter(Boolean).sort(function(a, b) {
-        return b.score - a.score
-            || verbRank(a.action.verb) - verbRank(b.action.verb)
-            || a.sourceIndex - b.sourceIndex;
-    }).slice(0, max);
+function list(value) {
+    return Array.isArray(value) || value instanceof Array ? value : [];
 }
 
-// Super+Space is the one palette: a typed Apps query also offers the few
-// actions that clearly match, after every app. A match must start a word of
-// the name or keywords; substrings and subtitles alone are too loose to put
-// beside the apps. An empty query stays the plain application directory.
-var BLEND_LIMIT = 3;
-var BLEND_MIN_SCORE = 5000;
+// The Actions tab: everything under its headings while nothing is typed, and
+// the best match first once something is.
+function actionRows(actions, query, limit) {
+    var searching = String(query || "").trim() !== "";
+    return list(actions).map(function(action, index) {
+        var score = actionScore(action, query);
+        return score < 0 ? null : actionRow(action, score, index);
+    }).filter(Boolean).sort(function(a, b) {
+        return b.score - a.score || a.sourceIndex - b.sourceIndex;
+    }).slice(0, Math.max(0, Number(limit) || 0)).map(function(row) {
+        return searching ? Object.assign(row, { section: "actions" }) : row;
+    });
+}
 
-function blendedActionRows(actions, query, limit) {
+// ---- What typing in Apps finds ----------------------------------------------
+// Apps, settings and actions, each under its heading. The group with the best
+// match comes first, so Enter takes it: "lock" locks the screen and doesn't
+// open Clocks. A weak match (letters inside a word, a mere description) of an
+// action or a setting stays out; those belong to their own places.
+var GROUP_MIN_MATCH = 5000;
+var APP_LIMIT = 8;
+var OTHER_LIMIT = 3;
+// One letter fits half the computer. It offers the likeliest few of each.
+var ONE_LETTER_LIMIT = 3;
+
+function foundRows(appRows, settingRows, actions, query) {
+    var term = String(query || "").trim();
+    if (term === "")
+        return [];
+    var one = term.length === 1;
+    var best = one ? 8000 : GROUP_MIN_MATCH;
+    var groups = [
+        list(appRows).slice(0, one ? ONE_LETTER_LIMIT : APP_LIMIT).map(function(row) {
+            return Object.assign({}, row, { section: "apps" });
+        }),
+        actionRows(actions, term, list(actions).length).filter(function(row) { return row.match >= best; })
+            .slice(0, OTHER_LIMIT),
+        one ? [] : list(settingRows).slice(0, OTHER_LIMIT)
+    ];
+    var top = function(rows) {
+        return Math.max.apply(null, rows.map(function(row) { return Number(row.match) || 0; }));
+    };
+    // Beside something that is called just that, a setting that only has the
+    // word somewhere in its description is noise ("lock" and Caps Lock).
+    if (groups.some(function(rows) { return rows.length > 0 && top(rows) >= 8000; }))
+        groups[2] = groups[2].filter(function(row) { return row.match >= 6000; });
+    return groups.map(function(rows, index) { return { rows: rows, index: index }; })
+        .filter(function(group) { return group.rows.length > 0; })
+        .sort(function(a, b) { return top(b.rows) - top(a.rows) || a.index - b.index; })
+        .reduce(function(all, group) { return all.concat(group.rows); }, []);
+}
+
+// ---- Settings ----------------------------------------------------------------
+// The places people look for by a word of their own ("wifi", "battery"), above
+// the rows of Settings' own search index. `page` is a Settings page, `panel` a
+// Control Center tab.
+var PLACES = [
+    { label: "Wi-Fi and network", page: "network", glyph: "wifi", terms: "wifi wi-fi wireless internet ethernet vpn connection" },
+    { label: "Bluetooth", panel: "bluetooth", glyph: "bluetooth", terms: "headphones headset pair devices" },
+    { label: "Sound and volume", page: "sound", glyph: "volume", terms: "audio speaker headphones microphone mute output input" },
+    { label: "Displays", page: "displays", glyph: "device-desktop", terms: "monitor screen resolution scale refresh hdr" },
+    { label: "Night light", page: "displays", key: "nightLight", glyph: "sunset", terms: "blue light warm evening" },
+    { label: "Dark mode", page: "appearance", key: "themeMode", glyph: "moon", terms: "light theme appearance black" },
+    { label: "Appearance", page: "appearance", glyph: "palette", terms: "theme colours colors accent glass fonts" },
+    { label: "Wallpaper", page: "wallpaper", glyph: "wallpaper", terms: "background picture desktop" },
+    { label: "Keyboard shortcuts", page: "keyboard", tab: "shortcuts", glyph: "keyboard", terms: "keys hotkeys keybindings" },
+    { label: "Notifications", page: "notifications", glyph: "bell", terms: "alerts toasts quiet hours" },
+    { label: "Power and battery", page: "power", glyph: "battery-2", terms: "charge saver sleep suspend idle" },
+    { label: "Touchpad", page: "touchpad", glyph: "mouse", terms: "mouse scroll gestures tap" },
+    { label: "Region and language", page: "region", glyph: "language", terms: "timezone clock formats dutch english locale" },
+    { label: "Online accounts", page: "accounts", glyph: "user-circle", terms: "google microsoft calendar mail" },
+    { label: "Menubar", page: "bar", glyph: "layout-dashboard", terms: "bar widgets clock tray" },
+    { label: "Workspaces and dock", page: "workspaces", glyph: "layout-grid", terms: "dock tiling scrolling floating desktop" }
+];
+
+// `rows` is SettingsSearchData.ROWS; `tr` translates, and a word in either
+// language finds a row. `glyphOf` gives a page's own glyph.
+function settingRows(rows, query, tr, glyphOf) {
     var term = String(query || "").trim();
     if (term.length < 2)
         return [];
-    var max = Math.min(BLEND_LIMIT, Math.max(0, Number(limit === undefined ? BLEND_LIMIT : limit) || 0));
-    return ((Array.isArray(actions) || actions instanceof Array) ? actions : []).map(function(action, index) {
-        var score = actionScore(action, term);
-        return score < BLEND_MIN_SCORE ? null : actionRow(action, score, index, true);
-    }).filter(Boolean).sort(function(a, b) {
-        return b.score - a.score || a.sourceIndex - b.sourceIndex;
-    }).slice(0, max);
+    var seen = {};
+    return PLACES.map(function(place) { return { target: place, sub: place.panel ? "Control Center" : "", lift: 200 }; })
+        .concat(list(rows).map(function(row) { return { target: row, sub: row.pageLabel, lift: 0 }; }))
+        .map(function(entry, index) {
+            var row = entry.target;
+            var label = tr(row.label);
+            var match = Math.max(tokenScore(label, term), tokenScore(row.label, term),
+                Math.min(5400, tokenScore(row.terms, term)) - 400);
+            if (match < GROUP_MIN_MATCH)
+                return null;
+            return {
+                providerId: "settings",
+                kind: "setting",
+                section: "settings",
+                title: label,
+                subtitle: entry.sub === "Control Center" ? tr("Control Center")
+                    : tr("Settings") + (entry.sub ? " · " + tr(entry.sub) : ""),
+                glyph: row.glyph || glyphOf(row.page),
+                target: row,
+                match: match,
+                score: match + entry.lift,
+                sourceIndex: index
+            };
+        }).filter(Boolean).sort(function(a, b) {
+            return b.score - a.score || a.sourceIndex - b.sourceIndex;
+        }).filter(function(row) {
+            // One row a place: the index has the same key under other words,
+            // and rows that only open their page.
+            var key = [row.target.page, row.target.panel, row.target.tab, row.target.widget,
+                row.target.key || row.target.anchor || ""].join(" ");
+            if (seen[key])
+                return false;
+            return seen[key] = true;
+        });
 }
 
-function blendRows(appRows, actions, query) {
-    var apps = (Array.isArray(appRows) || appRows instanceof Array) ? appRows : [];
-    return apps.concat(blendedActionRows(actions, query, BLEND_LIMIT));
-}
+// ---- Apps with nothing typed ------------------------------------------------
+// The top row: apps the person keeps there, then the ones they open most,
+// then their default apps, so a new account has something in it too. All of
+// them are installed; nothing is made up to fill the row.
+var FREQUENT_LIMIT = 6;
 
-// The All tab ranks apps and the few clearly matching actions together, so
-// the best match is first and Enter takes it at once: "wall" puts "Shuffle
-// wallpaper" above an app that merely mentions walls. Apps win ties, and
-// each kind keeps its own order.
-function rankedBlendRows(appRows, actions, query) {
-    var apps = ((Array.isArray(appRows) || appRows instanceof Array) ? appRows : [])
-        .map(function(row, index) { return { row: row, kind: 0, index: index }; });
-    var blended = blendedActionRows(actions, query, BLEND_LIMIT)
-        .map(function(row, index) { return { row: row, kind: 1, index: index }; });
-    return apps.concat(blended).sort(function(a, b) {
-        return (Number(b.row.score) || 0) - (Number(a.row.score) || 0)
-            || a.kind - b.kind || a.index - b.index;
-    }).map(function(entry) { return entry.row; });
-}
-
-// An empty All tab suggests what people open most: apps they launched
-// before (by usage), then their default apps, then a few everyday actions.
-// Every suggestion is a real, installed entry; nothing is invented to fill
-// the list.
-var SUGGESTED_APP_LIMIT = 4;
-var SUGGESTED_ACTION_IDS = ["settings", "overview", "wallpaper-shuffle"];
-
-function suggestedRows(appRows, actions, preferredIds, limits) {
-    var options = limits || {};
-    var appLimit = options.apps === undefined ? SUGGESTED_APP_LIMIT : Math.max(0, Number(options.apps) || 0);
-    var apps = (Array.isArray(appRows) || appRows instanceof Array) ? appRows : [];
-    var preferred = ((Array.isArray(preferredIds) || preferredIds instanceof Array) ? preferredIds : [])
-        .map(function(id) { return String(id || "").replace(/\.desktop$/i, "").toLowerCase(); })
-        .filter(Boolean);
+function frequentRows(appRows, preferredIds, limit) {
+    var max = limit === undefined ? FREQUENT_LIMIT : Math.max(0, Number(limit) || 0);
+    var apps = list(appRows);
     var chosen = [];
-    var taken = {};
     var take = function(row) {
-        var key = String(row.appId || row.title);
-        if (chosen.length >= appLimit || taken[key])
-            return;
-        taken[key] = true;
-        chosen.push(row);
+        if (row && chosen.length < max && chosen.indexOf(row) === -1)
+            chosen.push(row);
     };
-    apps.filter(function(row) { return (Number(row.usage) || 0) > 0; })
-        .map(function(row, index) { return { row: row, index: index }; })
-        .sort(function(a, b) { return b.row.usage - a.row.usage || a.index - b.index; })
-        .forEach(function(entry) { take(entry.row); });
-    preferred.forEach(function(id) {
-        for (var i = 0; i < apps.length; i++) {
-            if (String(apps[i].appId || "") === id) {
-                take(apps[i]);
-                return;
-            }
-        }
+    var most = apps.slice().sort(function(a, b) {
+        return (Number(b.usage) || 0) - (Number(a.usage) || 0) || a.title.localeCompare(b.title);
     });
-    var list = (Array.isArray(actions) || actions instanceof Array) ? actions : [];
-    var suggested = SUGGESTED_ACTION_IDS.map(function(id) {
-        for (var i = 0; i < list.length; i++) {
-            if (list[i].id === id)
-                return actionRow(list[i], 1, i, true);
-        }
-        return null;
-    }).filter(Boolean);
-    return chosen.concat(suggested);
+    most.filter(function(row) { return row.kept; }).forEach(take);
+    most.filter(function(row) { return (Number(row.usage) || 0) > 0; }).forEach(take);
+    list(preferredIds).forEach(function(id) {
+        var wanted = stripDesktopSuffix(String(id || "").toLowerCase());
+        take(apps.filter(function(row) { return row.appId === wanted; })[0]);
+    });
+    return chosen.map(function(row) { return Object.assign({}, row, { section: "frequent" }); });
 }
 
-// A typed All query of two characters or more ends with one row that takes
-// it to the Files tab. Files are searched only once that row is chosen (or
-// "/" is typed); the launcher never reads people's folders unasked.
+function homeRows(appRows, preferredIds) {
+    return frequentRows(appRows, preferredIds).concat(list(appRows).slice().sort(function(a, b) {
+        return a.title.localeCompare(b.title);
+    }).map(function(row) { return Object.assign({}, row, { section: "all" }); }));
+}
+
+// ---- Files --------------------------------------------------------------------
+// Something typed in Apps ends with one row that takes it to the Files tab.
+// Files are searched only once that row is chosen (or "/" is typed); the
+// launcher never reads people's folders unasked.
 var FILE_SEARCH_MIN = 2;
 
 function fileSearchRow(query) {
@@ -1177,38 +1170,202 @@ function fileSearchRow(query) {
     return {
         providerId: "file-search",
         kind: "file-search",
+        section: "files",
         titleFormat: "Search files for “%1”",
         titleArgs: [term],
         title: "Search files for “" + term + "”",
         subtitle: "Look by name in your home folder",
         glyph: "folder",
-        tag: "Files",
         highlight: false,
         value: term
     };
 }
 
-// The group label each row starts, "" for none: "Apps" over the first app
-// and "Actions" over the first blended action, only while one list holds
-// both. A list of one kind is already named by its tab.
-function groupLabels(rows) {
-    var list = (Array.isArray(rows) || rows instanceof Array) ? rows : [];
-    var group = function(row) {
-        return !row ? "" : row.blended ? "Actions" : row.kind === "app" ? "Apps" : "";
-    };
-    var labels = list.map(function() { return ""; });
-    var seen = {};
-    list.forEach(function(row) { seen[group(row)] = true; });
-    if (!seen.Apps || !seen.Actions)
-        return labels;
-    var previous = "";
-    for (var i = 0; i < list.length; i++) {
-        var current = group(list[i]);
-        if (current !== "" && current !== previous)
-            labels[i] = current;
-        previous = current;
+var FILE_GLYPHS = {
+    photo: "png jpg jpeg webp gif bmp svg avif heic tif tiff",
+    movie: "mp4 mkv webm mov avi m4v",
+    music: "mp3 flac ogg opus wav m4a aac",
+    archive: "zip tar gz xz zst bz2 7z rar iso",
+    "list-details": "csv ods xlsx xls tsv",
+    code: "js ts tsx jsx py nix rs go c h cpp qml lua sh html css json toml yaml yml xml java rb php"
+};
+
+function fileGlyph(path) {
+    var value = String(path || "");
+    if (value.charAt(value.length - 1) === "/")
+        return "folder";
+    var name = value.split("/").pop();
+    var dot = name.lastIndexOf(".");
+    var extension = dot > 0 ? name.slice(dot + 1).toLowerCase() : "";
+    for (var glyph in FILE_GLYPHS) {
+        if (extension !== "" && FILE_GLYPHS[glyph].split(" ").indexOf(extension) !== -1)
+            return glyph;
     }
-    return labels;
+    return "file-text";
+}
+
+// The folder a file is in, from the home folder: "~/Documents".
+function shownFolder(path, home) {
+    var folder = String(path || "").replace(/\/$/, "").split("/").slice(0, -1).join("/") || "/";
+    var base = String(home || "").replace(/\/$/, "");
+    return base !== "" && (folder === base || folder.indexOf(base + "/") === 0) ? "~" + folder.slice(base.length) : folder;
+}
+
+// ---- Sums ----------------------------------------------------------------------
+// A sum needs no "=": numbers with something to do between them. A date
+// (27-12-2026, 27/12/2026), a phone number (06-12345678) or a version is not
+// one.
+function isSum(query) {
+    var text = String(query || "").trim();
+    if (/^-?\d+(?:[.,]\d+)?\s*%\s*(?:of|van)\s*-?\d+(?:[.,]\d+)?$/i.test(text))
+        return true;
+    if (text.length > 80 || !/^[-+(]?[\d.,(][-\d\s.,+*\/^()%×÷]*$/.test(text) || !/\d\s*[-+*\/^×÷]\s*[-(]*\s*[\d.,]/.test(text))
+        return false;
+    return !/^\d+([-\/.])\d+\1\d+$/.test(text) && !/^0\d+-\d+$/.test(text) && !/^\d{4}-\d{1,2}$/.test(text);
+}
+
+// What qalc is asked: "van" is its "of", and people write × and ÷.
+function sumCommand(query) {
+    return ["qalc", "-t", "-m", "2000", String(query || "").trim().replace(/\bvan\b/i, "of").replace(/×/g, "*").replace(/÷/g, "/")];
+}
+
+function shownSum(query) {
+    return String(query || "").trim().replace(/\s*\*\s*/g, " × ").replace(/\s*[\/÷]\s*/g, " ÷ ").replace(/\s+/g, " ");
+}
+
+// The answer, and the other ways to copy it.
+function sumRows(query, result) {
+    var value = String(result || "").trim();
+    if (value === "")
+        return [];
+    var shown = shownSum(query);
+    var rows = [{ providerId: "calculator", kind: "sum", title: value, subtitle: shown, glyph: "calculate",
+        value: value, highlight: false },
+        { providerId: "calculator", kind: "sum-copy", section: "formats", title: "Copy with the sum",
+            subtitle: shown + " = " + value, glyph: "copy", value: shown + " = " + value, highlight: false }];
+    var number = /^[-−]?\d+[.]\d+$/.test(value) ? Number(value.replace("−", "-")) : NaN;
+    if (isFinite(number))
+        rows.push({ providerId: "calculator", kind: "sum-copy", section: "formats", title: "Copy rounded",
+            subtitle: String(Math.round(number)), glyph: "calculate", value: String(Math.round(number)), highlight: false });
+    return rows;
+}
+
+// ---- Clipboard --------------------------------------------------------------
+// What an entry is, for its icon and second line.
+function clipboardKind(row) {
+    if (row.image)
+        return "image";
+    var text = String(row.title || "").trim();
+    if (/^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(text) || /^rgb\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*\)$/i.test(text))
+        return "colour";
+    return /^https?:\/\/[^\s]+$/i.test(text) ? "link" : "text";
+}
+
+// "[[ binary data 412 KiB png 1600x1000 ]]"
+function imageFacts(text) {
+    var match = /binary data\s+(.+?)\s+(\w+)\s+(\d+)x(\d+)/i.exec(String(text || ""));
+    return match ? { size: match[1], type: match[2].toUpperCase(), width: match[3], height: match[4] } : null;
+}
+
+var CLIPBOARD_GLYPHS = { image: "photo", colour: "palette", link: "link", text: "file-text" };
+
+// The rows as the Clipboard tab shows them, `tr` translating.
+function shownClipboard(rows, tr) {
+    return rows.map(function(row) {
+        var kind = clipboardKind(row);
+        var facts = kind === "image" ? imageFacts(row.subtitle) : null;
+        return Object.assign({}, row, {
+            section: row.pinned ? "pinned" : "recent",
+            clip: kind,
+            glyph: CLIPBOARD_GLYPHS[kind],
+            title: kind === "image" ? tr("Image") + (facts ? " · " + facts.width + " × " + facts.height : "")
+                : kind === "link" ? row.title.replace(/^https?:\/\/(?:www\.)?/i, "").replace(/\/$/, "") : row.title,
+            text: row.title,
+            subtitle: kind === "image" ? (facts ? facts.type + " · " + facts.size : "")
+                : kind === "colour" ? tr("Colour") : kind === "link" ? tr("Link") : tr("Text")
+        });
+    });
+}
+
+// ---- Headings --------------------------------------------------------------
+var SECTIONS = {
+    frequent: "Frequent", all: "All apps", apps: "Apps", settings: "Settings", actions: "Actions", files: "Files",
+    closest: "Closest match", also: "Also try", formats: "Other formats", pinned: "Pinned", recent: "Recent"
+};
+
+function sectionLabel(section) {
+    if (SECTIONS[section])
+        return SECTIONS[section];
+    for (var i = 0; i < ACTION_GROUPS.length; i++) {
+        if (ACTION_GROUPS[i].id === section)
+            return ACTION_GROUPS[i].label;
+    }
+    return "";
+}
+
+// ---- The menu -----------------------------------------------------------------
+// What else can be done with a row: Ctrl+K, a right click or the footer's
+// button. The first entry is what Enter does. LauncherProviders.runMenu acts.
+function menuEntries(row, state) {
+    var facts = state || {};
+    var line = { separator: true };
+    if (!row)
+        return [];
+    switch (row.kind) {
+    case "app": {
+        var entries = [facts.running ? { id: "enter", label: "Switch to it", glyph: "app-window", keys: ["Enter"] }
+            : { id: "enter", label: "Open", glyph: "external-link", keys: ["Enter"] }];
+        if (facts.running)
+            entries.push({ id: "new-window", label: "New window", glyph: "plus", keys: ["Shift", "Enter"] });
+        list(facts.actions).forEach(function(action, index) {
+            entries.push({ id: "app-action", index: index, label: action.name, plain: true, glyph: "bolt" });
+        });
+        entries.push(line, facts.kept ? { id: "keep", label: "Remove from Frequent", glyph: "star", keys: ["Ctrl", "P"] }
+            : { id: "keep", label: "Keep in Frequent", glyph: "star", keys: ["Ctrl", "P"] });
+        entries.push(facts.docked ? { id: "dock", label: "Unpin from dock", glyph: "pin" }
+            : { id: "dock", label: "Pin to dock", glyph: "pin" });
+        return entries;
+    }
+    case "file": {
+        var file = [{ id: "enter", label: "Open", glyph: "external-link", keys: ["Enter"] },
+            { id: "show-in-files", label: "Show in Files", glyph: "folder-open", keys: ["Ctrl", "O"] },
+            { id: "copy-path", label: "Copy path", glyph: "copy", keys: ["Ctrl", "Shift", "C"] }];
+        return facts.assistant ? file.concat([line, { id: "ask-file", label: "Ask Cybex about this file", glyph: "sparkles" }]) : file;
+    }
+    case "clipboard": {
+        var clip = [{ id: "enter", label: "Paste", glyph: "clipboard", keys: ["Enter"] },
+            { id: "copy", label: "Copy only", glyph: "copy", keys: ["Shift", "Enter"] },
+            row.pinned ? { id: "pin", label: "Unpin", glyph: "pin", keys: ["Ctrl", "P"] }
+                : { id: "pin", label: "Pin to top", glyph: "pin", keys: ["Ctrl", "P"] }];
+        if (row.clip === "link")
+            clip.push({ id: "open-link", label: "Open link", glyph: "external-link", keys: ["Ctrl", "O"] });
+        if (row.clip === "image")
+            clip.push({ id: "read-text", label: "Copy text from image", glyph: "scan", keys: ["Ctrl", "O"] });
+        // A pin goes back into the history first; only history is removed.
+        return row.pinned ? clip : clip.concat([line, { id: "remove", label: "Remove", glyph: "trash", keys: ["Shift", "Delete"], danger: true }]);
+    }
+    case "emoji": {
+        var emoji = [{ id: "enter", label: "Paste", glyph: "clipboard", keys: ["Enter"] },
+            { id: "copy", label: "Copy only", glyph: "copy", keys: ["Shift", "Enter"] }];
+        return row.toned ? emoji.concat([{ id: "tone", label: "Next skin tone", glyph: "palette", keys: ["Ctrl", "T"] }]) : emoji;
+    }
+    case "window":
+        return [{ id: "enter", label: "Switch to it", glyph: "app-window", keys: ["Enter"] }, line,
+            { id: "close-window", label: "Close window", glyph: "x", danger: true }];
+    case "action": {
+        var run = [{ id: "enter", label: actionOpens(row.action) ? "Open" : "Run", glyph: "bolt", keys: ["Enter"] }];
+        return row.action && row.action.shortcut
+            ? run.concat([{ id: "shortcut", label: "Change keyboard shortcut…", glyph: "keyboard" }]) : run;
+    }
+    }
+    return [];
+}
+
+// Actions that show a place rather than do a thing: Enter "opens" them.
+var OPENING_IDS = ["settings", "software", "updates-open", "power", "welcome", "overview"];
+
+function actionOpens(action) {
+    return !!action && (!!action.settingsPage || !!action.tab || OPENING_IDS.indexOf(action.id) !== -1);
 }
 
 // ---- Ask Cybex -----------------------------------------------------------
@@ -1449,6 +1606,9 @@ function expandCommand(command, home, argument) {
 // would reach it. Anything else opens the plain launcher.
 function openTarget(providerId) {
     var id = String(providerId || "");
+    // The Apps tab's own name while there was an All tab beside it.
+    if (id === "applications")
+        id = "apps";
     if (TAB_IDS.indexOf(id) !== -1)
         return { tab: id, query: "" };
     for (var i = 0; i < PROVIDERS.length; i++) {
@@ -1483,7 +1643,6 @@ var exported = {
     FEATURE_FLAGS: FEATURE_FLAGS,
     GLYPHS: GLYPHS,
     PIN_LIMIT: PIN_LIMIT,
-    BLEND_LIMIT: BLEND_LIMIT,
     providerFor: providerFor,
     prefixedProviderFor: prefixedProviderFor,
     providerById: providerById,
@@ -1498,25 +1657,16 @@ var exported = {
     parsePins: parsePins,
     clipboardPreviewTargets: clipboardPreviewTargets,
     clipboardRows: clipboardRows,
-    parseEmojiData: parseEmojiData,
-    emojiRows: emojiRows,
     sanitizeActions: sanitizeActions,
     parseActions: parseActions,
     verbLabel: verbLabel,
     actionScore: actionScore,
     availableActions: availableActions,
     actionRows: actionRows,
-    blendedActionRows: blendedActionRows,
-    blendRows: blendRows,
-    rankedBlendRows: rankedBlendRows,
-    SUGGESTED_APP_LIMIT: SUGGESTED_APP_LIMIT,
-    SUGGESTED_ACTION_IDS: SUGGESTED_ACTION_IDS,
-    suggestedRows: suggestedRows,
     FILE_SEARCH_MIN: FILE_SEARCH_MIN,
     fileSearchRow: fileSearchRow,
     ENTER_LABELS: ENTER_LABELS,
     enterLabel: enterLabel,
-    groupLabels: groupLabels,
     ASK_PREVIEW_LIMIT: ASK_PREVIEW_LIMIT,
     askRows: askRows,
     askHandoff: askHandoff,
@@ -1530,7 +1680,34 @@ var exported = {
     expandCommand: expandCommand,
     openTarget: openTarget,
     directIconUrl: directIconUrl,
-    watcherRestartDelayMs: watcherRestartDelayMs
+    watcherRestartDelayMs: watcherRestartDelayMs,
+    TAB_LABELS: TAB_LABELS,
+    ACTION_GROUPS: ACTION_GROUPS,
+    PLACES: PLACES,
+    FREQUENT_LIMIT: FREQUENT_LIMIT,
+    APP_LIMIT: APP_LIMIT,
+    OTHER_LIMIT: OTHER_LIMIT,
+    ONE_LETTER_LIMIT: ONE_LETTER_LIMIT,
+    appSearch: appSearch,
+    typingErrors: typingErrors,
+    guessedApps: guessedApps,
+    foundRows: foundRows,
+    settingRows: settingRows,
+    frequentRows: frequentRows,
+    homeRows: homeRows,
+    fileGlyph: fileGlyph,
+    shownFolder: shownFolder,
+    isSum: isSum,
+    sumCommand: sumCommand,
+    shownSum: shownSum,
+    sumRows: sumRows,
+    clipboardKind: clipboardKind,
+    imageFacts: imageFacts,
+    shownClipboard: shownClipboard,
+    SECTIONS: SECTIONS,
+    sectionLabel: sectionLabel,
+    menuEntries: menuEntries,
+    actionOpens: actionOpens
 };
 
 if (typeof module !== "undefined" && module.exports)

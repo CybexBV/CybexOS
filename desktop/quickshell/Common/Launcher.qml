@@ -1,6 +1,7 @@
 pragma Singleton
 import QtQuick
 import Quickshell
+import Quickshell.Hyprland
 import Quickshell.Io
 import "Format.js" as Format
 import "LauncherProviders.js" as ProviderHelpers
@@ -13,8 +14,11 @@ Singleton {
     property bool open: false
     property var screen: null
     property var usage: ({})
+    // The window it opened over. The launcher's surface takes the keyboard,
+    // and Hyprland then names no window as the active one.
+    property string openedOver: ""
     // Where the next open lands: a tab and the text typed into it. Super+Space
-    // always opens All; `open(providerId)` asks for another tab.
+    // always opens Apps; `open(providerId)` asks for another tab.
     property var openRequest: ({ tab: "apps", query: "" })
 
     readonly property string usageFile: Quickshell.statePath("launcher-usage.json")
@@ -45,6 +49,7 @@ Singleton {
     function show(targetScreen) {
         Popouts.close();
         screen = targetScreen ?? Screens.focused;
+        openedOver = Hyprland.activeToplevel ? Hyprland.activeToplevel.address : "";
         open = true;
     }
 
@@ -56,11 +61,26 @@ Singleton {
         const key = app.id || app.name;
         const previous = usage[key] || { count: 0, last: 0 };
         const next = Object.assign({}, usage);
-        next[key] = { count: previous.count + 1, last: Date.now() };
+        next[key] = Object.assign({}, previous, { count: previous.count + 1, last: Date.now() });
         usage = next;
         // The ranking is live in memory already. The file is written once a
         // burst of launches settles, so no write lands on the frame an app
         // starts.
+        usageSaveTimer.restart();
+    }
+
+    // An app the person keeps in the launcher's top row, however little it is
+    // used (Ctrl+P). The mark stands with the app's use, in the same file.
+    function isKept(app) {
+        const item = usage[app.id || app.name];
+        return !!item && item.kept === true;
+    }
+
+    function toggleKept(app) {
+        const key = app.id || app.name;
+        const next = Object.assign({}, usage);
+        next[key] = Object.assign({ count: 0, last: 0 }, usage[key], { kept: !isKept(app) });
+        usage = next;
         usageSaveTimer.restart();
     }
 
@@ -71,7 +91,7 @@ Singleton {
 
     function usageBoost(app) {
         const item = usage[app.id || app.name];
-        if (!item)
+        if (!item || !(item.count > 0))
             return 0;
         const ageDays = Math.max(0, Date.now() - item.last) / Format.MS_DAY;
         return Math.log(1 + item.count) * 180 + 700 / (1 + ageDays);
