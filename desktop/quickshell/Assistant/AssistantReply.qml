@@ -199,6 +199,12 @@ AssistantSurface {
             anchors.verticalCenter: parent.verticalCenter
             spacing: Theme.scaled(7)
 
+            AssistantOrb {
+                id: emblem
+                objectName: "assistantReplyOrb"
+                anchors.verticalCenter: parent.verticalCenter
+            }
+
             Text {
                 id: who
                 anchors.verticalCenter: parent.verticalCenter
@@ -220,8 +226,8 @@ AssistantSurface {
 
             Text {
                 anchors.verticalCenter: parent.verticalCenter
-                width: Math.max(0, parent.width - who.width - (agentMark.visible ? agentMark.width + parent.spacing : 0)
-                    - parent.spacing)
+                width: Math.max(0, parent.width - emblem.width - who.width - 2 * parent.spacing
+                    - (agentMark.visible ? agentMark.width + parent.spacing : 0))
                 text: !root.turn ? ""
                     : (AssistantHelpers.AGENT_LABELS[root.turn.agent] || root.turn.agent || "")
                         + (root.turn.finishedAt > 0

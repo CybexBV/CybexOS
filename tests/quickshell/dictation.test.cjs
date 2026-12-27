@@ -12,6 +12,7 @@ function read(relative) {
 
 const dictation = read("Common/Dictation.qml");
 const orb = read("DictationOrb.qml");
+const light = read("Common/VoiceOrb.qml");
 const offer = read("DictationOffer.qml");
 const history = read("DictationHistory.qml");
 const page = read("Settings/DictationPage.qml");
@@ -168,7 +169,8 @@ test("the seeded Voxtype configuration reads the finished recording, detects sil
 test("the orb listens only while it is asked to, and rests under reduced motion", () => {
     // The peak monitor holds the microphone open: only while recording.
     assert.match(orb, /enabled: root\.listening && !!Audio\.source && !Audio\.sourceMuted/);
-    assert.match(orb, /readonly property bool animate: !Theme\.reducedMotion/);
+    assert.match(orb, /VoiceOrb \{[\s\S]*advance\(seconds, microphone\.enabled \? microphone\.peak : 0\)/);
+    assert.match(light, /readonly property bool animate: !Theme\.reducedMotion/);
     assert.match(orb, /running: root\.visible && \(orb\.animate \|\| root\.listening\)/);
     // Without a GPU or optical effects a plain disc says the same.
     assert.match(orb, /active: !orb\.glassActive && root\.visible/);
@@ -212,9 +214,9 @@ test("the orb is calm while it thinks, however long it has been in use", () => {
     for (const product of shader.match(/[^;+(),]*\*[^;+(),]*/g))
         assert.ok(!(/u_(think|warm|done|fail|level|swell|surge)\b/.test(product) && /u_(time|flow)\b/.test(product)), product);
     // Thinking slows the light down, and each breath starts drawn in.
-    assert.match(orb, /flow \+= seconds \* \(0\.5 \+ 2\.4 \* level - 0\.12 \* think\);/);
-    assert.match(orb, /breathing = think > 0\.001 \? breathing \+ seconds \* think : 0;/);
-    assert.match(orb, /u_breath: 0\.5 - 0\.5 \* Math\.cos\(orb\.breathing/);
+    assert.match(light, /flow \+= seconds \* \(0\.5 \+ 2\.4 \* level - 0\.12 \* think\);/);
+    assert.match(light, /breathing = think > 0\.001 \? breathing \+ seconds \* think : 0;/);
+    assert.match(light, /u_breath: 0\.5 - 0\.5 \* Math\.cos\(orb\.breathing/);
 });
 
 test("the orb tells a voice from the room it is in", () => {

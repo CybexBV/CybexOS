@@ -122,7 +122,7 @@ package() {
   # A previous Arch generation still opened Connect directly after Hello.
   test -s "$qs/Welcome/AppsStep.qml"
   test -s "$qs/Assistant/AssistantChangesInstall.qml"
-  test -s "$qs/Shaders/ask_wave.frag.qsb"
+  test -s "$qs/Shaders/voice_orb.frag.qsb"
 
   # Quickshell loads -p configurations through qs:@/ URLs, which Qt's QML
   # disk cache refuses. A small file:// entry stub loads the real root, so Qt

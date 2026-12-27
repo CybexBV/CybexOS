@@ -23,18 +23,19 @@ opens when asked and goes again when closed.
   after signing in elsewhere. Your draft stays in the field until you send
   it. A missing agent links to Software. Settings → Assistant also shows
   sign-in status. Automatic selection prefers an installed, signed-in agent.
-- **Open it** with `Super+I` (a tap), the assistant button in the menubar
-  (the waveform beside the notifications), or **Ask Cybex** in the launcher.
+- **Open it** with `Super+I` (a tap), the glass orb beside notifications
+  in the menubar, or **Ask Cybex** in the launcher.
   The panel opens at the bottom centre of the display you are using, above
   windows, with the field ready for typing. `Esc`, the close button, the
   menubar button or a click outside closes it. `cybex assistant show`,
   `hide` and `toggle` do the same from a terminal.
-- **Talk.** Hold `Super+I` and speak; release it to send. While you hold it,
-  a blue ribbon in the panel moves with your voice. With Settings →
-  Dictation → **Live text** on, your words appear in the field as you speak;
-  off, they appear once you release. The words are transcribed locally by
-  Voxtype, with dictation's speech model and languages
-  ([dictation](dictation.md)); no audio leaves the computer. To read what was
+- **Talk.** Hold `Super+I` and speak. Release it to send. The orb stays
+  still while you type. When you see **Listening**, a larger orb in the
+  panel lights up with your voice, just as it does in dictation. With
+  Settings → Dictation → **Live text** on, your words appear below it as
+  you speak. Otherwise they appear once you release. Voxtype transcribes
+  the words locally with dictation's speech model and languages
+  ([dictation](dictation.md)). No audio leaves the computer. To read what was
   heard before it goes, use the microphone button instead: choose **Type instead** to put the final words in the field for editing,
   or **Ask Cybex** to send them directly. `Esc` or the cancel button discards a recording.
 - **Attachments.** What goes with a question shows as chips above the field,
@@ -101,9 +102,10 @@ opens when asked and goes again when closed.
   lost: while a question is still running or waiting for your answer, or its
   answer has not been seen, the panel opens on that one instead. **Reply**
   under an answer, or a conversation picked from History, continues it.
-- **While it works** the panel shows the progress in place of the field's
-  suggestions: what the current step is ("Reading shell.json", "Installing
-  GIMP"), and under it the answer's latest lines as they stream in, as plain
+- **While it works** a small orb pulses slowly beside the current step
+  ("Reading shell.json", "Installing GIMP"). The menubar orb always stays
+  still. With reduced motion on or optical effects off, the panel uses still
+  images too. Below the step the latest lines of the answer appear as plain
   text (`AssistantTurnViews.streamTail`), growing a line at a time to two to
   five lines so the panel never jumps far. **Ask something else…** under the
   progress asks a second question meanwhile (below); **Stop** ends the
@@ -491,8 +493,9 @@ the shortcut and the service; nothing in `shell.json` is lost.
   turn state, voice, screen capture, attachments and notifications. `Common/AssistantTools.qml` carries out the desktop tools only
   the shell can.
 - `desktop/quickshell/AssistantWindow.qml` and `Assistant/` — the panel's
-  layer surface, the composer, the voice ribbon, the working view and the
-  reply.
+  layer surface, the composer, the working view and the reply.
+  `Common/AssistantOrb.qml` draws the still icon. `AssistantVisualizer.qml`
+  uses dictation's `Common/VoiceOrb.qml` for speech and progress.
 - `desktop/quickshell/Bar/Modules/Assistant.qml` — the menubar button; the
   clock's live activity shows a minimised question.
 

@@ -1,7 +1,7 @@
 # Ask Cybex, the assistant
 
 Ask Cybex is the Cybex OS assistant: a compact panel at the bottom centre of
-the display, opened with `Super+I`, the menubar's assistant button or **Ask
+the display, opened with `Super+I`, the orb beside notifications in the menubar or **Ask
 Cybex** in the launcher. The work is done by the coding agent the person already
 uses, Claude Code or Codex; Cybex OS never holds their credentials. The full
 description is installed with the running release at

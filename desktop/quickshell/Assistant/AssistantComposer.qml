@@ -7,7 +7,7 @@ import "../Common/AssistantTurnViews.js" as AssistantTurnViews
 
 // Where a question is typed or spoken. Enter sends, Shift+Enter breaks the
 // line and Esc closes (a recording is cancelled first). While listening, the
-// microphone levels drive a ribbon. Partial words are local, and only the
+// orb follows the microphone level. Partial words are local, and only the
 // final transcript can be sent or added to the draft.
 //
 // A new conversation offers History, suggestions and the three most recent
@@ -197,25 +197,6 @@ AssistantSurface {
         }
     }
 
-    // Calm ambient cyan-blue silk filament across the top of Ask Cybex while
-    // open in typing mode so the futuristic wave greets every open; halts at
-    // 0 fps when hidden, idle, or switched to the full voice ribbon.
-    AssistantVisualizer {
-        parent: root
-        x: Math.round(root.radius * 0.75)
-        y: 2
-        width: Math.max(0, root.width - Math.round(root.radius * 1.5))
-        height: Theme.scaled(22)
-        visible: !root.voice && !Assistant.setupRequired && root.visible && Theme.opticalEffects
-        opacity: input.activeFocus ? (input.text.length > 0 ? 0.72 : 0.50) : 0.30
-        level: input.text.length > 0 ? 0.24 : 0.14
-        running: visible
-
-        Behavior on opacity {
-            NumberAnimation { duration: Theme.chipFadeDuration }
-        }
-    }
-
     // ---- which conversation ----------------------------------------------------------
     Item {
         id: header
@@ -235,9 +216,16 @@ AssistantSurface {
             onTriggered: Assistant.openHistory()
         }
 
+        AssistantOrb {
+            id: emblem
+            objectName: "assistantReadyOrb"
+            visible: !root.continuing
+            anchors.verticalCenter: parent.verticalCenter
+        }
+
         Text {
-            anchors.left: root.continuing ? backButton.right : parent.left
-            anchors.leftMargin: root.continuing ? Theme.scaled(4) : 0
+            anchors.left: root.continuing ? backButton.right : emblem.right
+            anchors.leftMargin: Theme.scaled(root.continuing ? 4 : 8)
             anchors.right: headerActions.left
             anchors.rightMargin: Theme.scaled(8)
             anchors.verticalCenter: parent.verticalCenter
@@ -775,9 +763,16 @@ AssistantSurface {
                 spacing: Theme.scaled(7)
                 Sym {
                     anchors.verticalCenter: parent.verticalCenter
-                    name: root.listening ? "mic" : "graphic_eq"
+                    visible: root.listening
+                    name: "mic"
                     size: Theme.iconMedium
                     color: Theme.accentText
+                }
+                AssistantOrb {
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: root.transcribing
+                    width: Theme.iconMedium
+                    mode: AssistantOrb.Thinking
                 }
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
@@ -808,14 +803,16 @@ AssistantSurface {
             }
         }
 
-        AssistantVisualizer {
-            objectName: "assistantRibbon"
-            x: -root.padding + 1
-            width: parent.width + root.padding * 2 - 2
+        Item {
+            width: parent.width
             height: Theme.scaled(84)
             visible: root.listening
-            level: root.level
-            running: root.listening
+
+            AssistantVisualizer {
+                objectName: "assistantListeningOrb"
+                anchors.centerIn: parent
+                peak: root.level
+            }
         }
 
         Item {
@@ -833,7 +830,7 @@ AssistantSurface {
                 anchors.bottom: parent.bottom
                 text: [Assistant.draft.trim(), Assistant.preview].filter(Boolean).join(" ")
                 textFormat: Text.PlainText
-                horizontalAlignment: Text.AlignLeft
+                horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.Wrap
                 color: Theme.textHi
                 font.family: Theme.fontMenu

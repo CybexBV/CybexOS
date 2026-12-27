@@ -58,7 +58,7 @@ QtObject {
             list.push({
                 kind: "assistant-wait",
                 tone: "amber",
-                glyph: "graphic_eq",
+                glyph: "priority_high",
                 label: I18n.tr("Needs answer"),
                 tooltip: I18n.tr("Assistant is waiting for your reply"),
                 blink: false,
@@ -73,19 +73,19 @@ QtObject {
             list.push({
                 kind: "assistant-busy",
                 tone: "accent",
-                glyph: "graphic_eq",
+                orb: AssistantOrb.Thinking,
                 label: step !== "" ? step : I18n.tr("Working"),
                 tooltip: step !== ""
                     ? I18n.format("Assistant: %1 · Click to open", [step])
                     : I18n.tr("Assistant is working · Click to open"),
                 blink: false,
-                pulse: true
+                pulse: false
             });
         } else if (Assistant.available && !Assistant.present && (Assistant.unread || Assistant.attentionConversation !== "")) {
             list.push({
                 kind: "assistant-ready",
                 tone: "accent",
-                glyph: "graphic_eq",
+                orb: AssistantOrb.Ready,
                 label: Assistant.unread ? I18n.tr("Reply ready") : I18n.tr("Check routine"),
                 tooltip: I18n.tr("Ask Cybex"),
                 blink: false,

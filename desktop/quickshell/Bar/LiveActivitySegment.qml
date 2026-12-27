@@ -56,14 +56,26 @@ Row {
         Accessible.description: root.current ? root.current.tooltip : ""
         Accessible.onPressAction: root.activity.trigger(chip)
 
-        Sym {
+        Item {
             id: glyph
             anchors.verticalCenter: parent.verticalCenter
-            name: root.current ? root.current.glyph : "radio_button_checked"
-            size: Theme.iconSmall + 1
-            color: root.activity.toneColor
-            opacity: root.current && root.current.blink && !Theme.reducedMotion
-                && Recorder.elapsed % 2 === 1 ? 0.45 : 1
+            width: Theme.iconSmall + 1
+            height: width
+
+            AssistantOrb {
+                anchors.fill: parent
+                visible: root.current?.orb !== undefined
+                mode: root.current?.orb ?? AssistantOrb.Ready
+            }
+
+            Sym {
+                visible: name !== ""
+                name: root.current?.glyph ?? ""
+                size: parent.width
+                color: root.activity.toneColor
+                opacity: root.current && root.current.blink && !Theme.reducedMotion
+                    && Recorder.elapsed % 2 === 1 ? 0.45 : 1
+            }
         }
 
         AnimatedText {

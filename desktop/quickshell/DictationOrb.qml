@@ -292,31 +292,16 @@ PanelWindow {
         enabled: root.listening && !!Audio.source && !Audio.sourceMuted
     }
 
-    Item {
+    VoiceOrb {
         id: orb
-
-        readonly property bool gpuReady: GraphicsInfo.api !== GraphicsInfo.Software
-            && GraphicsInfo.api !== GraphicsInfo.Unknown
-        readonly property bool animate: !Theme.reducedMotion
-        readonly property bool glassActive: Theme.opticalEffects && gpuReady && root.visible
-        // The sphere at rest, as a part of the item: the rest is room for its glow.
-        readonly property real sphereRatio: 0.46
-
-        // Its own clock and the voice, moved on by `clock` below.
-        property real time: 0
-        property real flow: 0
-        property real level: 0
-        property real swell: 0
-        // Seconds of thinking so far: each time, the light starts drawn in.
-        property real breathing: 0
-        property var hearing: VoiceLevel.QUIET
+        visible: root.visible
         property var turn: VoiceLevel.UNSPOKEN
 
-        property real appear: root.orbShown ? 1 : 0
-        property real think: root.working ? 1 : 0
-        property real warm: root.tidying && Dictation.tidyMode === "polish" || root.held || root.nowhere ? 1 : 0
-        property real done: root.phase === "done" || root.phase === "copied" ? 1 : 0
-        property real fail: root.problem ? 1 : 0
+        appear: root.orbShown ? 1 : 0
+        think: root.working ? 1 : 0
+        warm: root.tidying && Dictation.tidyMode === "polish" || root.held || root.nowhere ? 1 : 0
+        done: root.phase === "done" || root.phase === "copied" ? 1 : 0
+        fail: root.problem ? 1 : 0
 
         width: Math.round(root.sphereSize / sphereRatio)
         height: width
@@ -325,18 +310,12 @@ PanelWindow {
         opacity: animate ? 1 : appear
 
         function begin() {
-            level = 0;
-            swell = 0;
-            hearing = VoiceLevel.QUIET;
+            resetVoice();
             turn = VoiceLevel.UNSPOKEN;
         }
 
-        function advance(seconds) {
-            hearing = VoiceLevel.step(hearing, microphone.enabled ? microphone.peak : 0, seconds);
-            const voice = hearing.voice;
-            // Quick to rise, slower to fall: speech reads as movement, not flicker.
-            level += (voice - level) * (1 - Math.exp(-seconds * (voice > level ? 28 : 9)));
-            swell += (level - swell) * (1 - Math.exp(-seconds * 4));
+        function listen(seconds) {
+            const voice = advance(seconds, microphone.enabled ? microphone.peak : 0);
             // The speaker ends a dictation. A silence does only where Settings
             // says so, or once it is plain that nobody is dictating.
             if (root.phase === "listening") {
@@ -344,19 +323,13 @@ PanelWindow {
                 if (turn.silent >= VoiceLevel.patience(turn, root.options.dictationAutoStop))
                     Dictation.stop();
             }
-            if (!animate)
-                return;
-            time += seconds;
-            // Thinking is calmer than listening, not busier.
-            flow += seconds * (0.5 + 2.4 * level - 0.12 * think);
-            breathing = think > 0.001 ? breathing + seconds * think : 0;
         }
 
         FrameAnimation {
             id: clock
             // Without motion only the light follows the voice.
             running: root.visible && (orb.animate || root.listening)
-            onTriggered: orb.advance(Math.min(frameTime, 0.05))
+            onTriggered: orb.listen(Math.min(frameTime, 0.05))
         }
 
         Behavior on appear {
@@ -374,31 +347,6 @@ PanelWindow {
         Behavior on warm { NumberAnimation { duration: Theme.seconds(1.4); easing.type: Easing.InOutSine } }
         Behavior on done { NumberAnimation { duration: Theme.seconds(0.5); easing.type: Easing.OutCubic } }
         Behavior on fail { NumberAnimation { duration: Theme.seconds(0.3); easing.type: Easing.OutCubic } }
-
-        Loader {
-            anchors.fill: parent
-            active: orb.glassActive
-            sourceComponent: ShaderEffect {
-                readonly property real u_time: orb.time
-                readonly property real u_flow: orb.flow
-                readonly property real u_level: orb.level
-                readonly property real u_swell: orb.swell
-                readonly property real u_surge: orb.animate ? orb.swell : 0
-                readonly property real u_appear: orb.animate ? orb.appear : 1
-                readonly property real u_think: orb.think
-                // One breath takes 3.4 seconds.
-                readonly property real u_breath: 0.5 - 0.5 * Math.cos(orb.breathing / 3.4 * 2 * Math.PI)
-                readonly property real u_warm: orb.warm
-                readonly property real u_done: orb.done
-                readonly property real u_fail: orb.fail
-                readonly property real u_radius: orb.sphereRatio
-                readonly property real u_pixel: 2 / Math.max(1, width * Screen.devicePixelRatio)
-                // A colourful accent tints the light; a grey one would drain it.
-                readonly property vector4d u_accent: Qt.vector4d(Theme.accent.r, Theme.accent.g, Theme.accent.b,
-                    Theme.accent.hslSaturation > 0.3 ? 0.28 : 0)
-                fragmentShader: Qt.resolvedUrl("Shaders/voice_orb.frag.qsb")
-            }
-        }
 
         // Without a GPU or optical effects: a plain disc that says the same.
         Loader {

@@ -160,15 +160,32 @@ test("the assistant is a bottom-centred panel with no desktop surface while clos
     assert.match(bar, /Accessible.name: I18n.tr\("Ask Cybex"\)/);
 });
 
-test("voice has a level-driven ribbon and a static reduced-motion fallback", () => {
+test("the assistant uses still orbs in the bar and titles, and dictation's light in the panel", () => {
+    const mark = read("Common/AssistantOrb.qml");
+    const bar = read("Bar/Modules/Assistant.qml");
+    for (const source of [mark, bar])
+        assert.doesNotMatch(source, /FrameAnimation|ShaderEffect|Animation\.Infinite|Timer \{/);
+    for (const state of ["ready", "listening", "thinking"]) {
+        const name = `ask-${state}.png`;
+        assert.ok(mark.includes(name));
+        const image = fs.readFileSync(path.join(shellDir, "assets", name));
+        assert.equal(image.readUInt32BE(16), image.readUInt32BE(20), name);
+    }
+    assert.match(bar, /Assistant\.listening \? AssistantOrb\.Listening/);
+    assert.match(bar, /Assistant\.busy && !Assistant\.waiting\) \? AssistantOrb\.Thinking/);
+    assert.match(read("Assistant/AssistantReply.qml"), /AssistantOrb \{/);
+
     const composer = read("Assistant/AssistantComposer.qml");
     assert.match(composer, /listening \? peaks.peak : 0/);
-    assert.match(composer, /AssistantVisualizer \{[\s\S]*running: root.listening/);
-    const wave = read("Assistant/AssistantVisualizer.qml");
-    assert.match(wave, /animate: live && !Theme.reducedMotion/);
-    assert.match(wave, /active: root.live && !root.silkActive/);
-    assert.match(wave, /running: root.silkActive/);
-    assert.ok(fs.statSync(path.join(shellDir, "Shaders/ask_wave.frag.qsb")).size > 0);
+    assert.match(composer, /enabled: root\.listening && Dictation\.recording/);
+    assert.match(composer, /visible: root\.listening\s+AssistantVisualizer \{[^}]*peak: root\.level/);
+    const live = read("Assistant/AssistantVisualizer.qml");
+    assert.match(live, /VoiceOrb \{[\s\S]*orb\.advance\(seconds, root\.peak\)/);
+    assert.match(live, /AssistantOrb \{[^}]*visible: !orb\.glassActive/);
+    assert.match(live, /if \(root\.thinking\)\s+orb\.breathing \+= seconds;/);
+    assert.match(read("Assistant/AssistantWorking.qml"),
+        /AssistantVisualizer \{[^}]*visible: !Assistant\.waiting\s+thinking: true/);
+    assert.ok(fs.statSync(path.join(shellDir, "Shaders/voice_orb.frag.qsb")).size > 0);
 });
 
 test("the approval card never answers for the person", () => {
@@ -308,6 +325,9 @@ test("background work is available at the clock, including replies and decisions
     const activity = read("Bar/LiveActivity.qml");
     for (const kind of ["assistant-wait", "assistant-busy", "assistant-ready"])
         assert.ok(activity.includes('kind: "' + kind + '"'));
+    assert.match(activity, /kind: "assistant-busy",[^}]*orb: AssistantOrb\.Thinking,[^}]*pulse: false/);
+    assert.match(activity, /kind: "assistant-ready",[^}]*orb: AssistantOrb\.Ready/);
+    assert.match(activity, /kind: "assistant-wait",[^}]*glyph: "priority_high"/);
     assert.match(activity, /Assistant.toggleWork\(host.outputName\)/);
     const state = read("Common/Assistant.qml");
     assert.match(state, /unread = !workingOpen \|\| !here/);

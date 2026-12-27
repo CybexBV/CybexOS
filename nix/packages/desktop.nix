@@ -223,11 +223,14 @@ EOF
     for module in bindings keybinding_helpers keybinding_json keybinding_preferences; do
       test -r "$out/share/cybexos/runtime/hypr/$module.lua"
     done
-    for module in Keybindings.qml KeybindingsModel.js KeybindEditor.js OpticalRim.qml WallpaperMorph.qml; do
+    for module in Keybindings.qml KeybindingsModel.js KeybindEditor.js OpticalRim.qml WallpaperMorph.qml VoiceOrb.qml AssistantOrb.qml; do
       test -r "$out/share/cybexos/runtime/quickshell/Common/$module"
     done
-    for shader in specular_rim wallpaper_morph media_aura weather_sky dock_caustic voice_orb biometric_halo ask_wave; do
+    for shader in specular_rim wallpaper_morph media_aura weather_sky dock_caustic voice_orb biometric_halo; do
       test -r "$out/share/cybexos/runtime/quickshell/Shaders/$shader.frag.qsb"
+    done
+    for state in ready listening thinking; do
+      test -s "$out/share/cybexos/runtime/quickshell/assets/ask-$state.png"
     done
     # Precompiled QML/JS bytecode sits beside each file for instant file:// loading.
     for cached in ShellMain.qmlc Bar/Bar.qmlc Common/Settings.qmlc Common/SettingsHelpers.jsc; do

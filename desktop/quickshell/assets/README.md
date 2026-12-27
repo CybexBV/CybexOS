@@ -17,6 +17,12 @@ The shell chooses icons by semantic role:
 see [nerd-icons/README.md](nerd-icons/README.md) for the pinned list and its
 regeneration.
 
+`ask-ready.png`, `ask-listening.png` and `ask-thinking.png` are still frames
+of the shell's own `Shaders/voice_orb.frag` from the Ask Cybex mockup.
+The sphere fills half the image width. The rest holds the glow. The
+menubar, panel titles and desktops without motion use these images so
+they can show the same orb without running an animation.
+
 `x-start.webp` and `x-done.webp` are the installer's X, which the welcome
 guide shows on Hello and Ready (`Welcome/KioskArt.qml`): the red arm lit, and
 the whole X lit. They are `installer/kiosk/assets/art/start.webp` and
