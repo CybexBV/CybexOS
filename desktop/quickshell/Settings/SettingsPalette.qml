@@ -127,7 +127,7 @@ Item {
         }
         hide();
         if (entry.kind === "page") {
-            go(entry.page, entry.tab);
+            Settings.selectPage(entry.page);
             Settings.announcement = I18n.format("%1 page.", [entry.title]);
             return;
         }
@@ -355,20 +355,12 @@ Item {
                                 color: Theme.selectedMark
                             }
 
-                            Rectangle {
+                            PageIcon {
                                 id: glyphTile
                                 x: Theme.scaled(8)
                                 anchors.verticalCenter: parent.verticalCenter
-                                width: Theme.scaled(28)
-                                height: width
-                                radius: Theme.chipRadius
-                                color: Theme.chip
-                                Sym {
-                                    anchors.centerIn: parent
-                                    name: result.modelData.glyph || "search"
-                                    size: Theme.iconSmall
-                                    color: result.selected ? Theme.accentText : Theme.icon
-                                }
+                                pageId: result.modelData.page || ""
+                                glyph: result.modelData.glyph || "search"
                             }
                             Column {
                                 anchors.left: glyphTile.right

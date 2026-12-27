@@ -28,7 +28,7 @@ Flickable {
     property bool embedded: false
     // The surface under the page, which the edge fades blend into: a page in
     // a sheet sits on the sheet's colour, not the window's.
-    property color edgeColor: Theme.panelSurface
+    property color edgeColor: Theme.appSurface
     property string resetSection: Settings.page
     property string resetText: I18n.format("Reset %1 to defaults", [I18n.tr(Settings.pageInfo(resetSection).label)])
     readonly property bool resetShown: pageReset && Settings.revision >= 0
@@ -73,12 +73,16 @@ Flickable {
 
     property bool alive: true
 
+    signal revealing(Item row)
+
     function revealHighlight() {
         if (!alive || !contentRoot || Settings.highlightKey === "")
             return;
         const row = rowForKey(contentRoot, Settings.highlightKey);
-        if (row)
+        if (row) {
+            revealing(row);
             revealFocus(row);
+        }
     }
 
     // A freshly loaded page is still growing when the jump first measures

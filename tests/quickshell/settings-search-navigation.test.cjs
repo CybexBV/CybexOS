@@ -26,6 +26,7 @@ test("a palette result opens its page and tab and forwards its anchor without wr
     const settings = {
         page: "home", highlightKey: "", announcement: "", revision: 0, tabs: {},
         setTab(page, tab) { this.tabs[page] = tab; },
+        selectPage(page) { this.highlightKey = ""; this.page = page; },
         set(key, value) { this[key] = value; },
         openWidgetSettings(id) { this.widget = id; this.page = "bar"; }
     };
@@ -62,6 +63,7 @@ test("a palette result opens its page and tab and forwards its anchor without wr
     assert.deepEqual(context.ran, ["software-update"]);
     context.activate({ kind: "page", title: "Region & language", page: "region", tab: "" }, false);
     assert.equal(settings.page, "region");
+    assert.equal(settings.highlightKey, "", "a page choice clears the earlier row jump");
 });
 
 test("palette actions are searchable and each names a page or runs on its own", () => {

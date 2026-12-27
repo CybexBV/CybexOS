@@ -75,14 +75,19 @@ test("settings actions come in three tiers with a 32 px target", () => {
     assert.match(action, /anchors\.topMargin: root\.hitInsetY/);
 });
 
-test("the rail shows the current page, the keyboard and the icon rail's names apart", () => {
+test("the sidebar separates selection from keyboard focus and the narrow view names every page", () => {
     const view = read("Settings/SettingsView.qml");
     assert.match(view, /component NavItem: Rectangle \{[\s\S]*?color: current \? Theme\.selectedFill : "transparent"/);
     assert.doesNotMatch(view.slice(view.indexOf("component NavItem"), view.indexOf("component NavGroup")),
         /focused: navItem\.activeFocus/, "keyboard focus on the rail is the ring alone");
-    // Names beside the icon rail answer to the keyboard as well as the pointer.
-    assert.match(view, /visible: root\.compactNav && \(navMouse\.containsMouse\s*\|\| Theme\.focusWidth\(navItem\.activeFocus\) > 0\)/);
+    // Compact navigation offers every page by name, and a labelled button
+    // for the keyboard to return to when the palette is dismissed.
+    assert.match(view, /visible: \(navLabel\.truncated \|\| navItem\.pending\) && \(navMouse\.containsMouse\s*\|\| Theme\.focusWidth\(navItem\.activeFocus\) > 0\)/);
     assert.match(view, /text: "Search settings \(\/\)"/);
+    assert.match(view, /id: browseAction[^]*?visible: root\.compactNav[^]*?text: "All settings"[^]*?onTriggered: root\.openPalette\(""/);
+    assert.match(view, /if \(compactNav\)\s+return browseAction;/);
+    assert.match(view, /PageIcon \{[^]*?pageId: navItem\.modelData\.id/);
+    assert.match(read("Settings/SettingsPalette.qml"), /for \(const page of Settings\.pages\)\s+out\.push\(pageEntry\(page\)\)/);
     // Focus follows a selection that changed from elsewhere.
     assert.match(view, /function onPageChanged\(\) \{[\s\S]{0,400}?as NavItem;[\s\S]{0,200}?Theme\.focusVisible[\s\S]{0,200}?item\.forceActiveFocus\(\)/);
 });

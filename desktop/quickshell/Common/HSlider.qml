@@ -75,6 +75,8 @@ Item {
     }
 
     Keys.onPressed: event => {
+        if (event.modifiers & Qt.AltModifier)
+            return; // Leave Alt+Left to the window's Back action.
         if (event.key === Qt.Key_Left || event.key === Qt.Key_Down)
             applyValue(value - nudge);
         else if (event.key === Qt.Key_Right || event.key === Qt.Key_Up)

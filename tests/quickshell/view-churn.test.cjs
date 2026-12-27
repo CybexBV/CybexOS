@@ -78,7 +78,7 @@ test("roving keyboard pickers move focus before they commit", () => {
         "root.picked(root.model[next].value);", "PillRow");
     const appearance = read("Settings/AppearancePage.qml");
     order(appearance, "swatchRepeater.itemAt(next).forceActiveFocus();",
-        "page.pickAccent(page.accentChoices[next]);", "accent swatches");
+        "page.pickAccent(page.swatches[next]);", "accent swatches");
     order(read("Settings/BarBackgroundGroup.qml"), "barColorRepeater.itemAt(next).forceActiveFocus();",
         "barColorRow.commit(Settings.barColorChoices[next].id);", "bar colours");
     order(read("Settings/CornerPickerRow.qml"),
@@ -87,10 +87,10 @@ test("roving keyboard pickers move focus before they commit", () => {
     const view = read("Settings/SettingsView.qml");
     const select = view.slice(view.indexOf("function selectVisible("),
         view.indexOf("function selectOffset("));
-    order(select, "item.forceActiveFocus();", "Settings.page = navItems[clamped].id;",
+    order(select, "item.forceActiveFocus();", "Settings.selectPage(navItems[clamped].id);",
         "settings rail keys");
     assert.match(view,
-        /onClicked:\s*\{\s*navItem\.forceActiveFocus\(\);\s*Settings\.page = navItem\.modelData\.id;/,
+        /onClicked:\s*\{\s*navItem\.forceActiveFocus\(\);\s*Settings\.selectPage\(navItem\.modelData\.id\);/,
         "settings rail clicks");
 
     const tabs = read("Popovers/Drawer/DrawerTabs.qml");

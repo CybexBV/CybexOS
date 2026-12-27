@@ -46,6 +46,7 @@ Item {
     // (SettingsSearchData.js `anchor`): search and Show in Settings find it by this.
     property string searchAnchor: ""
     property string resetLabel: label
+    property bool offerUndo: false
     property bool dirty: settingKey !== ""
         && Settings[settingKey] !== Settings.defaults[settingKey]
     // What the reset chip restores — the argument to Settings.resetKeys().
@@ -82,7 +83,7 @@ Item {
     signal resetRequested()
 
     readonly property bool narrow: width < Theme.settingsNarrowWidth
-    readonly property int markInset: Theme.settingsMarkInset
+    property int markInset: Theme.settingsMarkInset
     // Where a row's control starts: the mark gutter plus the label column.
     readonly property int labelWidth: markInset
         + (Theme.settingsLabelWidth >= root.minimumLabelWidth
@@ -113,7 +114,7 @@ Item {
 
     function commit(value) {
         if (root.settingKey !== "")
-            Settings.set(root.settingKey, value);
+            Settings.set(root.settingKey, value, root.offerUndo ? root.resetLabel : "");
     }
 
     function requestReset() {

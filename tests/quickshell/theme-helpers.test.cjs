@@ -327,16 +327,22 @@ test("settings, IPC and search know the theme keys", () => {
     assert.ok(JSON.stringify(rows).includes('"key":"theme"'), "the Theme row is searchable");
 });
 
-test("Appearance leads with the scenes, keeps mode handy and saves from the colour gallery", () => {
+test("Appearance leads with a live preview and keeps the Alpine, accessibility and colour galleries one step away", () => {
     const page = read("Settings/AppearancePage.qml");
     const gallery = page.indexOf("ThemeGallery {");
     const theme = page.indexOf('label: "Theme"');
     const mode = page.indexOf('label: "Mode"');
     const scenes = page.indexOf("AlpineGallery {");
     const access = page.indexOf('title: "Accessibility"');
-    assert.ok(scenes > 0 && scenes < mode && mode < access && access < gallery && gallery < theme,
-        "scenes, mode and accessibility precede the colour gallery and its Theme row");
-    assert.equal(page.indexOf('title: "Theme"') < gallery, true);
+    const preview = page.indexOf("DesktopPreview {");
+    assert.ok(preview > 0 && preview < mode && mode < scenes && scenes < access && access < gallery && gallery < theme);
+    for (const id of ["alpine", "themes", "access", "text", "pointer", "effects"]) {
+        assert.ok(page.includes('destination: "' + id + '"'));
+        assert.ok(page.includes('detailId: "' + id + '"'));
+    }
+    assert.match(page, /settingKey: "themeMode"[^]*?value: "auto"/);
+    assert.match(read("Settings/DesktopPreview.qml"), /source: preview\.live \? Wallpaper\.current : ""/);
+    assert.match(read("Settings/DesktopPreview.qml"), /BarPreview \{[^]*?interactive: false/);
     assert.match(page, /ThemeGallery \{[\s\S]{0,120}references: page\.themeReferences/);
     assert.match(page, /resetKeys: ThemeHelpers\.RESET_KEYS/);
     // Saving is the gallery's last tile, once: no second button on the

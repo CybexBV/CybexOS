@@ -102,7 +102,7 @@ test("settings exposes responsive output and keyboard contracts", () => {
         "the settings view must inherit the popout contract");
     assert.match(read("Popovers/Surface.qml"), /^PopoutPanel \{/m,
         "every popover surface must inherit it too");
-    assert.match(view, /availableWidth\s*<\s*Theme\.scaled\(860, Theme\.typeScale\)/);
+    assert.match(view, /availableWidth\s*<\s*Theme\.scaled\(740, Theme\.typeScale\)/);
     assert.match(view, /function handleEscape\(\): bool/);
     // The host holds its loaded item as the contract type now, so these are
     // plain property writes rather than existence checks.
@@ -349,10 +349,15 @@ test("progressive disclosure hides inactive controls without discarding latent v
     assert.match(appearance,
         /id:\s*fixedColorScrollTimer[\s\S]{0,120}?page\.revealFixedColorsNow\(\)/,
         "the scroll must wait for the fixed-color reveal before measuring it");
-    // The presets come first and the hue row closes the revealed block, so
-    // bringing the hue row's foot into view brings both.
-    assert.match(fixed, /id: swatchRepeater[\s\S]*id: accentHueRow/,
-        "the accent presets lead the revealed rows and the hue row closes them");
+    // The presets stay on the overview regardless of source. More colours
+    // reveals manual hue only when the fixed source is selected.
+    const chipsAt = appearance.indexOf("id: swatchRepeater");
+    assert.ok(chipsAt > 0 && chipsAt < fixedAt);
+    assert.match(appearance, /model: page\.accentChoices\.length \+ 2/);
+    assert.match(appearance, /modelData: page\.swatches\[index\]/);
+    assert.match(appearance, /Settings\.applyValues\(\{ paletteMode: "fixed", accent: value \}/);
+    assert.match(appearance, /Settings\.set\("paletteMode", "wallpaper", "Accent"\)/);
+    assert.match(fixed, /id: accentHueRow[\s\S]*?onMoved: value => page\.pickAccent/);
     assert.match(appearance,
         /function revealFixedColorsNow\(\) \{[\s\S]{0,200}?page\.revealFocus\(accentHueRow\)/,
         "Fixed must bring the revealed accent controls into view");
