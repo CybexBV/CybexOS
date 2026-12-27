@@ -100,7 +100,7 @@ test("every GPU ShaderEffect is gated on opticalEffects, GPU availability and ac
         "Popovers/MediaPopover.qml",
         "Popovers/WeatherPopover.qml",
         "DockWindow.qml",
-        "DictationOrb.qml",
+        "Common/VoiceOrb.qml",
         "Assistant/AssistantVisualizer.qml",
         "PolkitPrompt.qml"
     ];

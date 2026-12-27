@@ -102,6 +102,7 @@ RollingText RollingText.qml
 Spring Spring.qml
 StateLayer StateLayer.qml
 OpticalRim OpticalRim.qml
+VoiceOrb VoiceOrb.qml
 WallpaperMorph WallpaperMorph.qml
 LauncherPreviewPane LauncherPreviewPane.qml
 FocusModalityObserver FocusModalityObserver.qml
