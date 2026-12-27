@@ -22,7 +22,7 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         text: root.entry ? root.entry.value || "" : ""
         textFormat: Text.PlainText
-        font.pixelSize: Theme.scaled(32)
+        font.pixelSize: Theme.emojiLarge
         renderType: Text.NativeRendering
     }
 
@@ -89,7 +89,7 @@ Item {
                     anchors.centerIn: parent
                     text: root.toned ? EmojiHelpers.withTone(root.entry.entry, slot.modelData.id) : ""
                     textFormat: Text.PlainText
-                    font.pixelSize: Theme.scaled(18)
+                    font.pixelSize: Theme.emojiSmall
                     renderType: Text.NativeRendering
                 }
 

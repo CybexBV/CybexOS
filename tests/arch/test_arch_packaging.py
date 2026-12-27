@@ -1067,7 +1067,6 @@ class Files(unittest.TestCase):
         developer = (PACKAGES / 'cybexos-feature-developer/PKGBUILD').read_text()
         folio = (PACKAGES / 'folio/PKGBUILD').read_text()
         self.assertIn("'socat'", desktop)
-        self.assertIn('/usr/share/unicode/emoji/emoji-test.txt', desktop)
         self.assertIn('org.freedesktop.IBus.session.generic.service', desktop)
         self.assertIn("'wireless-regdb'", system)
         self.assertIn("'dnsmasq'", system)

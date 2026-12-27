@@ -11,7 +11,7 @@ Item {
         anchors.centerIn: parent
         text: root.entry ? root.entry.value || "" : ""
         textFormat: Text.PlainText
-        font.pixelSize: Theme.scaled(24)
+        font.pixelSize: Theme.emojiMedium
         // Noto's pictures are bitmaps; drawn as such they stay sharp.
         renderType: Text.NativeRendering
         scale: root.selected ? 1.14 : 1

@@ -41,6 +41,7 @@ Surface {
     property int selected: 0
     readonly property string query: search.text
     readonly property bool inputActiveFocus: search.activeFocus || menu.open
+    readonly property bool menuOpen: menu.open
     readonly property var provider: LauncherProviders.activeProvider
     readonly property string mode: LauncherProviders.mode
     readonly property string term: LauncherProviders.term
@@ -60,7 +61,7 @@ Surface {
     readonly property bool split: rowKind === "file" || rowKind === "clipboard" || rowKind === "window"
     // Nothing matched: Ask Cybex comes first, with the other places to look.
     readonly property bool asking: rows.length > 0 && rows[0].kind === "ask"
-    readonly property string searchPlaceholder: argumentMode
+    readonly property string searchPlaceholder: pendingAction
         ? (pendingAction.argument ? I18n.tr(pendingAction.argument.placeholder) : I18n.tr("Search web apps"))
         : ({
             files: I18n.tr("Search files by name"),
@@ -116,7 +117,7 @@ Surface {
         if (LauncherProviders.busy)
             return I18n.tr("Searching…");
         if (root.appGrid)
-            return I18n.format(LauncherProviders.appIndex.length === 1 ? "%1 app" : "%1 apps", [LauncherProviders.appIndex.length]);
+            return I18n.format("%1 apps", [LauncherProviders.appIndex.length]);
         if (root.provider.id === "emoji" && root.term === "" || root.asking || count === 0)
             return "";
         if (root.provider.id === "apps" && root.rows[0].section === "closest")
@@ -125,7 +126,7 @@ Surface {
             return I18n.format("%1 actions", [count]);
         if (root.term === "" && root.provider.id === "clipboard")
             return I18n.format("%1 copied", [count]);
-        return I18n.format(count === 1 ? "%1 result" : "%1 results", [count]);
+        return count === 1 ? I18n.tr("1 result") : I18n.format("%1 results", [count]);
     }
 
     // The live shortcut keys and the default apps are read once while the
@@ -172,7 +173,7 @@ Surface {
 
     // A closed launcher shows nothing, but its query and tab still drive
     // LauncherProviders: a `$` query kept the hidden list rebuilding on every
-    // window title and focus change, and the History tab re-read cliphist on
+    // window title and focus change, and the Clipboard tab re-read cliphist on
     // every copy. Every open resets to Apps anyway, so the window drops both
     // as soon as its fade-out has unmapped it.
     function resetForClose(): void {
@@ -480,7 +481,7 @@ Surface {
             id: searchGlyph
             x: Theme.scaled(6)
             anchors.verticalCenter: queryLine.verticalCenter
-            name: root.argumentMode ? root.pendingAction.glyph
+            name: root.pendingAction ? root.pendingAction.glyph
                 : root.provider.id !== "apps" ? root.provider.glyph : "search"
             size: Theme.scaled(18)
             color: root.mode !== "" || root.argumentMode ? Theme.accentText : Theme.textDim
@@ -534,7 +535,7 @@ Surface {
             Text {
                 id: modeLabel
                 anchors.centerIn: parent
-                text: root.argumentMode
+                text: root.pendingAction
                     ? (root.pendingAction.argument ? I18n.tr(root.pendingAction.argument.label) : I18n.tr("REMOVE"))
                     : root.mode !== "" ? I18n.tr(root.provider.label) : ""
                 font.family: Theme.fontMenu
@@ -858,7 +859,7 @@ Surface {
             Sym {
                 anchors.horizontalCenter: parent.horizontalCenter
                 name: LauncherProviders.busy ? "progress_activity" : root.provider.id === "files" && root.term.length < 2
-                    || root.argumentMode ? (root.argumentMode ? root.pendingAction.glyph : "folder") : "search_off"
+                    ? "folder" : root.pendingAction ? root.pendingAction.glyph : "search_off"
                 size: Theme.iconLarge + 2
                 color: Theme.textDim
             }
@@ -914,9 +915,9 @@ Surface {
             spacing: Theme.scaled(12)
 
             Hint {
-                visible: !undo.visible
+                visible: !undo.visible && root.rows.length > 1
                 keys: menu.open || !root.grid ? ["↑", "↓"] : ["←", "↑", "↓", "→"] // i18n: untranslated (key names)
-                label: root.grid && !menu.open ? I18n.tr("Choose") : I18n.tr("Move")
+                label: I18n.tr("Choose")
             }
 
             Hint {

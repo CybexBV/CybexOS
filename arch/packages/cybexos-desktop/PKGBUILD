@@ -40,7 +40,7 @@ depends=(
   # The standard apps (nix/modules/applications.nix).
   'omawrite' 'folio' 'oh-my-posh' 'voxtype-cybexos' 'codex' 'cybexos-password'
   'cybexos-lid-guard' 'cybexos-micmute-led' 'wlr-randr' 'pavucontrol'
-  'network-manager-applet' 'fish' 'firefox' 'pinta' 'evince' 'file-roller' 'unicode-emoji'
+  'network-manager-applet' 'fish' 'firefox' 'pinta' 'evince' 'file-roller'
   'system-config-printer' 'libqalculate' 'v4l-utils' 'ffmpegthumbnailer' 'orca'
   'gnome-calculator' 'gnome-text-editor' 'simple-scan' 'solaar' 'mpv' 'imv' 'yt-dlp'
   'neovim' 'nano' 'github-cli' 'wget' 'ripgrep' 'fd' 'fzf' 'zoxide' 'direnv' 'eza' 'bat'
@@ -181,11 +181,9 @@ QML
   install -Dm755 nix/tests/desktop-runtime.py "$lib/cybexos-desktop-runtime-check"
 
   # The runtime the updater and the shell find at /etc/cybexos/runtime, as
-  # on NixOS (lifecycle/cybexos/paths.py), and the Unicode emoji dataset read
-  # by the launcher (Common/LauncherProviders.qml).
+  # on NixOS (lifecycle/cybexos/paths.py).
   install -d "$pkgdir/etc/cybexos"
   ln -s /usr/share/cybexos/runtime "$pkgdir/etc/cybexos/runtime"
-  ln -s /usr/share/unicode/emoji/emoji-test.txt "$pkgdir/etc/cybexos/emoji-test.txt"
 
   # QML bytecode, compiled on the machine.
   install -Dm755 arch/system/bin/cybexos-compile-qmlc "$lib/cybexos-compile-qmlc"

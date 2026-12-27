@@ -475,7 +475,8 @@ Item {
                     visible: root.parsedColor === null
                     width: parent.width
                     text: root.clipChars > 0
-                        ? I18n.format(root.clipLines === 1 ? "%1 characters" : "%1 characters, %2 lines", [root.clipChars, root.clipLines]) : " "
+                        ? root.clipLines === 1 ? I18n.format("%1 characters", [root.clipChars])
+                            : I18n.format("%1 characters, %2 lines", [root.clipChars, root.clipLines]) : " "
                     font.family: Theme.fontNumeric
                     font.pixelSize: Theme.typography.metadata
                     font.features: Theme.tabularNumberFeatures

@@ -527,7 +527,7 @@ class Session:
         self.press(query)
         row = self.wait(lambda: (s := self.launcher_state()).get("query") == query and s,
                         f"the launcher query {query!r}")
-        assert row["kinds"] == ["ask", "file-search"], row
+        assert row["kinds"] == ["ask", "file-search", "web"], row
         assert row["question"] == row["fileQuery"] == query.strip(), row
         if screenshot:
             self.screenshot(screenshot)

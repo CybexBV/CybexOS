@@ -9,7 +9,7 @@ const P = load("LauncherProviders.js");
 test("provider registry preserves every launcher mode and adds palette providers", () => {
     assert.deepEqual(P.PROVIDERS.map(provider => provider.id), [
         "files", "command", "calculator", "web", "windows",
-        "clipboard", "emoji", "actions", "applications", "apps"
+        "clipboard", "emoji", "actions", "apps"
     ]);
     assert.equal(P.providerFor("firefox").id, "apps");
     assert.equal(P.providerFor("/notes").id, "files");
@@ -18,51 +18,57 @@ test("provider registry preserves every launcher mode and adds palette providers
     assert.equal(P.providerFor("!wallpaper").id, "actions");
     assert.equal(P.prefixedProviderFor("firefox"), null);
     assert.equal(P.prefixedProviderFor(":rocket").id, "emoji");
-    assert.deepEqual(P.TAB_IDS, ["apps", "applications", "files", "actions", "emoji", "clipboard"]);
-    assert.equal(P.providerById("apps").label, "ALL", "the default tab is All");
+    assert.deepEqual(P.TAB_IDS, ["apps", "files", "actions", "clipboard", "emoji"]);
+    assert.deepEqual(Object.keys(P.TAB_LABELS), P.TAB_IDS);
     assert.equal(P.providerById("bogus").id, "apps");
     assert.equal(P.providerById("emoji").enter, "paste");
     assert.equal(P.termFor(";  deploy token  "), "deploy token");
     const prefixed = P.PROVIDERS.filter(provider => provider.prefix !== "");
     assert.equal(new Set(prefixed.map(provider => provider.prefix)).size,
         prefixed.length, "prefixes must be unique");
-    // Only the All and Apps tabs go without a prefix; neither can be typed.
+    // Only Apps goes without a prefix.
     assert.deepEqual(P.PROVIDERS.filter(provider => provider.prefix === "")
-        .map(provider => provider.id), ["applications", "apps"]);
+        .map(provider => provider.id), ["apps"]);
 });
 
-test("app scoring keeps an empty directory alphabetical and adds usage later", () => {
-    const app = {
-        id: "org.mozilla.firefox.desktop",
-        name: "Firefox",
-        genericName: "Web Browser",
-        keywords: ["internet", "browser"]
-    };
-
-    assert.equal(P.appScore(app, "", 9000), 1);
-    assert.equal(P.appScore(app, "fire", 12), 8012);
-    assert.equal(P.appScore(app, "browser", 12), 6012);
-    assert.equal(P.appScore(app, "internet", 12), 6012);
-    assert.equal(P.appScore(app, "terminal", 12), -1);
+test("an app's name counts for more than what it says about itself", () => {
+    const found = (app, query) => P.appScore(P.appSearch(app), query);
+    const firefox = { id: "org.mozilla.firefox.desktop", name: "Firefox", genericName: "Web Browser", keywords: ["internet", "browser"] };
+    assert.equal(found(firefox, ""), 1);
+    assert.equal(found(firefox, "Firefox"), 10000);
+    assert.equal(found(firefox, "fire"), 8000);
+    assert.equal(found(firefox, "browser"), 5000);
+    assert.equal(found(firefox, "internet"), 5000);
+    assert.equal(found(firefox, "mozilla"), 5000, "the parts of its id are words");
+    assert.equal(found(firefox, "terminal"), -1);
+    const code = { id: "code.desktop", name: "Visual Studio Code", genericName: "Text Editor", keywords: ["vscode"] };
+    assert.equal(found(code, "stud"), 6000);
+    assert.equal(found(code, "vsc"), 5800, "its first letters");
+    assert.equal(found(code, "visual code"), 5700);
+    assert.equal(found(code, "code editor"), 5000, "words from its name and its description");
+    assert.equal(found(code, "isual"), 4000);
+    // "s" is Signal before it is "Streaming and recording".
+    const obs = { id: "obs", name: "OBS Studio", genericName: "Streaming and recording" };
+    const signal = { id: "signal", name: "Signal", genericName: "Private messenger" };
+    assert.ok(found(signal, "s") > found(obs, "s"));
+    assert.equal(found({ id: "x", name: "Files" }, "l"), -1, "one letter in the middle of a word says nothing");
 });
 
-test("emoji parser accepts only fully-qualified entries and searches names", () => {
-    const source = [
-        "1F600 ; fully-qualified # 😀 E1.0 grinning face",
-        "1F3F3 FE0F 200D 1F308 ; fully-qualified # 🏳️‍🌈 E4.0 rainbow flag",
-        "263A ; unqualified # ☺ E0.6 smiling face"
-    ].join("\n");
-    const entries = P.parseEmojiData(source);
-
-    assert.deepEqual(entries, [
-        { emoji: "😀", name: "grinning face" },
-        { emoji: "🏳️‍🌈", name: "rainbow flag" }
-    ]);
-    assert.deepEqual(P.emojiRows(entries, "rainbow", 8)
-        .map(row => row.value), ["🏳️‍🌈"]);
-    assert.match(P.emojiRows(entries, "rainbow", 8)[0].subtitle,
-        /Enter to paste/);
+test("a typing error still finds the app, and only an app", () => {
+    assert.equal(P.typingErrors("crome", "chrome", 1), 1);
+    assert.equal(P.typingErrors("frefox", "firefox", 1), 1);
+    assert.equal(P.typingErrors("singal", "signal", 1), 1, "two letters swapped are one error");
+    assert.equal(P.typingErrors("crome", "code", 1), 2);
+    const rows = ["Google Chrome", "Chromium", "Visual Studio Code", "Firefox", "Signal"].map(title => ({ kind: "app", title, usage: 0 }));
+    const guess = query => P.guessedApps(rows, query).map(row => row.title);
+    assert.deepEqual(guess("crome"), ["Google Chrome"]);
+    assert.deepEqual(guess("Frefox"), ["Firefox"]);
+    assert.deepEqual(guess("singal"), ["Signal"]);
+    assert.deepEqual(guess("cde"), [], "three letters are too few to guess by");
+    assert.deepEqual(guess("connect my printer"), []);
+    assert.ok(P.guessedApps(rows, "crome").every(row => row.section === "closest" && row.highlight === false));
 });
+
 
 test("user actions require a name and argv command and cannot inject glyphs", () => {
     const parsed = P.parseActions(JSON.stringify([
@@ -93,34 +99,6 @@ test("user actions require a name and argv command and cannot inject glyphs", ()
     assert.notEqual(P.parseActions("{}").error, "");
 });
 
-test("bounded emoji search preserves score order, source ties and result limits", () => {
-    const names = ["face", "face smiling", "grinning face", "typeface", "not a match"];
-    const entries = Array.from({ length: 4000 }, (_, index) => ({
-        name: names[index % names.length], emoji: `emoji-${index}`
-    }));
-    const score = (name, query) => {
-        const target = name.toLowerCase(), needle = query.trim().toLowerCase();
-        if (!needle) return 1;
-        if (target === needle) return 10000;
-        if (target.startsWith(needle)) return 8000;
-        if (target.split(/[^a-z0-9]+/).some(word => word.startsWith(needle))) return 6000;
-        return target.includes(needle) ? 4000 : -1;
-    };
-    for (const query of ["", " FaCe ", "smil", "missing"]) {
-        const expected = entries.map((entry, index) => ({ index, score: score(entry.name, query) }))
-            .filter(row => row.score >= 0).sort((a, b) => b.score - a.score || a.index - b.index);
-        for (const limit of [-1, 0, 0.5, 1, 8, 18, 5000, Infinity]) {
-            const rows = P.emojiRows(entries, query, limit);
-            const selected = expected.slice(0, Math.max(0, Number(limit) || 0));
-            assert.deepEqual(rows.map(row => [row.sourceIndex, row.score]),
-                selected.map(row => [row.index, row.score]), `${query}, ${limit}`);
-            for (const row of rows) {
-                assert.equal(row.title, entries[row.sourceIndex].name);
-                assert.equal(row.value, entries[row.sourceIndex].emoji);
-            }
-        }
-    }
-});
 
 function qmlFiles(dir) {
     return fs.readdirSync(dir, { withFileTypes: true }).flatMap(entry => {
@@ -188,21 +166,26 @@ const SHELL_ACTIONS = {
 };
 const BUILTIN_IDS = [...Object.keys(SHELL_ACTIONS), "settings", "wallpaper-shuffle", "dnd-toggle", "lock", "power"];
 
-test("the catalogue groups every action under one known verb, in verb order", () => {
+test("the catalogue puts every action under one known heading, daily things first", () => {
     const verbs = P.VERBS.map(verb => verb.id);
     assert.deepEqual(P.VERBS.map(verb => verb.label),
         ["Install", "Remove", "Set up", "Toggle", "Update", "Capture", "System"]);
     const ids = P.BUILTIN_ACTIONS.map(action => action.id);
     assert.equal(new Set(ids).size, ids.length, "action ids must be unique");
+    const groups = P.ACTION_GROUPS.map(group => group.id);
+    assert.deepEqual(ids.slice(0, 5), ["settings", "updates-open", "lock", "overview", "screenshot-region"]);
     let previous = 0;
     for (const action of P.BUILTIN_ACTIONS) {
-        const rank = verbs.indexOf(action.verb);
-        assert.ok(rank !== -1, `${action.id} has an unknown verb ${action.verb}`);
-        assert.ok(rank >= previous, `${action.id} is out of verb order`);
+        const rank = groups.indexOf(action.group);
+        assert.ok(verbs.includes(action.verb), `${action.id} has an unknown verb ${action.verb}`);
+        assert.ok(rank !== -1, `${action.id} has an unknown group ${action.group}`);
+        assert.ok(rank >= previous, `${action.id} is out of group order`);
         previous = rank;
         assert.ok(action.name && action.subtitle && action.glyph, action.id);
-        // Exactly one way to run: a command, a Settings page, or a built-in.
-        const ways = [Array.isArray(action.command), !!action.settingsPage,
+        // Exactly one way to run: a command, a Settings page, a tab, or a built-in.
+        if (action.tab)
+            assert.ok(P.TAB_IDS.includes(action.tab), action.id);
+        const ways = [Array.isArray(action.command), !!action.settingsPage, !!action.tab,
             BUILTIN_IDS.includes(action.id)].filter(Boolean).length;
         assert.equal(ways, 1, `${action.id} must have exactly one effect`);
         if (action.requires)
@@ -282,47 +265,132 @@ test("actions for a feature the installation left out are hidden", () => {
         .map(action => action.id), ["c", "plain"]);
 });
 
-test("the Actions list shows every entry grouped by verb and tagged", () => {
+test("the Actions tab shows every entry under its heading, and the best match once something is typed", () => {
     const rows = P.actionRows(P.BUILTIN_ACTIONS, "", P.BUILTIN_ACTIONS.length);
-    assert.equal(rows.length, P.BUILTIN_ACTIONS.length,
-        "the catalogue scrolls instead of being cut at eight rows");
     assert.deepEqual(rows.map(row => row.action.id),
-        P.BUILTIN_ACTIONS.map(action => action.id));
-    assert.equal(rows[0].tag, "Install");
-    assert.equal(rows.at(-1).tag, "System");
+        P.BUILTIN_ACTIONS.map(action => action.id), "the catalogue scrolls instead of being cut");
+    assert.equal(P.sectionLabel(rows[0].section), "System");
+    assert.equal(P.sectionLabel(rows.at(-1).section), "More");
     const user = P.parseActions(JSON.stringify([{ name: "Notes", command: ["true"] }])).actions;
-    assert.equal(P.actionRows(user, "", 8)[0].tag, "Custom");
+    assert.equal(P.sectionLabel(P.actionRows(user, "", 8)[0].section), "Your actions");
     // A name match outranks one found only in another entry's keywords.
     assert.equal(P.actionRows(P.BUILTIN_ACTIONS, "lock", 8)[0].action.id, "lock");
     assert.equal(P.actionRows(P.BUILTIN_ACTIONS, "web install", 8)[0].action.id,
         "webapp-install", "every word of a query may match in any order");
+    assert.ok(P.actionRows(P.BUILTIN_ACTIONS, "lock", 8).every(row => row.section === "actions"));
 });
 
-test("a typed Apps query blends at most three marked actions after the apps", () => {
-    const apps = [{ providerId: "apps", kind: "app", title: "Screenshot Tool" }];
-    assert.deepEqual(P.blendRows(apps, P.BUILTIN_ACTIONS, ""), apps,
-        "the empty query stays the plain application directory");
-    assert.deepEqual(P.blendRows(apps, P.BUILTIN_ACTIONS, "s"), apps,
-        "a single character is too loose to offer actions");
-    const rows = P.blendRows(apps, P.BUILTIN_ACTIONS, "screenshot");
-    assert.equal(rows[0], apps[0], "apps keep their place first");
-    const blended = rows.slice(1);
-    assert.ok(blended.length > 0 && blended.length <= P.BLEND_LIMIT);
-    for (const row of blended) {
-        assert.equal(row.blended, true);
-        assert.equal(row.tag, "Action");
-        assert.equal(row.kind, "action");
+// ---- What typing in Apps finds ----------------------------------------------
+const SEARCH_ROWS = load("SettingsSearchData.js").ROWS;
+function typed(names, query) {
+    const apps = names.map(name => {
+        const match = P.appScore(P.appSearch({ id: name, name }), query);
+        return { kind: "app", title: name, match, score: match };
+    }).filter(row => row.match >= 0).sort((a, b) => b.score - a.score || a.title.localeCompare(b.title));
+    return P.foundRows(apps, P.settingRows(SEARCH_ROWS, query, text => text, () => "settings"), P.BUILTIN_ACTIONS, query);
+}
+
+test("the group with the best match comes first, so Enter takes it", () => {
+    const first = (names, query) => typed(names, query)[0].title;
+    const names = ["Clocks", "Signal", "Slack", "Settings Sync", "Google Chrome", "Steam", "Spotify"];
+    assert.equal(first(names, "lock"), "Lock screen", "not Clocks");
+    assert.equal(first(names, "settings"), "Settings");
+    assert.equal(first(names, "chrome"), "Google Chrome");
+    assert.equal(first(["Lock"], "lock"), "Lock", "an app wins a tie");
+    assert.equal(first(names, "clipboard"), "Clipboard history");
+    assert.equal(first(names, "emoji"), "Emoji");
+    // Groups never mix, and each stays short.
+    for (const query of ["s", "se", "screen", "power", "wall"]) {
+        const sections = typed(names, query).map(row => row.section);
+        assert.equal(new Set(sections).size, sections.filter((section, index) => section !== sections[index - 1]).length, query);
+        for (const section of ["actions", "settings"])
+            assert.ok(sections.filter(one => one === section).length <= P.OTHER_LIMIT, query);
     }
-    assert.equal(blended[0].action.verb, "capture");
-    // Matches must start a word of the name or keywords: a subtitle-only or
-    // mid-word substring does not join the app results.
-    assert.deepEqual(P.blendedActionRows(P.BUILTIN_ACTIONS, "creensho"), []);
-    assert.deepEqual(P.blendedActionRows(P.BUILTIN_ACTIONS, "pixel"), [],
-        "a subtitle-only match stays in the Actions tab");
-    assert.deepEqual(P.blendedActionRows(P.BUILTIN_ACTIONS, "monitor")
-        .map(row => row.action.id), ["screenshot-fullscreen"], "keywords count");
-    assert.ok(P.blendedActionRows(P.BUILTIN_ACTIONS, "game").some(row =>
-        row.action.id === "game-mode"));
+    // One letter offers a few of each, by the start of their names.
+    assert.deepEqual(typed(names, "s").filter(row => row.section === "apps").length, P.ONE_LETTER_LIMIT);
+    assert.ok(typed(names, "s").every(row => row.title.startsWith("S")));
+    assert.deepEqual(typed(names, "connect my printer"), []);
+    assert.deepEqual(typed(names, "  "), []);
+    // A letter run inside a word, or a mere description, brings no action.
+    assert.ok(!typed([], "creensho").length);
+    assert.ok(!typed([], "pixel").some(row => row.kind === "action"));
+});
+
+test("the words people use find the settings they mean", () => {
+    for (const [query, title] of [["wifi", "Wi-Fi and network"], ["wi-fi", "Wi-Fi and network"], ["bluetooth", "Bluetooth"],
+        ["volume", "Sound and volume"], ["dark mode", "Dark mode"], ["battery", "Power and battery"], ["monitor", "Displays"],
+        ["night", "Night light"], ["timezone", "Timezone"], ["dutch", "Region and language"]]) {
+        const rows = P.settingRows(SEARCH_ROWS, query, text => text, () => "settings");
+        assert.equal(rows[0]?.title, title, query);
+        assert.ok(rows.every(row => row.kind === "setting" && row.section === "settings"));
+    }
+    // A translated name finds its row, and so does the English one.
+    const dutch = text => ({ "Displays": "Beeldschermen", "Settings": "Instellingen" })[text] || text;
+    for (const query of ["beeld", "displays"])
+        assert.equal(P.settingRows(SEARCH_ROWS, query, dutch, () => "x")[0].title, "Beeldschermen", query);
+    // One row a place: "wifi" doesn't list the Network page twice.
+    const places = P.settingRows(SEARCH_ROWS, "network", text => text, () => "x")
+        .filter(row => row.target.page === "network" && !row.target.key && !row.target.anchor && !row.target.tab);
+    assert.equal(places.length, 1);
+    assert.deepEqual(P.settingRows(SEARCH_ROWS, "w", text => text, () => "x"), []);
+    // The places name real pages.
+    const pages = new Set(SEARCH_ROWS.map(row => row.page));
+    for (const place of P.PLACES)
+        assert.ok(place.panel || pages.has(place.page), place.label);
+});
+
+test("a sum needs no =, and a date or a phone number is not one", () => {
+    for (const sum of ["23*8.25", "2+2", "(19 + 5) * 3.5", "15% of 240", "15% van 240", "1/3", "-4 + 9", "2^10", "12 × 7", "10,5 + 2", "100-37"])
+        assert.equal(P.isSum(sum), true, sum);
+    for (const other of ["27-12-2026", "27/12/2026", "2026-12-27", "06-12345678", "1.2.3", "23", "23*", "firefox", "c++", "7zip", "-", "", "24/7 support", "2026-12"])
+        assert.equal(P.isSum(other), false, other);
+    assert.deepEqual(P.sumCommand("15% van 12 × 2"), ["qalc", "-t", "-m", "2000", "15% of 12 * 2"]);
+    const rows = P.sumRows("23*8.25", "189.75");
+    assert.deepEqual(rows.map(row => row.value), ["189.75", "23 × 8.25 = 189.75", "190"]);
+    assert.deepEqual(P.sumRows("2+2", "4").map(row => row.kind), ["sum", "sum-copy"], "a whole number isn't rounded");
+    assert.deepEqual(P.sumRows("2+2", ""), []);
+});
+
+test("a row's menu starts with what Enter does and never repeats a key", () => {
+    const row = { kind: "clipboard", clip: "link" };
+    const ids = (one, state) => P.menuEntries(one, state).filter(entry => !entry.separator).map(entry => entry.id);
+    assert.deepEqual(ids({ kind: "app" }), ["enter", "keep", "dock"]);
+    assert.deepEqual(ids({ kind: "app" }, { running: true, actions: [{ name: "New private window" }] }),
+        ["enter", "new-window", "app-action", "keep", "dock"]);
+    assert.deepEqual(ids(row), ["enter", "copy", "pin", "open-link", "remove"]);
+    assert.deepEqual(ids({ kind: "clipboard", clip: "image" }), ["enter", "copy", "pin", "read-text", "remove"]);
+    assert.ok(!ids({ kind: "clipboard", pinned: true }).includes("remove"), "a pin is unpinned, never removed at once");
+    assert.ok(!ids({ kind: "file" }).includes("ask-file"));
+    assert.ok(ids({ kind: "file" }, { assistant: true }).includes("ask-file"));
+    assert.deepEqual(P.menuEntries({ kind: "ask" }), []);
+    assert.deepEqual(P.menuEntries(null), []);
+    for (const one of [{ kind: "app" }, { kind: "file" }, row, { kind: "emoji", toned: "x" }]) {
+        const keys = P.menuEntries(one, { running: true, assistant: true }).filter(entry => entry.keys).map(entry => entry.keys.join("+"));
+        assert.equal(new Set(keys).size, keys.length, one.kind);
+        assert.equal(keys[0], "Enter");
+    }
+});
+
+test("files show their kind and their folder from home", () => {
+    for (const [path, glyph] of [["/h/a.txt", "file-text"], ["/h/A.PNG", "photo"], ["/h/x.tar.gz", "archive"], ["/h/list.csv", "list-details"],
+        ["/h/flake.nix", "code"], ["/h/dir.png/", "folder"], ["/h/.bashrc", "file-text"], ["/h/song.flac", "music"]])
+        assert.equal(P.fileGlyph(path), glyph, path);
+    assert.equal(P.shownFolder("/home/a/Documents/x.txt", "/home/a"), "~/Documents");
+    assert.equal(P.shownFolder("/home/a/x/", "/home/a/"), "~");
+    assert.equal(P.shownFolder("/home/ab/x", "/home/a"), "/home/ab");
+    assert.equal(P.shownFolder("/etc", "/home/a"), "/");
+});
+
+test("clipboard entries say what they are", () => {
+    const lines = ["5\thttps://www.example.com/a/", "4\t#4aa8ff", "3\t[[ binary data 412 KiB png 1600x1000 ]]", "2\tHello", "1\trgb(1, 2, 3)"];
+    const rows = P.shownClipboard(P.clipboardRows(lines, "", 50, {}), text => text);
+    assert.deepEqual(rows.map(row => row.clip), ["link", "colour", "image", "text", "colour"]);
+    assert.deepEqual(rows.map(row => row.title), ["example.com/a", "#4aa8ff", "Image · 1600 × 1000", "Hello", "rgb(1, 2, 3)"]);
+    assert.equal(rows[0].text, "https://www.example.com/a/", "the link that opens is the whole one");
+    assert.equal(rows[2].subtitle, "PNG · 412 KiB");
+    assert.ok(rows.every((row, index) => row.raw === lines[index] && row.section === "recent"));
+    for (const text of ["#12345", "http://", "javascript:alert(1)", "https://a b"])
+        assert.equal(P.clipboardKind({ title: text }), "text", text);
 });
 
 test("a query nothing matches is offered to Ask Cybex while the assistant can take it", () => {
@@ -506,7 +574,7 @@ test("launcher open targets a tab, or a prefix provider through its prefix", () 
     assert.deepEqual(P.openTarget("clipboard"), { tab: "clipboard", query: "" });
     assert.deepEqual(P.openTarget("actions"), { tab: "actions", query: "" });
     assert.deepEqual(P.openTarget("files"), { tab: "files", query: "" });
-    assert.deepEqual(P.openTarget("applications"), { tab: "applications", query: "" });
+    assert.deepEqual(P.openTarget("applications"), { tab: "apps", query: "" }, "its name beside the All tab");
     assert.deepEqual(P.openTarget("windows"), { tab: "apps", query: "$" });
     assert.deepEqual(P.openTarget("bogus"), { tab: "apps", query: "" });
     assert.deepEqual(P.openTarget(""), { tab: "apps", query: "" });
@@ -566,41 +634,25 @@ test("image previews are requested for the newest image entries only", () => {
     assert.deepEqual(P.clipboardPreviewTargets(["1\tplain"], 24), []);
 });
 
-test("the All tab ranks apps and clearly matching actions together", () => {
-    const apps = [
-        { providerId: "apps", kind: "app", title: "Wallpaper Studio", score: 6000 },
-        { providerId: "apps", kind: "app", title: "Swallow", score: 4000 }
-    ];
-    const rows = P.rankedBlendRows(apps, P.BUILTIN_ACTIONS, "shuffle");
-    assert.equal(rows[0].kind, "action", "the best match is first, whatever its kind");
-    assert.equal(rows[0].action.id, "wallpaper-shuffle");
-    assert.deepEqual(rows.filter(row => row.kind === "app"), apps, "apps keep their own order");
-    assert.ok(rows.filter(row => row.kind === "action").length <= P.BLEND_LIMIT);
-    // Ties go to apps; one character never offers actions.
-    const tie = [{ providerId: "apps", kind: "app", title: "Lock", score: 10000 }];
-    assert.equal(P.rankedBlendRows(tie, P.BUILTIN_ACTIONS, "lock")[0], tie[0]);
-    assert.deepEqual(P.rankedBlendRows(apps, P.BUILTIN_ACTIONS, "w"), apps);
-});
 
-test("an empty All tab suggests used apps, then default apps, then everyday actions", () => {
+test("Apps opens on what is kept and used most, then the default apps, over all of them", () => {
     const apps = [
         { kind: "app", appId: "org.gnome.nautilus", title: "Files", usage: 0 },
         { kind: "app", appId: "com.mitchellh.ghostty", title: "Ghostty", usage: 0 },
         { kind: "app", appId: "spotify", title: "Spotify", usage: 900 },
         { kind: "app", appId: "gimp", title: "GIMP", usage: 1200 },
-        { kind: "app", appId: "calc", title: "Calculator", usage: 0 }
+        { kind: "app", appId: "calc", title: "Calculator", usage: 0, kept: true }
     ];
-    const rows = P.suggestedRows(apps, P.BUILTIN_ACTIONS,
-        ["org.gnome.Nautilus.desktop", "com.mitchellh.ghostty", "missing-browser"]);
-    assert.deepEqual(rows.filter(row => row.kind === "app").map(row => row.title),
-        ["GIMP", "Spotify", "Files", "Ghostty"]);
-    assert.deepEqual(rows.filter(row => row.kind === "action").map(row => row.action.id),
-        P.SUGGESTED_ACTION_IDS);
-    for (const id of P.SUGGESTED_ACTION_IDS)
-        assert.ok(P.BUILTIN_ACTIONS.some(action => action.id === id), id);
+    const defaults = ["org.gnome.Nautilus.desktop", "com.mitchellh.ghostty", "missing-browser"];
+    const rows = P.homeRows(apps, defaults);
+    assert.deepEqual(rows.filter(row => row.section === "frequent").map(row => row.title),
+        ["Calculator", "GIMP", "Spotify", "Files", "Ghostty"]);
+    assert.deepEqual(rows.filter(row => row.section === "all").map(row => row.title),
+        ["Calculator", "Files", "Ghostty", "GIMP", "Spotify"]);
     // A default app that is not installed is left out, never invented.
-    assert.equal(P.suggestedRows([], [], ["missing"]).length, 0);
-    assert.equal(P.suggestedRows(apps, [], [], { apps: 1 }).length, 1);
+    assert.deepEqual(P.homeRows([], ["missing"]), []);
+    assert.equal(P.frequentRows(apps, defaults, 2).length, 2);
+    assert.equal(P.frequentRows(Array.from({ length: 9 }, (_, index) => ({ title: "App " + index, usage: 1 })), []).length, P.FREQUENT_LIMIT);
 });
 
 test("the file search row needs two characters and carries the words", () => {
@@ -636,22 +688,6 @@ test("zero-regex scoring matches reference regex semantics across 2,000+ queries
         if (refWords(target).some(word => word.indexOf(needle) === 0)) return 6000;
         if (target.indexOf(needle) !== -1) return 4000;
         return -1;
-    };
-    const refAppScore = (app, query, usageBoost) => {
-        const q = String(query || "").toLowerCase();
-        if (q === "") return 1;
-        const name = String(app && app.name || "").toLowerCase();
-        const generic = String(app && app.genericName || "").toLowerCase();
-        const id = String(app && app.id || "").replace(/\.desktop$/i, "").toLowerCase();
-        const keywords = app && app.keywords && typeof app.keywords.join === "function"
-            ? app.keywords.join(" ").toLowerCase() : "";
-        const values = [name, generic, id, keywords];
-        let match = -1;
-        if (name === q || generic === q || id === q) match = 10000;
-        else if (name.indexOf(q) === 0 || generic.indexOf(q) === 0 || id.indexOf(q) === 0) match = 8000;
-        else if (values.some(v => refWords(v).some(w => w.indexOf(q) === 0))) match = 6000;
-        else if (values.some(v => v.indexOf(q) !== -1)) match = 4000;
-        return match < 0 ? match : match + (Number(usageBoost) || 0);
     };
     const refWindowScore = (title, windowClass, query, active) => {
         const q = String(query || "").toLowerCase();
@@ -715,28 +751,6 @@ test("zero-regex scoring matches reference regex semantics across 2,000+ queries
         "  leading   and\tmultiple\nspaces  ", "a\u00a0b\u2003c", "123-456_789",
         "[[ binary data 1.2 MiB png 1920x1080 ]]", "git commit -m \"fix: bug\""
     ];
-    const apps = [
-        { id: "org.mozilla.firefox.desktop", name: "Firefox", genericName: "Web Browser", keywords: ["internet", "www", "browser"] },
-        { id: "CODE.DESKTOP", name: "Visual Studio Code", genericName: "C++ IDE", keywords: ["editor git typescript"] },
-        { id: "plain-app", name: "Plain", genericName: "Café Tool", keywords: [null, "naïve", "123"] },
-        { id: "empty.desktop", name: "", genericName: "", keywords: [] },
-        { id: "single.desktop", name: "Alpha", genericName: "Beta", keywords: ["gamma-delta"] }
-    ];
-    const emojiSource = [
-        "# comment line",
-        "",
-        "1F600 ; fully-qualified # 😀 E1.0 grinning face",
-        "1F603 ; fully-qualified # 😃 E0.6 grinning face with big eyes",
-        "1F3F3 FE0F 200D 1F308 ; fully-qualified # 🏳️‍🌈 E4.0 rainbow flag",
-        "1F1FA 1F1F8 ; fully-qualified # 🇺🇸 E2.0 flag: United States",
-        "2764 ; unqualified # ❤ E0.6 red heart",
-        "2764 FE0F ; fully-qualified # ❤️ E0.6 red heart",
-        "1F525 ; fully-qualified # 🔥 E0.6 fire",
-        "2B50 ; fully-qualified # ⭐ E0.6 star",
-        "1F170 FE0F ; fully-qualified # 🅰️ E0.6 A button (blood type)",
-        "1F60E ; fully-qualified # 😎 E1.0 smiling face with sunglasses"
-    ].join("\n");
-    const emojiEntries = P.parseEmojiData(emojiSource);
     const clipLines = [
         "10\t  git   commit\t-m \"hello\"  ",
         "9\tgit",
@@ -781,23 +795,12 @@ test("zero-regex scoring matches reference regex semantics across 2,000+ queries
     for (const q of queries) {
         for (const text of corpus)
             assert.equal(P.textScore(text, q), refTextScore(text, q), `textScore(${JSON.stringify(text)}, ${JSON.stringify(q)})`);
-        for (const app of apps)
-            assert.equal(P.appScore(app, q, 37), refAppScore(app, q, 37), `appScore(${app.id}, ${JSON.stringify(q)})`);
         assert.equal(P.windowScore("Firefox — C++ café", "org.mozilla.firefox", q, true),
             refWindowScore("Firefox — C++ café", "org.mozilla.firefox", q, true), `windowScore(${JSON.stringify(q)})`);
     }
-    // Check full emojiRows and clipboardRows parity on all seed queries and a sample of generated ones.
+    // Check full clipboardRows parity on all seed queries and a sample of generated ones.
     for (const q of queries.slice(0, 300)) {
         for (const limit of [0, 1, 4, 8, 50]) {
-            const expectedEmoji = emojiEntries.map((entry, index) => ({ index, score: refTextScore(entry.name, q) }))
-                .filter(item => item.score >= 0)
-                .sort((a, b) => b.score - a.score || a.index - b.index)
-                .slice(0, limit)
-                .map(item => [item.index, item.score, emojiEntries[item.index].emoji]);
-            const gotEmoji = P.emojiRows(emojiEntries, q, limit)
-                .map(row => [row.sourceIndex, row.score, row.value]);
-            assert.deepEqual(gotEmoji, expectedEmoji, `emojiRows(${JSON.stringify(q)}, ${limit})`);
-
             const expectedClip = refClipboardRows(clipLines, q, limit, {
                 pins: clipPins, previews: { "7\t[[ binary data 200 KiB png 800x600 ]]": "file:///tmp/x.png" },
                 pinDir: "/tmp/pins"
