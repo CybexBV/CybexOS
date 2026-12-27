@@ -171,8 +171,10 @@ test("the assistant uses still orbs in the bar and titles, and dictation's light
         const image = fs.readFileSync(path.join(shellDir, "assets", name));
         assert.equal(image.readUInt32BE(16), image.readUInt32BE(20), name);
     }
-    assert.match(bar, /Assistant\.listening \? AssistantOrb\.Listening/);
-    assert.match(bar, /Assistant\.busy && !Assistant\.waiting\) \? AssistantOrb\.Thinking/);
+    assert.match(bar, /AssistantOrb \{[^}]*followActivity: true/);
+    assert.match(mark, /!followActivity \? AssistantOrb\.Ready/);
+    assert.match(mark, /Assistant\.listening \? AssistantOrb\.Listening/);
+    assert.match(mark, /Assistant\.transcribing \|\| \(Assistant\.busy && !Assistant\.waiting\) \? AssistantOrb\.Thinking/);
     assert.match(read("Assistant/AssistantReply.qml"), /AssistantOrb \{/);
 
     const composer = read("Assistant/AssistantComposer.qml");
@@ -186,6 +188,16 @@ test("the assistant uses still orbs in the bar and titles, and dictation's light
     assert.match(read("Assistant/AssistantWorking.qml"),
         /AssistantVisualizer \{[^}]*visible: !Assistant\.waiting\s+thinking: true/);
     assert.ok(fs.statSync(path.join(shellDir, "Shaders/voice_orb.frag.qsb")).size > 0);
+});
+
+test("the bar preview, widget and drag image use the menubar orb only for the built-in assistant", () => {
+    const icon = read("Settings/BarWidgetIcon.qml");
+    assert.match(icon, /entry\?\.key === "assistant" \? orb : symbol/);
+    assert.match(icon, /AssistantOrb \{[^}]*followActivity: true/);
+    for (const [file, entry] of [["BarPreview", "widget.modelData"], ["WidgetPill", "root.entry"], ["ModulesPage", "page.dragMod"]]) {
+        const widget = read(`Settings/${file}.qml`).match(/BarWidgetIcon \{[^}]*\}/)?.[0];
+        assert.ok(widget?.includes(`entry: ${entry}`), file);
+    }
 });
 
 test("the approval card never answers for the person", () => {

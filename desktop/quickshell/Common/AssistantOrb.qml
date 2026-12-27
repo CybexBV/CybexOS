@@ -7,7 +7,13 @@ Item {
     id: root
 
     enum Mode { Ready, Listening, Thinking }
-    property int mode: AssistantOrb.Ready
+    // The menubar and its previews follow the same activity. Panel titles
+    // keep their own frame even when another turn is in progress.
+    property bool followActivity: false
+    property int mode: !followActivity ? AssistantOrb.Ready
+        : Assistant.listening ? AssistantOrb.Listening
+        : Assistant.transcribing || (Assistant.busy && !Assistant.waiting) ? AssistantOrb.Thinking
+        : AssistantOrb.Ready
 
     width: Theme.scaled(27)
     height: width

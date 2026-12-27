@@ -199,12 +199,14 @@ TEST_IPC = '''
             const view = shell.settingsView();
             const page = view.appearance;
             const preview = shell.findNamed(page, "settingsDesktopPreview");
+            const orb = shell.findNamed(preview, "settingsAssistantOrb");
             const mini = shell.findNamed(page, "settingsMiniature");
             const picture = shell.findNamed(page, "desktopPreviewWallpaper");
             return JSON.stringify({ detail: page ? page.detail : null, mode: Settings.themeMode,
                 effective: Settings.effectiveMode, glass: Settings.glassEnabled, accent: Settings.accent,
                 source: Settings.paletteMode, undo: Settings.undoAvailable,
                 preview: !!preview?.visible, mini: !!mini?.visible,
+                orb: !!orb?.visible && orb.width > 0 && orb.height === orb.width && orb.mode === AssistantOrb.Ready,
                 picture: picture?.status === Image.Ready ? String(picture.source) : "" });
         }
         function pressControl(name: string): bool {
@@ -751,6 +753,7 @@ def main():
             wait(lambda: appearance() == ['theme-alpine-aurora.jpg', 'alpine-aurora', True, True,
                                           'system', 'attached', *previous[6:]], 'Alpine desktop')
             wait(lambda: look()['picture'].endswith('/theme-alpine-aurora.jpg'), 'live preview of the new wallpaper')
+            wait(lambda: look()['orb'], 'the Ask Cybex orb on the miniature bar')
             screenshot('05-alpine.png')
             ipc('settings-test', 'undoTheme')
             wait(lambda: appearance() == previous, 'undo entire desktop preset')

@@ -193,9 +193,7 @@ Item {
         }
     }
 
-    // One widget on the miniature bar: its catalog icon, except where the bar
-    // itself draws something more recognisable (the clock's time, the
-    // workspace strip).
+    // The clock and workspace strip need more space than a widget icon.
     component PreviewWidget: Item {
         id: widget
 
@@ -217,10 +215,10 @@ Item {
             visible: widgetMouse.containsMouse
         }
 
-        Sym {
+        BarWidgetIcon {
             visible: !widget.isClock && !widget.isWorkspaces
             anchors.centerIn: parent
-            name: widget.modelData.glyph || "extension"
+            entry: widget.modelData
             size: root.iconSize
             color: Theme.barIcon
         }

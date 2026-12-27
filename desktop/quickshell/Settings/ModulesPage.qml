@@ -699,9 +699,9 @@ Item {
             anchors.leftMargin: Theme.controlSpacing
             anchors.rightMargin: Theme.controlSpacing
             spacing: Theme.iconTextSpacing
-            Sym {
+            BarWidgetIcon {
                 anchors.verticalCenter: parent.verticalCenter
-                name: page.dragMod ? page.dragMod.glyph || "extension" : "extension"
+                entry: page.dragMod
                 size: Theme.iconSmall
                 color: Theme.textMid
             }

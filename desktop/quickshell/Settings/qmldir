@@ -95,6 +95,7 @@ VolumeRow VolumeRow.qml
 StreamRow StreamRow.qml
 DraftFieldRow DraftFieldRow.qml
 BarPreview BarPreview.qml
+BarWidgetIcon BarWidgetIcon.qml
 IdleTimeline IdleTimeline.qml
 ValueRow ValueRow.qml
 AttentionRow AttentionRow.qml
