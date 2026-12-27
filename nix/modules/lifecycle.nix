@@ -137,7 +137,28 @@ in {
         }
       });
     '';
-    environment.systemPackages = [ (pkgs.writeTextDir "share/polkit-1/actions/org.cybexos.update-records.policy" ''
+    # cybexos-request does many jobs, so each has an action of its own, chosen
+    # by the helper's first argument: the password box then says what happens
+    # (desktop/quickshell/Common/PolkitHelpers.js) instead of the command line.
+    # Who may do them is what pkexec's own action allows: an administrator, at
+    # the computer or over SSH, after a password.
+    environment.systemPackages = [ (pkgs.writeTextDir "share/polkit-1/actions/org.cybexos.request.policy" ''
+      <?xml version="1.0" encoding="UTF-8"?>
+      <!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN" "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+      <policyconfig>
+        ${lib.concatStrings (lib.mapAttrsToList (job: text: ''
+          <action id="org.cybexos.request.${job}">
+            <description>${text.en}</description>
+            <description xml:lang="nl">${text.nl}</description>
+            <message>Authentication is needed: ${text.en}</message>
+            <message xml:lang="nl">Verificatie is nodig: ${text.nl}</message>
+            <defaults><allow_any>auth_admin</allow_any><allow_inactive>auth_admin</allow_inactive><allow_active>auth_admin</allow_active></defaults>
+            <annotate key="org.freedesktop.policykit.exec.path">${cfg.updaterPackage}/bin/cybexos-request</annotate>
+            <annotate key="org.freedesktop.policykit.exec.argv1">${job}</annotate>
+          </action>
+        '') (import ./request-jobs.nix))}
+      </policyconfig>
+    '') (pkgs.writeTextDir "share/polkit-1/actions/org.cybexos.update-records.policy" ''
       <?xml version="1.0" encoding="UTF-8"?>
       <!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN" "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
       <policyconfig>
