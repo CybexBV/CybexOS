@@ -94,6 +94,7 @@ var ALIASES = {
     "expand_more": "chevron-down",
     "extension": "puzzle",
     "files": "files",
+    "fingerprint": "fingerprint",
     "flag": "flag",
     "foggy": "mist",
     "folder": "folder",
@@ -546,6 +547,9 @@ var GLYPHS = {
     },
     "files": {
         "outline": "\uedef"
+    },
+    "fingerprint": {
+        "outline": "\uebd1"
     },
     "flag": {
         "outline": "\ueaa6"

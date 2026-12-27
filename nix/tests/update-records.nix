@@ -4,8 +4,8 @@
 # so the assistant's research doesn't ask again for every command. The update steps
 # that install nothing (prepare, keep a trial boot, discard) run the routine
 # helper the same way, so Software Update asks once per update, to install it.
-# Installing and other changes still ask, and an account outside wheel is
-# refused.
+# Installing and other changes still ask, each with the Polkit action of its
+# own job, and an account outside wheel is refused.
 { pkgs, module }:
 pkgs.testers.runNixOSTest {
   name = "cybexos-update-records";
@@ -44,6 +44,15 @@ pkgs.testers.runNixOSTest {
     routine = machine.succeed("realpath /run/current-system/sw/bin/cybexos-update-routine").strip()
     machine.succeed(f"pkaction --action-id org.cybexos.update-routine --verbose | grep -F 'org.freedesktop.policykit.exec.path -> {routine}'")
 
+    # Every job of cybexos-request has an action that names it, so the
+    # password box says what happens, in the session's language.
+    request = machine.succeed("realpath /run/current-system/sw/bin/cybexos-request").strip()
+    for job in ${builtins.toJSON (builtins.attrNames (import ../modules/request-jobs.nix))}:
+        action = machine.succeed(f"pkaction --action-id org.cybexos.request.{job} --verbose")
+        assert f"org.freedesktop.policykit.exec.path -> {request}" in action, action
+        assert f"org.freedesktop.policykit.exec.argv1 -> {job}" in action, action
+        assert action.count("auth_admin") == 3 and "auth_admin_keep" not in action, action
+
     # Commands typed in the session itself, whatever the login shell is. No
     # Polkit agent runs there: a request that needs a password fails.
     machine.succeed("systemctl start getty@tty2.service")
@@ -64,6 +73,9 @@ pkgs.testers.runNixOSTest {
         # Without a terminal pkexec has no text prompt to fall back on.
         # Installing asks for the password: with no agent it is refused.
         f"setsid -w cybex update apply {tx} {'f' * 64} --json > $out/apply.json 2> $out/apply.err < /dev/null; echo $? > $out/apply.rc",
+        # The same request with a terminal: pkexec's own text prompt says which
+        # action was chosen. An empty password is refused.
+        f"(sleep 5; echo; sleep 5) | script -qec \"cybex update apply {tx} {'f' * 64} --json\" $out/asked.txt > /dev/null 2>&1",
         # Keeping a trial boot asks none. The worker then finds no trial boot.
         "setsid -w cybex update confirm --json > $out/confirm.json 2> $out/confirm.err < /dev/null",
         "touch $out/done",
@@ -83,6 +95,8 @@ pkgs.testers.runNixOSTest {
 
     assert machine.succeed("cat /tmp/probe/routine.rc").strip() == "0"
     assert machine.succeed("cat /tmp/probe/apply.rc").strip() != "0", machine.succeed("cat /tmp/probe/apply.json")
+    asked = machine.succeed("cat /tmp/probe/asked.txt")
+    assert "org.cybexos.request.apply" in asked and "install the prepared update or system change" in asked, asked
     confirmed = json.loads(machine.succeed("cat /tmp/probe/confirm.json") or "{}")
     assert confirmed.get("accepted") is True, machine.succeed("cat /tmp/probe/confirm.err")
     # The refused install queued nothing: the latest request is the confirmation.

@@ -16,6 +16,11 @@ Rectangle {
     property bool danger: false
     property bool primary: false
     property bool secondary: false
+    // Without the sheen and the glow around a fill: the password box, where
+    // the buttons stay quieter than the field.
+    property bool flat: false
+    // The icon after the copy: a chevron that opens something below.
+    property bool glyphAfter: false
     // An icon-only action names itself in a tip; a labeled one needs none.
     property string tooltip: compact ? text : ""
     signal triggered()
@@ -29,6 +34,8 @@ Rectangle {
     readonly property bool chipFill: secondary || (primary && !enabled)
     readonly property color ink: !enabled ? Theme.textDisabled
         : primary ? Theme.textOnAccent : danger ? Theme.redText : Theme.textMid
+    // What the copy and the icon are drawn in, for a view that sets its own.
+    property color labelInk: ink
     readonly property bool filled: primary || secondary
     readonly property bool ringShown: Theme.focusWidth(activeFocus) > 0
     // Every tier answers to at least a 32 px target, the quiet ones included,
@@ -36,7 +43,8 @@ Rectangle {
     readonly property real hitInsetX: Math.min(0, (width - Theme.inlineActionHeight) / 2)
     readonly property real hitInsetY: Math.min(0, (height - Theme.inlineActionHeight) / 2)
 
-    width: compact ? Theme.chipHeight : actionRow.implicitWidth + (filled ? 24 : 16)
+    property int sidePadding: filled ? 12 : 8
+    width: compact ? Theme.chipHeight : actionRow.implicitWidth + 2 * sidePadding
     height: Theme.chipHeight
     radius: Theme.chipRadius
     color: accentFill ? Theme.accent : chipFill ? Theme.chip : "transparent"
@@ -56,7 +64,7 @@ Rectangle {
     }
 
     Rectangle {
-        visible: root.accentFill && Theme.opticalEffects
+        visible: root.accentFill && !root.flat && Theme.opticalEffects
         anchors.fill: parent
         anchors.margins: -3
         z: -1
@@ -65,7 +73,7 @@ Rectangle {
     }
 
     Rectangle {
-        visible: (root.accentFill || root.chipFill) && Theme.opticalEffects
+        visible: (root.accentFill || root.chipFill) && !root.flat && Theme.opticalEffects
         anchors.fill: parent
         radius: parent.radius
         gradient: Gradient {
@@ -122,6 +130,7 @@ Rectangle {
         id: actionRow
         anchors.centerIn: parent
         spacing: Theme.iconTextSpacing
+        layoutDirection: root.glyphAfter ? Qt.RightToLeft : Qt.LeftToRight
 
         // One icon system. Undo, close and back used to be typographic arrows
         // drawn in the menu face, which only worked while that face happened
@@ -134,7 +143,7 @@ Rectangle {
             name: root.glyph
             size: Theme.iconSmall
             symWeight: 450
-            color: root.ink
+            color: root.labelInk
         }
         Text {
             visible: !root.compact
@@ -142,7 +151,7 @@ Rectangle {
             font.family: Theme.fontMenu
             font.pixelSize: Theme.typography.control
             font.weight: root.primary ? Theme.weightSemibold : Theme.weightMedium
-            color: root.ink
+            color: root.labelInk
         }
     }
 

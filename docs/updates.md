@@ -520,7 +520,11 @@ of them changes the running system. Its polkit action
 a `wheel` member; anyone else authenticates as administrator. Installing
 (`apply`), restoring (`rollback`, `retry-failed`), preparing a configuration
 change (`stage local`), and channel and automatic policy changes stay behind
-`cybexos-request` and ask every time.
+`cybexos-request` and ask every time. Each of its jobs has a polkit action of
+its own (`org.cybexos.request.apply`, `.rollback`, `.software` and so on,
+chosen by the helper's first argument), so the password box says what happens
+instead of the command line. All of them ask an administrator's password, at
+the computer or over SSH, as pkexec's own action does.
 
 Reading is the same: `cybex update history` and `cybex update log ID` run a
 helper of their own, `cybexos-update-records`, which only lists deployments and

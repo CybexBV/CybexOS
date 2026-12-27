@@ -205,6 +205,35 @@ Text on the accent is the theme's own background where that reads at 4.5:1
   carried tile, the handle in a gap) comes with a key or the pointer and goes
   by itself.
 
+## The password box
+
+`PolkitPrompt.qml` in `PolkitWindow.qml`, whenever something needs an
+administrator (before and after:
+[before](measurements/password-box-before-2026-12-27.png),
+[after](measurements/password-box-after-2026-12-27.png)).
+
+- **The title says what happens and the button does it:** "Install the
+  update", **Install**. The words come from polkit's name for the request
+  (`Common/PolkitHelpers.js`), never from what the asking program says.
+  `cybexos-request` has one polkit action per job
+  (`nix/modules/request-jobs.nix`, `nix/modules/lifecycle.nix`); a new job
+  needs an entry in both, which `tests/quickshell/polkit.test.cjs` checks.
+- **A program nobody described** (pkexec's own action) is named by its file,
+  in amber, with "Only continue if you just opened it yourself." Any other
+  request we have no words for is "An app needs your permission" with the
+  app's own sentence under it.
+- **Details** holds that sentence, polkit's name for the request and the
+  account. Nothing technical stands outside it.
+- **One field:** no name while there is one administrator to answer. With
+  more, **Approve as** chooses; someone else's password is named. A question
+  from PAM that is not the password (a code) keeps its own words above it.
+- **Touch first:** a fingerprint reader or security key takes the field's
+  place until it hands over to the password.
+- **What went wrong** is said under the field: a wrong password (the box also
+  shakes, not under Reduce motion), or Caps Lock, read from the letters typed.
+- Its corners are the assistant's rounder family (`assistantBlockRadius`)
+  and its buttons are `flat`, as in the approved mockup.
+
 ## Control Center
 
 - **Pinned rows:** the tab strip and the session row stay put on every tab;
