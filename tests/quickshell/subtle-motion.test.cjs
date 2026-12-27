@@ -255,22 +255,24 @@ test("levels of one meter blend in place, other marks also grow in", () => {
 
 test("dark and light change behind the cover when the shell offers one", () => {
     const settings = read("Common/Settings.qml");
-    const body = settings.match(/\n    function set\(key, value\) \{([^]*?)\n    \}/)[1];
-    const run = (transition, key, value) => {
+    const body = settings.match(/\n    function set\(key, value, undoLabel\) \{([^]*?)\n    \}/)[1];
+    const run = (transition, key, value, label = "") => {
         const done = [];
         const set = (...change) => done.push(change);
-        new Function("key", "value", "modeTransition", "themeMode", "SettingsHelpers", "root", "setNow", body)(
-            key, value, transition, "dark", { normalizeKey: (_, given) => given }, { setNow: set }, set);
+        new Function("key", "value", "modeTransition", "themeMode", "SettingsHelpers", "root", "setNow", "undoLabel", body)(
+            key, value, transition, "dark", { normalizeKey: (_, given) => given }, { setNow: set }, set, label);
         return done;
     };
     let held = null;
     const cover = change => { held = change; };
-    assert.deepEqual(run(cover, "themeMode", "light"), [], "waits for the cover");
+    const pending = run(cover, "themeMode", "light", "Mode");
+    assert.deepEqual(pending, [], "waits for the cover");
     held();
+    assert.deepEqual(pending, [["themeMode", "light", "Mode"]], "Undo remains available after the transition");
     held = null;
-    assert.deepEqual(run(cover, "themeMode", "dark"), [["themeMode", "dark"]], "no change, no cover");
-    assert.deepEqual(run(cover, "accent", "#52b4ff"), [["accent", "#52b4ff"]]);
-    assert.deepEqual(run(null, "themeMode", "light"), [["themeMode", "light"]]);
+    assert.deepEqual(run(cover, "themeMode", "dark"), [["themeMode", "dark", ""]], "no change, no cover");
+    assert.deepEqual(run(cover, "accent", "#52b4ff"), [["accent", "#52b4ff", ""]]);
+    assert.deepEqual(run(null, "themeMode", "light"), [["themeMode", "light", ""]]);
     assert.equal(held, null);
     assert.match(read("shell.qml"), /Settings\.modeTransition = change => ScreenCover\.through\(change\)/);
 });

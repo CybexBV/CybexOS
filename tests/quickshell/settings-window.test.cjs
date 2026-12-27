@@ -21,6 +21,7 @@ function functionSource(source, name) {
 test("only an already-open settings window is raised by title", () => {
     const source = read("Common/Settings.qml");
     let presented = 0;
+    const requested = [];
     const pages = [{ id: "home" }, { id: "appearance" }, { id: "power" }, { id: "bar" },
         { id: "keyboard", tabs: [{ id: "layouts" }, { id: "shortcuts" }] },
         { id: "backup", tabs: [{ id: "backups" }, { id: "recovery" }, { id: "storage" }] }];
@@ -35,11 +36,12 @@ test("only an already-open settings window is raised by title", () => {
         openWidgetSettings() {},
         Popouts: { close() {} },
         Screens: { focused: { name: "DP-1" } },
+        pageRequested(id) { requested.push(id); },
         presentPanel() { presented++; }
     };
     context.closePanel = () => { context.panelOpen = false; };
     vm.createContext(context);
-    for (const name of ["pageInfo", "tabsOf", "setTab", "resolvePage", "resolveTab", "showPanel",
+    for (const name of ["pageInfo", "tabsOf", "setTab", "resolvePage", "resolveTab", "selectPage", "showPanel",
             "showSetting", "togglePanel"])
         vm.runInContext(functionSource(source, name), context);
 
@@ -52,6 +54,7 @@ test("only an already-open settings window is raised by title", () => {
     context.showSetting("appearance", "glassEnabled", "DP-2");
     assert.equal(context.page, "appearance");
     assert.equal(context.highlightKey, "glassEnabled");
+    assert.deepEqual(requested, ["power"], "only an explicit page choice returns to the overview");
     assert.equal(context.panelScreenName, "eDP-1", "an open window stays on its screen");
     assert.equal(presented, 1, "an open window is raised");
 

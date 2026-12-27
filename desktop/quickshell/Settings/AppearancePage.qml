@@ -5,23 +5,93 @@ import "../Common" as Common
 import "../Common/SettingsHelpers.js" as SettingsHelpers
 import "../Common/ThemeHelpers.js" as ThemeHelpers
 import "../Common/PointerHelpers.js" as PointerHelpers
+import "../Common/WallpaperNames.js" as WallpaperNames
 
-// Appearance owns theme, text and size, colors, the pointer and panel
-// chrome. Every
-// control that changes how large the shell draws sits in one group under a
-// live preview of the result, because they multiply rather than override one
-// another. Three stay in view; the base size they build on is an advanced
-// option (2026-09 redesign). Bar geometry and its background live on the Bar
-// page.
+// The overview is also the destination for direct mode, glass and accent
+// changes. Detail groups stay mounted so drafts and pending downloads
+// survive Back, and search can find a row before its group is visible.
 SettingsPage {
     id: page
-    pageReset: true
+    pageReset: detail === ""
+    property bool compactLayout: false
+    property string detail: ""
+    property Item origin: null
+    property real overviewY: 0
+    readonly property var labels: ({
+        alpine: I18n.tr("Alpine desktop"), themes: I18n.tr("Colour themes"),
+        colours: I18n.tr("Colours"), text: I18n.tr("Text & size"),
+        pointer: I18n.tr("Pointer"), access: I18n.tr("Accessibility"),
+        effects: I18n.tr("Motion & effects")
+    })
+    readonly property string detailTitle: labels[detail] || ""
+
+    component Destination: AppearanceLink {
+        id: entry
+        width: parent.width
+        label: page.labels[destination] || ""
+        onActivated: page.openDetail(destination, entry)
+    }
+
+    function openDetail(id, link) {
+        Settings.highlightKey = "";
+        origin = link;
+        overviewY = contentY;
+        detail = id;
+        contentY = 0;
+        page.forceActiveFocus();
+    }
+
+    Connections {
+        target: Settings
+        function onPageRequested(id) {
+            if (id === "appearance" && page.detail !== "")
+                page.backToOverview(false);
+        }
+    }
+
+    function backToOverview(restoreFocus = true) {
+        Settings.highlightKey = "";
+        detail = "";
+        column.forceLayout();
+        contentY = Math.max(0, Math.min(overviewY, contentHeight - height));
+        if (restoreFocus) {
+            if (origin && origin.visible)
+                origin.forceActiveFocus();
+            else
+                page.forceActiveFocus();
+        }
+        origin = null;
+    }
+
+    // Route the palette, launcher, Home and Ask Cybex by the actual row.
+    // This also covers nested disclosures and plugin settings.
+    onRevealing: row => {
+        let id = "";
+        for (let node = row; node && node !== column; node = node.parent) {
+            const group = node as SettingsGroup;
+            if (group && group.detailId !== "") {
+                id = group.detailId;
+                break;
+            }
+        }
+        if (id !== detail) {
+            if (detail === "")
+                overviewY = contentY;
+            origin = null;
+            detail = id;
+            column.forceLayout();
+            contentY = 0;
+        }
+    }
 
     // Keep the shell's shipped accent in the preset model. The default is
     // intentionally referenced rather than repeated here so a future palette
     // refresh cannot leave the active color without a selected swatch.
     readonly property var accentChoices: [Settings.defaults.accent,
         "#70afff", "#2864c7", "#9ecbeb", "#a992e0", "#79b88b", "#d3b47e", "#e8837a"]
+    // A custom hue gets a swatch of its own. Never lose the one tab stop.
+    readonly property var swatches: ["wallpaper"].concat(accentChoices,
+        accentChoices.includes(Settings.accent) ? [] : [Settings.accent])
     readonly property var accentNames: {
         const names = { "#70afff": I18n.tr("Aurora blue"), "#2864c7": I18n.tr("Lake blue"),
             "#9ecbeb": I18n.tr("Sky"), "#a992e0": I18n.tr("Lavender"), "#79b88b": I18n.tr("Sage"),
@@ -52,7 +122,17 @@ SettingsPage {
     }
 
     function pickAccent(value) {
-        Settings.set("accent", value);
+        if (value === "wallpaper") {
+            if (fixedPalette)
+                Settings.set("paletteMode", "wallpaper", "Accent");
+        } else if (!fixedPalette) {
+            // Moving away from the wallpaper and choosing a fixed accent
+            // are one gesture. Undo returns to the previous source and hue.
+            Settings.applyValues({ paletteMode: "fixed", accent: value }, "Accent",
+                I18n.format("Applied %1. Undo available for eight seconds.", [accentName(value)]));
+        } else if (Settings.accent !== value) {
+            Settings.set("accent", value, detail === "" ? "Accent" : "");
+        }
     }
 
     // The interface font dropdown draws each choice in its own face.
@@ -86,8 +166,6 @@ SettingsPage {
     }
 
     function revealFixedColorsNow() {
-        // The hue row closes the revealed block; bringing its foot into view
-        // brings the presets above it along.
         page.revealFocus(accentHueRow);
     }
 
@@ -154,14 +232,315 @@ SettingsPage {
     }
 
     Column {
+        id: column
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: parent.top
-        spacing: Theme.settingsGroupSpacing
+        spacing: page.detail === "" ? Theme.scaled(12) : Theme.settingsGroupSpacing
+
+        // A prewarmed or closed page must not start desktop services just
+        // to draw a preview. The narrow layout has its own sample below.
+        Loader {
+            visible: page.detail === "" && !page.compactLayout
+            active: visible && Settings.panelOpen
+            width: parent.width
+            sourceComponent: DesktopPreview {}
+        }
+
+        SettingsGroup {
+            id: quick
+            width: parent.width
+            visible: page.detail === ""
+            rowSpacing: accentRow.narrow ? Theme.scaled(6) : 0
+            padY: Theme.scaled(accentRow.narrow ? 6 : 3)
+
+            Item {
+                width: parent.width
+                height: Math.max(modeRow.height, miniature.visible ? miniature.height + Theme.scaled(8) : 0)
+                PreviewFrame {
+                    id: miniature
+                    objectName: "settingsMiniature"
+                    anchors.verticalCenter: parent.verticalCenter
+                    surround: Theme.dark ? Theme.popBg : Theme.menuBg
+                    visible: page.compactLayout && parent.width > Theme.scaled(360, Theme.typeScale)
+                    x: Theme.scaled(6)
+                    width: Math.min(Theme.scaled(95), parent.width * 0.21)
+                    height: width * 0.55
+                    radius: Theme.scaled(6)
+                    Image {
+                        anchors.fill: parent
+                        source: visible && Settings.panelOpen ? Wallpaper.current : ""
+                        asynchronous: true
+                        retainWhileLoading: true
+                        sourceSize: Qt.size(320, 180)
+                        fillMode: Image.PreserveAspectCrop
+                    }
+                    Rectangle {
+                        visible: miniature.visible && Settings.panelOpen && !OmarchyPlugins.replacementActive
+                        width: parent.width
+                        height: Math.round(parent.height * 0.12)
+                        y: Settings.position === "top" ? 0 : parent.height - height
+                        color: Theme.barSurface
+                    }
+                    Rectangle {
+                        width: parent.width * 0.46
+                        height: parent.height * 0.52
+                        anchors.centerIn: parent
+                        radius: Theme.scaled(3)
+                        color: Theme.panelSurface
+                        border.width: 1
+                        border.color: Theme.hairline
+                        Rectangle {
+                            x: parent.width * 0.12
+                            y: parent.height * 0.22
+                            width: parent.width * 0.45
+                            height: Theme.scaled(3)
+                            radius: height / 2
+                            color: Theme.accent
+                        }
+                    }
+                }
+                PickerRow {
+                    id: modeRow
+                    objectName: "appearanceMode"
+                    x: miniature.visible ? miniature.x + miniature.width + Theme.controlSpacing : 0
+                    width: parent.width - x
+                    anchors.verticalCenter: parent.verticalCenter
+                    label: I18n.tr("Mode")
+                    settingKey: "themeMode"
+                    offerUndo: true
+                    divider: false
+                    model: [
+                        { value: "light", label: I18n.tr("Light") },
+                        { value: "dark", label: I18n.tr("Dark") },
+                        { value: "auto", label: I18n.tr("Auto") }
+                    ]
+                    hint: Settings.themeMode === "auto" ? I18n.tr("Follows the system colour scheme") : ""
+                }
+            }
+
+            SettingsRow {
+                id: accentRow
+                readonly property int swatchSize: Math.max(Theme.scaled(24), Theme.inlineActionHeight)
+                readonly property real swatchesWidth: page.swatches.length * swatchSize
+                    + (page.swatches.length - 1) * swatchFlow.spacing
+                width: parent.width
+                label: I18n.tr("Accent colour")
+                settingKey: "accent"
+                resetLabel: "Accent"
+                resetKeys: ["paletteMode", "accent"]
+                dirty: Settings.accent !== Settings.defaults.accent || Settings.paletteMode !== Settings.defaults.paletteMode
+                wideHeight: Math.max(Theme.panelRowHeight, swatchFlow.implicitHeight) + rowPad * 2
+                narrowHeight: Theme.settingsStackOffset + swatchFlow.implicitHeight + Theme.scaled(4)
+                narrowLabelInset: accentRow.undoWidth + coloursLink.width
+                controlLeft: accentRow.narrow ? accentRow.labelWidth : swatchFlow.x
+                hint: !page.fixedPalette && Common.Palette.error !== "" ? page.paletteStatus : ""
+                hintTone: "error"
+
+                SettingsAction {
+                    id: coloursLink
+                    objectName: "appearanceLink-colours"
+                    x: accentRow.contentRight - width
+                    y: accentRow.narrow ? 0 : (accentRow.lineHeight - height) / 2
+                    compact: true
+                    glyph: "dots"
+                    text: I18n.tr("More colours")
+                    onTriggered: page.openDetail("colours", coloursLink)
+                }
+
+                // One tab stop, including when a theme supplied a custom hue.
+                Flow {
+                    id: swatchFlow
+                    width: accentRow.narrow
+                        ? Math.max(0, accentRow.contentRight - accentRow.markInset)
+                        : Math.min(accentRow.swatchesWidth, Math.max(0,
+                            coloursLink.x - accentRow.labelWidth - Theme.controlSpacing))
+                    x: accentRow.narrow ? accentRow.markInset : coloursLink.x - width - Theme.controlSpacing
+                    y: accentRow.narrow ? Theme.settingsStackOffset : (accentRow.lineHeight - height) / 2
+                    spacing: Theme.scaled(3)
+
+                    Repeater {
+                        id: swatchRepeater
+                        // Keep the delegates alive when the optional custom hue
+                        // appears or disappears, so arrow keys keep their focus.
+                        model: page.accentChoices.length + 2
+                        delegate: Item {
+                            id: swatch
+                            required property int index
+                            readonly property string modelData: page.swatches[index] || ""
+                            visible: modelData !== ""
+                            readonly property bool wallpaper: modelData === "wallpaper"
+                            readonly property bool selected: wallpaper ? !page.fixedPalette
+                                : page.fixedPalette && Settings.accent === modelData
+                            readonly property string name: wallpaper ? I18n.tr("Match wallpaper")
+                                : I18n.format("%1 accent", [page.accentName(modelData)])
+                            objectName: "appearanceSwatch-" + modelData
+                            width: accentRow.swatchSize
+                            height: width
+                            activeFocusOnTab: selected
+                            Accessible.role: Accessible.RadioButton
+                            Accessible.name: name
+                            Accessible.checked: selected
+                            Accessible.onPressAction: page.pickAccent(modelData)
+                            Keys.onPressed: event => {
+                                let next = -1;
+                                if (event.modifiers & Qt.AltModifier)
+                                    return;
+                                if (event.key === Qt.Key_Left || event.key === Qt.Key_Up)
+                                    next = Math.max(0, index - 1);
+                                else if (event.key === Qt.Key_Right || event.key === Qt.Key_Down)
+                                    next = Math.min(page.swatches.length - 1, index + 1);
+                                else if (event.key === Qt.Key_Home)
+                                    next = 0;
+                                else if (event.key === Qt.Key_End)
+                                    next = page.swatches.length - 1;
+                                else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter
+                                        || event.key === Qt.Key_Space)
+                                    next = index;
+                                if (next >= 0) {
+                                    swatchRepeater.itemAt(next).forceActiveFocus();
+                                    page.pickAccent(page.swatches[next]);
+                                    event.accepted = true;
+                                }
+                            }
+                            Rectangle {
+                                anchors.centerIn: parent
+                                width: parent.width - Theme.scaled(9)
+                                height: width
+                                radius: width / 2
+                                color: swatch.wallpaper || !swatch.modelData ? Theme.chip : swatch.modelData
+                                border.width: 1
+                                border.color: Theme.hairlineSoft
+                                Common.Sym {
+                                    anchors.centerIn: parent
+                                    visible: swatch.wallpaper || swatch.selected
+                                    name: swatch.wallpaper ? "photo" : "check"
+                                    color: swatch.wallpaper ? Theme.icon : Theme.textOnAccent
+                                    size: Theme.iconSmall
+                                }
+                            }
+                            Rectangle {
+                                anchors.fill: parent
+                                anchors.margins: 1
+                                radius: width / 2
+                                color: "transparent"
+                                border.width: swatch.selected ? 2 : 1
+                                border.color: swatch.activeFocus ? Theme.focusRing : Theme.accentText
+                                visible: swatch.selected || swatch.activeFocus || swatchMouse.containsMouse
+                            }
+                            SettingsTooltip {
+                                visible: swatchMouse.containsMouse || Theme.focusWidth(swatch.activeFocus) > 0
+                                text: swatch.wallpaper ? swatch.name : swatch.name + " · " + swatch.modelData.toUpperCase()
+                            }
+                            MouseArea {
+                                id: swatchMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: {
+                                    swatch.forceActiveFocus();
+                                    page.pickAccent(swatch.modelData);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Grid {
+            id: destinations
+            visible: page.detail === ""
+            width: parent.width
+            columns: page.compactLayout || page.compact ? 1 : 2
+            spacing: Theme.scaled(12)
+            readonly property int groupWidth: Math.floor((width - (columns - 1) * spacing) / columns)
+
+            SettingsGroup {
+                width: destinations.groupWidth
+                padY: Theme.scaled(3)
+                rowSpacing: 0
+                AppearanceLink {
+                    width: parent.width
+                    glyph: "photo"
+                    label: I18n.tr("Wallpaper")
+                    destination: "wallpaper"
+                    value: Settings.wall === "" ? I18n.tr("Cybex OS default")
+                        : Settings.wall === "theme-alpine-lake.jpg" ? I18n.tr("Alpine lake")
+                        : Settings.wall === "theme-alpine-aurora.jpg" ? I18n.tr("Aurora")
+                        : WallpaperNames.label(Settings.wall)
+                    onActivated: Settings.page = "wallpaper"
+                }
+                Destination {
+                    destination: "alpine"
+                    glyph: "sunset"
+                }
+                Destination {
+                    destination: "themes"
+                    glyph: "palette"
+                    value: page.themeState.label
+                }
+                SwitchRow {
+                    width: parent.width
+                    label: I18n.tr("Glass effect")
+                    settingKey: "glassEnabled"
+                    offerUndo: true
+                    markInset: Theme.scaled(8) + Theme.iconMedium + Theme.controlSpacing
+                    Common.Sym {
+                        x: Theme.scaled(8)
+                        y: (parent.lineHeight - height) / 2
+                        name: "droplet-half-2"
+                        size: Theme.iconMedium
+                        color: Theme.icon
+                    }
+                    narrowHeight: Math.max(Theme.inlineActionHeight, Theme.panelRowHeight + Theme.scaled(10))
+                    narrowLabelY: (lineHeight - labelTextHeight) / 2
+                    labelColor: Theme.textHi
+                    Rectangle {
+                        visible: parent.narrow
+                        x: Theme.scaled(8)
+                        width: Math.max(0, parent.width - x * 2)
+                        height: 1
+                        color: Theme.hairlineSoft
+                    }
+                    description: Settings.glassApplyError
+                        ? I18n.tr("Panels changed, but the compositor blur could not be updated") : ""
+                    hintTone: Settings.glassApplyError ? "error" : "info"
+                    disabledReason: Settings.highContrast ? I18n.tr("Off while High contrast is on") : ""
+                }
+            }
+            SettingsGroup {
+                width: destinations.groupWidth
+                rowSpacing: 0
+                padY: Theme.scaled(3)
+                Destination {
+                    destination: "text"
+                    glyph: "heading"
+                    value: Theme.fontMenu + " · " + I18n.format("%1 px", [Theme.metrics.fontBase])
+                }
+                Destination {
+                    destination: "pointer"
+                    glyph: "mouse"
+                    value: page.pointerName
+                }
+                Destination {
+                    destination: "access"
+                    glyph: "eye"
+                    value: Settings.highContrast ? I18n.tr("High contrast")
+                        : Theme.reducedMotion ? I18n.tr("Reduce motion") : ""
+                }
+                Destination {
+                    destination: "effects"
+                    glyph: "sparkles"
+                }
+            }
+        }
 
         SettingsGroup {
             width: parent.width
             title: I18n.tr("Alpine desktop")
+            detailId: "alpine"
+            visible: page.detail === detailId
 
             AlpineGallery {
                 width: parent.width
@@ -170,28 +549,10 @@ SettingsPage {
 
         SettingsGroup {
             width: parent.width
-            title: I18n.tr("Theme")
+            title: I18n.tr("Motion & effects")
+            detailId: "effects"
+            visible: page.detail === detailId
 
-            PickerRow {
-                width: parent.width
-                label: I18n.tr("Mode")
-                settingKey: "themeMode"
-                model: [
-                    { value: "dark", label: I18n.tr("Dark") },
-                    { value: "light", label: I18n.tr("Light") }
-                ]
-            }
-            SwitchRow {
-                width: parent.width
-                label: I18n.tr("Glass effect")
-                settingKey: "glassEnabled"
-                description: Settings.glassApplyError
-                    ? "Panels changed, but the compositor blur could not be updated"
-                    : "Translucent panels with background blur"
-                hintTone: Settings.glassApplyError ? "error" : "info"
-                disabledReason: Settings.highContrast
-                    ? "Off while High contrast is on" : ""
-            }
             SwitchRow {
                 width: parent.width
                 label: I18n.tr("Optical effects")
@@ -209,6 +570,8 @@ SettingsPage {
         SettingsGroup {
             width: parent.width
             title: I18n.tr("Accessibility")
+            detailId: "access"
+            visible: page.detail === detailId
 
             SwitchRow {
                 width: parent.width
@@ -220,13 +583,20 @@ SettingsPage {
                 width: parent.width
                 label: I18n.tr("Reduce motion")
                 settingKey: "reducedMotion"
-                description: I18n.tr("Turns off panel, reveal and hover animations")
+                // The overview shows the effect in use. Keep the switch on
+                // the saved choice and explain any temporary override.
+                description: !checked && Theme.reducedMotion
+                    ? (Activity.powerSaver ? I18n.tr("Power saver is reducing motion")
+                        : I18n.tr("Motion is reduced for this session"))
+                    : I18n.tr("Turns off panel, reveal and hover animations")
             }
         }
 
         SettingsGroup {
             width: parent.width
             title: I18n.tr("Colour themes")
+            detailId: "themes"
+            visible: page.detail === detailId
 
             ThemeGallery {
                 id: themeGallery
@@ -298,6 +668,8 @@ SettingsPage {
         SettingsGroup {
             width: parent.width
             title: I18n.tr("Text & size")
+            detailId: "text"
+            visible: page.detail === detailId
 
             // Replaces the sentence that spelled out the rendered size: the
             // bar and a popover, drawn at whatever the rows below produce.
@@ -372,6 +744,8 @@ SettingsPage {
         SettingsGroup {
             width: parent.width
             title: I18n.tr("Colours")
+            detailId: "colours"
+            visible: page.detail === detailId
 
             PickerRow {
                 width: parent.width
@@ -395,9 +769,7 @@ SettingsPage {
                 }
             }
 
-            // Fixed: the presets and a hue for anything between them. The
-            // rows sit directly under Accent source, with no heading of
-            // their own, as the options it revealed.
+            // The overview offers the presets. This row can pick any hue.
             Common.Revealer {
                 id: fixedColorReveal
                 width: parent.width
@@ -407,106 +779,6 @@ SettingsPage {
                     width: fixedColorReveal.width
                     spacing: Theme.settingsRowSpacing
 
-                    SettingsRow {
-                        id: accentRow
-                        readonly property int swatchSize: Theme.settingsControlHeight
-                        readonly property real swatchesWidth: page.accentChoices.length * swatchSize
-                            + (page.accentChoices.length - 1) * swatchFlow.spacing
-
-                        width: parent.width
-                        label: I18n.tr("Accent colour")
-                        settingKey: "accent"
-                        resetLabel: "Accent"
-                        hint: page.accentNames[Settings.accent]
-                            ? page.accentNames[Settings.accent] + " · " + Settings.accent.toUpperCase()
-                            : I18n.format("Custom hue · %1", [Settings.accent.toUpperCase()])
-                        wideHeight: Math.max(Theme.panelRowHeight, swatchFlow.implicitHeight) + rowPad * 2
-                        narrowHeight: Theme.settingsStackOffset + swatchFlow.implicitHeight
-                        narrowLabelInset: accentRow.undoWidth
-                        controlLeft: accentRow.narrow ? accentRow.labelWidth : swatchFlow.x
-
-                        // One tab stop; the arrow keys rove between the
-                        // presets and pick as they go, like a segmented row.
-                        Flow {
-                            id: swatchFlow
-                            width: accentRow.narrow
-                                ? Math.max(0, accentRow.contentRight - accentRow.markInset)
-                                : Math.min(accentRow.swatchesWidth,
-                                    Math.max(0, accentRow.contentRight - accentRow.labelWidth))
-                            x: accentRow.narrow ? accentRow.markInset : accentRow.contentRight - width
-                            y: accentRow.narrow ? Theme.settingsStackOffset
-                                : (accentRow.lineHeight - height) / 2
-                            spacing: Theme.controlSpacing
-                            opacity: accentRow.controlOpacity
-
-                            Repeater {
-                                id: swatchRepeater
-                                model: page.accentChoices
-                                delegate: Item {
-                                    id: swatch
-                                    required property string modelData
-                                    required property int index
-                                    readonly property bool selected: Settings.accent === modelData
-                                    width: accentRow.swatchSize; height: width
-                                    activeFocusOnTab: selected || (index === 0
-                                        && page.accentChoices.indexOf(Settings.accent) === -1)
-                                    Accessible.role: Accessible.RadioButton
-                                    Accessible.name: I18n.format("%1 accent", [page.accentName(modelData)])
-                                    Accessible.checked: selected
-                                    Accessible.onPressAction: page.pickAccent(modelData)
-                                    Keys.onPressed: event => {
-                                        let next = -1;
-                                        if (event.key === Qt.Key_Left || event.key === Qt.Key_Up)
-                                            next = Math.max(0, index - 1);
-                                        else if (event.key === Qt.Key_Right || event.key === Qt.Key_Down)
-                                            next = Math.min(page.accentChoices.length - 1, index + 1);
-                                        else if (event.key === Qt.Key_Home)
-                                            next = 0;
-                                        else if (event.key === Qt.Key_End)
-                                            next = page.accentChoices.length - 1;
-                                        else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter
-                                                || event.key === Qt.Key_Space) {
-                                            page.pickAccent(modelData); event.accepted = true; return;
-                                        }
-                                        // Focus before the pick: see PillRow.
-                                        if (next >= 0) {
-                                            swatchRepeater.itemAt(next).forceActiveFocus();
-                                            page.pickAccent(page.accentChoices[next]);
-                                            event.accepted = true;
-                                        }
-                                    }
-                                    Rectangle {
-                                        anchors.centerIn: parent
-                                        width: Theme.scaled(18); height: width; radius: width / 2
-                                        color: swatch.modelData
-                                    }
-                                    Rectangle {
-                                        anchors.fill: parent
-                                        radius: width / 2
-                                        color: "transparent"
-                                        border.width: 1.5
-                                        border.color: swatch.activeFocus ? Theme.textHi : Theme.accentText
-                                        visible: swatch.selected || swatch.activeFocus || swatchMouse.containsMouse
-                                    }
-                                    SettingsTooltip {
-                                        visible: swatchMouse.containsMouse
-                                        text: page.accentName(swatch.modelData) + " · "
-                                            + swatch.modelData.toUpperCase()
-                                    }
-                                    MouseArea {
-                                        id: swatchMouse
-                                        anchors.fill: parent
-                                        hoverEnabled: true
-                                        cursorShape: Qt.PointingHandCursor
-                                        onClicked: {
-                                            swatch.forceActiveFocus();
-                                            page.pickAccent(swatch.modelData);
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
                     SliderRow {
                         id: accentHueRow
                         width: parent.width
@@ -514,8 +786,10 @@ SettingsPage {
                         min: 0; max: 359; step: 1; unit: "°"
                         value: page.accentHue
                         hueTrack: true
-                        // The same stored color as the presets above; that
-                        // row carries its changed mark and its reset.
+                        hint: page.accentNames[Settings.accent]
+                            ? page.accentName(Settings.accent) + " · " + Settings.accent.toUpperCase()
+                            : Settings.accent.toUpperCase()
+                        // The overview carries the reset for this value.
                         dirty: false
                         resetKeys: []
                         onMoved: value => page.pickAccent(SettingsHelpers.hueToHex(value))
@@ -587,6 +861,8 @@ SettingsPage {
             id: pointerGroup
             width: parent.width
             title: I18n.tr("Pointer")
+            detailId: "pointer"
+            visible: page.detail === detailId
 
             // A theme installed or removed by hand appears the next time the
             // page opens.
@@ -703,6 +979,8 @@ SettingsPage {
         SettingsGroup {
             width: parent.width
             title: I18n.tr("Panels")
+            detailId: "effects"
+            visible: page.detail === detailId
 
             PickerRow {
                 width: parent.width
@@ -752,7 +1030,11 @@ SettingsPage {
             }
         }
 
-        PluginAppearance { width: parent.width }
+        PluginAppearance {
+            width: parent.width
+            detailId: "effects"
+            visible: page.detail === detailId
+        }
 
     }
 }

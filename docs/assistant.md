@@ -243,7 +243,7 @@ opens when asked and goes again when closed.
   (default), Always, Never. Focus and game mode keep it in the
   notification centre, as any notification.
 - **Corners and focus.** The panel follows the panels' corner (Settings →
-  Appearance → Panel corners; the sizes here are for its default, 16): the
+  Appearance → Motion & effects → Panels → Corners; the sizes here are for its default, 16): the
   panel 16, the picker and question bubbles 14 (4 at the corner towards
   you), a field, card or the red block across the panel 12, the picker's
   segment bars 10, rows and buttons 8, and small chips (suggestions,

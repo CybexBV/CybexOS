@@ -15,7 +15,7 @@ Item {
     // The pointer came to a tab, or left it.
     signal pointed(string id, bool inside)
 
-    implicitHeight: Theme.scaled(38)
+    implicitHeight: Theme.scaled(34)
     Accessible.role: Accessible.PageTabList
 
     function step(delta) {
@@ -38,11 +38,45 @@ Item {
         color: Theme.hairlineSoft
     }
 
+    Flickable {
+        id: strip
+        anchors.fill: parent
+        clip: true
+        boundsBehavior: Flickable.StopAtBounds
+        contentWidth: tabRow.width + tabRow.x * 2
+        contentHeight: height
+        interactive: contentWidth > width
+
+        function reveal() {
+            const item = tabRepeater.itemAt(root.tabs.findIndex(entry => entry.id === root.current));
+            if (!item)
+                return;
+            const x1 = tabRow.x + item.x;
+            contentX = Math.max(0, Math.min(x1, Math.max(contentX, x1 + item.width - width),
+                contentWidth - width));
+        }
+        onWidthChanged: Qt.callLater(reveal)
+        onContentWidthChanged: Qt.callLater(reveal)
+        Connections {
+            target: root
+            function onCurrentChanged() { Qt.callLater(strip.reveal); }
+        }
+    }
+
+    ScrollChrome {
+        anchors.fill: strip
+        target: strip
+        orientation: Qt.Horizontal
+        edgeColor: Theme.appSurface
+        fadeSize: Theme.scaled(12)
+    }
+
     Row {
         id: tabRow
-        x: Theme.settingsMarkInset
+        parent: strip.contentItem
+        x: Theme.scaled(3)
         height: parent.height
-        spacing: Theme.scaled(22)
+        spacing: Theme.scaled(16)
 
         Repeater {
             id: tabRepeater
@@ -86,7 +120,7 @@ Item {
                     font.family: Theme.fontMenu
                     font.pixelSize: Theme.typography.navigation
                     font.weight: tab.selected ? Theme.weightSemibold : Theme.weightMedium
-                    color: tab.selected || tabMouse.containsMouse ? Theme.textHi : Theme.textLow
+                    color: tab.selected ? Theme.accentText : tabMouse.containsMouse ? Theme.textHi : Theme.textLow
                 }
                 Rectangle {
                     visible: tab.selected || tab.activeFocus

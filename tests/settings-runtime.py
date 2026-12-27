@@ -162,6 +162,35 @@ class Audit:
         self.wait('Settings.loaded',timeout=60)
         return self.guard()
 
+    def appearance_detail(self, detail):
+        current = self.evaluate('shell.auditPage().detail')
+        if current == detail:
+            return
+        if current:
+            self.evaluate('shell.auditPage().backToOverview()')
+        if detail:
+            name = json.dumps('appearanceLink-' + detail)
+            self.evaluate('shell.auditItems().find(item => item.visible && item.objectName === '
+                          + name + ').Accessible.pressAction()')
+        self.wait('shell.auditPage().detail === ' + json.dumps(detail))
+
+    def appearance_rows(self):
+        # Inspect each row on its own screen. Details stay mounted while hidden.
+        rows = []
+        for detail in ['', *self.evaluate('Object.keys(shell.auditPage().labels)')]:
+            self.appearance_detail(detail)
+            if detail == 'colours':
+                self.edit('fixed', key='paletteMode')
+            elif detail == 'effects':
+                self.edit('custom', key='surfaceBorderMode')
+                self.edit(2, key='surfaceBorderWidth')
+                self.edit(False, label='Match shell style')
+                self.edit('custom', key='pluginBorderMode')
+                self.edit(2, key='pluginBorderWidth')
+            rows.extend(row for row in self.evaluate('shell.auditRows()') if row.get('detail', '') == detail)
+        self.appearance_detail('')
+        return rows
+
     def inventory(self, page):
         self.page(page)
         self.evaluate('shell.auditItems().filter(item => /^SettingsDisclosure_/.test(String(item))).forEach(item => item.open = true)')
@@ -171,14 +200,7 @@ class Audit:
             self.edit('custom', label='Height')
             self.edit('floating', key='barStyle')
             self.evaluate('shell.auditRow("", "barColorMode").commit("custom")')
-        if page == 'appearance':
-            self.edit('fixed', key='paletteMode')
-            self.edit('custom', key='surfaceBorderMode')
-            self.edit(2, key='surfaceBorderWidth')
-            self.edit(False, label='Match shell style')
-            self.edit('custom', key='pluginBorderMode')
-            self.edit(2, key='pluginBorderWidth')
-        rows = self.evaluate('shell.auditRows()')
+        rows = self.appearance_rows() if page == 'appearance' else self.evaluate('shell.auditRows()')
         self.report['pages'][page] = rows
         service = {'keyboard':'input', 'touchpad':'input', 'sound':'sound', 'network':'network',
                    'accounts':'accounts', 'region':'region', 'security':'security'}.get(page)
@@ -193,6 +215,8 @@ class Audit:
 
     def scalar(self, page, row):
         key = row['key']
+        if page == 'appearance':
+            self.appearance_detail(row.get('detail', ''))
         snapshot = self.evaluate('Settings.snapshot()')
         baseline = self.evaluate('Settings[' + json.dumps(key) + ']')
         control = row['control']
@@ -357,7 +381,9 @@ class Audit:
 
     def persistence_and_reset(self):
         self.page('appearance')
+        self.appearance_detail('')
         self.edit('light',key='themeMode')
+        self.appearance_detail('access')
         self.edit(True,key='reducedMotion')
         expected=self.evaluate('Settings.snapshot()')
         self.saved()
@@ -693,19 +719,23 @@ class Audit:
         self.inventory('appearance')
         before=self.evaluate('Settings.snapshot()')
         try:
-            self.edit('fixed',key='paletteMode')
             for color in self.evaluate('shell.auditPage().accentChoices'):
-                self.evaluate('shell.auditPage().pickAccent('+json.dumps(color)+')')
+                self.evaluate('shell.auditItems().find(item => item.visible && item.objectName === '
+                              + json.dumps('appearanceSwatch-' + color) + ').Accessible.pressAction()')
                 self.wait('Settings.accent === '+json.dumps(color))
                 self.saved()
+            self.appearance_detail('colours')
+            self.edit('fixed',key='paletteMode')
             for hue in [0,120,240,359]:
                 self.edit(hue,label='Accent hue')
                 assert self.evaluate('Settings.accent').startswith('#')
+            self.appearance_detail('effects')
             self.edit('custom',key='surfaceBorderMode')
             self.edit(2,key='surfaceBorderWidth')
             self.wait('shell.auditRow("", "surfaceBorderOpacity").disabledReason === ""')
             row=next(row for row in self.evaluate('shell.auditRows()') if row['key']=='surfaceBorderOpacity')
             self.scalar('appearance',row)
+            self.appearance_detail('themes')
             # Saving is the theme gallery's last tile (no separate button).
             self.evaluate('shell.auditItems().find(item => item.Accessible?.name === "Save current as theme…").Accessible.pressAction()')
             self.edit('Settings audit theme',label='Theme name')

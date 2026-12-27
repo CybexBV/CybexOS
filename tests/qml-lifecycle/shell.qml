@@ -663,8 +663,13 @@ ShellRoot {
             "theme use accepted an invalid payload");
         const page = appearanceComponent.createObject(harness);
         check(page !== null, "Appearance did not construct");
-        if (page)
+        if (page) {
+            check(!descendant(page, "settingsDesktopPreview"),
+                "a closed Settings window started the desktop preview");
+            check(Common.Settings.undoAvailable && Common.Settings.resetLabel === "Theme",
+                "constructing Appearance discarded theme Undo");
             page.destroy();
+        }
         Common.Settings.undoReset();
         check(theme.themePaletteActive && Qt.colorEqual(theme.background, "#0f1219"),
             "Undo did not restore the previous look");

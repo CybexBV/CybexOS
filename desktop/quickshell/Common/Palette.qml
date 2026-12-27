@@ -18,7 +18,7 @@ Singleton {
     readonly property string wallpaperIdentity: Wallpaper.currentIdentity
     property var variants: null
     readonly property var active: PaletteHelpers.activeVariant(variants,
-        Settings.themeMode) || ({})
+        Settings.effectiveMode) || ({})
     property bool ready: false
     property bool busy: false
     property string error: ""
@@ -27,33 +27,33 @@ Singleton {
     property string activeStamp: ""
 
     readonly property color background: active.background || "#121318"
-    readonly property color surface: active.surface || (Settings.themeMode === "light"
+    readonly property color surface: active.surface || (Settings.effectiveMode === "light"
         ? "#ffffff" : "#161424")
     readonly property color surfaceContainerLow: active.surfaceContainerLow
-        || (Settings.themeMode === "light" ? "#eeedf3" : "#171526")
+        || (Settings.effectiveMode === "light" ? "#eeedf3" : "#171526")
     readonly property color surfaceContainer: active.surfaceContainer
-        || (Settings.themeMode === "light" ? "#fcfcff" : "#1a182c")
+        || (Settings.effectiveMode === "light" ? "#fcfcff" : "#1a182c")
     readonly property color surfaceContainerHigh: active.surfaceContainerHigh
-        || (Settings.themeMode === "light" ? "#e6e4ec" : "#292637")
+        || (Settings.effectiveMode === "light" ? "#e6e4ec" : "#292637")
     // Material's on-* roles are held as *Ink. QML reads a member named "on"
     // plus a capital as a signal handler, and one that shadows a sibling
     // property (onSurface beside surface, onPrimary beside primary) silently
     // stayed at its default, black, which made every wallpaper palette's
     // copy a grey computed from black and its accent ink pure black.
     readonly property color surfaceInk: active.onSurface
-        || (Settings.themeMode === "light" ? "#1c1a2e" : "#f5f4fb")
+        || (Settings.effectiveMode === "light" ? "#1c1a2e" : "#f5f4fb")
     readonly property color surfaceVariantInk: active.onSurfaceVariant
-        || (Settings.themeMode === "light" ? "#4a4860" : "#a1a0a9")
+        || (Settings.effectiveMode === "light" ? "#4a4860" : "#a1a0a9")
     readonly property color primary: active.primary || Settings.effectiveAccent
     readonly property color primaryContainer: active.primaryContainer
         || Settings.effectiveAccent
     readonly property color primaryInk: active.onPrimary || "#ffffff"
     readonly property color outlineVariant: active.outlineVariant
-        || (Settings.themeMode === "light" ? "#c6c4cc" : "#45434f")
+        || (Settings.effectiveMode === "light" ? "#c6c4cc" : "#45434f")
     readonly property color errorRole: active.error
-        || (Settings.themeMode === "light" ? "#c22f2f" : "#ff8f8f")
+        || (Settings.effectiveMode === "light" ? "#c22f2f" : "#ff8f8f")
     readonly property color errorContainer: active.errorContainer
-        || (Settings.themeMode === "light" ? "#ffdad6" : "#93000a")
+        || (Settings.effectiveMode === "light" ? "#ffdad6" : "#93000a")
 
     function usePalette(identity, palette) {
         if (!PaletteHelpers.resultIsCurrent(identity, wallpaperIdentity))

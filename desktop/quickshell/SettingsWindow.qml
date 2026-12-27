@@ -11,8 +11,7 @@ AppWindow {
     open: Settings.panelOpen
     openScreen: Screens.byName(Settings.panelScreenName) ?? Screens.focused
     color: Theme.panelSurface
-    // 960 by 700 (2026-10 redesign): room for the rail's nineteen entries
-    // without scrolling; smaller screens get a scrolling rail.
+    // Short windows scroll the sidebar. Narrow windows put navigation above the page.
     implicitWidth: Math.min(Theme.scaled(960, Theme.contentScale),
         screen ? screen.width - Theme.panelPadding * 2 : 960)
     implicitHeight: Math.min(Theme.scaled(700),

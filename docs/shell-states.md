@@ -365,11 +365,12 @@ administrator (before and after:
 
 ## Settings
 
-- **Rail:** the current page has the selected tint and edge, and keyboard
-  focus is only the ring.
-- **Narrow windows:** below the scaled 860 px breakpoint the rail collapses
-  to 58 px, with page names as tooltips on hover and keyboard focus. A tip,
-  "Press / to search pages", appears once per session.
+- The **sidebar** keeps each page's icon colour. A tint, leading edge and
+  accented label mark the selection. Keyboard focus adds a ring. In high
+  contrast, the icon tiles use the foreground and background colours.
+- **Narrow windows** use the full width for the page below 740 scaled pixels.
+  Search moves above the title. **All settings** lists the pages by name.
+  The four desktop tabs scroll to keep the selected tab visible.
 - **Narrow content:** below about 560 px of content, Home's summary becomes
   2×2, values wrap instead of eliding, and status-plus-action rows stack.
 - **Rows:** Settings turns off `StateLayer`'s focus tint on rows, tiles and

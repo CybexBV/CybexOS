@@ -162,6 +162,17 @@ TEST_IPC = '''
         if (item.contentItem && item.contentItem !== item) return shell.findNamed(item.contentItem, name);
         return null;
     }
+    function visibleControl(item, name) {
+        if (!item || !item.visible || !item.enabled) return null;
+        if (item.objectName === name || (item.Accessible.name === name &&
+                [Accessible.RadioButton, Accessible.CheckBox, Accessible.PageTab].includes(item.Accessible.role)))
+            return item;
+        for (const child of item.children || []) {
+            const found = shell.visibleControl(child, name);
+            if (found) return found;
+        }
+        return null;
+    }
     function settingsView() { return shell.findNamed(pagesSettings.contentItem, "settingsView"); }
     // The window's root: its content and the overlay that dialogs open on.
     function settingsRoot() { return pagesSettings.contentItem.parent || pagesSettings.contentItem; }
@@ -183,6 +194,26 @@ TEST_IPC = '''
         function appearance(): string {
             return JSON.stringify([Settings.wall, Settings.theme, Settings.compactControls, Settings.glassEnabled,
                 Settings.iconStyle, Settings.barStyle, Settings.dock, Settings.reducedMotion, Settings.dockPinned]);
+        }
+        function look(): string {
+            const view = shell.settingsView();
+            const page = view.appearance;
+            const preview = shell.findNamed(page, "settingsDesktopPreview");
+            const mini = shell.findNamed(page, "settingsMiniature");
+            const picture = shell.findNamed(page, "desktopPreviewWallpaper");
+            return JSON.stringify({ detail: page ? page.detail : null, mode: Settings.themeMode,
+                effective: Settings.effectiveMode, glass: Settings.glassEnabled, accent: Settings.accent,
+                source: Settings.paletteMode, undo: Settings.undoAvailable,
+                preview: !!preview?.visible, mini: !!mini?.visible,
+                picture: picture?.status === Image.Ready ? String(picture.source) : "" });
+        }
+        function pressControl(name: string): bool {
+            const item = shell.visibleControl(shell.settingsView(), name);
+            if (!item) return false;
+            item.forceActiveFocus();
+            if (item.Accessible.role === Accessible.CheckBox) item.Accessible.toggleAction();
+            else item.Accessible.pressAction();
+            return true;
         }
         function state(): string {
             const view = shell.settingsView();
@@ -482,10 +513,10 @@ def main():
             screenshot('01-home.png')
             assert not first['searchHint'], 'the full rail shows its own "/" key cap'
 
-            # The icon rail says once that "/" searches; using it retires the tip.
+            # The compact strip says once that "/" searches. Using it retires the tip.
             subprocess.run(['swaymsg', '[title="Cybex OS Settings"]', 'resize', 'set', '640', '620'],
                            env=env, check=True, capture_output=True)
-            wait(lambda: (s := state()).get('compactNav') and s.get('searchHint'), 'the icon rail\'s search tip')
+            wait(lambda: (s := state()).get('compactNav') and s.get('searchHint'), 'the compact search tip')
             screenshot('01b-narrow-home.png')
             keys('/')
             wait(lambda: ((s := state()).get('palette') or {}).get('open') and not s.get('searchHint'),
@@ -705,6 +736,12 @@ def main():
             # Exercise the actual settings transaction and wallpaper decoder.
             def appearance():
                 return json.loads(ipc('settings-test', 'appearance'))
+            def look():
+                return json.loads(ipc('settings-test', 'look'))
+
+            def press(name):
+                assert ipc('settings-test', 'pressControl', name) == 'true', name
+
             previous = appearance()
             ipc('settings-test', 'alpine', 'lake', 'true')
             wait(lambda: appearance() == ['theme-alpine-lake.jpg', *previous[1:]], 'wallpaper alone')
@@ -713,11 +750,65 @@ def main():
             ipc('settings-test', 'alpine', 'aurora', 'false')
             wait(lambda: appearance() == ['theme-alpine-aurora.jpg', 'alpine-aurora', True, True,
                                           'system', 'attached', *previous[6:]], 'Alpine desktop')
+            wait(lambda: look()['picture'].endswith('/theme-alpine-aurora.jpg'), 'live preview of the new wallpaper')
             screenshot('05-alpine.png')
             ipc('settings-test', 'undoTheme')
             wait(lambda: appearance() == previous, 'undo entire desktop preset')
             assert not any('Error decoding' in line and 'alpine' in line.lower()
                            for line in (base / 'qs.log').read_text().splitlines())
+
+            # The overview and its details are one entry in page history.
+            initial = look()
+            assert initial['preview'] and not initial['mini'] and initial['detail'] == '', initial
+            for detail in ('alpine', 'colours', 'themes', 'text', 'effects', 'access', 'pointer'):
+                press('appearanceLink-' + detail)
+                wait(lambda: look()['detail'] == detail and not look()['preview'], 'open ' + detail)
+                if detail == 'pointer':
+                    keys('-M', 'alt', '-k', 'Left', '-m', 'alt')
+                else:
+                    assert ipc('settings-test', 'pressEscape') == 'true'
+                wait(lambda: look()['detail'] == '' and look()['preview'], 'back from ' + detail)
+
+            press('Auto')
+            wait(lambda: look()['mode'] == 'auto' and look()['effective'] in ('light', 'dark')
+                 and look()['undo'], 'follow the system scheme')
+            ipc('settings-test', 'undoTheme')
+            wait(lambda: look()['mode'] == initial['mode'], 'undo Auto')
+            press('Glass effect')
+            wait(lambda: look()['glass'] != initial['glass'] and look()['undo'], 'preview glass')
+            ipc('settings-test', 'undoTheme')
+            wait(lambda: look()['glass'] == initial['glass'], 'undo glass')
+            press('appearanceSwatch-wallpaper')
+            wait(lambda: look()['source'] == 'wallpaper', 'match wallpaper')
+            press('appearanceSwatch-#79b88b')
+            wait(lambda: look()['source'] == 'fixed' and look()['accent'] == '#79b88b', 'pick a fixed accent')
+            ipc('settings-test', 'undoTheme')
+            wait(lambda: look()['source'] == 'wallpaper' and look()['accent'] == initial['accent'],
+                 'undo accent and source together')
+            press('appearanceSwatch-' + initial['accent'])
+            keys('-k', 'Right')
+            wait(lambda: look()['accent'] != initial['accent'] and look()['undo'], 'keyboard accent choice')
+            ipc('settings-test', 'undoTheme')
+            wait(lambda: look()['accent'] == initial['accent'] and look()['source'] == initial['source'],
+                 'restore original colours')
+
+            subprocess.run(['swaymsg', '[title="Cybex OS Settings"]', 'resize', 'set', '640', '620'],
+                           env=env, check=True, capture_output=True)
+            wait(lambda: look()['mini'] and not look()['preview'], 'miniature on the Mode row')
+            press('appearanceLink-text')
+            press('settingsBrowse')
+            wait(lambda: 'page:Appearance' in state()['palette']['choices'], 'All settings includes Appearance')
+            keys('-k', 'Down', '-k', 'Return')
+            wait(lambda: look()['detail'] == '' and not state()['palette']['open'], 'return to Style from All settings')
+            ipc('settings-test', 'openPalette', 'Base font size')
+            keys('-k', 'Return')
+            wait(lambda: look()['detail'] == 'text' and state()['highlight'] == 'shellFontSize',
+                 'open a nested setting from search')
+            press('Style')
+            wait(lambda: look()['detail'] == '', 'Style tab returns to overview')
+            subprocess.run(['swaymsg', '[title="Cybex OS Settings"]', 'resize', 'set', '1120', '816'],
+                           env=env, check=True, capture_output=True)
+            wait(lambda: look()['preview'] and not look()['mini'], 'full preview again')
 
             # Pointer: the gallery lists what is installed (the person's own
             # theme too) and what can be downloaded, and the pointer the
@@ -768,6 +859,10 @@ def main():
                 ipc('settings-test', 'setValue', key, json.dumps(value))
             wait(lambda: pointer().get('applied') == 'Adwaita 24', 'back to the default pointer')
             assert not record.exists(), 'the installation default needs no record'
+
+            wait(lambda: look()['detail'] == 'pointer', 'a search jump reveals the pointer settings')
+            assert ipc('settings-test', 'goBack') == 'true'
+            wait(lambda: look()['detail'] == '', 'Back leaves Pointer before walking page history')
 
             # Back walks the pages visited since Settings opened.
             history = state()['history']

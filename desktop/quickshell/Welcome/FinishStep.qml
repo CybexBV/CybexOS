@@ -137,7 +137,7 @@ Item {
         }
         Recap {
             label: I18n.tr("Style")
-            title: I18n.format("%1, %2", [Settings.themeMode === "light" ? I18n.tr("Light") : I18n.tr("Dark"), root.colours])
+            title: I18n.format("%1, %2", [Settings.effectiveMode === "light" ? I18n.tr("Light") : I18n.tr("Dark"), root.colours])
             detail: I18n.format("%1 · glass %2", [root.textSize, Settings.glassEnabled && !Settings.highContrast ? I18n.tr("on") : I18n.tr("off")])
             visual: Rectangle {
                 width: Kiosk.px(18)

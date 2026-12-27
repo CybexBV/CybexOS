@@ -102,6 +102,8 @@ Item {
                 }
 
                 Keys.onPressed: event => {
+                    if (event.modifiers & Qt.AltModifier)
+                        return; // Alt+Left belongs to the window's Back action.
                     let next = -1;
                     if (event.key === Qt.Key_Left || event.key === Qt.Key_Up)
                         next = Math.max(0, index - 1);

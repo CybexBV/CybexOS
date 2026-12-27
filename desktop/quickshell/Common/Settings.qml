@@ -45,6 +45,10 @@ Singleton {
     property string wallDir: defaults.wallDir
     property string shuffle: defaults.shuffle
     property string themeMode: defaults.themeMode
+    // Keep the choice in shell.json. A change of platform preference updates
+    // surfaces and palettes without writing a new user setting.
+    readonly property string effectiveMode: themeMode !== "auto" ? themeMode
+        : Application.styleHints.colorScheme === Qt.ColorScheme.Light ? "light" : "dark"
     property bool glassEnabled: defaults.glassEnabled
     property bool opticalEffects: defaults.opticalEffects
     property bool highContrast: defaults.highContrast
@@ -200,7 +204,7 @@ Singleton {
     // values without changing paletteMode when Matugen is unavailable.
     readonly property string effectiveAccent: accent
     readonly property string effectiveBarColor: SettingsHelpers.resolveBarColor(
-        barColorMode, themeMode, barCustomHue, barCustomSaturation, barCustomLightness)
+        barColorMode, effectiveMode, barCustomHue, barCustomSaturation, barCustomLightness)
 
     // The Settings sidebar, in order: Home, then one entry per page grouped
     // by what the person is doing rather than by where the value is stored
@@ -402,6 +406,15 @@ Singleton {
     // ---- Independent settings window -----------------------------------
     property string panelScreenName: ""
     signal presentPanel()
+    signal pageRequested(string id)
+
+    // Picking the page itself goes to its top level, even when it is
+    // already open on a detail screen. A row jump chooses its own level.
+    function selectPage(id) {
+        highlightKey = "";
+        page = id;
+        pageRequested(id);
+    }
 
     // `targetTab`, when it is one of the page's tabs, wins over the tab
     // resolveTab would choose: a caller that knows the row's own tab (the
@@ -415,7 +428,10 @@ Singleton {
                 ? targetTab : resolveTab(targetPage, key);
             if (tab !== "")
                 setTab(resolved, tab);
-            page = resolved;
+            if (key)
+                page = resolved;
+            else
+                selectPage(resolved);
         }
         Popouts.close();
         // Hyprland focuses a window as it maps; only one already open needs
@@ -598,16 +614,25 @@ Singleton {
     // (shell.qml, ScreenCover.qml).
     property var modeTransition: null
 
-    function set(key, value) {
+    function set(key, value, undoLabel) {
         if (key === "themeMode" && modeTransition
                 && SettingsHelpers.normalizeKey(key, value) !== themeMode) {
-            modeTransition(() => root.setNow(key, value));
+            modeTransition(() => root.setNow(key, value, undoLabel));
             return;
         }
-        setNow(key, value);
+        setNow(key, value, undoLabel);
     }
 
-    function setNow(key, value) {
+    function setNow(key, value, undoLabel) {
+        // The Appearance overview offers the same quick Undo as a preset.
+        // Keep the normal transition and Home's recently changed entry.
+        if (undoLabel && Object.prototype.hasOwnProperty.call(defaults, key) && root[key] !== value) {
+            const previous = root[key];
+            applyValues({ [key]: value }, undoLabel,
+                I18n.format("Applied %1. Undo available for eight seconds.", [resetName(undoLabel)]));
+            valueSet(key, previous, root[key]);
+            return;
+        }
         if (!markExplicit(key))
             return;
         clearUndo();
@@ -617,7 +642,7 @@ Singleton {
     }
 
     function previewBarColor(mode) {
-        return SettingsHelpers.resolveBarColor(mode, themeMode, barCustomHue,
+        return SettingsHelpers.resolveBarColor(mode, effectiveMode, barCustomHue,
             barCustomSaturation, barCustomLightness);
     }
 

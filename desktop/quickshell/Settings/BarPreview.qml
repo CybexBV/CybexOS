@@ -1,7 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
-import Quickshell.Widgets
 import "../Common"
 import "../Common/BarGeometry.js" as BarGeometry
 import "../Common/WidgetEditor.js" as Editor
@@ -31,7 +30,9 @@ Item {
     // A true-to-scale bar would be a sliver at this width. The bar's own
     // geometry is drawn at a fixed ratio instead, so its height, gap and
     // radius stay legible and still move in proportion to their settings.
-    readonly property real ratio: 0.72
+    // Appearance draws the same bar over its own desktop and wallpaper.
+    property bool desktop: false
+    readonly property real ratio: desktop ? 0.50 : 0.72
     readonly property bool atTop: Settings.position !== "bottom"
     readonly property real barHeight: Math.round(Theme.barHeight * ratio)
     readonly property real edgeInset: Math.round(Theme.barTopMargin * ratio)
@@ -39,7 +40,7 @@ Item {
     readonly property real slabRadius: Math.min(Math.round(Theme.clusterRadius * ratio), barHeight / 2)
     readonly property real cornerSize: Math.round(Theme.hugCornerSize * ratio)
     readonly property real chipHeight: Math.max(0, barHeight - Math.round(Theme.controlSpacing * ratio))
-    readonly property real iconSize: Math.max(Theme.iconTiny, Math.round(Theme.barIconSize * ratio))
+    readonly property real iconSize: Math.max(desktop ? Theme.scaled(9) : Theme.iconTiny, Math.round(Theme.barIconSize * ratio))
     // Tiled windows start below the bar when it reserves its space, and at
     // the screen edge (under the bar) when it does not: Reserve space and
     // Auto-hide show here as the window moving.
@@ -77,18 +78,16 @@ Item {
         }
     }
 
-    ClippingRectangle {
+    PreviewFrame {
         id: screen
         anchors.fill: parent
-        radius: Theme.chipRadius
-        color: Theme.cardFill
-        border.width: 1
-        border.color: Theme.hairline
-        contentInsideBorder: true
+        radius: root.desktop ? 0 : Theme.chipRadius
+        color: root.desktop ? "transparent" : Theme.cardFill
+        outline: root.desktop ? "transparent" : Theme.hairline
 
         Image {
             anchors.fill: parent
-            source: Wallpaper.current
+            source: root.desktop ? "" : Wallpaper.current
             fillMode: Image.PreserveAspectCrop
             asynchronous: true
             // A strip this size needs no more than a thumbnail's worth of
@@ -100,6 +99,7 @@ Item {
 
         // One tiled window, to show what the bar leaves room for.
         Rectangle {
+            visible: !root.desktop
             x: Math.round(parent.width * 0.14)
             width: Math.round(parent.width * 0.72)
             y: root.atTop ? root.windowInset : Math.round(Theme.controlSpacing * root.ratio)

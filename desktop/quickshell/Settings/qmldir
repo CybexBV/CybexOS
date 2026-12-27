@@ -3,6 +3,8 @@
 # Every Settings/*.qml type must be listed (settings.test.cjs enforces it).
 AlpineGallery AlpineGallery.qml
 AppearancePage AppearancePage.qml
+AppearanceLink AppearanceLink.qml
+DesktopPreview DesktopPreview.qml
 AssistantPage AssistantPage.qml
 BarLayoutGroups BarLayoutGroups.qml
 BarBackgroundGroup BarBackgroundGroup.qml
@@ -13,6 +15,8 @@ ModulesPage ModulesPage.qml
 NotificationsPage NotificationsPage.qml
 WorkspacesPage WorkspacesPage.qml
 SavedDesktops SavedDesktops.qml
+PageIcon PageIcon.qml
+PreviewFrame PreviewFrame.qml
 PickerRow PickerRow.qml
 PointerBusyShape PointerBusyShape.qml
 PointerGallery PointerGallery.qml

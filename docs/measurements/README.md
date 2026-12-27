@@ -66,3 +66,4 @@ not the current tree: files they name may have moved or been removed since.
 | 2026-11-07 | [Native Wayland launchers — 2026-11-07](native-wayland-2026-11-07.md) |
 | 2026-12-03 | [NixOS 26.11 move: nothing gets older — 2026-12-03](nixos-26.11-move-2026-12-03.md) |
 | 2026-12-26 | [Saved desktops in Settings and Overview](saved-desktops-2026-12-26.md) |
+| 2026-12-27 | [Settings and Appearance in three window sizes](settings-2026-12-27/README.md) |

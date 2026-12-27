@@ -63,6 +63,7 @@
             const info = {type: String(item).split("(")[0], label: item.label, key: item.settingKey || "",
                 visible: item.visible, enabled: item.enabled, reason: item.disabledReason || ""};
             for (let owner = item; owner; owner = owner.parent) {
+                if (owner.detailId) info.detail = owner.detailId;
                 if (owner.moduleId !== undefined) { info.module = owner.moduleId; break; }
             }
             if (item.settingKey === "barColorMode") {

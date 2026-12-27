@@ -350,7 +350,7 @@ by its margin (upstream's differ only by a notch). On a replacement bar,
 `barSizeFor` is that bar's own answer (or its `barSize`), which can differ from
 the window depth panels place their card by.
 
-`Style.reduceMotion` follows **Settings → Appearance → Reduce motion**
+`Style.reduceMotion` follows **Settings → Appearance → Accessibility → Reduce motion**
 (also on in power saver mode, or with `QS_REDUCED_MOTION=1`), not Hyprland's
 `animations:enabled` as upstream's does; Cybex OS has no `omarchy toggle
 animations`. `Style.duration(ms)` is then 0.

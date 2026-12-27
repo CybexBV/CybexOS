@@ -1,13 +1,7 @@
 import QtQuick
 import "../Common"
 
-// The one section mark in the shell's dialogs: an uppercase label in the mono
-// label face (Theme.fontLabel), indented to the settings rows' own label
-// column, and a hairline running to the edge.
-//
-// Resetting is a row's job (its undo chip) or the page's (the header's Reset
-// page). A third, per-group level between them said the same thing again on
-// every heading, so the header carries no action.
+// Keep the administrator and restart notices with the heading when text wraps.
 Item {
     id: root
 
@@ -23,27 +17,15 @@ Item {
     Text {
         id: labelText
         anchors.left: parent.left
-        anchors.leftMargin: Theme.settingsMarkInset
+        anchors.leftMargin: Theme.scaled(3)
         anchors.verticalCenter: parent.verticalCenter
-        width: Math.min(implicitWidth, Math.max(0, root.width - Theme.settingsMarkInset))
+        width: Math.max(0, (tagPill.visible ? tagPill.x - Theme.controlSpacing : root.width) - x)
         wrapMode: Text.Wrap
         text: root.label
-        font.family: Theme.fontLabel
-        font.pixelSize: Theme.typography.section
+        font.family: Theme.fontMenu
+        font.pixelSize: Theme.typography.primary
         font.weight: Theme.weightSemibold
-        font.letterSpacing: 1
-        color: Theme.textFaint
-    }
-
-    Rectangle {
-        anchors.left: labelText.right
-        anchors.leftMargin: Theme.controlSpacing
-        anchors.right: tagPill.visible ? tagPill.left : parent.right
-        anchors.rightMargin: tagPill.visible ? Theme.controlSpacing : 0
-        anchors.verticalCenter: parent.verticalCenter
-        visible: width > 0
-        height: 1
-        color: Theme.hairlineSoft
+        color: Theme.textHi
     }
 
     // An outline, not a fill: it describes the rows, it is not one of them.

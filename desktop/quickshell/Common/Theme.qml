@@ -40,7 +40,7 @@ Singleton {
         return ShellMetrics.fitWidth(preferred, available, margin || 0);
     }
 
-    readonly property bool dark: Settings.themeMode !== "light"
+    readonly property bool dark: Settings.effectiveMode !== "light"
     readonly property bool paletteActive:
         Settings.paletteMode === "wallpaper" && Common.Palette.ready
     // A named theme's explicit palette (Settings.themePalette) replaces the
