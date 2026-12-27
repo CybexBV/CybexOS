@@ -29,9 +29,7 @@ BarModule {
         AssistantOrb {
             anchors.verticalCenter: parent.verticalCenter
             width: Theme.scaled(18, Theme.typeScale)
-            mode: Assistant.listening ? AssistantOrb.Listening
-                : Assistant.transcribing || (Assistant.busy && !Assistant.waiting) ? AssistantOrb.Thinking
-                : AssistantOrb.Ready
+            followActivity: true
         }
     }
 }

@@ -108,11 +108,11 @@ Rectangle {
         pressPoint: Qt.point(mouse.mouseX, mouse.mouseY)
     }
 
-    Sym {
+    BarWidgetIcon {
         id: widgetIcon
         x: root.bodyInset
         anchors.verticalCenter: parent.verticalCenter
-        name: root.entry.glyph || "extension"
+        entry: root.entry
         size: Theme.iconSmall
         color: root.hiddenNow ? Theme.textDim : Theme.textMid
     }
