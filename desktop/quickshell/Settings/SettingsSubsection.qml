@@ -17,7 +17,7 @@ Item {
         id: heading
         y: Theme.settingsSubsectionSpacing
         width: parent.width
-        label: root.title.toUpperCase()
+        label: root.title
     }
     Column {
         id: contentColumn
