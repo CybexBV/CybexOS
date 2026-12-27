@@ -44,7 +44,9 @@ class Audit:
                               timeout=timeout, check=True).stdout.strip()
 
     def evaluate(self, expression):
-        body = self.user(['cybexos-runtime', 'ipc', 'settings-audit', 'evaluate', expression])
+        # Rendering the first page in a VM can outlast the shortcut's two
+        # seconds. Give IPC the same budget as user(), without repeating an edit.
+        body = self.user(['CYBEXOS_IPC_TIMEOUT=30', 'cybexos-runtime', 'ipc', 'settings-audit', 'evaluate', expression])
         value = json.loads(body)
         assert value['success'], (expression, value)
         return value.get('value')
@@ -90,8 +92,14 @@ class Audit:
         self.evaluate('shell.auditAction(' + json.dumps(text) + ')')
 
     def saved(self):
-        self.wait('!Settings.savePending && !Settings.writeInFlight')
-        assert not self.evaluate('Settings.persistenceError')
+        try:
+            self.wait('!Settings.savePending && !Settings.writeInFlight')
+            assert not self.evaluate('Settings.persistenceError')
+        except AssertionError as error:
+            state = self.evaluate('({pending: Settings.savePending, writing: Settings.writeInFlight, '
+                                  'ready: Settings.ready, loadError: Settings.loadErrorText, '
+                                  'saveError: Settings.saveError, message: Settings.announcement})')
+            raise AssertionError(f'Settings did not save: {state}') from error
         return json.loads(Path('/home/cybexqa/.config/cybexos/shell.json').read_text())
 
     def test(self, name, fn):
