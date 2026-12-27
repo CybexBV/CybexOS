@@ -49,6 +49,8 @@ class TimeLimitTests(unittest.TestCase):
             if 'cybexos-runtime ipc' in text:
                 with self.subTest(path):
                     self.assertIn('CYBEXOS_IPC_TIMEOUT=', text)
+        # Settings and Omarchy make their calls from a shared Python helper.
+        self.assertIn('CYBEXOS_IPC_TIMEOUT=', (ROOT / 'tests/settings-runtime.py').read_text())
 
 
 class ChangedTests(unittest.TestCase):
