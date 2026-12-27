@@ -137,7 +137,7 @@ in {
       wl-clipboard cliphist grim slurp wayfreeze wf-recorder tesseract zbar qrencode
       imagemagick libnotify wtype pulseaudio
       wlr-randr brightnessctl playerctl pavucontrol networkmanagerapplet bluez polkit
-      kitty fish firefox folio pinta evince file-roller unicode-emoji
+      kitty fish firefox folio pinta evince file-roller
       system-config-printer libqalculate libva-utils v4l-utils ffmpegthumbnailer orca
       gnome-calculator gnome-text-editor simple-scan solaar mpv imv yt-dlp ffmpeg
       localsend neovim nano git gh openssh curl wget jq ripgrep fd fzf zoxide direnv eza xdg-terminal-exec
@@ -367,7 +367,6 @@ in {
         ardia-nightly = ardia-nightly.defaultVersion;
       };
     };
-    environment.etc."cybexos/emoji-test.txt".source = "${pkgs.unicode-emoji}/share/unicode/emoji/emoji-test.txt";
     i18n.inputMethod = { enable = true; type = "ibus"; ibus.engines = with pkgs.ibus-engines; [ anthy chewing hangul libpinyin m17n typing-booster ]; };
   };
 }

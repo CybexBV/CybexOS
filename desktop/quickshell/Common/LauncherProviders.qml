@@ -3,9 +3,12 @@ import QtQuick
 import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Io
+import "DockHelpers.js" as DockHelpers
+import "EmojiHelpers.js" as EmojiHelpers
 import "KeybindEditor.js" as KeybindEditor
 import "LauncherProviders.js" as ProviderHelpers
 import "ProcHelpers.js" as ProcHelpers
+import "SettingsSearchData.js" as SettingsSearchData
 import "WindowCommands.js" as WindowCommands
 
 // All command-palette data and side effects live here. LauncherView only
@@ -16,7 +19,10 @@ Singleton {
 
     property string query: ""
     property string selectedProviderId: "apps"
-    readonly property int maxResults: 8
+    // The lists scroll. These only bound the work: fd stops there, and
+    // cliphist keeps no more than 500 entries itself.
+    readonly property int fileLimit: 60
+    readonly property int clipboardLimit: 500
     readonly property var tabProviders: ProviderHelpers.TAB_IDS.map(id =>
         ProviderHelpers.providerById(id))
 
@@ -28,8 +34,10 @@ Singleton {
     // The web app a first Enter chose to remove; the second Enter removes it.
     property string confirmChoice: ""
     readonly property bool argumentMode: pendingAction !== null
-    // The view owns the text field; this asks it to replace the text.
+    // The view owns the text field and the tabs; these ask it to replace the
+    // text, or to go to a tab.
     signal inputReplaced(string text)
+    signal tabRequested(string tab)
 
     // While a prompt is open its text is the value, never a provider prefix:
     // a URL or path may well start with "/" or ":".
@@ -42,6 +50,9 @@ Singleton {
     readonly property string mode: prefixActive ? activeProvider.prefix : ""
     readonly property string term: prefixActive
         ? ProviderHelpers.termFor(query, activeProvider) : query.trim()
+    // A sum is worked out after "=", and wherever Apps recognises one.
+    readonly property bool summing: !argumentMode && term !== "" && (activeProviderId === "calculator"
+        || activeProviderId === "apps" && ProviderHelpers.isSum(term))
 
     property var fileResults: []
     property int fileGeneration: 0
@@ -58,11 +69,12 @@ Singleton {
     property string clipboardError: ""
     property int clipboardRefreshGeneration: 0
     property var emojiEntries: []
-    property bool emojiLoading: true
-    // emoji-test.txt is ~600 KB parsed on the UI thread; nothing reads it
-    // until the Emoji provider is first shown.
+    // The list is some 200 KB read on the UI thread; nothing reads it until
+    // the Emoji tab is first shown.
     property bool emojiRequested: false
+    readonly property bool emojiLoading: emojiRequested && !emojiFile.settled
     property string emojiError: ""
+    property var emojiUsage: EmojiHelpers.parseUsage("")
     property bool pastePending: false
     property var userActions: []
     property string actionsError: ""
@@ -82,6 +94,8 @@ Singleton {
     property var pendingCommand: []
     // The question for Ask Cybex waiting for the same.
     property string pendingQuestion: ""
+    // A file for its next question, waiting too.
+    property string pendingAskFile: ""
 
     // Each visible app's row fields and search text, read from the desktop
     // entries once per change of the list, not once per keystroke: reading an
@@ -93,8 +107,6 @@ Singleton {
         .map(app => {
             const name = app.name || "";
             const genericName = app.genericName || "";
-            const keywords = app.keywords && typeof app.keywords.join === "function"
-                ? app.keywords.join(" ") : "";
             return {
                 app: app,
                 appId: String(app.id || "").replace(/\.desktop$/i, "").toLowerCase(),
@@ -102,43 +114,101 @@ Singleton {
                 subtitle: genericName && genericName !== name
                     ? genericName : (app.comment || I18n.tr("Application")),
                 icon: app.icon || "",
-                search: {
-                    name: name.toLowerCase(),
-                    genericName: genericName.toLowerCase(),
-                    id: String(app.id || "").toLowerCase(),
-                    keywords: [keywords.toLowerCase()]
-                }
+                search: ProviderHelpers.appSearch(app)
             };
         })
 
     readonly property var appRows: {
-        if (root.activeProviderId !== "apps" && root.activeProviderId !== "applications")
-            return [];
         const term = root.term;
-        const glyph = "apps";
-        // Only the empty All tab ranks by use alone (its suggestions).
-        const suggesting = term === "" && root.activeProviderId === "apps";
+        if (root.activeProviderId !== "apps" || term === "")
+            return [];
         const found = [];
         for (const entry of root.appIndex) {
-            const score = ProviderHelpers.appScore(entry.search, term,
-                Launcher.usageBoost(entry.app));
-            if (score < 0)
+            const match = ProviderHelpers.appScore(entry.search, term);
+            if (match < 0)
                 continue;
+            const usage = Launcher.usageBoost(entry.app);
             found.push({
                 providerId: "apps",
                 kind: "app",
                 appId: entry.appId,
                 title: entry.title,
                 subtitle: entry.subtitle,
-                glyph: glyph,
+                glyph: "apps",
                 icon: entry.icon,
                 app: entry.app,
-                usage: suggesting ? Launcher.usageBoost(entry.app) : 0,
-                score: score
+                kept: Launcher.isKept(entry.app),
+                usage: usage,
+                match: match,
+                score: match + usage
             });
         }
         return found.sort((a, b) => b.score - a.score
                 || a.title.localeCompare(b.title));
+    }
+
+    // Every app, as nothing typed shows them: kept, so the grid is there the
+    // moment the launcher opens or its text is cleared.
+    readonly property var allApps: root.appIndex.map(entry => ({
+        providerId: "apps", kind: "app", appId: entry.appId, title: entry.title, subtitle: entry.subtitle,
+        glyph: "apps", icon: entry.icon, app: entry.app, kept: Launcher.isKept(entry.app),
+        usage: Launcher.usageBoost(entry.app)
+    }))
+    readonly property var homeRows: ProviderHelpers.homeRows(root.allApps, root.defaultAppIds)
+
+    // Which apps have a window, by app id: { windows, recent, workspace }. The
+    // Dock knows too, but it polls for as long as the shell runs, and there
+    // may be none.
+    readonly property var runningApps: {
+        const map = {};
+        if (!Launcher.open)
+            return map;
+        const toplevels = Hyprland.toplevels.values;
+        const age = win => {
+            const id = (win.lastIpcObject || {}).focusHistoryID;
+            return win.activated ? -1 : id === undefined ? 1000 : id;
+        };
+        const groups = DockHelpers.groupApps(toplevels.map(win => {
+            const ipc = win.lastIpcObject || {};
+            const appId = (win.wayland && win.wayland.appId) || ipc.class || ipc.initialClass || "";
+            return { address: win.address, appId: appId, entryId: root.entryIdFor(appId), arriving: appId === "" };
+        }), [], toplevels.slice().sort((a, b) => age(a) - age(b)).map(win => win.address));
+        for (const group of groups) {
+            if (group.entryId === "")
+                continue;
+            const win = toplevels.find(entry => entry.address === group.recent);
+            map[group.entryId.replace(/\.desktop$/i, "").toLowerCase()] = {
+                windows: group.windows, recent: group.recent,
+                workspace: win ? root.workspaceName(win) : ""
+            };
+        }
+        return map;
+    }
+
+    function entryIdFor(appId) {
+        if (appId === "" || DockHelpers.isShellWindow(appId))
+            return "";
+        const webId = DockHelpers.webAppEntryId(appId, root.webApps);
+        const entry = DesktopEntries.byId(appId) || (webId !== "" ? DesktopEntries.byId(webId) : null)
+            || DesktopEntries.heuristicLookup(appId);
+        return entry ? entry.id : "";
+    }
+
+    function runningOf(row) {
+        return row && row.kind === "app" ? root.runningApps[row.appId] || null : null;
+    }
+
+    // The window Enter goes to: the app's last used one, or its next when it
+    // is in front already. "" starts the app instead, also when its only
+    // window is the one the launcher was opened over.
+    function windowOf(row): string {
+        const running = root.runningOf(row);
+        if (!running)
+            return "";
+        const active = Launcher.openedOver;
+        const action = DockHelpers.clickAction({ windows: running.windows, recent: running.recent,
+            running: true, entryId: row.appId }, active);
+        return action.kind === "focus" && action.address !== active ? action.address : "";
     }
 
     readonly property var windowRows: {
@@ -161,8 +231,12 @@ Singleton {
             };
         }).filter(row => row.score >= 0)
             .sort((a, b) => b.score - a.score
-                || a.title.localeCompare(b.title))
-            .slice(0, root.maxResults);
+                || a.title.localeCompare(b.title));
+    }
+
+    function workspaceName(win): string {
+        const text = root.workspaceDescription(win).split(" · ").pop();
+        return DesktopWorkspaces.isMinimized(win.address) ? I18n.tr("Minimized") : text;
     }
 
     function workspaceDescription(win) {
@@ -204,14 +278,14 @@ Singleton {
             return root.pendingRows;
         switch (root.activeProviderId) {
         case "files":
-            return root.fileResults.slice(0, root.maxResults).map(path => ({
+            return root.fileResults.map(path => ({
                 providerId: "files",
                 kind: "file",
                 // fd marks a directory with a trailing slash. Keep the
                 // original path for opening it and display its last name.
                 title: path.replace(/\/$/, "").split("/").pop(),
-                subtitle: path,
-                glyph: root.activeProvider.glyph,
+                subtitle: ProviderHelpers.shownFolder(path, root.home),
+                glyph: ProviderHelpers.fileGlyph(path),
                 path: path
             }));
         case "command":
@@ -224,65 +298,86 @@ Singleton {
                 command: root.term
             }];
         case "calculator":
-            return root.calcResult === "" ? [] : [{
-                providerId: "calculator",
-                kind: "calc",
-                title: root.calcResult,
-                subtitle: I18n.tr("Press Enter to copy result"),
-                glyph: root.activeProvider.glyph,
-                value: root.calcResult,
-                highlight: false
-            }];
+            return root.sumRows;
         case "web":
-            return root.term === "" ? [] : [{
-                providerId: "web",
-                kind: "web",
-                title: I18n.format("Search DuckDuckGo for “%1”", [root.term]),
-                subtitle: "duckduckgo.com",
-                glyph: root.activeProvider.glyph,
-                value: root.term
-            }];
+            return root.webRows();
         case "windows":
             return root.windowRows;
         case "clipboard":
-            return ProviderHelpers.clipboardRows(root.clipboardEntries,
-                root.term, root.maxResults, {
+            return ProviderHelpers.shownClipboard(ProviderHelpers.clipboardRows(
+                root.clipboardEntries.filter(raw => raw !== root.removing && root.removed.indexOf(raw) === -1),
+                root.term, root.clipboardLimit, {
                     pins: root.clipboardPins,
                     previews: root.clipboardPreviews,
                     pinDir: root.pinDir
-                });
-        case "emoji":
-            return ProviderHelpers.emojiRows(root.emojiEntries,
-                root.term, root.maxResults);
+                }), I18n.tr);
+        case "emoji": {
+            const options = { usage: root.emojiUsage, tone: root.emojiUsage.tone, language: I18n.language };
+            return root.term === "" ? EmojiHelpers.browse(root.emojiEntries, options)
+                : EmojiHelpers.search(root.emojiEntries, root.term, options);
+        }
         case "actions":
             return ProviderHelpers.actionRows(root.actions,
                 root.term, root.actions.length);
-        case "applications":
-            return root.appRows;
         default: {
-            // The All tab. Empty, it suggests the apps people use most, their
-            // default apps and a few everyday actions. A typed query ranks
-            // apps and up to three clearly matching actions together, so the
-            // best match is first. One that matches nothing is offered to
-            // Ask Cybex as a question; the assistant's state is read only then, so
-            // it never rebuilds a list of matches. A last row offers the same
-            // words to the Files tab, which searches only when chosen.
+            // Apps. Empty, it is the apps themselves. Whatever is typed is
+            // looked for everywhere: a sum is worked out, and otherwise apps,
+            // settings and actions stand under their headings, the group with
+            // the best match first. A name one typing error away stands in
+            // when nothing matches; past that the words are a question for
+            // Ask Cybex. The assistant's state is read only then, so it never
+            // rebuilds a list of matches. A last row offers the words to the
+            // Files tab, which searches only when chosen.
             if (root.term === "")
-                return ProviderHelpers.suggestedRows(root.appRows, root.actions, root.defaultAppIds);
-            const matches = ProviderHelpers.rankedBlendRows(root.appRows, root.actions, root.term);
+                return root.homeRows;
+            const ask = () => ProviderHelpers.askRows(root.term, root.assistantState())
+                .map(row => Object.assign({}, row, { title: I18n.tr("Ask Cybex") }));
+            const also = rows => rows.map(row => Object.assign({}, row, { section: "also" }));
+            if (root.sumRows.length > 0)
+                return root.sumRows.concat(also(ask()).map(row => Object.assign(row, { small: true })));
             const fileRow = ProviderHelpers.fileSearchRow(root.term);
             const files = fileRow ? [Object.assign({}, fileRow, {
                 title: I18n.format("Search files for “%1”", fileRow.titleArgs),
-                subtitle: I18n.tr("Look by name in your home folder"),
-                tag: I18n.tr("Files")
+                subtitle: I18n.tr("Look by name in your home folder")
             })] : [];
-            return (matches.length > 0 ? matches
-                : ProviderHelpers.askRows(root.term, root.assistantState()).map(row => Object.assign({}, row, {
-                    title: I18n.tr("Ask Cybex"),
-                    subtitle: I18n.tr("No matching apps or actions")
-                }))).concat(files);
+            const found = ProviderHelpers.foundRows(root.appRows,
+                ProviderHelpers.settingRows(SettingsSearchData.ROWS, root.term, I18n.tr,
+                    page => Settings.pageInfo(page).glyph), root.actions, root.term);
+            if (found.length > 0)
+                return found.concat(files);
+            const guessed = ProviderHelpers.guessedApps(root.allApps, root.term);
+            if (guessed.length > 0)
+                return guessed.concat(also(files), also(ask()).map(row => Object.assign(row, { small: true })));
+            return ask().concat(also(files), also(root.webRows()));
         }
         }
+    }
+
+    // The sum in the field, or what is known of it so far: an answer that is
+    // still being worked out shows the last one, and Enter waits for the new.
+    readonly property var sumRows: !root.summing ? []
+        : ProviderHelpers.sumRows(root.term, root.calcResult).map(row => row.kind === "sum-copy"
+            ? Object.assign({}, row, { title: I18n.tr(row.title) }) : row)
+
+    function webRows() {
+        return root.term === "" ? [] : [{
+            providerId: "web",
+            kind: "web",
+            title: I18n.format("Search the web for “%1”", [root.term]),
+            subtitle: "duckduckgo.com",
+            glyph: "public",
+            highlight: false,
+            value: root.term
+        }];
+    }
+
+    // A group's heading.
+    function sectionTitle(row): string {
+        if (!row || !row.section)
+            return "";
+        if (row.section === "frequent" && !(row.usage > 0) && !row.kept)
+            return I18n.tr("Suggested");
+        return I18n.tr(ProviderHelpers.sectionLabel(row.section));
     }
 
     // The desktop entries of the person's default file manager, terminal and
@@ -321,17 +416,25 @@ Singleton {
         return keys.length > 0 ? KeybindEditor.display(keys[0]) : [];
     }
 
+    // What there is to know about an action before running it.
+    function stateOf(row): string {
+        const id = row && row.kind === "action" ? row.action.id : "";
+        return id === "updates-open" ? (Updates.ready ? I18n.tr("Ready to install") : "")
+            : id === "dnd-toggle" ? (Notifs.dnd ? I18n.tr("On") : I18n.tr("Off"))
+            : id === "game-mode" ? (GameMode.active ? I18n.tr("On") : I18n.tr("Off")) : "";
+    }
+
     readonly property bool busy: argumentMode
         ? pendingAction.choices === "webapps" && webAppsLoading
         : activeProviderId === "files" ? fileLoading
-        : activeProviderId === "calculator" ? calcLoading
+        : summing ? calcLoading
         : activeProviderId === "clipboard" ? clipboardLoading
         : activeProviderId === "emoji" ? emojiLoading : false
 
     readonly property string error: argumentMode
         ? (pendingAction.choices === "webapps" ? webAppsError : "")
         : activeProviderId === "files" ? fileError
-        : activeProviderId === "calculator" ? calcError
+        : summing ? calcError
         : activeProviderId === "clipboard" ? clipboardError
         : activeProviderId === "emoji" ? emojiError
         : activeProviderId === "actions" ? actionsError : ""
@@ -365,8 +468,6 @@ Singleton {
             return I18n.tr("No matching emoji");
         if (root.activeProviderId === "actions")
             return I18n.tr("No matching actions");
-        if (root.activeProviderId === "applications")
-            return I18n.tr("No matching apps");
         return I18n.tr("No matching results");
     }
 
@@ -377,16 +478,21 @@ Singleton {
     function searchFor(text) {
         const prefixed = root.argumentMode ? null : ProviderHelpers.prefixedProviderFor(text);
         const provider = prefixed !== null ? prefixed : ProviderHelpers.providerById(root.selectedProviderId);
+        const term = prefixed !== null ? ProviderHelpers.termFor(text, prefixed) : String(text).trim();
         return {
             providerId: provider.id,
-            term: prefixed !== null ? ProviderHelpers.termFor(text, prefixed) : String(text).trim()
+            term: term,
+            summing: !root.argumentMode && term !== "" && (provider.id === "calculator"
+                || provider.id === "apps" && ProviderHelpers.isSum(term))
         };
     }
 
     // The last results stay in view while the next search waits out its
     // debounce, so the list does not blank on every key; a provider change or
     // a term too short to search clears them.
-    onQueryChanged: {
+    onQueryChanged: root.search()
+
+    function search(): void {
         root.confirmChoice = "";
         root.fileError = "";
         root.calcError = "";
@@ -399,7 +505,7 @@ Singleton {
         } else {
             root.fileResults = [];
         }
-        if (search.providerId === "calculator" && search.term !== "") {
+        if (search.summing) {
             root.calcLoading = true;
             calcDebounce.restart();
         } else {
@@ -407,6 +513,12 @@ Singleton {
             root.calcLoading = false;
             root.calcResult = "";
         }
+    }
+
+    // The words stay when the tab changes, so the new tab looks for them too.
+    onSelectedProviderIdChanged: {
+        if (root.query !== "")
+            root.search();
     }
 
     // Enter on a calculator or file result that is still being worked out waits
@@ -417,18 +529,14 @@ Singleton {
     onActiveProviderIdChanged: {
         if (root.activeProviderId === "clipboard")
             root.refreshClipboard();
-        else if (root.activeProviderId === "emoji" && !root.emojiRequested) {
-            // Whatever the pathless FileView reported before this is moot.
-            root.emojiLoading = true;
-            root.emojiError = "";
+        else if (root.activeProviderId === "emoji")
             root.emojiRequested = true;
-        }
     }
 
-    // `copyOnly` is Shift+Enter: a clipboard entry or emoji is copied
-    // without being pasted into the previous window. `origin` is the row's
-    // icon, for an app's window to grow out of.
-    function activate(row, copyOnly, origin): void {
+    // `other` is Shift+Enter: a clipboard entry or emoji is copied without
+    // being pasted into the previous window, and an app that is running opens
+    // a new window. `origin` is the row's icon, for a new window to grow out of.
+    function activate(row, other, origin): void {
         if (!row)
             return;
         if (row.kind === "choice" && !row.confirm) {
@@ -440,10 +548,16 @@ Singleton {
             return;
         }
         switch (row.providerId) {
-        case "apps":
+        case "apps": {
             Launcher.recordLaunch(row.app);
-            Pointer.launch(row.app, undefined, origin);
+            const address = other ? "" : root.windowOf(row);
+            if (address === "" || !DesktopWorkspaces.activate(address))
+                Pointer.launch(row.app, undefined, origin);
             Launcher.close();
+            break;
+        }
+        case "settings":
+            root.openSetting(row.target);
             break;
         case "files":
             if (root.fileLoading) {
@@ -475,10 +589,11 @@ Singleton {
                 Launcher.close();
             break;
         case "clipboard":
-            root.useClipboardEntry(row, !copyOnly);
+            root.useClipboardEntry(row, !other);
             break;
         case "emoji":
-            if (copyOnly) {
+            root.setEmojiUsage(EmojiHelpers.withUsed(root.emojiUsage, row.base));
+            if (other) {
                 Quickshell.clipboardText = row.value;
                 Launcher.close();
             } else {
@@ -492,8 +607,8 @@ Singleton {
             root.askAssistant(row.question);
             break;
         case "file-search":
-            // Typed as "/" would be: the Files tab lights and fd runs now.
-            root.inputReplaced(ProviderHelpers.providerById("files").prefix + row.value);
+            // The words go along to the Files tab, and fd runs now.
+            root.tabRequested("files");
             break;
         }
     }
@@ -502,7 +617,15 @@ Singleton {
         return !!row && row.providerId === "clipboard";
     }
 
-    // Shift+Delete on a pin unpins it; on history it deletes the entry.
+    // Shift+Delete on a pin unpins it; on history it removes the entry. That
+    // leaves the list at once and cliphist a little later, so Ctrl+Z can
+    // still bring it back. Closing the launcher settles it.
+    property string removing: ""
+    // Gone for good, and those of them cliphist still has to be told about.
+    // Its lines are numbered, so one never comes back as another.
+    property var removed: []
+    property var removals: []
+
     function remove(row): void {
         if (!root.canRemove(row))
             return;
@@ -510,11 +633,162 @@ Singleton {
             root.togglePin(row);
             return;
         }
-        if (clipboardDeleteProc.running)
+        root.settleRemoval();
+        root.removing = row.raw;
+        removalTimer.restart();
+    }
+
+    function undoRemove(): bool {
+        if (root.removing === "")
+            return false;
+        removalTimer.stop();
+        root.removing = "";
+        return true;
+    }
+
+    function settleRemoval(): void {
+        removalTimer.stop();
+        if (root.removing === "")
+            return;
+        root.removed = root.removed.concat([root.removing]).slice(-500);
+        root.removals = root.removals.concat([root.removing]);
+        root.removing = "";
+        root.removeNext();
+    }
+
+    function removeNext(): void {
+        if (root.removals.length === 0 || clipboardDeleteProc.running)
             return;
         clipboardDeleteProc.command = ["sh", "-c",
-            "printf '%s' " + root.shellQuote(row.raw) + " | cliphist delete"];
+            "printf '%s' " + root.shellQuote(root.removals[0]) + " | cliphist delete"];
+        root.removals = root.removals.slice(1);
         clipboardDeleteProc.running = true;
+    }
+
+    Timer {
+        id: removalTimer
+        interval: 6000
+        onTriggered: root.settleRemoval()
+    }
+
+    // A place in Settings, or a tab of the Control Center.
+    function openSetting(target): void {
+        Launcher.close();
+        Qt.callLater(() => {
+            if (target.panel) {
+                Popouts.openPanel(target.panel, undefined, undefined, Screens.focused ? Screens.focused.name : "");
+                return;
+            }
+            Settings.showPanel(target.page, "", "", target.tab || "");
+            if (target.widget)
+                Settings.openWidgetSettings(target.widget);
+            Settings.highlightKey = "";
+            Settings.highlightKey = target.anchor || target.key || "";
+        });
+    }
+
+    // ---- The menu ---------------------------------------------------------
+    // What else can be done with a row (ProviderHelpers.menuEntries).
+    function menuFor(row) {
+        if (!row || root.argumentMode)
+            return [];
+        const app = row.kind === "app" ? row.app : null;
+        const entries = ProviderHelpers.menuEntries(row, {
+            running: root.windowOf(row) !== "" || root.runningOf(row) !== null,
+            actions: app && app.actions ? Array.from(app.actions) : [],
+            kept: app !== null && Launcher.isKept(app),
+            docked: app !== null && root.dockShown && DockHelpers.isPinned(Dock.pins, app.id),
+            assistant: Assistant.available
+        });
+        return root.dockShown ? entries : entries.filter(entry => entry.id !== "dock");
+    }
+
+    // Reading Dock starts it, so it is read only where a screen shows one.
+    readonly property bool dockShown: Launcher.open && Object.keys(WindowFlights.docks).length > 0
+
+    // "enter", "new-window" and "copy" are the view's: they are Enter.
+    function runMenu(row, entry): void {
+        const later = act => {
+            Launcher.close();
+            Qt.callLater(act);
+        };
+        switch (entry.id) {
+        case "app-action": {
+            const action = Array.from(row.app.actions)[entry.index];
+            Launcher.recordLaunch(row.app);
+            Pointer.launch({ id: row.app.id, command: action.command, workingDirectory: row.app.workingDirectory });
+            Launcher.close();
+            break;
+        }
+        case "keep":
+            Launcher.toggleKept(row.app);
+            break;
+        case "dock":
+            Settings.set("dockPinned", DockHelpers.isPinned(Dock.pins, row.app.id)
+                ? DockHelpers.unpin(Dock.pins, row.app.id) : DockHelpers.pin(Dock.pins, row.app.id));
+            break;
+        case "show-in-files":
+            // The file manager marks the file; one that can't opens its folder.
+            AppEnvironment.run(["sh", "-c",
+                'gdbus call --session --dest org.freedesktop.FileManager1 --object-path /org/freedesktop/FileManager1'
+                + ' --method org.freedesktop.FileManager1.ShowItems "[\'$1\']" "" >/dev/null 2>&1 || gio open -- "$2"',
+                "show", ProviderHelpers.fileUrl(row.path).replace(/'/g, "%27"),
+                row.path.replace(/\/$/, "").split("/").slice(0, -1).join("/") || "/"]);
+            Launcher.close();
+            break;
+        case "copy-path":
+            Quickshell.clipboardText = row.path.replace(/(.)\/$/, "$1");
+            Launcher.close();
+            break;
+        case "ask-file":
+            Launcher.close();
+            root.pendingAskFile = row.path;
+            askTimer.restart();
+            break;
+        case "pin":
+            root.togglePin(row);
+            break;
+        case "remove":
+            root.remove(row);
+            break;
+        case "open-link":
+            AppEnvironment.openDefault(row.text);
+            Launcher.close();
+            break;
+        case "tone":
+            root.nextTone();
+            break;
+        case "close-window":
+            Hyprland.dispatch(WindowCommands.closeWindow(row.win.address));
+            break;
+        case "shortcut":
+            later(() => Settings.showPanel("keyboard", "", "", "shortcuts"));
+            break;
+        }
+    }
+
+    // ---- Emoji --------------------------------------------------------------
+    function setEmojiUsage(usage): void {
+        root.emojiUsage = usage;
+        emojiUsageView.setText(JSON.stringify(usage));
+    }
+
+    function setTone(tone): void {
+        root.setEmojiUsage({ tone: EmojiHelpers.validTone(tone), used: root.emojiUsage.used });
+    }
+
+    function nextTone(): void {
+        const at = EmojiHelpers.TONES.findIndex(tone => tone.id === root.emojiUsage.tone);
+        root.setTone(EmojiHelpers.TONES[(at + 1) % EmojiHelpers.TONES.length].id);
+    }
+
+    // The skin tone and the emoji used last, beside the launcher's app use.
+    FileView {
+        id: emojiUsageView
+        path: Quickshell.statePath("launcher-emoji.json")
+        printErrors: false
+        atomicWrites: true
+        onLoaded: root.emojiUsage = EmojiHelpers.parseUsage(text())
     }
 
     // An action that needs a value opens its prompt instead of running; the
@@ -527,6 +801,11 @@ Singleton {
             return;
         }
         root.resetPending();
+        if (action.tab) {
+            root.inputReplaced("");
+            root.tabRequested(action.tab);
+            return;
+        }
         Launcher.close();
         if (action.user && (Array.isArray(action.command) || action.command instanceof Array)
                 && action.command.length > 0) {
@@ -707,8 +986,10 @@ Singleton {
     Connections {
         target: Launcher
         function onOpenChanged() {
-            if (!Launcher.open)
-                root.cancelFileSearch();
+            if (Launcher.open)
+                return;
+            root.cancelFileSearch();
+            root.settleRemoval();
         }
     }
 
@@ -743,7 +1024,7 @@ Singleton {
         fileProc.exitSeen = false;
         fileProc.command = ["fd", "--absolute-path", "--color", "never",
             "--print0", "--max-buffer-time", "16", "--hidden", "--fixed-strings",
-            "--max-results", String(root.maxResults), "--exclude", ".cache", "--exclude",
+            "--max-results", String(root.fileLimit), "--exclude", ".cache", "--exclude",
             ".git", "--", root.term, Quickshell.env("HOME")];
         fileProc.running = true;
     }
@@ -782,7 +1063,7 @@ Singleton {
                 if (!fileProc.current || !path.startsWith("/"))
                     return;
                 const previous = root.fileLoading ? [] : root.fileResults;
-                if (previous.length >= root.maxResults)
+                if (previous.length >= root.fileLimit)
                     return;
                 root.fileResults = previous.concat([path]);
                 root.fileLoading = false;
@@ -810,7 +1091,7 @@ Singleton {
         interval: 120
         onTriggered: {
             calcProc.running = false;
-            calcProc.command = ["qalc", "-t", root.term];
+            calcProc.command = ProviderHelpers.sumCommand(root.term);
             calcProc.running = true;
         }
     }
@@ -841,17 +1122,19 @@ Singleton {
                 lastExit = 0;
                 return;
             }
-            if (request !== root.term || root.activeProviderId !== "calculator")
+            if (request !== root.term || !root.summing)
                 return;
             root.calcLoading = false;
             const code = exitSeen ? lastExit : ProcHelpers.NOT_STARTED;
+            // No answer: what stood there was another sum's.
+            if (code !== 0)
+                root.calcResult = "";
             if (code !== 0 && root.calcError === "")
                 root.calcError = ProcHelpers.commandError("Calculator", code, "");
         }
         stdout: StdioCollector {
             onStreamFinished: {
-                if (calcProc.request === root.term
-                        && root.activeProviderId === "calculator") {
+                if (calcProc.request === root.term && root.summing) {
                     root.calcResult = text.trim().split("\n").pop() || "";
                     if (root.calcCopyPending && root.calcResult !== "") {
                         root.calcCopyPending = false;
@@ -865,8 +1148,7 @@ Singleton {
         }
         stderr: StdioCollector {
             onStreamFinished: {
-                if (calcProc.request === root.term
-                        && root.activeProviderId === "calculator")
+                if (calcProc.request === root.term && root.summing)
                     root.calcError = text.trim();
             }
         }
@@ -1031,6 +1313,11 @@ Singleton {
         id: askTimer
         interval: Theme.launcherFadeOutDuration + 40
         onTriggered: {
+            if (root.pendingAskFile !== "") {
+                Assistant.attachUrls([ProviderHelpers.fileUrl(root.pendingAskFile)]);
+                root.pendingAskFile = "";
+                return;
+            }
             const handoff = ProviderHelpers.askHandoff(root.pendingQuestion,
                 root.assistantState());
             root.pendingQuestion = "";
@@ -1069,7 +1356,14 @@ Singleton {
 
     Process {
         id: clipboardDeleteProc
-        onExited: (exitCode, exitStatus) => root.refreshClipboard()
+        onRunningChanged: {
+            if (running)
+                return;
+            if (root.removals.length > 0)
+                Qt.callLater(() => root.removeNext());
+            else
+                root.refreshClipboard();
+        }
     }
 
     // The two MIME-specific watchers make clipboard history useful for both
@@ -1131,20 +1425,24 @@ Singleton {
         onTriggered: root.refreshClipboard()
     }
 
+    // Unicode's emoji with their names and search words (scripts/update-emoji).
     FileView {
         id: emojiFile
-        path: root.emojiRequested ? "/etc/cybexos/emoji-test.txt" : ""
+        property bool settled: false
+        path: root.emojiRequested ? Quickshell.shellPath("assets/emoji/emoji.tsv") : ""
         printErrors: false
         onLoaded: {
-            root.emojiEntries = ProviderHelpers.parseEmojiData(text());
-            root.emojiLoading = false;
-            root.emojiError = root.emojiEntries.length > 0
-                ? "" : "Unicode emoji data is empty";
+            root.emojiEntries = EmojiHelpers.parse(text());
+            root.emojiError = root.emojiEntries.length > 0 ? "" : "The emoji list is empty";
+            settled = true;
         }
         onLoadFailed: {
+            // Without a path there is nothing to load yet.
+            if (!root.emojiRequested)
+                return;
             root.emojiEntries = [];
-            root.emojiLoading = false;
-            root.emojiError = "Unicode emoji data is unavailable";
+            root.emojiError = "The emoji list could not be read";
+            settled = true;
         }
     }
 

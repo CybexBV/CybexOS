@@ -30,6 +30,11 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
+## Unicode emoji data
+
+`emoji/emoji.tsv` is made from Unicode's emoji-test.txt and CLDR annotations,
+under the Unicode License V3 (`emoji/LICENSE`).
+
 ## CLI Proxy API Management Center
 
 MIT License

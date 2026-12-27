@@ -88,6 +88,7 @@ test("every mark that can be sent on halfway is on a spring", () => {
     assert.match(read("Popovers/Drawer/DrawerTabs.qml"), /Spring \{ id: pillX; to: root\.activePillX;/);
     assert.match(read("WindowSwitcherWindow.qml"), /Spring \{\s+id: frame\s+to: filmstrip\.currentIndex/);
     assert.match(read("LauncherView.qml"), /Spring \{\s+id: lensY/);
+    assert.match(read("Common/LauncherTiles.qml"), /Spring \{\s+id: lensX/);
     // A drag takes the bubble off its spring.
     assert.match(read("WebcamOverlay.qml"), /onPressed: \{\s+homeX\.halt\(\);\s+homeY\.halt\(\);/);
 });

@@ -106,6 +106,15 @@ VoiceOrb VoiceOrb.qml
 AssistantOrb AssistantOrb.qml
 WallpaperMorph WallpaperMorph.qml
 LauncherPreviewPane LauncherPreviewPane.qml
+LauncherTiles LauncherTiles.qml
+LauncherAppTile LauncherAppTile.qml
+LauncherEmojiTile LauncherEmojiTile.qml
+LauncherEmojiGroups LauncherEmojiGroups.qml
+LauncherEmojiInfo LauncherEmojiInfo.qml
+LauncherMenu LauncherMenu.qml
+LauncherHeading LauncherHeading.qml
+LauncherKeycap LauncherKeycap.qml
+LauncherPointerGate LauncherPointerGate.qml
 FocusModalityObserver FocusModalityObserver.qml
 HugCorner HugCorner.qml
 OmarchyPluginApi OmarchyPluginApi.qml

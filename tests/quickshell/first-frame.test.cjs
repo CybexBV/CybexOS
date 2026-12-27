@@ -171,7 +171,8 @@ test("FirstFrame passes shortly after the wallpaper's first frame", () => {
     // the first frame kept a VM's shell from answering for seconds (one
     // missing app icon is a 2 s search there), just as tests and people
     // began to use it.
-    assert.match(read("LauncherView.qml"), /model:\s*root\.rows\n/);
+    assert.match(read("LauncherView.qml"), /model:\s*root\.emojiGrid \? \[\] : root\.rows\n/);
+    assert.match(read("LauncherView.qml"), /id: appTiles[\s\S]*?items: LauncherProviders\.homeRows/);
 });
 
 test("startup never instantiates system D-Bus singletons before the bar draws", () => {

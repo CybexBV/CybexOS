@@ -173,10 +173,11 @@ apps appear in the launcher's Apps tab.
 
 ## Clipboard history
 
-`Super+Ctrl+V` opens the launcher on its History tab. `Enter` pastes the
+`Super+Ctrl+V` opens the launcher on its Clipboard tab. `Enter` pastes the
 selected entry into the window you were using, `Shift+Enter` only copies it,
 and `Ctrl+P` pins it so it stays at the top of the list after the history is
-pruned or cleared.
+pruned or cleared. `Shift+Delete` removes an entry, and `Ctrl+Z` brings it back
+for the next six seconds, or until the launcher closes.
 
 A copy stays pasteable after the app it came from quits: when the clipboard
 goes empty and that app is gone, the entry stored last is put back, once, as

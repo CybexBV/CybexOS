@@ -575,6 +575,10 @@ Singleton {
     readonly property int iconTiny: scaled(11, typeScale)
     readonly property int iconSmall: scaled(13, typeScale)
     readonly property int iconMedium: scaled(16, typeScale)
+    // Emoji are pictures: one among others, one to choose, and the chosen one.
+    readonly property int emojiSmall: scaled(18)
+    readonly property int emojiMedium: scaled(24)
+    readonly property int emojiLarge: scaled(32)
     readonly property int iconLarge: scaled(20, typeScale)
     readonly property int iconHero: scaled(27, typeScale)
 

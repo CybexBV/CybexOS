@@ -209,12 +209,12 @@ opens when asked and goes again when closed.
   panel shows only the sign-in buttons; a search that finds nothing says "No
   conversations match".
 - **Ask Cybex from the launcher.** When what you type in the launcher
-  (`Super+Space`) matches no app or action, the first row is **Ask Cybex**,
-  with your words quoted. Enter or a click closes the launcher and asks
+  (`Super+Space`) matches no app, setting or action, the first row is **Ask
+  Cybex**, with your words quoted. Enter or a click closes the launcher and asks
   them, as typing them into the panel would. Without a signed-in agent the
   question waits in the panel behind the sign-in buttons. The row appears
-  only for a plain query on the All tab (a prefix such as `:` or `=` keeps
-  its own results), and only while the assistant can answer: its service
+  only for a plain query on the Apps tab (a prefix such as `:` or `=` keeps
+  its own results; a misspelt app name or a sum offers it last), and only while the assistant can answer: its service
   running, no other question in progress, and game mode off. Nothing about
   the screen is sent.
 - **Ask Cybex where things go wrong.** A failure notification (critical, or

@@ -14,7 +14,7 @@ test("the launcher is warm before the first shortcut press", () => {
 
     assert.match(window, /Rectangle \{\s*id: panel\s*parent: middle\s*clip: true/, "the card must paint on the software backend");
     assert.doesNotMatch(window, /ClippingRectangle/);
-    assert.match(read("LauncherView.qml"), /delegate: Keycap \{[^}]*anchors.verticalCenter: trailing\.verticalCenter/,
+    assert.match(read("LauncherView.qml"), /delegate: LauncherKeycap \{[^}]*anchors.verticalCenter: trailing\.verticalCenter/,
         "removing a result detaches its keycaps from their parent");
     assert.match(window, /LauncherView\s*\{/);
     assert.match(window, /width:\s*launcherView\.implicitWidth/);
@@ -55,28 +55,28 @@ test("the dismissal grab waits for layershell keyboard focus and keeps native te
     assert.doesNotMatch(view, /readOnly:\s*true|inputMethodHints:\s*Qt\.Imh/);
 });
 
-test("the app directory keeps every match in a fixed scrolling viewport", () => {
+test("the card has one width, and its results one fixed scrolling viewport", () => {
     const view = read("LauncherView.qml");
     const providers = read("Common/LauncherProviders.qml");
-    const appRows = providers.slice(providers.indexOf("readonly property var appRows"),
-        providers.indexOf("readonly property var windowRows"));
-    const results = view.slice(view.indexOf("// ---- Results"),
-        view.indexOf("// ---- Empty state"));
 
-    assert.doesNotMatch(appRows, /slice\(0, root\.maxResults\)/,
-        "the provider must not discard apps below the first viewport");
-    // At most six two-line rows tall; a selected clipboard image adds its
-    // preview inside that viewport rather than growing the card.
-    assert.match(results,
-        /height:\s*Math\.min\(Math\.min\(root\.visibleRows \* root\.rowHeight, root\.rows\.length \* root\.rowHeight\s*\+ \(root\.selectedPreview \? root\.previewRowHeight - root\.rowHeight : 0\)\),/);
-    assert.match(view, /fullHeight: padding \* 2 \+ tabHeight \+ searchHeight\s*\+ visibleRows \* rowHeight \+ listPad \* 2 \+ footHeight/,
+    assert.match(view, /implicitWidth: Theme\.fitWidth\(Theme\.scaled\(651, Theme\.contentScale\),/);
+    assert.doesNotMatch(view, /splitExtraWidth|baseWidth/, "a preview must not move the search field");
+    assert.match(view, /fullHeight: padding \* 2 \+ tabHeight \+ searchHeight \+ bodyHeight \+ footHeight/,
         "the window's fixed envelope must hold the whole card");
-    assert.match(results, /interactive:\s*contentHeight > height/);
-    assert.match(results, /boundsBehavior:\s*Flickable\.StopAtBounds/);
-    assert.match(results, /ScrollChrome\s*\{[\s\S]*target:\s*resultList/);
+    assert.match(view, /root\.rows\.length > 0 \? Math\.min\(root\.bodyHeight, root\.listHeight \+ root\.listPad \* 2\)/);
+    // Nothing is cut off at the first few: the lists scroll.
+    assert.doesNotMatch(providers, /maxResults/);
+    const list = view.slice(view.indexOf("id: resultList"), view.indexOf("delegate: ResultRow"));
+    assert.match(list, /interactive:\s*contentHeight > height/);
+    assert.match(list, /boundsBehavior:\s*Flickable\.StopAtBounds/);
+    assert.match(view, /ScrollChrome\s*\{[\s\S]*target:\s*resultList/);
     assert.match(view,
         /resultList\.positionViewAtIndex\(selected, ListView\.Contain\)/,
         "keyboard navigation must reveal selections beyond the first viewport");
+    // Thousands of emoji are lines of twelve, of which only those in view exist.
+    const tiles = read("Common/LauncherTiles.qml");
+    assert.match(tiles, /ListView \{\s*id: list[\s\S]*?model: root\.lines[\s\S]*?reuseItems: true/);
+    assert.match(view, /model: root\.emojiGrid \? \[\] : root\.rows/);
 });
 
 test("clipboard refreshes are generation-safe and password-aware", () => {
@@ -97,7 +97,7 @@ test("clipboard refreshes are generation-safe and password-aware", () => {
         "the continuously running history must retain a bounded number of entries");
 });
 
-test("the launcher defaults to Apps and exposes the discoverable provider tabs", () => {
+test("the launcher opens on Apps, and another tab looks for the same words", () => {
     const view = read("LauncherView.qml");
     const providers = read("Common/LauncherProviders.qml");
 
@@ -105,24 +105,46 @@ test("the launcher defaults to Apps and exposes the discoverable provider tabs",
     assert.match(providers,
         /activeProvider:\s*prefixActive\s*\?\s*prefixedProvider\s*:\s*ProviderHelpers\.providerById\(selectedProviderId\)/s);
     assert.match(view, /readonly property var tabs:\s*LauncherProviders\.tabProviders/);
-    assert.match(view,
-        /apps:\s*"All",\s*applications:\s*"Apps",\s*files:\s*"Files",\s*actions:\s*"Actions",\s*emoji:\s*"Emoji",\s*clipboard:\s*"History"/s);
-    // Super+Space always opens plain Apps; only `launcher open <id>` asks
-    // for another tab.
+    // Super+Space always opens Apps; only `launcher open <id>` asks for
+    // another tab.
     assert.match(view,
         /function prepareOpen\(\): void \{\s*LauncherProviders\.selectedProviderId = Launcher\.openRequest\.tab;/s);
     const launcher = read("Common/Launcher.qml");
     assert.match(launcher,
         /function toggle\(targetScreen\) \{[\s\S]*?openRequest = \{ tab: "apps", query: "" \};/);
     assert.match(view,
-        /function selectTab\(providerId\): void \{\s*LauncherProviders\.selectedProviderId = providerId;\s*search\.text = "";/s);
-    assert.match(view, /Qt\.ControlModifier[\s\S]*Qt\.Key_Tab[\s\S]*cycleTab/);
-    assert.match(view,
-        /Qt\.Key_Left\) \{\s*cycleTab\(-1\);[\s\S]*Qt\.Key_Right\) \{\s*cycleTab\(1\);/);
-    assert.doesNotMatch(view,
-        /Qt\.NoModifier[\s\S]{0,80}Qt\.Key_(?:Left|Right)/,
-        "empty-input arrow navigation must tolerate compositor keyboard flags");
+        /function selectTab\(providerId\): void \{\s*const words = argumentMode \? "" : term;\s*LauncherProviders\.selectedProviderId = providerId;\s*search\.text = words;/s);
+    // The words are the same, so the change of tab itself starts the search.
+    assert.match(providers, /onSelectedProviderIdChanged: \{\s*if \(root\.query !== ""\)\s*root\.search\(\);/);
     assert.match(view, /Accessible\.role:\s*Accessible\.PageTab/);
+    // Kept, so the grid is there the moment it opens or its text is cleared.
+    assert.match(view, /id: appTiles[\s\S]*?items: LauncherProviders\.homeRows/);
+    assert.match(providers, /readonly property var homeRows: ProviderHelpers\.homeRows\(root\.allApps, root\.defaultAppIds\)/);
+});
+
+test("a click never deletes, and what is removed can come back", () => {
+    const view = read("LauncherView.qml");
+    const providers = read("Common/LauncherProviders.qml");
+    for (const source of [view, read("Common/LauncherTiles.qml")]) {
+        const presses = [...source.matchAll(/mouse\.button === Qt\.RightButton\)\s*([^;]+);/g)].map(match => match[1]);
+        assert.equal(presses.length, 1);
+        assert.match(presses[0], /openMenu\(\)|menuAsked\(/);
+    }
+    assert.match(providers, /root\.removing = row\.raw;\s*removalTimer\.restart\(\);/);
+    // Removed one after another while cliphist is still busy, each has its turn.
+    assert.match(providers, /if \(root\.removals\.length > 0\)\s*Qt\.callLater\(\(\) => root\.removeNext\(\)\);/);
+    assert.match(providers, /function undoRemove\(\): bool \{[\s\S]*?removalTimer\.stop\(\);\s*root\.removing = "";/);
+    assert.match(providers, /function onOpenChanged\(\) \{\s*if \(Launcher\.open\)\s*return;\s*root\.cancelFileSearch\(\);\s*root\.settleRemoval\(\);/);
+});
+
+test("Enter goes to an app that is open, and Shift+Enter opens another window", () => {
+    const providers = read("Common/LauncherProviders.qml");
+    assert.match(providers, /const address = other \? "" : root\.windowOf\(row\);\s*if \(address === "" \|\| !DesktopWorkspaces\.activate\(address\)\)\s*Pointer\.launch\(row\.app, undefined, origin\);/);
+    // The launcher's own surface takes the keyboard, so the window under it
+    // is read before it opens.
+    assert.match(read("Common/Launcher.qml"), /openedOver = Hyprland\.activeToplevel \? Hyprland\.activeToplevel\.address : "";\s*open = true;/);
+    // The Dock polls for as long as the shell runs: reading it starts that.
+    assert.match(providers, /root\.dockShown && DockHelpers\.isPinned\(Dock\.pins, app\.id\)/);
 });
 
 test("the launcher's layer surface is the card's envelope, not the output", () => {
@@ -179,11 +201,11 @@ test("result navigation wraps, pages by six, and Escape clears before closing", 
 
     assert.match(view,
         /Qt\.Key_Down \|\| event\.key === Qt\.Key_Tab\) \{\s*wrapSelection\(1\);/s);
-    assert.match(view, /Qt\.Key_Up\) \{\s*wrapSelection\(-1\);/s);
+    assert.match(view, /Qt\.Key_Up \|\| event\.key === Qt\.Key_Backtab\) \{\s*wrapSelection\(-1\);/s);
     assert.match(view, /Qt\.Key_PageDown\) \{\s*pageSelection\(6\);/s);
     assert.match(view, /Qt\.Key_PageUp\) \{\s*pageSelection\(-6\);/s);
     assert.match(view,
-        /Qt\.Key_Escape\) \{\s*if \(query !== ""\) \{\s*search\.text = "";\s*selected = 0;\s*\} else \{\s*Launcher\.close\(\);/s);
+        /Qt\.Key_Escape\) \{\s*if \(query !== ""\) \{\s*search\.text = "";\s*selected = 0;/s);
     assert.doesNotMatch(window, /Keys\.onEscapePressed:\s*Launcher\.close\(\)/,
         "the early-focus path must preserve two-stage Escape behavior");
 });
@@ -197,10 +219,9 @@ test("clipboard, emoji, and action providers have installed data sources", () =>
         /wl-paste --type text --watch [\s\S]{0,100}?clipboard-history-store/);
     assert.match(providers,
         /wl-paste --type image --watch [\s\S]{0,100}?clipboard-history-store/);
-    assert.match(providers, /\/etc\/cybexos\/emoji-test\.txt/);
+    assert.match(providers, /path: root\.emojiRequested \? Quickshell\.shellPath\("assets\/emoji\/emoji\.tsv"\) : ""/);
     assert.match(providers, /watchChanges:\s*true/);
     assert.match(packages, /\bcliphist\b/);
-    assert.match(packages, /unicode-emoji/);
     // The AI agent entries moved into the built-in catalogue, gated on the
     // developer tools that install the agents; the file is the user's own.
     assert.deepEqual(actions, []);
@@ -239,7 +260,7 @@ test("Super+Space uses Hyprland's in-process global shortcut", () => {
     assert.doesNotMatch(bindings, /qs ipc call launcher toggle/);
 });
 
-test("launcher IPC opens a requested tab, and Super+Ctrl+V opens History", () => {
+test("launcher IPC opens a requested tab, and Super+Ctrl+V opens Clipboard", () => {
     const window = read("LauncherWindow.qml");
     const launcher = read("Common/Launcher.qml");
     const view = read("LauncherView.qml");
@@ -250,7 +271,7 @@ test("launcher IPC opens a requested tab, and Super+Ctrl+V opens History", () =>
     assert.match(launcher,
         /function openProvider\(providerId, targetScreen\) \{\s*openRequest = ProviderHelpers\.openTarget\(providerId\);\s*if \(open\) \{\s*targetRequested\(\);\s*return;\s*\}\s*show\(targetScreen\);/,
         "opening an open launcher switches tabs instead of closing it");
-    assert.match(view, /function onTargetRequested\(\) \{\s*root\.selectTab\(Launcher\.openRequest\.tab\);/);
+    assert.match(view, /function onTargetRequested\(\) \{\s*search\.text = "";\s*root\.selectTab\(Launcher\.openRequest\.tab\);/);
     assert.match(bindings,
         /mainMod \.\. " \+ CTRL \+ V", hl\.dsp\.global\("quickshell:clipboardHistory"\),\s*\{ description = "Clipboard: Clipboard history" \}/);
 });
@@ -276,7 +297,7 @@ test("argument mode turns the field into a prompt that Escape backs out of", () 
     // Removing a web app takes a second Enter on the same row.
     assert.match(providers,
         /if \(row\.kind === "choice" && !row\.confirm\) \{\s*root\.confirmChoice = row\.value;\s*return;/);
-    assert.match(providers, /onQueryChanged: \{\s*root\.confirmChoice = "";/);
+    assert.match(providers, /onQueryChanged: root\.search\(\)\s*function search\(\): void \{\s*root\.confirmChoice = "";/);
     // Every way out of the launcher leaves the prompt behind.
     for (const fn of ["prepareOpen", "resetForClose", "selectTab"])
         assert.match(view, new RegExp(`function ${fn}\\([^)]*\\): void \\{[^}]*LauncherProviders\\.resetPending\\(\\);`), fn);
@@ -295,7 +316,7 @@ test("typed arguments run as argv without a shell; fixed commands report failure
         "captures start once the launcher has left the screen");
     assert.match(run, /Settings\.showSetting\(page, key\)/);
     assert.match(providers, /ProviderHelpers\.availableActions\(\s*ProviderHelpers\.BUILTIN_ACTIONS, \{\s*developerTools: Settings\.developerToolsConfigured\s*\}/);
-    assert.match(providers, /const matches = ProviderHelpers\.rankedBlendRows\(root\.appRows, root\.actions, root\.term\);/);
+    assert.match(providers, /const found = ProviderHelpers\.foundRows\(root\.appRows,/);
 });
 
 test("clipboard entries paste on Enter, copy on Shift+Enter, and pin on Ctrl+P", () => {
@@ -303,21 +324,17 @@ test("clipboard entries paste on Enter, copy on Shift+Enter, and pin on Ctrl+P",
     const providers = read("Common/LauncherProviders.qml");
 
     assert.match(providers,
-        /case "clipboard":\s*root\.useClipboardEntry\(row, !copyOnly\);/);
+        /case "clipboard":\s*root\.useClipboardEntry\(row, !other\);/);
     // Decoded straight into wl-copy, with the cliphist line as a positional
     // argument; the paste waits for the copy and then for the fade-out.
     assert.match(providers,
         /\["sh", "-c", 'printf "%s" "\$1" \| cliphist decode \| wl-copy >\/dev\/null 2>&1',\s*"sh", row\.raw\]/);
     const copy = providers.slice(providers.indexOf("id: clipboardCopyProc"));
     assert.match(copy, /if \(code === 0 && root\.pastePending\) \{\s*pasteTimer\.restart\(\);/);
-    assert.match(view,
-        /Qt\.ControlModifier && event\.key === Qt\.Key_P\s*&& LauncherProviders\.canPin\(rows\[selected\]\)\) \{\s*LauncherProviders\.togglePin\(rows\[selected\]\);/);
-    // The one hint the History tab adds names the key.
-    assert.match(view, /id: clipboardHint[\s\S]*?"Ctrl\+P unpin" : "Ctrl\+P pin"/);
+    assert.match(view, /ctrl && event\.key === Qt\.Key_P\) \{\s*return runEntry\("pin"\) \|\| runEntry\("keep"\);/);
+    assert.match(providers, /case "pin":\s*root\.togglePin\(row\);/);
     assert.match(providers, /\["python3", root\.clipboardTool, "pin", "--notify", row\.raw\]/);
     assert.match(providers, /path: root\.dataHome \+ "\/cybexos\/clipboard\/pins\.json"/);
-    // A selected image shows its picture inside the row; others only a thumb.
-    assert.match(view, /readonly property bool previewing: isSelected && !!modelData\.thumbnail/);
     assert.match(view, /name: "pin"/);
 });
 
@@ -338,9 +355,10 @@ test("a plain query nothing matches offers Ask Cybex, reading the assistant only
     // with their own empty states.
     assert.ok(rows.indexOf("if (root.argumentMode)") < rows.indexOf("askRows"));
     assert.equal((rows.match(/askRows/g) || []).length, 1);
-    assert.match(plain,
-        /return \(matches\.length > 0 \? matches\s*: ProviderHelpers\.askRows\(root\.term, root\.assistantState\(\)\)\.map\(row => Object\.assign\(\{\}, row, \{\s*title: "Ask Cybex",\s*subtitle: "No matching apps or actions"\s*\}\)\)\)\.concat\(files\);/,
+    assert.match(plain, /if \(found\.length > 0\)\s*return found\.concat\(files\);\s*const guessed =[^;]*;\s*if \(guessed\.length > 0\)/,
         "a list of matches must not depend on the assistant's state");
+    assert.match(plain, /return ask\(\)\.concat\(also\(files\), also\(root\.webRows\(\)\)\);/);
+    assert.match(plain, /const ask = \(\) => ProviderHelpers\.askRows\(root\.term, root\.assistantState\(\)\)/);
     const state = providers.match(/function assistantState\(\) \{[\s\S]*?\n    \}/)?.[0] ?? "";
     for (const name of ["available", "connected", "busy", "screenAttached", "capturing"])
         assert.match(state, new RegExp(`${name}: Assistant\\.${name}`), name);
@@ -380,13 +398,11 @@ test("Ask Cybex closes the launcher, then asks as Super+I and Enter would", () =
 
 test("the Ask Cybex row stays visible and offers Enter", () => {
     const view = read("LauncherView.qml");
-    const results = view.slice(view.indexOf("// ---- Results"),
-        view.indexOf("// ---- Empty state"));
-    const delegate = results.slice(results.indexOf("delegate:"));
-
     assert.match(view, /readonly property bool asking: rows\.length > 0 && rows\[0\]\.kind === "ask"/);
-    assert.doesNotMatch(results, /visible: !resultRow\.asking/);
-    assert.match(delegate, /Keycap \{\s*visible: resultRow\.asking[\s\S]*?label: "Enter"/);
+    const row = view.slice(view.indexOf("component ResultRow"), view.indexOf("component EmojiPage"));
+    assert.match(row, /readonly property bool asking: modelData\.kind === "ask" && !modelData\.small/);
+    assert.match(row, /modelData\.kind === "ask" \? "“" \+ modelData\.subtitle \+ "”"/, "it shows the words it will ask");
+    assert.match(view, /if \(row\.kind === "ask"\)\s*return "Ask";/);
 });
 
 test("launcher match highlights use the contrast-checked accent text token", () => {
@@ -408,28 +424,31 @@ test("Enter during pending file or calculator search waits for the new result in
     assert.match(providers, /function resetPending\(\): void \{[\s\S]*?root\.calcCopyPending = false;\s*root\.fileOpenPending = false;/);
 });
 
-test("the All tab suggests, blends, and offers Files without reading folders unasked", () => {
+test("Apps finds everything but never reads folders unasked", () => {
     const providers = read("Common/LauncherProviders.qml");
     const view = read("LauncherView.qml");
     const rows = providers.slice(providers.indexOf("readonly property var rows:"),
         providers.indexOf("readonly property bool busy:"));
     const plain = rows.slice(rows.indexOf("default:"));
-    assert.match(plain, /if \(root\.term === ""\)\s*return ProviderHelpers\.suggestedRows\(root\.appRows, root\.actions, root\.defaultAppIds\);/);
+    assert.match(plain, /if \(root\.term === ""\)\s*return root\.homeRows;/);
     assert.match(plain, /ProviderHelpers\.fileSearchRow\(root\.term\)/);
-    assert.match(rows, /case "applications":\s*return root\.appRows;/);
-    // fd starts only from the Files provider ("/" or the row that types it).
+    // fd starts only from the Files tab ("/" or the row that goes there).
     const fd = providers.slice(providers.indexOf("id: fileDebounce"), providers.indexOf("id: fileProc"));
     assert.match(fd, /"fd"/);
     assert.match(providers, /if \(search\.providerId === "files" && search\.term\.length >= 2\) \{/);
-    assert.match(providers, /case "file-search":\s*\/\/[^\n]*\n\s*root\.inputReplaced\(ProviderHelpers\.providerById\("files"\)\.prefix \+ row\.value\);/);
+    assert.match(providers, /case "file-search":\s*\/\/[^\n]*\n\s*root\.tabRequested\("files"\);/);
     // Shortcuts come from the live keybindings, read while the launcher is open.
     assert.match(providers, /function shortcutKeys\(row\) \{[\s\S]*?Keybindings\.keysFor\(binding\)/);
     assert.match(view, /Claim \{\s*active: Launcher\.open && !Keybindings\.loaded\s*onClaimed: Keybindings\.refresh\(\)/);
     assert.match(view, /Claim \{\s*active: Launcher\.open && !DefaultApplications\.loaded\s*onClaimed: DefaultApplications\.refresh\(\)/);
-    // The query row, tabs, two-line rows and the footer's key hints.
     assert.ok(view.indexOf("// ---- Query") < view.indexOf("// ---- Provider tabs"));
-    assert.match(view, /label: "Esc" \/\/ i18n: untranslated \(key name\)/);
-    assert.match(view, /text: "Navigate"/);
-    assert.match(view, /text: root\.enterHint/);
+    assert.match(view, /label: menu\.open \? "Choose" : root\.enterHint/);
     assert.match(view, /model: resultRow\.keys/);
+});
+
+test("a sum in Apps runs qalc, and Enter waits for the answer to what was typed", () => {
+    const providers = read("Common/LauncherProviders.qml");
+    assert.match(providers, /activeProviderId === "apps" && ProviderHelpers\.isSum\(term\)\)/);
+    assert.match(providers, /calcProc\.command = ProviderHelpers\.sumCommand\(root\.term\);/);
+    assert.match(providers, /case "calculator":\s*if \(root\.calcLoading\) \{\s*root\.calcCopyPending = true;/);
 });

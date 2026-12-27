@@ -105,10 +105,10 @@ test("clipboard watchers restart with a bounded backoff", () => {
     assert.equal((providers.match(/ClipboardWatcher \{\s*watch: "wl-paste --type (text|image) --watch "/g) || []).length, 2);
 });
 
-test("emoji data is read only once the Emoji provider is used", () => {
+test("emoji data is read only once the Emoji tab is used", () => {
     const providers = read("Common/LauncherProviders.qml");
     assert.match(providers,
-        /path:\s*root\.emojiRequested \? "\/etc\/cybexos\/emoji-test\.txt" : ""/);
-    assert.match(providers,
-        /activeProviderId === "emoji" && !root\.emojiRequested\) \{[\s\S]*?root\.emojiLoading = true;[\s\S]*?root\.emojiRequested = true;/);
+        /path:\s*root\.emojiRequested \? Quickshell\.shellPath\("assets\/emoji\/emoji\.tsv"\) : ""/);
+    assert.match(providers, /activeProviderId === "emoji"\)\s*root\.emojiRequested = true;/);
+    assert.match(read("LauncherView.qml"), /id: emojiPage[\s\S]*?active: LauncherProviders\.emojiRequested/);
 });

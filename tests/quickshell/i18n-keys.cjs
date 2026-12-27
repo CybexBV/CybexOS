@@ -67,8 +67,24 @@ function dataKeys() {
     const launcher = load("LauncherProviders.js");
     for (const provider of launcher.PROVIDERS)
         add(provider.label);
-    for (const verb of launcher.VERBS || [])
-        add(verb.label);
+    for (const entry of launcher.VERBS.concat(launcher.ACTION_GROUPS, launcher.PLACES))
+        add(entry.label);
+    for (const label of Object.values(launcher.TAB_LABELS).concat(Object.values(launcher.SECTIONS)))
+        add(label);
+    // The launcher's menu, in every form it takes (LauncherMenu.qml).
+    for (const row of [{ kind: "app" }, { kind: "file" }, { kind: "clipboard", clip: "link" }, { kind: "clipboard", clip: "image" },
+        { kind: "clipboard", pinned: true }, { kind: "emoji", toned: "%" }, { kind: "window" },
+        { kind: "action", action: { shortcut: "x" } }, { kind: "action", action: { tab: "emoji" } }])
+        for (const on of [false, true])
+            for (const entry of launcher.menuEntries(row, { running: on, kept: on, docked: on, assistant: true }))
+                add(entry.label);
+    // The other ways to copy a sum, and what a clipboard entry is.
+    for (const row of launcher.sumRows("1/3", "0.333").slice(1))
+        add(row.title);
+    for (const text of load("EmojiHelpers.js").texts())
+        add(text);
+    for (const label of ["Image", "Colour", "Link", "Text", "Control Center", "Settings", "Recent"])
+        add(label);
     for (const action of launcher.BUILTIN_ACTIONS) {
         add(action.name);
         add(action.subtitle);
@@ -117,8 +133,6 @@ function dataKeys() {
     }
     for (const plugin of load("CybexPlugins.js").PLUGINS)
         add(plugin.description);
-    add("Action");
-    add("Custom");
     // I18n.localeName() translates locale names and joins them itself.
     const locales = load("LocaleNames.js");
     for (const value of Object.values(locales.LANGUAGES).concat(Object.values(locales.TERRITORIES)))

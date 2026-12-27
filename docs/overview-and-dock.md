@@ -68,13 +68,43 @@ for this account, including terminal folders. You can also ask
 
 ## Launcher
 
-`Super+Space` opens **All** with frequent apps, default apps and useful actions.
-Type to rank app and action matches together. **Apps** lists applications on
-their own. **Files** and the `/` prefix search by filename. Typing in **All**
-offers a link to search files after two characters and waits for you to choose
-it before searching your home folder. In **Files**, results appear as they
-arrive. Pressing Enter while typing starts the search immediately and opens
-the first match for the current text.
+`Super+Space` opens the launcher on **Apps**: the six you use most on top, and
+all of them from A to Z below. Walk them with the arrow keys and press `Enter`,
+click one, or press `Alt+1` to `Alt+6` for the top row. `Enter` on an app that
+is open already goes to its window; `Shift+Enter` opens a new one.
+
+Whatever you type there is looked for everywhere, and `Enter` takes the best
+match:
+
+- **Apps** by name, by their first letters (`vsc`) or by what they are
+  (`browser`). A name one typing error away (`crome`) is found as well.
+- **Settings** and **actions** by the words you would use: `wifi`, `dark mode`,
+  `screenshot`, `lock`.
+- **Sums**, without a `=`: `23*8.25`, `15% of 240`. `Enter` copies the answer.
+- **Files** wait for you to choose *Search files*; your home folder is never
+  searched unasked.
+- When nothing matches, **[Ask Cybex](assistant.md)** offers to take the words
+  as a question.
+
+The other tabs, **Files**, **Actions**, **Clipboard** and **Emoji**, search only
+their own. `Ctrl+Tab` or a click changes tab and keeps what you typed. In Files,
+results appear as they arrive, and `Enter` while typing opens the first match
+for the current text.
+
+`Ctrl+K`, a right click or **More** shows what else you can do with a result:
+open a new window or an app's own actions, keep an app in the top row
+(`Ctrl+P`), show a file in its folder (`Ctrl+O`), copy its path, pin or remove a
+clipboard entry.
+
+**Emoji** shows the ones you used last, then every group; the buttons above the
+grid jump to one. Search by name or by meaning, in English or Dutch: `love` and
+`liefde` both find ❤️. An emoji with a skin shows its tones below the grid:
+click one, or press `Ctrl+T`, and that is the tone from then on. The list is
+bundled (`desktop/quickshell/assets/emoji`) and rebuilt with
+`scripts/update-emoji`.
+
+A first character still goes straight to a place: `/` files, `!` actions, `;`
+clipboard, `:` emoji, `=` a sum, `>` a command, `$` open windows, `@` the web.
 
 ## Dock
 

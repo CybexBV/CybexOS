@@ -6,19 +6,25 @@ import Quickshell.Wayland
 
 // Right-hand live preview pane for the split-pane launcher. Activates only
 // when the launcher is open and the selected row benefits from a rich preview
-// (window capture, clipboard image/text/color, calculator hero, or file).
+// (window capture, clipboard image/text/color, or file).
 // Zero background processes or ScreencopyView captures run while closed.
 Item {
     id: root
 
     property var row: null
     property bool active: false
+    // Behind the menu.
+    property bool dimmed: false
+    // One of the row's menu entries, from a button here.
+    signal act(string id)
+
+    opacity: dimmed ? 0.4 : 1
+    Behavior on opacity { NumberAnimation { duration: Theme.quick } }
 
     readonly property string kind: row ? String(row.kind || "") : ""
     readonly property bool isWindow: kind === "window" && !!(row && row.win)
     readonly property bool isClipboardImage: kind === "clipboard" && !!(row && row.thumbnail)
     readonly property bool isClipboardText: kind === "clipboard" && !(row && row.thumbnail)
-    readonly property bool isCalc: kind === "calc"
     readonly property bool isFile: kind === "file" && !!(row && row.path)
 
     readonly property string rowKey: {
@@ -31,8 +37,6 @@ Item {
             return "c:" + (row.pinId || row.raw || row.title || "");
         if (isFile)
             return "f:" + row.path;
-        if (isCalc)
-            return "q:" + (row.title || "");
         return kind + ":" + (row.title || "");
     }
 
@@ -47,8 +51,10 @@ Item {
     property bool nativeFilePreviewAvailable: true
 
     // Parse #RGB, #RRGGBB, or rgb(r,g,b) directly from clipboard text for a live swatch card.
-    readonly property var parsedColor: {
-        const src = (clipText !== "" ? clipText : (row && isClipboardText ? String(row.title || "") : "")).trim();
+    readonly property var parsedColor: colourOf(clipText !== "" ? clipText : row && isClipboardText ? row.title : "")
+
+    function colourOf(text) {
+        const src = String(text || "").trim();
         if (!src || src.length > 40)
             return null;
         let m = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.exec(src);
@@ -70,6 +76,13 @@ Item {
             return { hex: "#" + toHex(r) + toHex(g) + toHex(b), r: r, g: g, b: b, qcolor: Qt.rgba(r / 255, g / 255, b / 255, 1) };
         }
         return null;
+    }
+
+    // "hsl(209, 100%, 65%)"
+    function hslOf(colour): string {
+        const hue = Math.max(0, colour.qcolor.hslHue);
+        return "hsl(" + Math.round(hue * 360) + ", " + Math.round(colour.qcolor.hslSaturation * 100) + "%, "
+            + Math.round(colour.qcolor.hslLightness * 100) + "%)";
     }
 
     function contrastRatio(r1, g1, b1, r2, g2, b2) {
@@ -317,56 +330,6 @@ Item {
             }
         }
 
-        // ---- Calculator Hero Result Card -----------------------------------
-        Column {
-            visible: root.isCalc
-            anchors.verticalCenter: parent.verticalCenter
-            width: parent.width
-            spacing: Theme.scaled(8)
-
-            Text {
-                width: parent.width
-                text: I18n.tr("Result")
-                font.family: Theme.fontMenu
-                font.pixelSize: Theme.typography.metadata
-                font.weight: Theme.weightSemibold
-                color: Theme.accentText
-            }
-
-            Text {
-                width: parent.width
-                text: root.row ? String(root.row.title || "") : ""
-                font.family: Theme.fontNumeric
-                font.pixelSize: Theme.typography.displayLarge
-                font.weight: Theme.weightBold
-                font.features: Theme.tabularNumberFeatures
-                color: Theme.textHi
-                wrapMode: Text.WrapAnywhere
-                maximumLineCount: 3
-                elide: Text.ElideRight
-            }
-
-            Text {
-                width: parent.width
-                text: root.row ? String(root.row.subtitle || "") : ""
-                font.family: Theme.fontMono
-                font.pixelSize: Theme.typography.secondary
-                color: Theme.textMid
-                wrapMode: Text.Wrap
-                maximumLineCount: 2
-                elide: Text.ElideRight
-            }
-
-            Text {
-                visible: !root.row || String(root.row.subtitle || "") === ""
-                width: parent.width
-                text: I18n.tr("Press Enter to copy")
-                font.family: Theme.fontMenu
-                font.pixelSize: Theme.typography.metadata
-                color: Theme.textDim
-            }
-        }
-
         // ---- Clipboard Image Preview + One-Click OCR -----------------------
         Column {
             visible: root.isClipboardImage
@@ -395,52 +358,17 @@ Item {
 
             Row {
                 id: ocrBar
-                width: parent.width
-                height: Theme.scaled(32)
-                spacing: Theme.scaled(8)
+                spacing: Theme.scaled(7)
 
-                Rectangle {
-                    height: parent.height
-                    width: Math.min(parent.width, ocrRow.implicitWidth + Theme.scaled(18))
-                    radius: Theme.chipRadius + 2
-                    color: ocrBtnMouse.containsMouse ? Theme.chipHover : Theme.chip
-                    border.width: 1
-                    border.color: root.ocrState === "copied" ? Theme.accent : Theme.stroke
-
-                    Row {
-                        id: ocrRow
-                        anchors.centerIn: parent
-                        spacing: Theme.scaled(6)
-
-                        Sym {
-                            anchors.verticalCenter: parent.verticalCenter
-                            name: root.ocrCopied ? "check" : "document_scanner"
-                            size: Theme.iconSmall
-                            color: root.ocrCopied ? Theme.accentText : Theme.textHi
-                        }
-
-                        Text {
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: root.ocrState === "busy" ? I18n.tr("Reading text…")
-                                : root.ocrState === "copied" ? I18n.tr("Text copied")
-                                : root.ocrState === "empty" ? I18n.tr("No text found")
-                                : root.ocrState === "error" ? I18n.tr("OCR failed")
-                                : I18n.tr("Copy text (OCR)")
-                            font.family: Theme.fontMenu
-                            font.pixelSize: Theme.typography.metadata
-                            font.weight: Theme.weightMedium
-                            color: Theme.textHi
-                        }
-                    }
-
-                    MouseArea {
-                        id: ocrBtnMouse
-                        anchors.fill: parent
-                        enabled: root.ocrState !== "busy"
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: root.runImageOcr()
-                    }
+                PaneButton {
+                    glyph: root.ocrCopied ? "check" : "document_scanner"
+                    enabled: root.ocrState !== "busy"
+                    label: root.ocrState === "busy" ? I18n.tr("Reading text…")
+                        : root.ocrState === "copied" ? I18n.tr("Text copied")
+                        : root.ocrState === "empty" ? I18n.tr("No text found")
+                        : root.ocrState === "error" ? I18n.tr("The text could not be read")
+                        : I18n.tr("Copy text from image")
+                    onPressed: root.runImageOcr()
                 }
             }
         }
@@ -455,42 +383,69 @@ Item {
             Rectangle {
                 visible: root.parsedColor !== null
                 width: parent.width
-                height: Theme.scaled(84)
+                height: Theme.scaled(92)
                 radius: Theme.rowRadius
                 color: root.parsedColor ? root.parsedColor.qcolor : "transparent"
                 border.width: 1
                 border.color: Theme.stroke
+            }
 
-                Rectangle {
-                    anchors.left: parent.left
-                    anchors.bottom: parent.bottom
-                    anchors.margins: Theme.scaled(8)
-                    height: Theme.scaled(22)
-                    width: swatchTag.implicitWidth + Theme.scaled(12)
-                    radius: Theme.chipRadius
-                    color: Qt.rgba(0.1, 0.1, 0.1, 0.72)
+            Column {
+                visible: root.parsedColor !== null
+                width: parent.width
 
-                    Text {
-                        id: swatchTag
-                        anchors.centerIn: parent
-                        text: root.parsedColor
-                            ? root.parsedColor.hex + " · "
-                              + root.contrastRatio(root.parsedColor.r, root.parsedColor.g, root.parsedColor.b, 26, 25, 23) + ":1"
-                            : ""
-                        font.family: Theme.fontNumeric
-                        font.pixelSize: Theme.typography.metadata
-                        font.weight: Theme.weightSemibold
-                        font.features: Theme.tabularNumberFeatures
-                        color: "#f2f0ea"
+                Repeater {
+                    model: root.parsedColor ? [
+                        ["HEX", root.parsedColor.hex],
+                        ["RGB", "rgb(" + root.parsedColor.r + ", " + root.parsedColor.g + ", " + root.parsedColor.b + ")"],
+                        ["HSL", root.hslOf(root.parsedColor)],
+                        [I18n.tr("Contrast"), I18n.format("%1 on black, %2 on white", [
+                            root.contrastRatio(root.parsedColor.r, root.parsedColor.g, root.parsedColor.b, 0, 0, 0),
+                            root.contrastRatio(root.parsedColor.r, root.parsedColor.g, root.parsedColor.b, 255, 255, 255)])]
+                    ] : []
+
+                    delegate: Item {
+                        id: fact
+
+                        required property var modelData
+                        required property int index
+                        width: parent.width
+                        height: Theme.scaled(27)
+
+                        Rectangle {
+                            visible: fact.index > 0
+                            width: parent.width
+                            height: 1
+                            color: Theme.hairlineSoft
+                        }
+
+                        Text {
+                            x: Theme.scaled(4)
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: fact.modelData[0]
+                            font.family: Theme.fontMenu
+                            font.pixelSize: Theme.typography.metadata
+                            color: Theme.textDim
+                        }
+
+                        Text {
+                            anchors.right: parent.right
+                            anchors.rightMargin: Theme.scaled(4)
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: fact.modelData[1]
+                            font.family: Theme.fontNumeric
+                            font.pixelSize: Theme.typography.metadata
+                            font.features: Theme.tabularNumberFeatures
+                            color: Theme.textHi
+                        }
                     }
                 }
             }
 
             Rectangle {
+                visible: root.parsedColor === null
                 width: parent.width
-                height: Math.max(Theme.scaled(80), parent.height
-                    - (root.parsedColor !== null ? Theme.scaled(92) : 0)
-                    - clipFoot.implicitHeight - Theme.scaled(10))
+                height: Math.max(Theme.scaled(80), parent.height - clipFoot.height - Theme.scaled(8))
                 radius: Theme.rowRadius
                 color: Theme.chip
                 border.width: Theme.cardEdgeWidth
@@ -511,17 +466,40 @@ Item {
                 }
             }
 
-            Text {
+            Column {
                 id: clipFoot
                 width: parent.width
-                text: root.clipChars > 0
-                    ? I18n.format("%1 chars · %2 lines", [root.clipChars, root.clipLines])
-                    : I18n.tr("Press Enter to paste · Ctrl+P to pin")
-                font.family: Theme.fontNumeric
-                font.pixelSize: Theme.typography.metadata
-                font.features: Theme.tabularNumberFeatures
-                color: Theme.textDim
-                elide: Text.ElideRight
+                spacing: Theme.scaled(7)
+
+                Text {
+                    visible: root.parsedColor === null
+                    width: parent.width
+                    text: root.clipChars > 0
+                        ? root.clipLines === 1 ? I18n.format("%1 characters", [root.clipChars])
+                            : I18n.format("%1 characters, %2 lines", [root.clipChars, root.clipLines]) : " "
+                    font.family: Theme.fontNumeric
+                    font.pixelSize: Theme.typography.metadata
+                    font.features: Theme.tabularNumberFeatures
+                    color: Theme.textDim
+                    elide: Text.ElideRight
+                }
+
+                Row {
+                    spacing: Theme.scaled(7)
+
+                    PaneButton {
+                        visible: !!root.row && root.row.clip === "link"
+                        glyph: "open_in_new"
+                        label: I18n.tr("Open link")
+                        onPressed: root.act("open-link")
+                    }
+
+                    PaneButton {
+                        glyph: "pin"
+                        label: root.row && root.row.pinned ? I18n.tr("Unpin") : I18n.tr("Pin to top")
+                        onPressed: root.act("pin")
+                    }
+                }
             }
         }
 
@@ -580,7 +558,7 @@ Item {
                 Sym {
                     visible: root.fileMeta === null || root.fileMeta.kind === "binary" || root.fileMeta.kind === "missing"
                     anchors.centerIn: parent
-                    name: "description"
+                    name: root.row && root.row.glyph ? root.row.glyph : "description"
                     size: Theme.scaled(32)
                     color: Theme.textDim
                 }
@@ -612,7 +590,73 @@ Item {
                     color: Theme.textMid
                     elide: Text.ElideRight
                 }
+
+                Item { width: 1; height: Theme.scaled(5) }
+
+                Row {
+                    spacing: Theme.scaled(7)
+
+                    PaneButton {
+                        glyph: "folder_open"
+                        label: I18n.tr("Show in Files")
+                        onPressed: root.act("show-in-files")
+                    }
+
+                    PaneButton {
+                        glyph: "content_copy"
+                        label: I18n.tr("Copy path")
+                        onPressed: root.act("copy-path")
+                    }
+                }
             }
+        }
+    }
+
+    component PaneButton: Rectangle {
+        id: button
+
+        property string glyph: ""
+        property string label: ""
+        signal pressed()
+
+        width: buttonRow.implicitWidth + Theme.scaled(18)
+        height: Theme.scaled(27)
+        radius: Theme.chipRadius
+        color: buttonMouse.containsMouse ? Theme.chipHover : Theme.chip
+        border.width: 1
+        border.color: Theme.stroke
+        Accessible.role: Accessible.Button
+        Accessible.name: label
+        Accessible.onPressAction: button.pressed()
+
+        Row {
+            id: buttonRow
+            anchors.centerIn: parent
+            spacing: Theme.scaled(6)
+
+            Sym {
+                anchors.verticalCenter: parent.verticalCenter
+                name: button.glyph
+                size: Theme.iconSmall
+                color: Theme.textMid
+            }
+
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                text: button.label
+                font.family: Theme.fontMenu
+                font.pixelSize: Theme.typography.secondary
+                font.weight: Theme.weightMedium
+                color: Theme.textHi
+            }
+        }
+
+        MouseArea {
+            id: buttonMouse
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: button.pressed()
         }
     }
 }
