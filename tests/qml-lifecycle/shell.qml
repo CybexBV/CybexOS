@@ -841,18 +841,34 @@ ShellRoot {
             root.check(field.text === "" && !view.revealed, "submit retained a response or reveal state");
             view.submit();
             root.check(conversation.submissions === 1, "double submission was accepted while waiting");
+            const submit = descendant(view, "polkitSubmit");
+            root.check(view.checking && view.submitted === 16 && submit.text === "Checking…" && !submit.enabled,
+                "a sent password is not shown as being checked");
+            view.focusResponse();
+            root.check(descendant(view, "polkitResting").focus, "a button takes Enter while the password is checked");
 
             conversation.authenticationFailed();
             conversation.isResponseRequired = true;
             root.check(view.hasError, "retry lacks an error indication");
+            root.check(!view.checking && descendant(view, "polkitStatus").text === "That password isn't right. Try again.",
+                "a wrong password is not said in words: " + descendant(view, "polkitStatus").text);
+            conversation.supplementaryMessage = "Place your finger on the fingerprint reader";
+            root.check(view.attemptFailed, "the next attempt's touch step hid the mistake");
+            conversation.supplementaryMessage = "";
             root.check(field.echoMode === TextInput.Password, "retry reused reveal state");
             field.text = "discard on account switch";
             conversation.selectedIdentity = conversation.identities[1];
             root.check(field.text === "" && !view.attemptFailed, "account switch retained response or error");
-            root.check(view.account === "Admin (admin)", "selected identity label is incorrect");
+            root.check(view.person === "Admin", "selected identity's name is incorrect");
+
+            root.check(field.placeholderText === "Password", "an unknown session user is not taken as the person");
+            view.user = "john";
+            root.check(field.placeholderText === "Password of Admin", "someone else's password is not named");
+            view.user = "";
 
             conversation.inputPrompt = "Verification code:";
             conversation.responseVisible = true;
+            root.check(view.prompt === "Verification code", "PAM's own question is not shown");
             root.check(field.echoMode === TextInput.Normal && !reveal.visible,
                 "visible PAM response is incorrectly treated as a password");
             field.text = "discard on prompt change";
@@ -888,20 +904,28 @@ ShellRoot {
             view.flow = cue;
             cue.isResponseRequired = false;
             cue.supplementaryMessage = "Place your finger on the fingerprint reader";
-            root.check(status.text === "Touch the fingerprint reader, or wait to enter your password.",
-                "the fingerprint step is not described: " + status.text);
+            const touch = descendant(view, "polkitCue");
+            root.check(touch.text === "Touch the fingerprint reader" && !descendant(view, "polkitResponse").visible,
+                "the fingerprint step is not described: " + touch.text);
             cue.supplementaryIsError = true;
             cue.supplementaryMessage = "Failed to match fingerprint";
-            root.check(status.text === "Failed to match fingerprint", "a fingerprint mismatch is hidden");
+            root.check(touch.text === "Not recognised. Touch the reader again.", "a fingerprint mismatch is hidden");
+            cue.isResponseRequired = true;
+            root.check(status.text === "Fingerprint not recognised. Enter your password." && !view.hasError,
+                "giving up on the finger is not explained: " + status.text);
+            cue.isResponseRequired = false;
             cue.supplementaryIsError = false;
             cue.supplementaryMessage = "Place your finger on the fingerprint reader";
-            root.check(status.text.startsWith("Not recognised. "), "a retried scan reads as the first");
             cue.isResponseRequired = true;
             root.check(status.text === "", "a finished fingerprint step speaks over the password field");
             cue.isResponseRequired = false;
             cue.supplementaryMessage = "Touch your security key";
-            root.check(status.text === "Touch your security key, or wait to enter your password.",
-                "the security-key step is not described: " + status.text);
+            root.check(touch.text === "Touch your security key", "the security-key step is not described: " + touch.text);
+            cue.supplementaryMessage = "The account is locked due to 3 failed logins.";
+            root.check(status.text === "The account is locked due to 3 failed logins.", "PAM's own news is hidden");
+            cue.actionId = "org.cybexos.request.apply";
+            view.changeKind = "update";
+            root.check(view.title === "Install the update", "installing an update is not named: " + view.title);
             view.flow = null;
             cue.destroy();
         }

@@ -95,10 +95,9 @@ function dataKeys() {
         keys.add(template);
     for (const template of load("CountdownHelpers.js").REMAINING_FORMATS)
         keys.add(template);
-    // The polkit prompt's touch cues (PolkitPrompt.qml statusText()).
-    const polkit = load("PolkitHelpers.js");
-    for (const [cue, retry] of [["fingerprint", false], ["fingerprint", true], ["securityKey", false]])
-        add(polkit.cueText(cue, retry));
+    // The password box's titles, buttons and touch cues (PolkitPrompt.qml).
+    for (const text of load("PolkitHelpers.js").texts())
+        add(text);
     // Tailscale.qml translates the helper's fixed error sentences.
     const tailscale = load("TailscaleHelpers.js");
     for (const [code, message, privileged] of [[126, "", true], [1, "connection refused", false],
