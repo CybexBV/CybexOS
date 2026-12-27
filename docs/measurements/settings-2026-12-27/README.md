@@ -17,3 +17,16 @@ The desktop preview follows the wallpaper and bar settings. Network and
 audio use the test session’s state. Brightness appears only when a display
 reports it. The captures use software rendering and do not assess compositor
 blur or physical devices.
+
+## Ask Cybex orb
+
+The first redesign above still showed a wave in the miniature menubar.
+The follow-up in `19cdb87e` uses the menubar’s glass orb in both previews
+and in the widget editor. Each close-up pairs Aurora above Lake, cropped
+at the original pixel scale from a 1120 × 816 window. Ask Cybex is idle.
+
+| Where | Before | After |
+| --- | --- | --- |
+| Appearance | ![Wave beside notifications](orb-appearance-before.png) | ![Orb beside notifications](orb-appearance-after.png) |
+| Bar & Control Center | ![Wave in the bar preview](orb-editor-before.png) | ![Orb in the bar preview](orb-editor-after.png) |
+| Assistant widget | ![Wave beside Assistant](orb-widget-before.png) | ![Orb beside Assistant](orb-widget-after.png) |
