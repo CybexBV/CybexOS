@@ -571,7 +571,9 @@ in pkgs.testers.runNixOSTest {
     # pointer points. The arrow fills most of its picture's height.
     def large(name, before, around):
         assert wait(lambda: abs(shaking()[1] - 3.6) < 0.01, 3, 0.05), shaking()
-        box = difference(before, screen(name), around)
+        # The plugin reports its new size before QEMU necessarily has the
+        # frame. Look for that frame during the hold, without shaking again.
+        box = wait(lambda: difference(before, screen(name), around), 2, 0.1)
         machine.log(f"{name}: drawn in {box}")
         assert box, name
         return box
@@ -728,7 +730,11 @@ in pkgs.testers.runNixOSTest {
     user("cybexos-runtime ipc assistant show")
     work["home"] = wait(lambda: (lambda s: s if panel_open(s) and s["workspace"] == home_ws else None)(assistant()), 5) \
         or assistant()
+    # The shell can report the panel open before Hyprland maps its layer
+    # and hands it the keyboard. Switch only once it is on screen.
+    assert wait(assistant_layers, 5), work["home"]
     user("${workspace "2"}")
+    assert wait(lambda: hypr("activeworkspace")["id"] == 2), hypr("activeworkspace")
     assert wait(lambda: not hypr("activewindow").get("class")), hypr("activewindow")
     second = hypr("activeworkspace")["id"]
     work["away"] = wait(lambda: (lambda s: s if s["screenWorkspace"] == second and not s["here"] else None)(assistant()), 5) \
