@@ -24,6 +24,7 @@ The owner approved an interactive mockup first. What differs from it:
   something, ⋯.
 - In daylight the accent is the shell's own, which is lighter.
 
-Not seen here: the compositor's blur, a click elsewhere ending a reply in
-Hyprland, a real battery running empty, a real recording's still, and a screen
-reader.
+Not seen here: the compositor's blur, a real battery running empty, a real
+recording's still, and a screen reader. That a reply takes the keyboard in
+Hyprland, and a click elsewhere gives it back, is checked in a VM
+([`nix/tests/screenshots.nix`](../../../nix/tests/screenshots.nix)).
