@@ -167,10 +167,9 @@ var ROWS = [
     { page: "bar", pageLabel: "Bar & Control Center", group: "Control Center", label: "Control Center widget", key: "", widget: "control", terms: "cybexos button move drag reorder show hide drawer" },
 
     // Control Center (also searchable by its former Drawer name)
-    { page: "bar", pageLabel: "Bar & Control Center", widget: "control", group: "Tabs", label: "Tab order", key: "", terms: "drawer reorder overview sound network bluetooth power notifications usage" },
-    { page: "bar", pageLabel: "Bar & Control Center", widget: "control", group: "Overview", label: "Overview contents", key: "", terms: "drawer now playing sliders tiles updates cpu ram temperature system stats top processes end task manager" },
+    { page: "bar", pageLabel: "Bar & Control Center", widget: "control", group: "Tiles", label: "Control Center tiles", key: "controlTiles", terms: "drawer switches quick toggles edit add remove dark mode focus night light stay awake screenshot record game mode dictation colour picker" },
+    { page: "bar", pageLabel: "Bar & Control Center", widget: "control", group: "Contents", label: "Control Center contents", key: "", terms: "drawer overview now playing sliders tiles updates notifications cpu ram temperature system stats top processes end task manager" },
     { page: "bar", pageLabel: "Bar & Control Center", widget: "control", group: "Behaviour", label: "Open on hover", key: "drawerHover", terms: "drawer hover switch glyph menu" },
-    { page: "bar", pageLabel: "Bar & Control Center", widget: "control", group: "Behaviour", label: "Compact Control Center", key: "compactControls", terms: "drawer small quick controls alpine" },
     { page: "bar", pageLabel: "Bar & Control Center", widget: "control", group: "Behaviour", label: "Width", key: "drawerWidth", terms: "drawer size wide" },
     { page: "bar", pageLabel: "Bar & Control Center", widget: "control", group: "Button icon", label: "Button icon", key: "controlIcon", terms: "control center logo icon cybexos x nixos snowflake os nerd font glyph menu button prompt terminal" },
     { page: "bar", pageLabel: "Bar & Control Center", widget: "control", group: "Button icon", label: "Use in terminal prompt", key: "controlIconPrompt", terms: "fish prompt terminal shell icon logo oh-my-posh" },
@@ -190,6 +189,7 @@ var ROWS = [
     { page: "region", pageLabel: "Region & language", group: "Formats", label: "Temperature", key: "unit", terms: "celsius fahrenheit weather unit" },
     { page: "touchpad", pageLabel: "Touchpad", group: "Touchpad", label: "Scroll speed", key: "scrollFactor", terms: "touchpad mouse wheel input" },
     { page: "displays", pageLabel: "Displays", group: "Night light", label: "Night light", key: "nightLight", terms: "blue light hyprsunset" },
+    { page: "displays", pageLabel: "Displays", group: "Night light", label: "Night light schedule", key: "nightLightSchedule", terms: "sunset sunrise automatic evening always when timer" },
     { page: "displays", pageLabel: "Displays", group: "Night light", label: "Warmth", key: "warmth", terms: "kelvin tint blue light" },
     { page: "power", pageLabel: "Power", group: "Idle", label: "Lock screen", key: "idleLockMins", terms: "timeline idle timeout auto lock hypridle power" },
     { page: "power", pageLabel: "Power", group: "Idle", label: "Screen off", key: "idleScreenOffMins", terms: "timeline idle timeout display dpms blank monitor power" },

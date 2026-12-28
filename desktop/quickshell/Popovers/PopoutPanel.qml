@@ -23,6 +23,8 @@ FocusScope {
     // supply its own canvas without teaching the host about panel names.
     property color surfaceColor: Theme.popoutSurface
     property color surfaceBorderColor: Theme.surfaceBorderColor
+    // The card's corners. The host draws them, so a panel only says which.
+    property real cornerRadius: Theme.popRadius
 
     // The host paints the surface itself while it morphs the panel out of the
     // bar. A panel that draws its own background turns this off then, so the

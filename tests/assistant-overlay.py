@@ -329,6 +329,14 @@ class VirtualPointer:
         self.send(5, 4)
         time.sleep(0.04)
 
+    def scroll(self, clicks):
+        """One detent of a wheel for each click: up above zero, down below."""
+        when = int(time.monotonic() * 1000) & 0xffffffff
+        self.send(5, 5, 0)  # axis_source: wheel
+        self.frame(5, 7, struct.pack('IIii', when, 0, -15 * 256 * clicks, -clicks))  # axis_discrete, vertical
+        self.send(5, 4)
+        time.sleep(0.04)
+
     def close(self):
         self.socket.close()
 

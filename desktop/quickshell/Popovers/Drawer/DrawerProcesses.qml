@@ -6,9 +6,9 @@ import "../../Common/SysInfoHelpers.js" as SysInfoHelpers
 import "DrawerFormat.js" as DrawerFormat
 import ".."
 
-// Overview's Top processes: the busiest processes by CPU or by memory, read
-// only while this list is on screen (Common/ProcessList.qml). Five rows, or
-// three when the drawer is short (`maxRows`, set by DrawerOverview). A row
+// The busiest processes by CPU or by memory, in the tray over the Control
+// Center's readings, read only while this list is on screen
+// (Common/ProcessList.qml): `maxRows` of them. A row
 // offers End process for the person's own processes, behind a confirmation
 // that names the process and its PID; a process that ignores the request is
 // offered a force quit. The full picture is one click away in the system
@@ -82,13 +82,19 @@ Column {
         width: parent.width
         height: Math.max(heading.height, modeSwitch.height)
 
-        SectionLabel {
+        Text {
             id: heading
             anchors.left: parent.left
+            anchors.leftMargin: Theme.scaled(7)
             anchors.right: modeSwitch.left
             anchors.rightMargin: Theme.controlSpacing
             anchors.verticalCenter: parent.verticalCenter
-            text: I18n.tr("TOP PROCESSES")
+            text: I18n.tr("Top processes")
+            elide: Text.ElideRight
+            font.family: Theme.fontMenu
+            font.pixelSize: Theme.typography.metadata
+            font.weight: Theme.weightSemibold
+            color: Theme.textDim
         }
 
         // Sort by CPU share or by memory; a view choice, not a setting.
@@ -112,7 +118,7 @@ Column {
 
                     width: segmentText.implicitWidth + Theme.scaled(16)
                     height: Theme.scaled(24)
-                    radius: Theme.chipRadius
+                    radius: Theme.controlRowRadius
                     color: taken ? Theme.chip : "transparent"
                     border.width: Theme.focusWidth(activeFocus)
                     border.color: Theme.focusRing
@@ -192,7 +198,7 @@ Column {
             visible: row !== null
             width: root.width
             height: Theme.listRowHeight
-            radius: Theme.rowRadius
+            radius: Theme.controlRowRadius
             color: revealed ? Theme.chip : "transparent"
 
             Accessible.role: Accessible.StaticText
@@ -225,7 +231,7 @@ Column {
                 width: Theme.scaled(48)
                 horizontalAlignment: Text.AlignRight
                 text: slot.row ? ProcessListHelpers.formatCpu(slot.row.cpu) : ""
-                font.family: Theme.fontNumeric
+                font.family: Theme.fontMenu
                 font.pixelSize: Theme.typography.secondary
                 font.features: Theme.tabularNumberFeatures
                 color: slot.byMemory ? Theme.textFaint : Theme.textHi
@@ -239,7 +245,7 @@ Column {
                 width: Theme.scaled(72)
                 horizontalAlignment: Text.AlignRight
                 text: slot.row ? SysInfoHelpers.formatIecBytes(slot.row.memory) : ""
-                font.family: Theme.fontNumeric
+                font.family: Theme.fontMenu
                 font.pixelSize: Theme.typography.secondary
                 font.features: Theme.tabularNumberFeatures
                 color: slot.byMemory ? Theme.textHi : Theme.textFaint

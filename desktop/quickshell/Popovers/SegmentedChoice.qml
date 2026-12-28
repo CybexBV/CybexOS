@@ -1,0 +1,151 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+import "../Common"
+import "Drawer/DrawerFormat.js" as DrawerFormat
+
+// One choice out of a few, side by side (docs/shell-states.md, "Popovers"):
+// the chosen one is a raised segment. It answers the keyboard as a radio
+// group does: Tab reaches the chosen one, the arrows, Home and End move and
+// choose, Enter and Space choose (DrawerFormat.segmentTarget). Focus moves
+// before the choice does: activeFocusOnTab follows the choice, and Qt will
+// not clear it on the item that still holds focus.
+Rectangle {
+    id: root
+
+    // [{ value, label, glyph? }]
+    property var model: []
+    property var current
+    property string accessibleName: ""
+    // Its segments as wide as their labels instead of sharing its width.
+    property bool natural: false
+    property real segmentHeight: Theme.scaled(29)
+    signal chosen(var value)
+
+    readonly property real inset: Theme.scaled(3)
+    readonly property bool anyChosen: model.some(entry => entry.value === current)
+    readonly property real naturalWidth: {
+        let total = inset * 2 + Math.max(0, model.length - 1) * row.spacing;
+        for (let i = 0; i < segments.count; i++) {
+            const item = segmentAt(i);
+            total += item ? item.naturalWidth : 0;
+        }
+        return total;
+    }
+    // Where the labels do not fit beside each other, they go under each other.
+    readonly property bool stacked: !natural && naturalWidth > width && width > 0
+
+    function segmentAt(index: int): var {
+        return segments.itemAt(index);
+    }
+
+    function choose(index) {
+        const entry = model[index];
+        if (entry !== undefined && entry.value !== current)
+            root.chosen(entry.value);
+    }
+
+    width: natural ? naturalWidth : parent ? parent.width : 0
+    height: row.implicitHeight + inset * 2
+    radius: Theme.controlRowRadius
+    color: Theme.chip
+    Accessible.role: Accessible.Grouping
+    Accessible.name: accessibleName
+
+    Grid {
+        id: row
+        x: root.inset
+        y: root.inset
+        columns: root.stacked ? 1 : Math.max(1, root.model.length)
+        spacing: Theme.scaled(2)
+
+        Repeater {
+            id: segments
+
+            model: root.model
+
+            delegate: Rectangle {
+                id: segment
+
+                required property var modelData
+                required property int index
+                readonly property bool on: root.current === modelData.value
+                readonly property real naturalWidth: content.implicitWidth + Theme.scaled(14)
+
+                width: root.natural ? naturalWidth
+                    : root.stacked ? root.width - root.inset * 2
+                    : (root.width - root.inset * 2 - row.spacing * (root.model.length - 1)) / root.model.length
+                height: Math.max(root.segmentHeight, content.implicitHeight + Theme.scaled(8))
+                radius: Theme.concentricRadius(root.radius, root.inset)
+                color: on ? Theme.segmentSelected : "transparent"
+                activeFocusOnTab: on || (!root.anyChosen && index === 0)
+                border.width: Theme.focusWidth(activeFocus)
+                border.color: Theme.focusRing
+                Accessible.role: Accessible.RadioButton
+                Accessible.checked: on
+                Accessible.name: modelData.label
+                Accessible.onPressAction: root.choose(index)
+
+                Behavior on color {
+                    ColorAnimation { duration: Theme.chipFadeDuration }
+                }
+
+                Keys.onPressed: event => {
+                    const next = DrawerFormat.segmentTarget(event.key, index, segments.count);
+                    if (next < 0)
+                        return;
+                    if (next !== index)
+                        segments.itemAt(next).forceActiveFocus();
+                    else
+                        segmentState.pulseCenter();
+                    root.choose(next);
+                    event.accepted = true;
+                }
+
+                StateLayer {
+                    id: segmentState
+                    anchors.fill: parent
+                    radius: parent.radius
+                    hovered: segmentMouse.containsMouse
+                    pressed: segmentMouse.pressed
+                    tint: Theme.textHi
+                    pressPoint: Qt.point(segmentMouse.mouseX, segmentMouse.mouseY)
+                }
+
+                Row {
+                    id: content
+                    anchors.centerIn: parent
+                    spacing: Theme.iconTextSpacing
+
+                    Sym {
+                        visible: !!segment.modelData.glyph
+                        anchors.verticalCenter: parent.verticalCenter
+                        name: segment.modelData.glyph || ""
+                        size: Theme.iconMedium
+                        color: segment.on ? Theme.textHi : Theme.textMid
+                    }
+
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: segment.modelData.label
+                        font.family: Theme.fontMenu
+                        font.pixelSize: Theme.typography.secondary
+                        font.weight: Theme.weightSemibold
+                        color: segment.on ? Theme.textHi : Theme.textMid
+                        Accessible.ignored: true
+                    }
+                }
+
+                MouseArea {
+                    id: segmentMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: {
+                        segment.forceActiveFocus();
+                        root.choose(segment.index);
+                    }
+                }
+            }
+        }
+    }
+}

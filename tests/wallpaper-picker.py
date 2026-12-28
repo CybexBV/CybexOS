@@ -112,10 +112,9 @@ def main():
         entry = shell / 'shell.qml'
         source = entry.read_text().replace('import "Common"', 'import "Common"\nimport "Common" as TestCommon\nimport "Popovers/Drawer" as TestDrawer').replace('SettingsWindow {}', 'SettingsWindow { id: wallpaperSettings }')
         source = source.replace('    id: shell', '''    id: shell
-    // The session row moved out of the Overview into the drawer's pinned
-    // footer (2026-11); its three labelled buttons (Lock, Power, More) must
-    // still fit at every scale.
-    TestDrawer.DrawerSessionFooter {
+    // The Control Center's session tray: its four labelled buttons must fit
+    // at every scale.
+    TestDrawer.SessionTray {
         id: drawerProbe
         width: Theme.drawerWidth - Theme.panelPadding * 2
         visible: false
@@ -137,22 +136,15 @@ def main():
         target: "wallpaper-test"
         function scale(value: int): void { Settings.set("shellScale", value); }
         function footer(): string {
-            // The footer's zone: the child that holds the two button rows.
-            const footer = [...drawerProbe.children].find(child =>
-                [...(child.children || [])].filter(row => row.spacing !== undefined).length >= 2);
-            const buttons = [];
-            for (const row of footer.children) {
-                // The probe is not mapped; positioners need an explicit polish.
-                if (typeof row.forceLayout === "function")
-                    row.forceLayout();
-                for (const button of row.children || []) {
-                    if (button.accessibleName !== undefined)
-                        buttons.push(button);
-                }
-            }
-            return JSON.stringify({ height: footer.height, buttons: buttons.map(button => {
-                const at = button.mapToItem(footer, 0, 0);
-                return {name: button.accessibleName, top: at.y, bottom: at.y + button.height};
+            const row = [...drawerProbe.children].find(child =>
+                [...(child.children || [])].some(button => String(button.objectName).startsWith("session-")));
+            // The probe is not mapped; positioners need an explicit polish.
+            row.forceLayout();
+            const buttons = [...row.children].filter(button => String(button.objectName).startsWith("session-"));
+            return JSON.stringify({ width: row.width, buttons: buttons.map(button => {
+                const words = [...button.children].find(child => child.spacing !== undefined);
+                return {name: button.objectName, left: button.x, right: button.x + button.width,
+                    height: button.height, needs: words.implicitHeight};
             }) });
         }
         function tab(value: string): void { OnlineWallpapers.view = value; }
@@ -257,8 +249,8 @@ def main():
             for scale in (100, 125, 150, 200):
                 ipc('wallpaper-test', 'scale', str(scale))
                 bounds = json.loads(ipc('wallpaper-test', 'footer'))
-                assert len(bounds['buttons']) == 3, bounds
-                assert all(button['top'] >= 0 and button['bottom'] <= bounds['height'] - 1
+                assert len(bounds['buttons']) == 4, bounds
+                assert all(button['left'] >= 0 and button['right'] <= bounds['width'] + 1 and button['needs'] <= button['height']
                            for button in bounds['buttons']), (scale, bounds)
             ipc('wallpaper-test', 'scale', '100')
             initial = wait(lambda: state().get('picker') and state(), 'default Wallhaven picker')

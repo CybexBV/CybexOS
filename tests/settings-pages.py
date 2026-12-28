@@ -192,7 +192,7 @@ TEST_IPC = '''
         function alpine(scene: string, artOnly: bool): void { Themes.applyAlpine(scene, artOnly); }
         function undoTheme(): void { Settings.undoReset(); }
         function appearance(): string {
-            return JSON.stringify([Settings.wall, Settings.theme, Settings.compactControls, Settings.glassEnabled,
+            return JSON.stringify([Settings.wall, Settings.theme, Settings.glassEnabled,
                 Settings.iconStyle, Settings.barStyle, Settings.dock, Settings.reducedMotion, Settings.dockPinned]);
         }
         function look(): string {
@@ -750,8 +750,8 @@ def main():
             ipc('settings-test', 'undoTheme')
             wait(lambda: appearance() == previous, 'undo wallpaper')
             ipc('settings-test', 'alpine', 'aurora', 'false')
-            wait(lambda: appearance() == ['theme-alpine-aurora.jpg', 'alpine-aurora', True, True,
-                                          'system', 'attached', *previous[6:]], 'Alpine desktop')
+            wait(lambda: appearance() == ['theme-alpine-aurora.jpg', 'alpine-aurora', True,
+                                          'system', 'attached', *previous[5:]], 'Alpine desktop')
             wait(lambda: look()['picture'].endswith('/theme-alpine-aurora.jpg'), 'live preview of the new wallpaper')
             wait(lambda: look()['orb'], 'the Ask Cybex orb on the miniature bar')
             screenshot('05-alpine.png')
@@ -1004,8 +1004,7 @@ def main():
             wait(lambda: not state()['open'] and not state()['history'], 'closing forgets the trail')
 
             # The Control Center opens by its button at the far right, also
-            # from IPC and the keyboard, which name no section; its drawer
-            # tabs keep it there.
+            # from IPC and the keyboard, which name no section.
             def popout():
                 return json.loads(ipc('settings-test', 'popout'))
             ipc('popouts', 'toggle', 'control')

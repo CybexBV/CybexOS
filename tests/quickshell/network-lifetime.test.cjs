@@ -48,7 +48,7 @@ test("the drawer's network rows are keyed by SSID and keep typed credentials", (
     const drawer = read("Popovers/Drawer/DrawerNetwork.qml");
     assert.doesNotMatch(drawer, /groupedNetworks\.all\.slice/);
     assert.match(drawer,
-        /readonly property string networkKey:\s*NetworkHelpers\.networkListKey\(networks, 6\)/);
+        /readonly property string networkKey:\s*NetworkHelpers\.networkListKey\(networks, 5\)/);
     assert.match(drawer, /model:\s*root\.networkSsids/);
     assert.match(drawer,
         /required property string modelData\s*readonly property var network:\s*NetworkHelpers\.networkBySsid\(root\.networks, modelData\)/);

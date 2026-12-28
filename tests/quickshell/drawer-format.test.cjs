@@ -1,4 +1,4 @@
-// Popovers/Drawer/DrawerFormat.js: how Overview's summary arranges the
+// Popovers/Drawer/DrawerFormat.js: how the Control Center arranges the
 // readings Common/SysInfoHelpers.js formats (docs/shell-states.md).
 const test = require("node:test");
 const assert = require("node:assert/strict");
@@ -26,51 +26,6 @@ test("a process reads as people know it, not as its Nix wrapper", () => {
     assert.equal(F.processLabel(".xdg-desktop-po"), ".xdg-desktop-po", "only a wrapper suffix is dropped");
     assert.equal(F.processLabel(".hidden"), ".hidden");
     assert.equal(F.processLabel(""), "");
-});
-
-test("the tab strip keeps every label whole: one row, then more rows", () => {
-    // Six labels at the default 14 px in a monospace face (8.4 px a
-    // character), icons 19 px, 5 px either side, in the 400 px drawer.
-    const labels = ["Overview", "Sound", "Network", "Bluetooth", "Power", "Alerts"]
-        .map(label => Math.ceil(label.length * 8.4));
-    const stacked = labels.map(w => Math.max(19, w) + 10);
-    const inline = labels.map(w => 19 + 7 + w + 10);
-    const one = F.tabLayout(stacked, inline, 429, 2);
-    assert.equal(one.rows, 1);
-    assert.equal(one.stacked, true);
-    assert.ok(one.widths.every((w, i) => w >= stacked[i]), "no tab narrower than its label");
-    assert.ok(Math.abs(one.widths.reduce((a, b) => a + b, 0) + 2 * 5 - 429) < 0.01, "the row is filled");
-    // Room for all at the widest: equal widths.
-    const wide = F.tabLayout(stacked, inline, 800, 2);
-    assert.ok(wide.widths.every(w => w === wide.widths[0]));
-    // A narrow drawer wraps onto rows of equal cells, beside the icon if it fits.
-    const narrow = F.tabLayout(stacked, inline, 335, 2);
-    assert.ok(narrow.rows >= 2);
-    assert.ok(narrow.widths.every(w => w === narrow.widths[0]));
-    const cellNeeds = narrow.stacked ? Math.max(...stacked) : Math.max(...inline);
-    assert.ok(narrow.widths[0] >= cellNeeds, "every label fits its cell");
-    assert.equal(narrow.rows, Math.ceil(6 / narrow.columns));
-    assert.deepEqual(F.tabLayout([], [], 400, 2).widths, []);
-    // Nothing fits even one column: one column regardless, labels wrap there.
-    assert.equal(F.tabLayout([500], [520], 300, 2).columns, 1);
-});
-
-test("the default six tabs stay on one row at Space Grotesk 14 px", () => {
-    // Measured glyph advances for Space Grotesk Regular at 14 px:
-    // Overview 62, Sound 44, Network 57, Bluetooth 69, Power 42, Alerts 40.
-    // With DrawerTabs' 3 px side padding, 12 px drawer padding, 3 px strip
-    // inset, and 2 px gaps, both the 410 px default and an existing 400 px
-    // saved width hold all six tabs on one row without clipping.
-    const labels = [62, 44, 57, 69, 42, 40];
-    const stacked = labels.map(w => Math.max(19, w) + 6);
-    const inline = labels.map(w => 19 + 7 + w + 6);
-    for (const drawerWidth of [410, 400]) {
-        const inner = drawerWidth - 24 - 6;
-        const layout = F.tabLayout(stacked, inline, inner, 2);
-        assert.equal(layout.rows, 1, `drawer ${drawerWidth} px must stay on one row`);
-        assert.equal(layout.stacked, true);
-        assert.ok(layout.widths.every((w, i) => w >= stacked[i]));
-    }
 });
 
 test("a segmented choice answers keys the way a radio group does", () => {

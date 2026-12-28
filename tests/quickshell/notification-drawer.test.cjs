@@ -40,17 +40,12 @@ test("the drawer takes an arrival only on its own output, on its side, with the 
     assert.equal(P.drawerRoute(drawer({ side: "left" }), "one", "top-right", false), "toast");
 });
 
-test("with the Notifications tab switched off there is nowhere to point, except the tab itself", () => {
+test("with notifications taken off the Control Center there is nowhere to point, except the list itself", () => {
     const off = drawer({ tabEnabled: false });
     assert.equal(P.drawerRoute(off, "one", "top-right", false), "toast");
     assert.equal(P.drawerRoute(off, "one", "top-right", true), "toast");
-    // Presented by name (the bell, Super+N) it joins the strip and is the list.
+    // The bell and Super+N still open the list.
     assert.equal(P.drawerRoute({ ...off, tab: "notifications" }, "one", "top-right", false), "list");
-    assert.equal(P.notificationsTabEnabled([{ id: "overview", on: true }, { id: "notifications", on: true }]), true);
-    assert.equal(P.notificationsTabEnabled([{ id: "notifications", on: false }]), false);
-    assert.equal(P.notificationsTabEnabled([{ id: "overview", on: true }]), false);
-    for (const hostile of [undefined, null, "notifications", {}, [null], [{ id: "notifications", on: "yes" }]])
-        assert.equal(P.notificationsTabEnabled(hostile), false, JSON.stringify(hostile));
     assert.equal(P.toastSide("top-left"), "left");
     assert.equal(P.toastSide("bottom-right"), "right");
     assert.equal(P.toastSide(undefined), "right");
@@ -288,11 +283,8 @@ test("the arrival strip never takes focus; the critical banner can be handled fr
     assert.match(notifs, /onDrawerTabChanged:[\s\S]*?unreadKeys = \[\];[\s\S]*?pinnedKeys = \[\];/);
 });
 
-test("the drawer list keeps Focus as a labelled switch on the shared state", () => {
+test("the list's cards are dismissed one by one, and focus goes on to the next", () => {
     const centre = read("Popovers/Drawer/DrawerNotifications.qml");
-    assert.match(centre, /Toggle \{[\s\S]*?checked:\s*Notifs\.dnd[\s\S]*?onToggled:\s*value => Notifs\.setDnd\(value\)/);
-    assert.match(centre, /I18n\.tr\("Focus"\)[\s\S]*?I18n\.tr\("Silences notifications"\)/);
-    assert.doesNotMatch(centre, /I18n\.tr\("On"\)|modeChoice/);
     assert.match(centre, /target:\s*Theme\.scaled\(24\)/);
     assert.match(centre, /closeAlways:\s*true/);
     assert.match(centre, /onCloseRequested:\s*root\.dismiss\(row\)/);

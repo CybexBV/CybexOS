@@ -141,9 +141,8 @@ function dataKeys() {
     const settings = fs.readFileSync(path.join(shellDir, "Common/Settings.qml"), "utf8");
     for (const match of settings.matchAll(/\{ id: "[a-z]+", group: "([^"]+)"/g))
         add(match[1]);
-    const drawer = fs.readFileSync(path.join(shellDir, "Popovers/Drawer/DrawerTabs.qml"), "utf8");
-    for (const match of drawer.matchAll(/label: "([^"]+)"/g))
-        add(match[1]);
+    for (const tile of Object.values(load("ControlTiles.js").TILES))
+        add(tile.label);
     add("move");
     // Shortcut sheet rows come from bindings.lua descriptions, "Group: Label".
     const bindings = fs.readFileSync(path.join(shellDir, "../hypr/bindings.lua"), "utf8");

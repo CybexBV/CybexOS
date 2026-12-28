@@ -29,7 +29,7 @@ Column {
         hintTone: Themes.error ? "error" : "info"
         hint: Themes.error || (gallery.wallpaperOnly
             ? I18n.tr("Choose a picture to use with your current theme.")
-            : I18n.tr("Choose a scene to set the wallpaper, colours, glass bar, system icons and compact Control Center."))
+            : I18n.tr("Choose a scene to set the wallpaper, colours, glass bar and system icons."))
     }
 
     Flow {
@@ -51,7 +51,7 @@ Column {
                     : (night ? I18n.tr("Aurora · Dark") : I18n.tr("Lake · Light"))
                 readonly property bool chosen: Settings.wall.startsWith("theme-alpine-" + modelData)
                     && (gallery.wallpaperOnly || (Themes.current.value === "alpine-" + modelData
-                        && !Themes.current.modified && Settings.compactControls && Settings.glassEnabled
+                        && !Themes.current.modified && Settings.glassEnabled
                         && Settings.iconStyle === "system" && Settings.barStyle === "attached"))
                 readonly property color ink: night ? "#242c40" : "#f6f8fc"
                 readonly property color accent: night ? "#70afff" : "#2864c7"

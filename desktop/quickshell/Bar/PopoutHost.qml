@@ -741,12 +741,11 @@ Item {
         Rectangle {
             id: surface
 
-            // Every panel uses the same corners, including edge drawers.
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.top: parent.top
             height: Math.max(1, slabH.value)
-            radius: Theme.popRadius
+            radius: host.activePanel ? host.activePanel.cornerRadius : Theme.popRadius
             color: host.activePanel ? host.activePanel.surfaceColor : Theme.popoutSurface
             border.width: Theme.surfaceBorderWidth
             border.color: host.activePanel
@@ -758,6 +757,10 @@ Item {
 
             Behavior on border.color {
                 ColorAnimation { duration: Theme.surfaceDuration }
+            }
+
+            Behavior on radius {
+                NumberAnimation { duration: Theme.surfaceDuration }
             }
         }
 
