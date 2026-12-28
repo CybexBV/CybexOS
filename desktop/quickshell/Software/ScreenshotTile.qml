@@ -1,13 +1,13 @@
 import QtQuick
 import "../Common"
 
-// One screenshot from Flathub's media server, loaded when its app's page
+// One picture from Flathub's media server, loaded when its app's page
 // opens. A slow or failed download leaves a calm placeholder, never an error.
 Item {
     id: root
 
     property string url: ""
-    property real radius: Theme.chipRadius + 3
+    property real radius: Theme.controlMarkRadius
     readonly property bool loaded: frame.status === Image.Ready
     readonly property bool failed: frame.status === Image.Error
     signal opened()
@@ -24,10 +24,6 @@ Item {
             root.opened();
             event.accepted = true;
         }
-    }
-    onLoadedChanged: {
-        if (loaded)
-            Software.remember(url);
     }
 
     MediaFrame {

@@ -17,8 +17,9 @@ test("a segmented choice is one accessible radio group with one Tab stop", () =>
     assert.match(choice, /color: on \? Theme\.segmentSelected : "transparent"/);
     assert.match(choice, /radius: Theme\.concentricRadius\(root\.radius, root\.inset\)/);
     assert.match(choice, /border\.width: Theme\.focusWidth\(activeFocus\)\s*border\.color: Theme\.focusRing/);
-    assert.match(choice, /if \(entry !== undefined && entry\.value !== current\)\s*root\.chosen\(entry\.value\);/,
+    assert.match(choice, /if \(entry !== undefined && \(repeats \|\| entry\.value !== current\)\)\s*root\.chosen\(entry\.value\);/,
         "choosing what is already chosen asks for nothing");
+    assert.match(choice, /property bool repeats: false/, "unless its owner wants to hear it (Software's tabs)");
 });
 
 test("its keys move the focus before the choice", () => {

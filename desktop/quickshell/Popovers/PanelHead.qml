@@ -13,6 +13,8 @@ Item {
     property color tint: Theme.accent
     property string title: ""
     property string detail: ""
+    // More than one where it is a sentence that must be read whole.
+    property int detailLines: 1
     // "" where it can't be closed from here.
     property string closeName: I18n.tr("Close")
     property alias closeButton: close
@@ -68,6 +70,8 @@ Item {
             visible: text !== ""
             text: root.detail
             textFormat: Text.PlainText
+            wrapMode: root.detailLines > 1 ? Text.Wrap : Text.NoWrap
+            maximumLineCount: root.detailLines
             elide: Text.ElideRight
             font.family: Theme.fontMenu
             font.pixelSize: Theme.typography.secondary
