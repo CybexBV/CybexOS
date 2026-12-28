@@ -408,6 +408,7 @@ FocusScope {
 
             SettingsHint {
                 id: statusHint
+                x: Theme.scaled(5)
                 width: parent.width
                 inset: false
                 maximumLines: 5

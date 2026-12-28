@@ -168,7 +168,7 @@ test("the folder dialog can choose one file for an import", () => {
     const dialog = read("Settings/FolderDialog.qml");
     assert.match(dialog, /signal fileChosen\(string path\)/);
     assert.match(dialog, /showFiles: root\.chooseFile\s*nameFilters: root\.nameFilters/);
-    assert.match(dialog, /openButton\.enabled = Qt\.binding\(\(\) => !root\.chooseFile \|\| root\.selectedIsFile\)/);
+    assert.match(dialog, /enabled: !root\.chooseFile \|\| root\.selectedIsFile\s+onTriggered: root\.accept\(\)/);
     assert.match(dialog, /if \(chooseFile\) \{\s*if \(selectedIsFile\)\s*fileChosen\(selectedPath\);\s*return;\s*\}/);
     assert.match(dialog, /onDoubleClicked: folderRow\.open\(\)/);
     // Folder mode is unchanged for the wallpaper page.

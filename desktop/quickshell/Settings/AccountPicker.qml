@@ -119,7 +119,7 @@ Item {
         glyph: "account_circle"
         tint: PageColours.of("accounts")
         title: I18n.tr("Add an account")
-        detail: I18n.tr("You sign in with your browser; then Settings comes back")
+        detail: I18n.tr("Settings closes while you sign in, and comes back after")
         onDismissed: root.hide()
 
         SettingsHint {

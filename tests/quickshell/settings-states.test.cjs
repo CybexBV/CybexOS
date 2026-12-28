@@ -153,7 +153,15 @@ test("waiting changes have one status, one Apply and headings that say what Appl
     assert.match(sheet, /title: "Takes effect after a restart"\s+\/\/[^\n]*\n\s+changeTag: "admin"/);
     // The scrim spans the whole window, rail included.
     assert.match(view, /ChangesSheet \{\s+id: changesSheet\s+objectName: "changesSheet"\s+anchors\.fill: parent/);
-    assert.match(sheet, /Rectangle \{\s+anchors\.fill: parent\s+color: Theme\.scrim/);
+    assert.match(sheet, /SettingsSheet \{\s+anchors\.fill: parent/);
+    const shared = read("Settings/SettingsSheet.qml");
+    assert.match(shared, /Rectangle \{\s+anchors\.fill: parent\s+color: Theme\.scrim/);
+    // One card as round as a panel, its answers in sight under what scrolls.
+    assert.match(shared, /id: card[\s\S]*?radius: Theme\.controlPanelRadius/);
+    assert.match(shared, /PanelHead \{/);
+    assert.match(shared, /height: Math\.max\(0, \(foot\.visible \? foot\.y : card\.height\) - root\.margin - y\)/);
+    for (const rel of ["AccountPicker", "ShortcutRecorder"])
+        assert.match(read(`Settings/${rel}.qml`), /SettingsSheet \{/, rel);
     // The page's Apply bar steps back under the sheet; a trial stays.
     assert.match(sheet, /onOpenChanged: SettingsChanges\.reviewOpen = open/);
     assert.match(read("Settings/SettingsChanges.qml"), /property bool reviewOpen: false/);
@@ -166,11 +174,12 @@ test("waiting changes have one status, one Apply and headings that say what Appl
 test("theme and pointer cards mark the choice apart from keyboard focus", () => {
     for (const rel of ["Settings/ThemeGallery.qml", "Settings/PointerGallery.qml"]) {
         const gallery = read(rel);
-        assert.match(gallery, /border\.width: tile\.selected \? Theme\.selectedBorderWidth : 1\s+border\.color: tile\.selected \? Theme\.textHi : Theme\.hairline/, rel);
+        assert.match(gallery, /border\.width: tile\.selected \? Theme\.selectedBorderWidth : 1\s+border\.color: tile\.selected \? Theme\.selectedMark : Settings\.highContrast \? Theme\.textMid : Theme\.cardEdge/, rel);
         assert.match(gallery, /anchors\.margins: -root\.edge[\s\S]{0,200}?border\.width: Theme\.focusWidth\(tile\.activeFocus\)\s+border\.color: Theme\.focusRing/, rel);
-        // The check is haloed in the window surface.
-        assert.match(gallery, /color: Theme\.accent\s+border\.width: 2\s+border\.color: Theme\.panelSurface/, rel);
-        assert.doesNotMatch(gallery, /Theme\.accentText : Theme\.hairline/, rel);
+        // A line of the surface parts the ring, and the check, from a
+        // picture drawn in the same accent.
+        assert.match(gallery, /visible: tile\.selected\s+anchors\.fill: parent\s+anchors\.margins: Theme\.selectedBorderWidth[\s\S]{0,200}?border\.color: Theme\.popBg/, rel);
+        assert.match(gallery, /color: Theme\.accent\s+border\.width: 2\s+border\.color: Theme\.popBg/, rel);
     }
     const themes = read("Settings/ThemeGallery.qml");
     assert.match(themes, /thumbHeight: root\.compact \? Theme\.scaled\(72\)/);
@@ -191,11 +200,17 @@ test("Back is there for one step deeper, and for the whole trail where there is 
 
 test("Settings tiles mark the choice with the selected tile and focus with the shared ring", () => {
     const icons = read("Settings/ControlIconGroup.qml");
-    assert.match(icons, /color: tile\.selected \? Theme\.selectedFill : Theme\.cardFill/);
-    assert.match(icons, /border\.color: tile\.selected \? Theme\.selectedMark : Theme\.hairline/);
-    assert.match(icons, /radius: Theme\.concentricRadius\(root\.tileRadius, root\.ringInset\)/);
-    assert.match(icons, /radius: Theme\.concentricRadius\(cell\.radius, anchors\.margins\)/);
-    assert.equal((icons.match(/border\.width: Theme\.focusWidth\((tile|cell)\.activeFocus\)\s+border\.color: Theme\.focusRing/g) || []).length, 2);
+    // One card for every choice of this kind: raised with a ring in the
+    // accent when chosen, the keyboard's ring inside that one.
+    const card = read("Settings/SettingsCard.qml");
+    assert.match(card, /color: selected \|\| hovered \? Theme\.controlTileHover : Theme\.controlWell/);
+    assert.match(card, /border\.width: root\.selected \? Theme\.selectedBorderWidth/);
+    assert.match(card, /border\.color: root\.selected \? Theme\.selectedMark/);
+    assert.match(card, /radius: Theme\.concentricRadius\(root\.radius, inset\)/);
+    assert.match(card, /border\.width: Theme\.focusWidth\(root\.ringed\)\s+border\.color: Theme\.focusRing/);
+    assert.match(icons, /SettingsCard \{\s+anchors\.fill: parent\s+selected: tile\.selected\s+hovered: [\w.]+\s+ringed: tile\.activeFocus/);
+    assert.match(icons, /delegate: SettingsCard \{\s+id: cell[\s\S]*?ringed: activeFocus/);
+    assert.match(read("Settings/DictationPage.qml"), /component ChoiceCard: SettingsCard \{[\s\S]*?ringed: activeFocus/);
     assert.doesNotMatch(icons, /activeFocus \? (Theme\.accentText|1)|focused: (tile|cell)\.activeFocus/);
     // The prompt preview draws the mark without a tint effect.
     assert.match(icons, /Qt\.fontFamilies\(\)\.indexOf\("Cybex OS Symbols"\)/);

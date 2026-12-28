@@ -55,7 +55,9 @@ Item {
                 hint: Settings.wall !== "" ? WallpaperNames.label(Settings.wall, false) + " · " + Settings.wall : I18n.tr("Cybex OS default")
                 dirty: false
                 resetKeys: []
+                controlLeft: currentActions.x
                 Row {
+                    id: currentActions
                     x: currentRow.contentRight - width
                     y: (currentRow.lineHeight - height) / 2
                     spacing: Theme.iconTextSpacing

@@ -607,6 +607,7 @@ SettingsPage {
                 // twice (2026-11-24 review). With no control of its own, the
                 // narrow row needs no control line under its label.
                 narrowHeight: Theme.panelRowHeight
+                controlLeft: contentRight
             }
             Common.Revealer {
                 id: saveThemeReveal
@@ -866,6 +867,8 @@ SettingsPage {
                 width: parent.width
                 label: I18n.tr("Pointer style")
                 settingKey: "pointerTheme"
+                narrowHeight: Theme.panelRowHeight
+                controlLeft: contentRight
                 hint: page.pointerStatus
                 hintDetail: Pointer.downloading === "" && Pointer.failure !== "" ? Pointer.failureDetail : ""
                 hintTone: page.pointerStatusTone

@@ -27,7 +27,8 @@ GridView {
     // below already says there is more.
     readonly property int naturalCellHeight: Math.floor((cellWidth - gap) * 10 / 16) + gap
     readonly property int wholeRows: Math.max(1, Math.round(height / Math.max(1, naturalCellHeight)))
-    cellHeight: height >= naturalCellHeight ? Math.floor(height / wholeRows) : naturalCellHeight
+    // Rounded up: the gap under the last row takes what that is too much.
+    cellHeight: height >= naturalCellHeight ? Math.ceil(height / wholeRows) : naturalCellHeight
     clip: true
     boundsBehavior: Flickable.StopAtBounds
     model: ScriptModel { values: root.items }

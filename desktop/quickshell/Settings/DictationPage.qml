@@ -106,7 +106,17 @@ SettingsPage {
 
         hovered: cardMouse.containsMouse && enabled
         ringed: activeFocus
-        height: cardColumn.implicitHeight + Theme.scaled(18)
+        readonly property real ownHeight: cardColumn.implicitHeight + Theme.scaled(18)
+        property Repeater row: null
+        height: {
+            let tallest = ownHeight;
+            for (let i = 0; row && i < row.count; i++) {
+                const other = row.itemAt(i) as ChoiceCard;
+                if (other && other.y === y)
+                    tallest = Math.max(tallest, other.ownHeight);
+            }
+            return tallest;
+        }
         activeFocusOnTab: enabled
         Accessible.role: Accessible.RadioButton
         Accessible.name: title + ". " + detail + (status !== "" ? ". " + status : "")
@@ -549,11 +559,13 @@ SettingsPage {
                     readonly property real cell: (width - spacing * (columns - 1)) / columns
 
                     Repeater {
+                        id: modelCards
                         model: page.models
 
                         ChoiceCard {
                             required property var modelData
                             readonly property bool loading: page.downloading && Dictation.downloadModel === modelData.key
+                            row: modelCards
                             width: modelGrid.cell
                             enabled: modelData.fits !== false && Dictation.statusKnown
                             title: modelData.name
@@ -683,6 +695,7 @@ SettingsPage {
                     readonly property real cell: (width - spacing * (columns - 1)) / columns
 
                     Repeater {
+                        id: tidyCards
                         model: [
                             {value: "off", name: I18n.tr("Off"), detail: I18n.tr("Exactly what you said")},
                             {value: "basic", name: I18n.tr("Basic"), detail: I18n.tr("Hesitations and repeats out, capitals and full stops")},
@@ -691,6 +704,7 @@ SettingsPage {
 
                         ChoiceCard {
                             required property var modelData
+                            row: tidyCards
                             width: tidyGrid.cell
                             title: modelData.name
                             detail: modelData.detail

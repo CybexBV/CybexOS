@@ -13,7 +13,8 @@ Controls.Menu {
     background: Rectangle {
         implicitWidth: Theme.scaled(190, Theme.typeScale)
         radius: Theme.controlMarkRadius
-        color: Theme.surfaceMenu
+        // Not glass: nothing blurs the page under it.
+        color: Theme.menuBg
         border.width: 1
         border.color: Settings.highContrast ? Theme.textMid : Theme.cardEdge
     }

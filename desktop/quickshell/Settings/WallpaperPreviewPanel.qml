@@ -237,6 +237,7 @@ Item {
                 color: Theme.textMid
             }
             SettingsAction {
+                x: -sidePadding
                 visible: root.online && root.details && root.details.source !== ""
                 text: I18n.tr("Source")
                 glyph: "open_in_new"
@@ -246,15 +247,18 @@ Item {
                 onTriggered: Settings.openExternalUrl(root.details.source)
             }
             SettingsAction {
+                x: -sidePadding
                 visible: root.online && root.item !== null
-                width: parent.width
                 text: I18n.tr("View on Wallhaven")
+                glyph: "open_in_new"
                 onActiveFocusChanged: root.reveal(this)
                 onTriggered: Settings.openExternalUrl(root.item.page)
             }
             SettingsAction {
+                x: -sidePadding
                 visible: root.online && root.item !== null
                 text: I18n.tr("More like this")
+                glyph: "search"
                 onActiveFocusChanged: root.reveal(this)
                 onTriggered: root.moreLikeRequested()
             }

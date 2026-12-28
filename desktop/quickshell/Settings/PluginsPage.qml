@@ -63,6 +63,7 @@ SettingsPage {
     readonly property int enabledCount: UserPlugins.plugins.filter(plugin => plugin.enabled === true).length
     summary: UserPlugins.plugins.length === 0 ? "" : UserPlugins.plugins.length === 1
         ? (enabledCount === 1 ? I18n.tr("1 installed, and on") : I18n.tr("1 installed, and off"))
+        : enabledCount === 0 ? I18n.format("%1 installed, none on", [UserPlugins.plugins.length])
         : I18n.format("%1 installed, %2 on", [UserPlugins.plugins.length, enabledCount])
 
     // One step of the how-to: its number in a small mark, its words beside it.

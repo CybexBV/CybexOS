@@ -129,7 +129,7 @@ Item {
         onOpened: grid.focusAt(Math.max(0, WallhavenHelpers.COLORS.indexOf(root.current) + 1))
         onClosed: if (!root.activeFocus) root.forceActiveFocus()
         background: Rectangle {
-            color: Theme.surfaceMenu
+            color: Theme.menuBg
             radius: Theme.controlMarkRadius
             border.width: 1
             border.color: Theme.cardEdge

@@ -38,8 +38,9 @@ Rectangle {
     readonly property bool shown: trial || pending
     readonly property real reservedHeight: shown ? height + anchors.bottomMargin + Theme.settingsContentSpacing : 0
 
-    anchors.left: parent ? parent.left : undefined
-    anchors.right: parent ? parent.right : undefined
+    // On the page's own column (SettingsPage.contentRoot).
+    width: parent ? Math.min(Theme.scaled(760, Theme.typeScale), Math.max(0, parent.width - Theme.panelPadding)) : 0
+    x: parent ? Math.max(0, Math.floor((parent.width - Theme.panelPadding - width) / 2)) : 0
     anchors.bottom: parent ? parent.bottom : undefined
     anchors.bottomMargin: Theme.scaled(10)
     radius: Theme.controlTileRadius
@@ -48,7 +49,7 @@ Rectangle {
     // bar steps back rather than repeat it under the scrim. A trial keeps its
     // countdown in view. The page keeps its inset, so nothing reflows.
     visible: shown && (trial || !SettingsChanges.reviewOpen)
-    color: Theme.surfaceMenu
+    color: Theme.menuBg
     border.width: 1
     border.color: Theme.cardEdge
     Accessible.role: root.trial ? Accessible.AlertMessage : Accessible.StaticText
