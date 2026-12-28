@@ -108,6 +108,9 @@ function dataKeys() {
     // A note's colours (NoteEditor.qml).
     for (const color of load("NotesHelpers.js").COLORS)
         add(color.label);
+    // What Cybex OS's own tools say, and the battery (Notifs.qml, BatteryWarning.qml).
+    for (const text of load("NotifOwn.js").texts().concat(load("BatteryWarning.js").texts()))
+        add(text);
     // The password box's titles, buttons and touch cues (PolkitPrompt.qml).
     for (const text of load("PolkitHelpers.js").texts())
         add(text);
