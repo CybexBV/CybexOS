@@ -145,6 +145,8 @@ test("the assistant is a bottom-centred panel with no desktop surface while clos
     assert.match(window, /onPanel: Region \{\s*x: panel\.x\s*y: panel\.y\s*width: panel\.width\s*height: panel\.height\s*\}/);
     assert.match(window, /mask: root\.boxOpen \? root\.onPanel : root\.passThrough/);
     // The layer is as wide as the panel, not the output: all of it is blurred.
+    assert.match(repo("desktop/hypr/looknfeel.lua"),
+        /name = "quickshell-blur",[\s\S]*?namespace = \[\[\^qs-\([^)]*\bassistant\b/);
     assert.match(window, /implicitWidth: panel\.width \+ root\.pad \* 2/);
     assert.match(window, /left: Math\.round\(\(root\.outputWidth - root\.implicitWidth\) \/ 2\)/);
     assert.match(window, /visible: \(root\.boxOpen \|\| motion\.present\) && Assistant\.screen !== null/);

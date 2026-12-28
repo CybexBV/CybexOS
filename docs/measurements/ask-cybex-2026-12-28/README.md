@@ -39,5 +39,5 @@ into the clock. The layer the compositor blurs is as wide as the panel, a
 little over a quarter of a 1920 × 1080 screen. It used to be all of it, and
 therefore solid.
 
-Not seen here: the power it takes on a real graphics card, a real microphone,
+Not seen here: the blur behind it over a wallpaper, the power it takes on a real graphics card, a real microphone,
 and a real Claude Code or Codex.
