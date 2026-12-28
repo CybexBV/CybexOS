@@ -1,5 +1,5 @@
 import QtQuick
-import "../../Common"
+import "../Common"
 
 // A line to type in: cut into the tile it is on, or laid on the well of a
 // tray (`raised`). What stands at its ends are its children.

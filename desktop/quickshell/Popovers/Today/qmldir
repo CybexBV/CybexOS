@@ -13,6 +13,4 @@ QuickAdd QuickAdd.qml
 SkyTile SkyTile.qml
 TimeField TimeField.qml
 Timeline Timeline.qml
-TodayButton TodayButton.qml
 TodayPopover TodayPopover.qml
-WellField WellField.qml

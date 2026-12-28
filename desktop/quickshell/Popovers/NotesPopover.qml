@@ -3,1135 +3,459 @@ import QtQuick
 import "../Common"
 import "../Common/NotesHelpers.js" as NotesHelpers
 import "../Common/PanelRegistryData.js" as PanelRegistry
+import "Drawer"
+import "Notes"
 
-// A compact two-state Markdown notebook. Draft text belongs to this view;
-// canonical records, persistence, title jobs, and Undo live in Notes so the
-// editor can be closed or its Loader destroyed without losing a commit.
+// Notes (owner's design, 2026-12-28, docs/shell-states.md): a box to write in,
+// ready for the keyboard, and everything kept under it as cards. A card opens
+// in the place of the write box and the others stay where they are. Notes
+// themselves, what is being written, saving and Undo live in Common/Notes.qml:
+// this panel stays warm between openings, but it may also be gone.
+//
+// The head and what is being written stay put; the cards scroll when the
+// screen is too short for them.
 Surface {
     id: root
 
-    focus: visible
-    padding: Theme.surfacePadding
-    spacing: 0
-    implicitWidth: availableWidth > 0
-        ? Math.min(Theme.popWidth, availableWidth) : Theme.popWidth
-
-    property bool editing: false
     property string editingId: ""
-    property string observedTitle: ""
-    property bool persistingTitle: false
-    property double relativeNow: Date.now()
+    property bool searching: false
+    // Where a note keeps its place while the panel is open, by id
+    // (NotesHelpers.cardOrder).
+    property var ranks: ({})
+    property double now: Date.now()
+    // On screen since it was last made ready.
+    property bool shown: false
+    property bool settled: false
 
-    readonly property real heightEnvelope: availableHeight > 0
-        ? availableHeight : Theme.scaled(800)
-    // The complete editor popover aims for 55% of the output, has useful
-    // theme-scaled bounds, and can never ask the host for more than it owns.
-    readonly property real editorPanelHeight: Math.max(1,
-        Math.min(heightEnvelope,
-            Math.max(Theme.scaled(320), Math.min(Theme.scaled(440),
-                Math.round(heightEnvelope * 0.55)))))
-    readonly property real editorContentHeight: Math.max(1,
-        editorPanelHeight - padding * 2)
-    readonly property bool editorTitlePending: editingId !== ""
-        && Notes.titlePending(editingId)
-    readonly property string editorTitleError: editingId === "" ? ""
-        : Notes.titleError(editingId)
-    readonly property bool editorTitleActionVisible: editingId !== ""
-        && Settings.modOpts.notes.titleProvider !== "off"
-    // No notes at all: an icon, one line and "Write a note" stand in for the
-    // list, and take over from the header's Add.
-    readonly property bool empty: Notes.ready && Notes.count === 0
+    // Read from outside the scrolling part
+    // (tests/quickshell/scroll-held-objects.test.cjs).
+    readonly property var held: [columns]
+
+    readonly property var matches: NotesHelpers.cardOrder(Notes.records, ranks, searching ? search.text : "")
+    readonly property var order: matches.filter(id => id !== editingId)
+    readonly property string quietText: !Notes.ready ? ""
+        : Notes.count === 0 ? I18n.tr("Jot down a thought, a list or a link.")
+        : matches.length === 0 ? I18n.format("No note has “%1” in it", [search.text.trim()]) : ""
     readonly property string statusText: Notes.error !== "" ? Notes.error
         : !Notes.ready ? I18n.tr("Loading…")
-        : Notes.undoAvailable ? I18n.tr("Note deleted")
-        : ""
+        : Notes.deletedRecord === null ? ""
+        : NotesHelpers.isUntitled(Notes.deletedRecord.title) ? I18n.tr("Note deleted")
+        : I18n.format("%1 deleted", [Notes.deletedRecord.title])
 
-    onActiveFocusChanged: {
-        if (activeFocus && !editing)
-            focusInitial();
-    }
+    focus: visible
+    padding: Theme.scaled(11)
+    spacing: 0
+    cornerRadius: Theme.controlPanelRadius
+    implicitWidth: availableWidth > 0 ? Math.min(Theme.drawerWidth, availableWidth) : Theme.drawerWidth
 
-    function focusInitial() {
+    // ---- how tall ---------------------------------------------------------------
+    // Where it ends rather than where it is: the host's card goes there on the
+    // same spring as the box on top.
+    readonly property real topRoom: Theme.controlGap + (editingId !== "" ? editor.implicitHeight : composer.implicitHeight)
+    readonly property real footRoom: statusText !== "" ? Theme.scaled(33) : 0
+    readonly property real cardsLeast: Theme.scaled(60)
+    readonly property real roomLeft: availableHeight > 0
+        ? availableHeight - padding * 2 - head.height - topRoom - footRoom - Theme.controlGap : 4000
+    readonly property real cardsRoom: quietText !== "" ? quiet.implicitHeight + Theme.scaled(26)
+        : columns.full > 0 ? Math.min(columns.full, Math.max(cardsLeast, roomLeft)) + Theme.controlGap : 0
+    implicitHeight: padding * 2 + head.height + topRoom + cardsRoom + footRoom
+
+    // ---- opening and closing --------------------------------------------------------
+    // As it should be before it shows: the write box ready, with what was left
+    // in it, and the newest cards on top.
+    function reset() {
+        settled = false;
+        editor.leave();
+        editingId = "";
+        searching = false;
+        search.text = "";
+        ranks = {};
+        now = Date.now();
+        composer.restore();
+        composer.prepareFocus();
+        flick.contentY = 0;
+        columns.start();
         Qt.callLater(() => {
-            if (root.visible && !root.editing)
-                (root.empty ? writeButton : addButton).forceActiveFocus();
+            root.settled = true;
+            columns.glides = true;
         });
     }
 
-    function parkFocus() {
-        if (root.activeFocus)
-            root.forceActiveFocus();
-    }
-
-    function setEditorText(body) {
-        noteEdit.syncing = true;
-        noteEdit.text = body;
-        noteEdit.cursorPosition = noteEdit.text.length;
-        noteEdit.syncing = false;
-    }
-
-    function setEditorTitle(title) {
-        titleEdit.syncing = true;
-        titleEdit.text = title;
-        titleEdit.cursorPosition = titleEdit.text.length;
-        titleEdit.syncing = false;
-    }
-
-    function syncEditorTitle() {
-        if (editingId === "")
+    function syncTarget(name: string): void {
+        if (shown || !Popouts.open || Popouts.currentName !== PanelRegistry.NOTES)
             return;
-        const note = Notes.record(editingId);
-        if (!note || note.title === observedTitle)
+        reset();
+        shown = true;
+    }
+
+    // It keeps what it shows: it is fading out.
+    function leave() {
+        shown = false;
+        editor.leave();
+    }
+
+    // Hidden, it also lets go of the cards somebody scrolled to: undoing that
+    // when it opens would be in the way.
+    onVisibleChanged: {
+        if (visible)
             return;
-        observedTitle = note.title;
-        if (!persistingTitle && titleEdit.text !== note.title)
-            setEditorTitle(note.title);
+        leave();
+        columns.made = columns.firstMade;
     }
-
-    function persistEditor() {
-        if (!editing || noteEdit.syncing || NotesHelpers.isBlank(noteEdit.text))
-            return;
-        if (editingId === "") {
-            editingId = Notes.add(noteEdit.text, titleEdit.text);
-            const note = Notes.record(editingId);
-            observedTitle = note ? note.title : "";
-        } else {
-            Notes.update(editingId, noteEdit.text);
-        }
-    }
-
-    function persistTitle() {
-        if (!editing || titleEdit.syncing || editingId === "")
-            return;
-        persistingTitle = true;
-        Notes.updateTitle(editingId, titleEdit.text);
-        const note = Notes.record(editingId);
-        observedTitle = note ? note.title : "";
-        persistingTitle = false;
-    }
-
-    function beginNew() {
-        if (!Notes.ready)
-            return;
-        finishEditing(false);
-        editingId = "";
-        setEditorText("");
-        setEditorTitle("");
-        observedTitle = "";
-        parkFocus();
-        editing = true;
-        Qt.callLater(noteEdit.forceActiveFocus);
-    }
-
-    function beginEdit(note) {
-        if (!Notes.ready || !note || typeof note.id !== "string")
-            return;
-        if (editing && editingId === note.id) {
-            noteEdit.forceActiveFocus();
-            return;
-        }
-        finishEditing(false);
-        editingId = note.id;
-        setEditorText(note.body);
-        setEditorTitle(note.title);
-        observedTitle = note.title;
-        parkFocus();
-        editing = true;
-        Qt.callLater(noteEdit.forceActiveFocus);
-    }
-
-    // Back, Done, Escape, Ctrl+Enter, switching panels, and destruction all
-    // cross the same commit boundary. A blank existing body is deletion; a
-    // never-materialized blank draft simply disappears.
-    function finishEditing(restoreFocus) {
-        if (!editing)
-            return;
-        // A draft typed inside the debounce window has not reached Notes
-        // yet; materialize it first so a quick Done cannot drop it.
-        persistTimer.stop();
-        persistEditor();
-        const id = editingId;
-        const body = noteEdit.text;
-        const autoGenerateTitle = NotesHelpers.shouldAutoGenerateTitle(
-            titleEdit.text, Settings.modOpts.notes.titleProvider);
-        parkFocus();
-        editing = false;
-        editingId = "";
-        if (id !== "") {
-            if (NotesHelpers.isBlank(body)) {
-                Notes.remove(id);
-            } else {
-                Notes.update(id, body);
-                if (autoGenerateTitle)
-                    Notes.requestTitle(id);
-            }
-        }
-        Notes.flush();
-        relativeNow = Date.now();
-        if (restoreFocus)
-            focusInitial();
-    }
-
-    function deleteEditing() {
-        persistTimer.stop();
-        const id = editingId;
-        parkFocus();
-        editing = false;
-        editingId = "";
-        if (id !== "")
-            Notes.remove(id);
-        Notes.flush();
-        relativeNow = Date.now();
-        focusInitial();
-    }
-
-    function deleteCard(id) {
-        Notes.remove(id);
-        Notes.flush();
-        relativeNow = Date.now();
-        focusInitial();
-    }
-
-    function requestEditorTitle() {
-        persistTimer.stop();
-        persistEditor();
-        if (editingId === "")
-            return;
-        noteEdit.forceActiveFocus();
-        if (editorTitleError !== "")
-            Notes.retryTitle(editingId);
-        else
-            Notes.requestTitle(editingId);
-    }
-
-    function applyFormat(action) {
-        if (!editing)
-            return;
-        const transformed = NotesHelpers.transformMarkdown(noteEdit.text,
-            noteEdit.selectionStart, noteEdit.selectionEnd, action);
-        noteEdit.syncing = true;
-        noteEdit.text = transformed.text;
-        noteEdit.cursorPosition = transformed.cursorPosition;
-        noteEdit.select(transformed.selectionStart, transformed.selectionEnd);
-        noteEdit.syncing = false;
-        persistEditor();
-        noteEdit.forceActiveFocus();
-    }
-
-    function handleEditorControlKey(event, tabTarget, backtabTarget) {
-        if (!editing)
-            return false;
-        const control = event.modifiers & Qt.ControlModifier;
-        if (event.key === Qt.Key_Escape) {
-            finishEditing(true);
-            event.accepted = true;
-            return true;
-        }
-        if (control && (event.key === Qt.Key_Return
-                || event.key === Qt.Key_Enter)) {
-            finishEditing(true);
-            event.accepted = true;
-            return true;
-        }
-        if (!control && (event.key === Qt.Key_Tab
-                || event.key === Qt.Key_Backtab)) {
-            const backwards = event.key === Qt.Key_Backtab
-                || (event.modifiers & Qt.ShiftModifier);
-            const target = backwards ? backtabTarget : tabTarget;
-            if (target)
-                target.forceActiveFocus();
-            event.accepted = true;
-            return true;
-        }
-        return false;
-    }
-
-    function modifiedDescription(updatedAt) {
-        if (!NotesHelpers.validTimestamp(updatedAt))
-            return I18n.tr("Modified time unavailable");
-        return I18n.format("Modified %1", [new Date(updatedAt).toLocaleString()]);
-    }
-
-    function handleEscape(): bool {
-        if (!editing)
-            return false;
-        finishEditing(true);
-        return true;
-    }
-
-    component NoteIconButton: Rectangle {
-        id: button
-
-        property string symbol: ""
-        property string actionName: ""
-        property color tint: Theme.textMid
-        property int controlSize: Theme.scaled(30)
-        property bool spinning: false
-        property Item tabTarget: null
-        property Item backtabTarget: null
-        signal triggered
-
-        width: controlSize
-        height: controlSize
-        radius: Theme.rowRadius
-        color: buttonMouse.containsMouse || activeFocus
-            ? Theme.hoverFillStrong : "transparent"
-        opacity: enabled ? 1 : 0.4
-        border.width: Theme.focusWidth(activeFocus)
-        border.color: Theme.focusRing
-        // Visibility is already enforced by the parent view. Keeping this
-        // independent avoids changing the flag while a focused view exits.
-        activeFocusOnTab: enabled
-        Accessible.role: Accessible.Button
-        Accessible.name: actionName
-        Accessible.onPressAction: button.triggered()
-
-        Keys.onPressed: event => {
-            if (root.handleEditorControlKey(event,
-                    button.tabTarget, button.backtabTarget))
-                return;
-            if (button.enabled && (event.key === Qt.Key_Return
-                    || event.key === Qt.Key_Enter
-                    || event.key === Qt.Key_Space)) {
-                button.triggered();
-                event.accepted = true;
-            } else
-                event.accepted = false;
-        }
-
-        Sym {
-            id: buttonGlyph
-            anchors.centerIn: parent
-            name: button.symbol
-            size: Theme.iconMedium
-            color: button.tint
-
-            RotationAnimation on rotation {
-                running: button.spinning && button.visible && !Theme.reducedMotion
-                from: 0
-                to: 360
-                duration: Theme.turn
-                loops: Animation.Infinite
-            }
-        }
-
-        MouseArea {
-            id: buttonMouse
-            anchors.fill: parent
-            enabled: button.enabled
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            onClicked: button.triggered()
-        }
-    }
-
-    component StatusStrip: Item {
-        id: strip
-
-        visible: root.statusText !== "" || Notes.undoAvailable
-        width: parent ? parent.width : 0
-        // Its Retry and Undo are full-height actions (32 px).
-        height: visible ? Math.max(Theme.scaled(28), Theme.inlineActionHeight) : 0
-
-        Text {
-            anchors.left: parent.left
-            anchors.right: statusActions.left
-            anchors.rightMargin: 6
-            anchors.verticalCenter: parent.verticalCenter
-            text: root.statusText
-            elide: Text.ElideRight
-            font.family: Theme.fontMenu
-            font.pixelSize: Theme.typography.secondary
-            color: Notes.error !== "" ? Theme.redText : Theme.textLow
-            Accessible.role: Notes.error !== ""
-                ? Accessible.AlertMessage : Accessible.StaticText
-            Accessible.name: root.statusText
-        }
-
-        Row {
-            id: statusActions
-            anchors.right: parent.right
-            anchors.verticalCenter: parent.verticalCenter
-            spacing: 5
-
-            ActionButton {
-                visible: Notes.error !== ""
-                activeFocusOnTab: true
-                label: I18n.tr("Retry")
-                Accessible.role: Accessible.Button
-                Accessible.name: I18n.tr("Retry saving notes")
-                onTriggered: {
-                    root.parkFocus();
-                    Notes.retrySave();
-                    root.focusInitial();
-                }
-            }
-
-            ActionButton {
-                visible: Notes.undoAvailable
-                activeFocusOnTab: true
-                label: I18n.tr("Undo")
-                Accessible.role: Accessible.Button
-                Accessible.name: I18n.tr("Undo note deletion")
-                onTriggered: {
-                    root.parkFocus();
-                    Notes.undoDelete();
-                    root.focusInitial();
-                }
-            }
-        }
-    }
-
-    FocusScope {
-        id: overviewView
-
-        visible: !root.editing
-        width: parent.width
-        height: visible ? overviewColumn.implicitHeight : 0
-
-        Column {
-            id: overviewColumn
-            width: parent.width
-            spacing: Theme.scaled(10)
-
-            PopoverHeader {
-                id: overviewHeader
-                glyph: "sticky_note_2"
-                glyphColor: Theme.accentText
-                title: I18n.tr("Notes")
-
-                ActionButton {
-                    id: addButton
-                    visible: !root.empty
-                    primary: true
-                    glyph: "add"
-                    label: I18n.tr("Add")
-                    enabled: Notes.ready
-                    activeFocusOnTab: enabled
-                    Accessible.role: Accessible.Button
-                    Accessible.name: I18n.tr("Add note")
-                    onTriggered: root.beginNew()
-                }
-            }
-
-            StatusStrip {
-                id: overviewStatus
-            }
-
-            Item {
-                id: emptyState
-                visible: root.empty
-                width: parent.width
-                height: visible ? Math.min(emptyColumn.implicitHeight + Theme.scaled(16),
-                    Math.max(1, root.heightEnvelope - root.padding * 2
-                        - overviewHeader.height - overviewColumn.spacing
-                        - (overviewStatus.visible
-                            ? overviewStatus.height + overviewColumn.spacing : 0))) : 0
-                clip: true
-                Accessible.role: Accessible.StaticText
-                Accessible.name: I18n.tr("No notes yet")
-                Accessible.description: I18n.tr("Jot down a thought, a list or a link.")
-
-                Column {
-                    id: emptyColumn
-                    anchors.centerIn: parent
-                    width: parent.width
-                    spacing: Theme.scaled(8)
-
-                    // Decorative: the line under it says it.
-                    Rectangle {
-                        objectName: "notesEmptyIcon"
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        width: Theme.iconLarge + Theme.scaled(20)
-                        height: width
-                        radius: width / 2
-                        color: Theme.chip
-                        Accessible.ignored: true
-
-                        Sym {
-                            anchors.centerIn: parent
-                            name: "sticky_note_2"
-                            size: Theme.iconLarge
-                            color: Theme.textMid
-                        }
-                    }
-
-                    Text {
-                        width: parent.width
-                        horizontalAlignment: Text.AlignHCenter
-                        wrapMode: Text.Wrap
-                        text: I18n.tr("Jot down a thought, a list or a link.")
-                        font.family: Theme.fontMenu
-                        font.pixelSize: Theme.typography.primary
-                        color: Theme.textMid
-                    }
-
-                    Item {
-                        width: parent.width
-                        height: Theme.scaled(4)
-                    }
-
-                    ActionButton {
-                        id: writeButton
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        label: I18n.tr("Write a note")
-                        primary: true
-                        enabled: Notes.ready
-                        activeFocusOnTab: enabled && visible
-                        Accessible.role: Accessible.Button
-                        Accessible.name: I18n.tr("Write a note")
-                        onTriggered: root.beginNew()
-                    }
-                }
-            }
-
-            ListView {
-                id: noteList
-
-                visible: Notes.count > 0
-                width: parent.width
-                readonly property real rowStride: Theme.scaled(44) + spacing
-                readonly property real fullContentHeight: Notes.count > 0
-                    ? Notes.count * Theme.scaled(44) + Math.max(0, Notes.count - 1) * spacing : 0
-                height: visible ? Math.min(fullContentHeight,
-                    Math.max(1, root.heightEnvelope - root.padding * 2
-                        - overviewHeader.height - overviewColumn.spacing
-                        - (overviewStatus.visible
-                            ? overviewStatus.height + overviewColumn.spacing : 0))) : 0
-                spacing: Theme.scaled(3)
-                boundsBehavior: Flickable.StopAtBounds
-                clip: true
-                reuseItems: true
-                cacheBuffer: Theme.scaled(220)
-                // Emptied while the list is hidden behind the editor, so
-                // a body commit does not rebuild every card unseen.
-                model: root.editing ? [] : Notes.records
-
-                delegate: Rectangle {
-                    id: noteCard
-
-                    required property var modelData
-                    required property int index
-                    readonly property bool titleBusy:
-                        Notes.titlePending(modelData.id)
-                    readonly property string titleFailure:
-                        Notes.titleError(modelData.id)
-                    readonly property string compactTime:
-                        NotesHelpers.relativeTimeLabel(
-                            modelData.updatedAt, root.relativeNow,
-                            (template, values) => I18n.format(template, values))
-                    readonly property string rowStatus: titleBusy
-                        ? I18n.tr("Generating…") : titleFailure !== ""
-                            ? I18n.tr("Title failed") : compactTime
-                    readonly property bool actionsRevealed: noteHover.hovered
-                        || activeFocus || cardActions.activeFocus
-                    readonly property string exactModified:
-                        root.modifiedDescription(modelData.updatedAt)
-
-                    width: ListView.view ? ListView.view.width : 0
-                    height: Theme.scaled(44)
-                            radius: Theme.rowRadius
-                            color: noteHover.hovered || activeFocus
-                                || cardActions.activeFocus
-                                    ? Theme.hoverFillStrong : "transparent"
-                            border.width: Theme.focusWidth(activeFocus)
-                            border.color: Theme.focusRing
-                            activeFocusOnTab: true
-                            onActiveFocusChanged: {
-                                if (activeFocus)
-                                    noteList.positionViewAtIndex(noteCard.index, ListView.Contain);
-                            }
-                            Accessible.role: Accessible.Button
-                            Accessible.name: I18n.format("Edit note: %1", [modelData.title])
-                            Accessible.description: titleBusy
-                                ? I18n.format("%1. Generating title", [exactModified])
-                                : titleFailure !== ""
-                                    ? I18n.format("%1. Title generation failed: %2", [exactModified, titleFailure])
-                                    : exactModified
-                            Accessible.onPressAction: root.beginEdit(modelData)
-
-                            Keys.onPressed: event => {
-                                if (event.key === Qt.Key_Return
-                                        || event.key === Qt.Key_Enter
-                                        || event.key === Qt.Key_Space) {
-                                    root.beginEdit(noteCard.modelData);
-                                    event.accepted = true;
-                                } else if (event.key === Qt.Key_Delete) {
-                                    root.deleteCard(noteCard.modelData.id);
-                                    event.accepted = true;
-                                } else if (event.key === Qt.Key_Down || event.key === Qt.Key_Up) {
-                                    const step = event.key === Qt.Key_Down ? 1 : -1;
-                                    const next = noteCard.index + step;
-                                    if (next >= 0 && next < noteList.count) {
-                                        noteList.positionViewAtIndex(next, ListView.Contain);
-                                        const target = noteList.itemAtIndex(next);
-                                        if (target)
-                                            target.forceActiveFocus();
-                                        else
-                                            Qt.callLater(() => {
-                                                const later = noteList.itemAtIndex(next);
-                                                if (later)
-                                                    later.forceActiveFocus();
-                                            });
-                                        event.accepted = true;
-                                    }
-                                }
-                            }
-
-                            HoverHandler { id: noteHover }
-
-                            MouseArea {
-                                anchors.fill: parent
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: {
-                                    noteCard.forceActiveFocus();
-                                    root.beginEdit(noteCard.modelData);
-                                }
-                            }
-
-                            Item {
-                                id: cardSide
-                                anchors.right: parent.right
-                                anchors.rightMargin: 8
-                                anchors.verticalCenter: parent.verticalCenter
-                                width: noteCard.actionsRevealed
-                                    ? cardActions.implicitWidth : statusLabel.implicitWidth
-                                height: Theme.scaled(30)
-
-                                Text {
-                                    id: statusLabel
-                                    visible: !noteCard.actionsRevealed
-                                    anchors.right: parent.right
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    text: noteCard.rowStatus
-                                    font.family: Theme.fontMenu
-                                    font.pixelSize: Theme.typography.metadata
-                                    font.weight: Theme.weightMedium
-                                    font.features: Theme.tabularNumberFeatures
-                                    color: noteCard.titleFailure !== ""
-                                        ? Theme.redText
-                                        : noteCard.titleBusy ? Theme.accentText : Theme.textFaint
-                                }
-
-                                FocusScope {
-                                    id: cardActions
-                                    visible: noteCard.actionsRevealed
-                                    anchors.right: parent.right
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    implicitWidth: cardActionRow.implicitWidth
-                                    implicitHeight: cardActionRow.implicitHeight
-
-                                    Row {
-                                        id: cardActionRow
-                                        spacing: 2
-
-                                        NoteIconButton {
-                                            visible: noteCard.titleFailure !== ""
-                                            symbol: "refresh"
-                                            actionName: I18n.tr("Retry title generation")
-                                            tint: Theme.accent
-                                            onTriggered:
-                                                Notes.retryTitle(noteCard.modelData.id)
-                                        }
-
-                                        NoteIconButton {
-                                            symbol: "delete"
-                                            actionName: I18n.tr("Delete note")
-                                            tint: Theme.redText
-                                            onTriggered:
-                                                root.deleteCard(noteCard.modelData.id)
-                                        }
-                                    }
-                                }
-                            }
-
-                            Text {
-                                anchors.left: parent.left
-                                anchors.right: cardSide.left
-                                anchors.leftMargin: 11
-                                anchors.rightMargin: 10
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: noteCard.modelData.title
-                                maximumLineCount: 1
-                                elide: Text.ElideRight
-                                font.family: Theme.fontMenu
-                                font.pixelSize: Theme.typography.primary
-                                font.weight: Theme.weightSemibold
-                                color: Theme.textHi
-                            }
-                }
-
-                ScrollChrome {
-                    anchors.fill: parent
-                    target: noteList
-                }
-            }
-        }
-    }
-
-    FocusScope {
-        id: editorView
-
-        visible: root.editing
-        width: parent.width
-        height: visible ? root.editorContentHeight : 0
-
-        Keys.onPressed: event => {
-            if (event.key === Qt.Key_Escape) {
-                root.finishEditing(true);
-                event.accepted = true;
-            } else if ((event.modifiers & Qt.ControlModifier)
-                    && (event.key === Qt.Key_Return
-                        || event.key === Qt.Key_Enter)) {
-                root.finishEditing(true);
-                event.accepted = true;
-            }
-        }
-
-        Column {
-            id: editorColumn
-            width: parent.width
-            spacing: Theme.scaled(10)
-
-            Item {
-                id: editorHeader
-                width: parent.width
-                height: Math.max(Theme.scaled(34), Theme.inlineActionHeight)
-
-                ActionButton {
-                    id: backButton
-                    anchors.left: parent.left
-                    anchors.verticalCenter: parent.verticalCenter
-                    label: I18n.tr("Back")
-                    glyph: "arrow_back"
-                    activeFocusOnTab: true
-                    Accessible.role: Accessible.Button
-                    Accessible.name: I18n.tr("Back to notes")
-                    KeyNavigation.tab: doneButton
-                    KeyNavigation.backtab: deleteButton
-                    Keys.onPressed: event => {
-                        if (root.handleEditorControlKey(event,
-                                doneButton, deleteButton))
-                            return;
-                        if (event.key === Qt.Key_Return
-                                || event.key === Qt.Key_Enter
-                                || event.key === Qt.Key_Space) {
-                            root.finishEditing(true);
-                            event.accepted = true;
-                        } else {
-                            event.accepted = false;
-                        }
-                    }
-                    onTriggered: root.finishEditing(true)
-                }
-
-                Text {
-                    anchors.centerIn: parent
-                    text: root.editingId === "" ? I18n.tr("New note") : I18n.tr("Edit note")
-                    font.family: Theme.fontMenu
-                    font.pixelSize: Theme.typography.heading
-                    font.weight: Theme.weightBold
-                    color: Theme.textHi
-                }
-
-                ActionButton {
-                    id: doneButton
-                    anchors.right: parent.right
-                    anchors.verticalCenter: parent.verticalCenter
-                    label: I18n.tr("Done")
-                    primary: true
-                    activeFocusOnTab: true
-                    Accessible.role: Accessible.Button
-                    Accessible.name: I18n.tr("Done editing note")
-                    KeyNavigation.tab: titleEdit
-                    KeyNavigation.backtab: backButton
-                    Keys.onPressed: event => {
-                        if (root.handleEditorControlKey(event,
-                                titleEdit, backButton))
-                            return;
-                        if (event.key === Qt.Key_Return
-                                || event.key === Qt.Key_Enter
-                                || event.key === Qt.Key_Space) {
-                            root.finishEditing(true);
-                            event.accepted = true;
-                        } else {
-                            event.accepted = false;
-                        }
-                    }
-                    onTriggered: root.finishEditing(true)
-                }
-            }
-
-            StatusStrip {
-                id: editorStatus
-            }
-
-            Rectangle {
-                id: documentSurface
-                width: parent.width
-                height: Math.max(1, editorView.height - editorHeader.height
-                    - editorColumn.spacing
-                    - (editorStatus.visible
-                        ? editorStatus.height + editorColumn.spacing : 0))
-                radius: Theme.cardRadius
-                color: Theme.tile
-                clip: true
-
-                Item {
-                    id: titleArea
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.top: parent.top
-                    height: titleRow.height + titleFeedback.height
-
-                    Item {
-                        id: titleRow
-                        anchors.left: parent.left
-                        anchors.right: parent.right
-                        anchors.top: parent.top
-                        height: Theme.scaled(52)
-
-                        TextInput {
-                            id: titleEdit
-
-                            property bool syncing: false
-
-                            anchors.left: parent.left
-                            anchors.right: titleAction.visible
-                                ? titleAction.left : parent.right
-                            anchors.top: parent.top
-                            anchors.bottom: parent.bottom
-                            anchors.leftMargin: Theme.scaled(14)
-                            anchors.rightMargin: Theme.scaled(8)
-                            maximumLength: NotesHelpers.MAX_TITLE_LENGTH
-                            selectByMouse: true
-                            activeFocusOnTab: true
-                            verticalAlignment: TextInput.AlignVCenter
-                            font.family: Theme.fontMenu
-                            font.pixelSize: Theme.typography.title
-                            font.weight: Theme.weightSemibold
-                            color: Theme.textHi
-                            selectionColor: Theme.accentBg
-                            selectedTextColor: Theme.textHi
-                            clip: true
-                            Accessible.role: Accessible.EditableText
-                            Accessible.name: I18n.tr("Note title")
-                            Accessible.description: I18n.tr("Editable plain-text title")
-                            KeyNavigation.tab: titleAction.visible
-                                ? titleAction : noteEdit
-                            KeyNavigation.backtab: doneButton
-                            onTextEdited: root.persistTitle()
-
-                            Keys.onPressed: event => {
-                                if (!root.handleEditorControlKey(event,
-                                        titleAction.visible ? titleAction : noteEdit,
-                                        doneButton))
-                                    event.accepted = false;
-                            }
-
-                            Text {
-                                anchors.left: parent.left
-                                anchors.verticalCenter: parent.verticalCenter
-                                visible: titleEdit.text === ""
-                                text: I18n.tr("Title")
-                                font: titleEdit.font
-                                color: Theme.textFaint
-                            }
-                        }
-
-                        NoteIconButton {
-                            id: titleAction
-                            anchors.right: parent.right
-                            anchors.rightMargin: Theme.scaled(10)
-                            anchors.verticalCenter: parent.verticalCenter
-                            visible: root.editorTitleActionVisible
-                            symbol: root.editorTitlePending
-                                ? "progress_activity" : "auto_awesome"
-                            actionName: root.editorTitlePending
-                                ? I18n.tr("Generating note title")
-                                : root.editorTitleError !== ""
-                                    ? I18n.tr("Retry title generation") : I18n.tr("Generate note title")
-                            tint: root.editorTitleError !== ""
-                                ? Theme.redText : Theme.accent
-                            spinning: root.editorTitlePending
-                            enabled: !root.editorTitlePending
-                            KeyNavigation.tab: noteEdit
-                            KeyNavigation.backtab: titleEdit
-                            tabTarget: noteEdit
-                            backtabTarget: titleEdit
-                            onTriggered: root.requestEditorTitle()
-                        }
-                    }
-
-                    Item {
-                        id: titleFeedback
-                        anchors.left: parent.left
-                        anchors.right: parent.right
-                        anchors.top: titleRow.bottom
-                        visible: root.editorTitlePending
-                            || root.editorTitleError !== ""
-                        height: visible ? Theme.scaled(24) : 0
-
-                        Text {
-                            anchors.left: parent.left
-                            anchors.right: parent.right
-                            anchors.leftMargin: Theme.scaled(14)
-                            anchors.rightMargin: Theme.scaled(14)
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: root.editorTitlePending
-                                ? I18n.tr("Generating title…") : root.editorTitleError
-                            elide: Text.ElideRight
-                            font.family: Theme.fontMenu
-                            font.pixelSize: Theme.typography.metadata
-                            color: root.editorTitleError !== ""
-                                ? Theme.redText : Theme.textLow
-                            Accessible.role: root.editorTitleError !== ""
-                                ? Accessible.AlertMessage : Accessible.StaticText
-                            Accessible.name: text
-                            Accessible.description: root.editorTitleError !== ""
-                                ? I18n.tr("Use the sparkle button to retry") : ""
-                        }
-                    }
-                }
-
-                Rectangle {
-                    id: bodyRule
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.top: titleArea.bottom
-                    anchors.leftMargin: Theme.scaled(12)
-                    anchors.rightMargin: Theme.scaled(12)
-                    height: 1
-                    color: Theme.hairlineSoft
-                }
-
-                Flickable {
-                    id: editorFlick
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.top: bodyRule.bottom
-                    anchors.bottom: formatDivider.top
-                    anchors.leftMargin: Theme.scaled(14)
-                    anchors.rightMargin: Theme.scaled(14)
-                    anchors.topMargin: Theme.scaled(10)
-                    anchors.bottomMargin: Theme.scaled(5)
-                    contentWidth: width
-                    contentHeight: Math.max(height, noteEdit.contentHeight)
-                    clip: true
-                    boundsBehavior: Flickable.StopAtBounds
-
-                    TextEdit {
-                        id: noteEdit
-
-                        property bool syncing: false
-
-                        width: editorFlick.width
-                        height: Math.max(editorFlick.height, contentHeight)
-                        wrapMode: TextEdit.Wrap
-                        selectByMouse: true
-                        persistentSelection: true
-                        activeFocusOnTab: true
-                        font.family: Theme.fontMenu
-                        font.pixelSize: Theme.typography.control
-                        color: Theme.textHi
-                        selectionColor: Theme.accentBg
-                        selectedTextColor: Theme.textHi
-                        Accessible.role: Accessible.EditableText
-                        Accessible.name: root.editingId === ""
-                            ? I18n.tr("New note body") : I18n.tr("Edit note body")
-                        Accessible.description: I18n.tr("Markdown note")
-                        KeyNavigation.tab: boldButton
-                        KeyNavigation.backtab: titleAction.visible
-                            ? titleAction : titleEdit
-                        onTextChanged: {
-                            if (!noteEdit.syncing)
-                                persistTimer.restart();
-                        }
-                        onCursorRectangleChanged: {
-                            if (cursorRectangle.y + cursorRectangle.height
-                                    > editorFlick.contentY + editorFlick.height) {
-                                editorFlick.contentY = cursorRectangle.y
-                                    + cursorRectangle.height - editorFlick.height;
-                            } else if (cursorRectangle.y < editorFlick.contentY) {
-                                editorFlick.contentY = cursorRectangle.y;
-                            }
-                        }
-
-                        Keys.onPressed: event => {
-                            const control = event.modifiers & Qt.ControlModifier;
-                            if (root.handleEditorControlKey(event,
-                                    boldButton, titleAction.visible
-                                        ? titleAction : titleEdit)) {
-                                return;
-                            } else if (control && event.key === Qt.Key_B) {
-                                root.applyFormat("bold");
-                                event.accepted = true;
-                            } else if (control && event.key === Qt.Key_I) {
-                                root.applyFormat("italic");
-                                event.accepted = true;
-                            } else if (control && event.key === Qt.Key_K) {
-                                root.applyFormat("link");
-                                event.accepted = true;
-                            } else
-                                event.accepted = false;
-                        }
-
-                        Text {
-                            anchors.left: parent.left
-                            anchors.top: parent.top
-                            visible: noteEdit.text === ""
-                            text: I18n.tr("Write a Markdown note…")
-                            font: noteEdit.font
-                            color: Theme.textFaint
-                        }
-                    }
-
-                    ScrollChrome {
-                        anchors.fill: parent
-                        target: editorFlick
-                    }
-                }
-
-                HDivider {
-                    id: formatDivider
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.bottom: formatRail.top
-                }
-
-                Item {
-                    id: formatRail
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.bottom: parent.bottom
-                    height: Theme.scaled(42)
-
-                    Row {
-                        anchors.left: parent.left
-                        anchors.leftMargin: Theme.scaled(8)
-                        anchors.verticalCenter: parent.verticalCenter
-                        spacing: 3
-
-                        NoteIconButton {
-                            id: boldButton
-                            symbol: "format_bold"
-                            actionName: I18n.tr("Bold, Ctrl+B")
-                            KeyNavigation.tab: italicButton
-                            KeyNavigation.backtab: noteEdit
-                            tabTarget: italicButton
-                            backtabTarget: noteEdit
-                            onTriggered: root.applyFormat("bold")
-                        }
-                        NoteIconButton {
-                            id: italicButton
-                            symbol: "format_italic"
-                            actionName: I18n.tr("Italic, Ctrl+I")
-                            KeyNavigation.tab: bulletButton
-                            KeyNavigation.backtab: boldButton
-                            tabTarget: bulletButton
-                            backtabTarget: boldButton
-                            onTriggered: root.applyFormat("italic")
-                        }
-                        NoteIconButton {
-                            id: bulletButton
-                            symbol: "format_list_bulleted"
-                            actionName: I18n.tr("Bulleted list")
-                            KeyNavigation.tab: checklistButton
-                            KeyNavigation.backtab: italicButton
-                            tabTarget: checklistButton
-                            backtabTarget: italicButton
-                            onTriggered: root.applyFormat("bullet")
-                        }
-                        NoteIconButton {
-                            id: checklistButton
-                            symbol: "checklist"
-                            actionName: I18n.tr("Checklist")
-                            KeyNavigation.tab: linkButton
-                            KeyNavigation.backtab: bulletButton
-                            tabTarget: linkButton
-                            backtabTarget: bulletButton
-                            onTriggered: root.applyFormat("checklist")
-                        }
-                        NoteIconButton {
-                            id: linkButton
-                            symbol: "link"
-                            actionName: I18n.tr("Link, Ctrl+K")
-                            KeyNavigation.tab: codeButton
-                            KeyNavigation.backtab: checklistButton
-                            tabTarget: codeButton
-                            backtabTarget: checklistButton
-                            onTriggered: root.applyFormat("link")
-                        }
-                        NoteIconButton {
-                            id: codeButton
-                            symbol: "code"
-                            actionName: I18n.tr("Inline code")
-                            KeyNavigation.tab: deleteButton
-                            KeyNavigation.backtab: linkButton
-                            tabTarget: deleteButton
-                            backtabTarget: linkButton
-                            onTriggered: root.applyFormat("code")
-                        }
-                    }
-
-                    NoteIconButton {
-                        id: deleteButton
-                        anchors.right: parent.right
-                        anchors.rightMargin: Theme.scaled(8)
-                        anchors.verticalCenter: parent.verticalCenter
-                        symbol: "delete"
-                        actionName: I18n.tr("Delete note")
-                        tint: Theme.redText
-                        KeyNavigation.tab: backButton
-                        KeyNavigation.backtab: codeButton
-                        tabTarget: backButton
-                        backtabTarget: codeButton
-                        onTriggered: root.deleteEditing()
-                    }
-                }
-            }
-        }
-    }
-
-    // Body edits reach Notes after a pause in typing rather than per
-    // keystroke: each commit copies and re-sorts every record. Every path
-    // out of the editor stops this and commits the live text itself.
-    Timer {
-        id: persistTimer
-        interval: 250
-        onTriggered: root.persistEditor()
-    }
-
-    Timer {
-        id: relativeTimeTimer
-        interval: 60000
-        repeat: true
-        running: root.visible && !root.editing
-        onRunningChanged: {
-            if (running)
-                root.relativeNow = Date.now();
-        }
-        onTriggered: root.relativeNow = Date.now()
-    }
+    Component.onCompleted: reset()
+    Component.onDestruction: editor.leave()
 
     Connections {
         target: Popouts
 
         function onChanged() {
             if (!Popouts.open || Popouts.currentName !== PanelRegistry.NOTES)
-                root.finishEditing(false);
+                root.leave();
         }
     }
 
-    Connections {
-        target: Notes
+    // "Today" becomes "Yesterday" while it is open.
+    Timer {
+        interval: 60000
+        repeat: true
+        running: root.visible
+        onTriggered: root.now = Date.now()
+    }
 
-        function onRecordsChanged() {
-            if (root.editing)
-                root.syncEditorTitle();
+    // The keyboard to whatever is being written.
+    function takeFocus() {
+        if (editingId !== "")
+            editor.takeFocus();
+        else
+            composer.takeFocus();
+    }
+
+    // ---- what the cards ask for --------------------------------------------------------
+    function openNote(id) {
+        if (editingId === id) {
+            editor.takeFocus();
+            return;
+        }
+        closeNote();
+        if (!editor.begin(id))
+            return;
+        editingId = id;
+        takeFocus();
+    }
+
+    // An edited note goes where its new time puts it.
+    function closeNote() {
+        if (editingId === "")
+            return;
+        editor.leave();
+        const next = Object.assign({}, ranks);
+        if (editor.touched)
+            delete next[editingId];
+        editingId = "";
+        ranks = next;
+    }
+
+    // The keyboard goes back to the card it came from.
+    function finishNote() {
+        const id = editingId;
+        closeNote();
+        takeFocus();
+        if (FocusModality.keyboard)
+            Qt.callLater(() => columns.focusCard(root.order.indexOf(id)));
+    }
+
+    function removeNote(id) {
+        const at = order.indexOf(id);
+        takeFocus();
+        Notes.remove(id);
+        Notes.flush();
+        if (FocusModality.keyboard && order.length > 0)
+            Qt.callLater(() => columns.focusCard(Math.min(at, root.order.length - 1)));
+    }
+
+    function tick(id, line) {
+        const note = Notes.record(id);
+        if (note === null)
+            return;
+        if (!(id in ranks))
+            ranks = Object.assign({}, ranks, { [id]: note.updatedAt });
+        Notes.toggleCheck(id, line);
+    }
+
+    // ---- search ---------------------------------------------------------------------------
+    function openSearch() {
+        searching = true;
+        search.takeFocus();
+    }
+
+    function closeSearch() {
+        searching = false;
+        search.text = "";
+        takeFocus();
+    }
+
+    // What has the keyboard first, then the note, then the search, then the panel.
+    function handleEscape(): bool {
+        if (searching && (search.active || editingId === ""))
+            closeSearch();
+        else if (editingId !== "")
+            finishNote();
+        else
+            return false;
+        return true;
+    }
+
+    Keys.onPressed: event => {
+        if (event.key === Qt.Key_F && (event.modifiers & Qt.ControlModifier)) {
+            root.openSearch();
+            event.accepted = true;
         }
     }
 
-    Component.onCompleted: focusInitial()
-    Component.onDestruction: finishEditing(false)
+    // ---- keeping the keyboard's place in view ------------------------------------------------
+    function reveal(top, bottom) {
+        if (!FocusModality.keyboard)
+            return;
+        const margin = Theme.controlGap + chrome.fadeSize;
+        const most = Math.max(0, flick.contentHeight - flick.height);
+        let next = flick.contentY;
+        if (bottom + margin > next + flick.height)
+            next = bottom + margin - flick.height;
+        if (top - margin < next)
+            next = top - margin;
+        flick.contentY = Math.max(0, Math.min(next, most));
+    }
+
+    NoteTones {
+        id: tones
+    }
+
+    // ---- the head ------------------------------------------------------------------------------
+    Item {
+        id: head
+        width: parent.width
+        height: Math.max(Theme.scaled(44), titles.implicitHeight + Theme.scaled(5))
+
+        Column {
+            id: titles
+            visible: !root.searching
+            anchors.left: parent.left
+            anchors.leftMargin: Theme.scaled(6)
+            anchors.right: searchButton.left
+            anchors.rightMargin: Theme.controlGap
+            anchors.verticalCenter: searchButton.verticalCenter
+            anchors.verticalCenterOffset: 1
+            spacing: Theme.scaled(1)
+
+            Text {
+                width: parent.width
+                text: I18n.tr("Notes")
+                elide: Text.ElideRight
+                font.family: Theme.fontMenu
+                font.pixelSize: Theme.typography.heading
+                font.weight: Theme.weightSemibold
+                font.letterSpacing: -0.2
+                color: Theme.textHi
+                Accessible.role: Accessible.Heading
+                Accessible.name: text
+            }
+
+            Text {
+                objectName: "notesCount"
+                width: parent.width
+                text: Notes.count > 0 ? I18n.format("%1 kept on this computer", [Notes.count]) : I18n.tr("Kept on this computer")
+                elide: Text.ElideRight
+                font.family: Theme.fontMenu
+                font.pixelSize: Theme.typography.secondary
+                color: Theme.textMid
+            }
+        }
+
+        NoteSearch {
+            id: search
+            visible: root.searching
+            anchors.left: parent.left
+            anchors.right: searchButton.left
+            anchors.rightMargin: Theme.controlGap
+            anchors.verticalCenter: searchButton.verticalCenter
+            height: searchButton.height
+            onLeftDown: columns.focusCard(0)
+            onAccepted: if (root.order.length > 0) root.openNote(root.order[0])
+        }
+
+        HeadButton {
+            id: searchButton
+            objectName: "notesSearch"
+            anchors.verticalCenter: undefined
+            anchors.right: parent.right
+            y: Theme.scaled(2)
+            glyph: root.searching ? "close" : "search"
+            accessibleName: root.searching ? I18n.tr("Close search") : I18n.tr("Search notes")
+            onClicked: if (root.searching) root.closeSearch(); else root.openSearch()
+        }
+    }
+
+    // ---- what is being written --------------------------------------------------------------------
+    Spring {
+        id: top
+        to: root.topRoom
+        live: root.settled && root.visible
+        length: Theme.popoutMorphDuration
+    }
+
+    Item {
+        width: parent.width
+        height: Math.max(0, top.value)
+        clip: top.moving
+
+        NoteComposer {
+            id: composer
+            y: Theme.controlGap
+            width: parent.width
+            height: implicitHeight
+            visible: root.editingId === ""
+            onKept: flick.contentY = 0
+            onLeftDown: columns.focusCard(0)
+        }
+
+        NoteEditor {
+            id: editor
+            y: Theme.controlGap
+            width: parent.width
+            height: implicitHeight
+            visible: root.editingId !== ""
+            tones: tones
+            // Over half the screen, as long as the cards keep a strip of it.
+            most: root.availableHeight > 0
+                ? Math.min(root.availableHeight * 0.6, root.availableHeight - root.padding * 2 - head.height - root.footRoom
+                    - Theme.controlGap * 2 - root.cardsLeast) : Theme.scaled(480)
+            onDone: root.finishNote()
+            onDeleted: {
+                root.editingId = "";
+                root.takeFocus();
+            }
+        }
+    }
+
+    // ---- the cards -----------------------------------------------------------------------------------
+    Item {
+        id: viewport
+        width: parent.width
+        height: root.cardsRoom
+
+        Text {
+            id: quiet
+            objectName: "notesQuiet"
+            visible: root.quietText !== ""
+            anchors.centerIn: parent
+            width: parent.width - Theme.scaled(24)
+            text: root.quietText
+            textFormat: Text.PlainText
+            horizontalAlignment: Text.AlignHCenter
+            wrapMode: Text.Wrap
+            maximumLineCount: 3
+            elide: Text.ElideRight
+            font.family: Theme.fontMenu
+            font.pixelSize: Theme.typography.secondary
+            color: Theme.textMid
+            Accessible.role: Accessible.StaticText
+            Accessible.name: text
+        }
+
+        Flickable {
+            id: flick
+            objectName: "notesScroll"
+            visible: root.quietText === ""
+            anchors.fill: parent
+            anchors.topMargin: Theme.controlGap
+            contentWidth: width
+            contentHeight: columns.full
+            interactive: contentHeight > height + 1
+            boundsBehavior: Flickable.StopAtBounds
+            flickableDirection: Flickable.VerticalFlick
+            flickDeceleration: 3000
+            clip: true
+
+            NoteColumns {
+                id: columns
+                width: flick.width
+                height: full
+                ids: root.order
+                records: Notes.records
+                tones: tones
+                now: root.now
+                reach: flick.contentY + Math.min(root.roomLeft, 4000) * 2
+                onOpened: id => root.openNote(id)
+                onRemoved: id => root.removeNote(id)
+                onPinToggled: id => Notes.setStyle(id, { pinned: Notes.record(id).pinned !== true })
+                onTicked: (id, line) => root.tick(id, line)
+                onLeftUp: root.takeFocus()
+                onReached: (top, bottom) => root.reveal(top, bottom)
+            }
+        }
+
+        ScrollChrome {
+            id: chrome
+            visible: flick.visible && overflow
+            anchors.fill: flick
+            target: flick
+            edgeColor: root.surfaceColor
+        }
+    }
+
+    // ---- what just happened -----------------------------------------------------------------------------
+    Item {
+        id: foot
+        objectName: "notesStatus"
+        visible: root.statusText !== ""
+        width: parent.width
+        height: root.footRoom
+
+        Text {
+            objectName: "notesStatusText"
+            anchors.left: parent.left
+            anchors.leftMargin: Theme.scaled(6)
+            anchors.right: actions.left
+            anchors.rightMargin: Theme.controlGap
+            anchors.verticalCenter: actions.verticalCenter
+            text: root.statusText
+            textFormat: Text.PlainText
+            elide: Text.ElideRight
+            font.family: Theme.fontMenu
+            font.pixelSize: Theme.typography.secondary
+            font.weight: Theme.weightMedium
+            color: Notes.error !== "" ? Theme.redText : Theme.textMid
+            Accessible.role: Notes.error !== "" ? Accessible.AlertMessage : Accessible.StaticText
+            Accessible.name: text
+        }
+
+        Row {
+            id: actions
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            spacing: Theme.scaled(5)
+
+            PanelButton {
+                objectName: "notesRetry"
+                visible: Notes.error !== ""
+                label: I18n.tr("Retry")
+                Accessible.name: I18n.tr("Retry saving notes")
+                onTriggered: {
+                    root.takeFocus();
+                    Notes.retrySave();
+                }
+            }
+
+            PanelButton {
+                objectName: "notesUndo"
+                visible: Notes.undoAvailable
+                label: I18n.tr("Undo")
+                Accessible.name: I18n.tr("Undo note deletion")
+                onTriggered: {
+                    root.takeFocus();
+                    Notes.undoDelete();
+                }
+            }
+        }
+    }
 }

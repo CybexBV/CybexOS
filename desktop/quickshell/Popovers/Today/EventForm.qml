@@ -497,12 +497,12 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: Theme.scaled(5)
 
-                TodayButton {
+                PanelButton {
                     enabled: !Calendar.mutating
                     label: I18n.tr("Cancel")
                     onTriggered: root.cancelled()
                 }
-                TodayButton {
+                PanelButton {
                     objectName: "todaySave"
                     primary: true
                     enabled: !Calendar.mutating

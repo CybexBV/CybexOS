@@ -152,7 +152,7 @@ Item {
             anchors.right: parent.right
             spacing: Theme.scaled(5)
 
-            TodayButton {
+            PanelButton {
                 visible: root.meeting !== "" || root.link !== ""
                 primary: root.meeting !== ""
                 glyph: root.meeting !== "" ? "videocam" : "link"
@@ -162,14 +162,14 @@ Item {
                     AppEnvironment.openDefault(root.meeting !== "" ? root.meeting : root.link);
                 }
             }
-            TodayButton {
+            PanelButton {
                 objectName: "todayEdit"
                 visible: root.changeable
                 enabled: !Calendar.mutating
                 label: I18n.tr("Edit")
                 onTriggered: root.editRequested()
             }
-            TodayButton {
+            PanelButton {
                 objectName: "todayDelete"
                 visible: root.changeable
                 enabled: !Calendar.mutating
@@ -215,14 +215,14 @@ Item {
                 anchors.right: parent.right
                 spacing: Theme.scaled(5)
 
-                TodayButton {
+                PanelButton {
                     visible: root.event !== null && root.event.recurring === true
                     enabled: !Calendar.mutating
                     danger: true
                     label: I18n.tr("This event")
                     onTriggered: root.deleteRequested("this")
                 }
-                TodayButton {
+                PanelButton {
                     objectName: "todayDeleteYes"
                     enabled: !Calendar.mutating
                     danger: true
@@ -230,7 +230,7 @@ Item {
                         : root.event && root.event.recurring ? I18n.tr("All events") : I18n.tr("Delete")
                     onTriggered: root.deleteRequested("all")
                 }
-                TodayButton {
+                PanelButton {
                     enabled: !Calendar.mutating
                     label: I18n.tr("Cancel")
                     onTriggered: root.asking = false

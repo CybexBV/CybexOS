@@ -6,6 +6,7 @@ import "../../Common"
 import "../../Common/CalendarHelpers.js" as CalendarHelpers
 import "../../Common/DayHelpers.js" as DayHelpers
 import "../../Common/SettingsHelpers.js" as SettingsHelpers
+import ".."
 
 // One day on its hours: events in their calendar's colour, reminders where
 // they ring, and on today a line at what time it is. What has passed is
@@ -396,7 +397,7 @@ Item {
             }
         }
 
-        TodayButton {
+        PanelButton {
             id: join
             visible: block.meeting !== "" && !block.low && block.width > implicitWidth * 2.2
             anchors.right: parent.right

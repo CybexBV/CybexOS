@@ -103,7 +103,7 @@ Column {
         }
         onAccepted: root.submit()
 
-        TodayButton {
+        PanelButton {
             objectName: "todayAddButton"
             visible: root.found !== null
             primary: true
@@ -127,7 +127,7 @@ Column {
                 { kind: "note", glyph: "sticky_note_2", label: I18n.tr("Note") }
             ].filter(item => item.kind !== "event" || root.canPlan)
 
-            delegate: TodayButton {
+            delegate: PanelButton {
                 required property var modelData
                 objectName: "todayAs-" + modelData.kind
                 choice: true
@@ -138,7 +138,7 @@ Column {
             }
         }
 
-        TodayButton {
+        PanelButton {
             objectName: "todayMore"
             visible: root.kind === "event"
             label: I18n.tr("More…")

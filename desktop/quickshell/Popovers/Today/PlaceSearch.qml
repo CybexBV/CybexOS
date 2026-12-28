@@ -3,6 +3,7 @@ import QtQuick
 import "../../Common"
 import "../../Common/Location"
 import "../Drawer"
+import ".."
 
 // Where the weather is for: a town typed here, chosen from what is found
 // (the search of Settings' weather page). Enter takes a single match.

@@ -1,8 +1,8 @@
 import QtQuick
-import "../../Common"
+import "../Common"
 
-// The panel's small buttons: `primary` for the one thing to do, `danger` for
-// one that takes something away, and the rest on a tile.
+// The small buttons on Today and Notes: `primary` for the one thing to do,
+// `danger` for one that takes something away, and the rest on a tile.
 Rectangle {
     id: root
 
@@ -10,7 +10,7 @@ Rectangle {
     property string glyph: ""
     property bool primary: false
     property bool danger: false
-    // One of a few: the chosen one is filled (QuickAdd's kinds).
+    // One of a few: the chosen one is filled (what a typed line becomes).
     property bool choice: false
     property bool chosen: false
     readonly property bool filled: primary || chosen

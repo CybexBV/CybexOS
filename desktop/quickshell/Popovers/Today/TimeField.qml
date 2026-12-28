@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import "../../Common"
 import "../Drawer"
+import ".."
 
 // A time to type ("930", "9:30", "9:30 pm") or to take up and down by a
 // quarter with the arrows, the wheel or the two marks at its end.
