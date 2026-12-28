@@ -56,13 +56,12 @@ test("notification history exposes primary, action, disclosure, dismiss, and cle
     assert.match(card, /Qt\.Key_Delete[\s\S]*card\.closeRequested\(\)/);
     // A card standing for a folded group says its × clears them all.
     assert.match(card,
-        /id:\s*closeButton[\s\S]*activeFocusOnTab:\s*card\.keyboardEnabled[\s\S]*Accessible\.name:\s*card\.groupCount > 1[\s\S]{0,240}"Dismiss %1 notifications from %2"[\s\S]{0,400}"Dismiss notification from %1"/);
-    assert.match(card,
-        /id:\s*textDisclosure[\s\S]*activeFocusOnTab:\s*visible && card\.keyboardEnabled[\s\S]*Accessible\.name:/);
-    assert.match(actions,
-        /activeFocusOnTab:\s*root\.keyboardEnabled && root\.reveal[\s\S]*Accessible\.name:\s*pillText\.text/);
-    assert.match(actions, /hasFocusedAction:\s*focusedActions > 0/,
-        "focus must keep contextual actions revealed after the pointer leaves");
+        /id:\s*closeButton[\s\S]{0,400}"Dismiss %1 notifications from %2"[\s\S]{0,200}"Dismiss notification from %1"/);
+    assert.match(card, /id:\s*moreButton[\s\S]{0,300}accessibleName:\s*card\.moreOpen \? "Show less"/);
+    assert.match(card, /component CornerButton:[\s\S]*activeFocusOnTab:\s*card\.keyboardEnabled && visible[\s\S]*Accessible\.name: accessibleName/);
+    assert.match(actions, /activeFocusOnTab:\s*root\.keyboardEnabled && visible/);
+    assert.match(card, /holdsFocus:[\s\S]{0,120}actions\.hasFocusedAction/,
+        "focus on a button counts as being at the card");
 
     assert.match(centre, /keyboardEnabled:\s*true/);
     // The two newest on the Control Center, and all of them behind "more".

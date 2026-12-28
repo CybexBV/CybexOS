@@ -51,7 +51,7 @@ test("bold UI surfaces stay gated when closed and respect reduced motion", () =>
     assert.match(preview, /file-preview\.py/);
 
     const card = read("Common/NotifCard.qml");
-    assert.match(card, /id: otpPill/);
-    assert.match(card, /id: progressBlock/);
-    assert.match(card, /id: replyBox/);
+    assert.match(card, /Helpers\.spacedCode\(card\.code\)/);
+    assert.match(card, /ProgressLine \{/);
+    assert.match(card, /NotifReply \{/);
 });

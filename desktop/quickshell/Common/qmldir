@@ -46,6 +46,7 @@ singleton WifiState WifiState.qml
 singleton EthernetState EthernetState.qml
 singleton BluetoothState BluetoothState.qml
 singleton Battery Battery.qml
+singleton BatteryWarning BatteryWarning.qml
 singleton BatteryHealth BatteryHealth.qml
 singleton BatteryHistory BatteryHistory.qml
 singleton BarOverflow BarOverflow.qml
@@ -92,6 +93,8 @@ NotifActions NotifActions.qml
 NotifButton NotifButton.qml
 NotifSnoozes NotifSnoozes.qml
 NotifCard NotifCard.qml
+NotifPicture NotifPicture.qml
+NotifReply NotifReply.qml
 NotifIcon NotifIcon.qml
 Revealer Revealer.qml
 PageEnter PageEnter.qml

@@ -20,12 +20,16 @@ Rectangle {
     property string accessibleName: label
     // Its glyph after the words: what opens something under it.
     property bool glyphLast: false
+    property real glyphSize: label === "" ? Theme.iconMedium : Theme.iconSmall
+    // The widest it gets, for words that aren't ours; 0 for as wide as they are.
+    property real widest: 0
     readonly property bool filled: primary || chosen
     readonly property color ink: filled ? Theme.textOnAccent : danger ? Theme.redText
         : choice || quiet && !mouse.containsMouse ? Theme.textMid : Theme.textHi
     signal triggered()
 
-    implicitWidth: label === "" ? height : content.implicitWidth + Theme.scaled(quiet ? 15 : 20)
+    readonly property real around: Theme.scaled(quiet ? 15 : 20)
+    implicitWidth: label === "" ? height : content.implicitWidth + around
     width: implicitWidth
     height: Theme.scaled(25)
     radius: Theme.concentricRadius(Theme.controlRowRadius, Theme.scaled(3))
@@ -74,14 +78,17 @@ Rectangle {
             visible: root.glyph !== ""
             anchors.verticalCenter: parent.verticalCenter
             name: root.glyph
-            size: root.label === "" ? Theme.iconMedium : Theme.iconSmall
+            size: root.glyphSize
             color: root.ink
         }
 
         Text {
             anchors.verticalCenter: parent.verticalCenter
             visible: root.label !== ""
+            width: root.widest > 0 ? Math.min(implicitWidth, root.widest - root.around - x) : implicitWidth
             text: root.label
+            textFormat: Text.PlainText
+            elide: Text.ElideRight
             font.family: Theme.fontMenu
             font.pixelSize: Theme.typography.secondary
             font.weight: Theme.weightSemibold
