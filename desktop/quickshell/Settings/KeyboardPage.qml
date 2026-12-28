@@ -20,7 +20,7 @@ SettingsPage {
     }
     property string query: ""
     readonly property var catalog: service.snapshot.catalog || []
-    readonly property string disabledReason: service.busy ? "Applying…" : !service.loaded ? "Loading…" : ""
+    readonly property string disabledReason: service.busy ? I18n.tr("Applying…") : !service.loaded ? I18n.tr("Loading…") : ""
     bottomInset: applyBar.reservedHeight
 
     function editLayouts(value) { editState.draft = Object.assign({}, draft, {layouts: value}); }

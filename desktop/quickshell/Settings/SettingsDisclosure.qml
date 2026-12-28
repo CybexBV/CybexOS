@@ -11,7 +11,7 @@ Column {
     id: root
 
     default property alias content: body.data
-    property string text: "Advanced"
+    property string text: I18n.tr("Advanced")
     property bool open: false
     property var keys: []
     // A changed value inside a closed disclosure would otherwise be visible
@@ -44,7 +44,7 @@ Column {
         activeFocusOnTab: true
         Accessible.role: Accessible.Button
         Accessible.name: root.text
-        Accessible.description: (root.open ? "Expanded" : "Collapsed")
+        Accessible.description: (root.open ? I18n.tr("Expanded") : "Collapsed")
             + (root.dirty ? ", holds changed settings" : "")
         Accessible.onPressAction: root.open = !root.open
 

@@ -160,7 +160,7 @@ SettingsPage {
         SettingsGroup {
             width: parent.width
             title: I18n.tr("Password")
-            ActionRow {
+            ValueRow {
                 width: parent.width
                 label: I18n.tr("Your password")
                 hint: I18n.tr("Change your login and disk encryption password together. Use at least 8 characters.")
@@ -188,7 +188,7 @@ SettingsPage {
             SettingsHint {
                 width: parent.width
                 text: page.service.error !== "" && !page.keyError ? ""
-                    : !page.service.loaded ? "Looking for a fingerprint reader…"
+                    : !page.service.loaded ? I18n.tr("Looking for a fingerprint reader…")
                     : SecurityHelpers.readerLine(page.reader.state)
             }
             ValueRow {
@@ -214,7 +214,7 @@ SettingsPage {
                 width: parent.width
                 visible: page.readerReady
                 label: I18n.tr("Reader")
-                value: page.reader.name || "Fingerprint reader"
+                value: page.reader.name || I18n.tr("Fingerprint reader")
             }
 
             Repeater {
@@ -270,7 +270,7 @@ SettingsPage {
                 width: parent.width
                 visible: page.readerReady && page.enrolState === ""
                 label: page.fingers.length === 0 ? I18n.tr("No fingerprints added") : I18n.tr("Add another fingerprint")
-                hint: page.freeFingers.length === 0 ? "Every finger is already enrolled." : ""
+                hint: page.freeFingers.length === 0 ? I18n.tr("Every finger is already enrolled.") : ""
 
                 SettingsAction {
                     text: I18n.tr("Add fingerprint")
@@ -291,16 +291,16 @@ SettingsPage {
                 model: SecurityHelpers.fingerOptions(page.enrolState === "choose"
                     ? page.freeFingers : [page.enrolFinger])
                 current: page.enrolFinger
-                disabledReason: page.enrolState === "choose" ? "" : "Scanning"
+                disabledReason: page.enrolState === "choose" ? "" : I18n.tr("Scanning")
                 onPicked: value => page.enrolFinger = value
             }
             ValueRow {
                 width: parent.width
                 visible: page.readerReady && page.enrolState !== ""
-                label: page.enrolState === "choose" ? "Scan it several times"
-                    : page.enrolState === "completed" ? "Fingerprint added"
-                    : page.enrolState === "failed" ? "Not added"
-                    : "Scanning"
+                label: page.enrolState === "choose" ? I18n.tr("Scan it several times")
+                    : page.enrolState === "completed" ? I18n.tr("Fingerprint added")
+                    : page.enrolState === "failed" ? I18n.tr("Not added")
+                    : I18n.tr("Scanning")
                 value: page.enrolState === "scanning"
                     ? SecurityHelpers.stageLabel(page.enrolStage, page.enrolStages) : ""
                 hint: page.enrolState === "choose"
@@ -323,7 +323,7 @@ SettingsPage {
                     onTriggered: page.chooseFinger()
                 }
                 SettingsAction {
-                    text: page.enrolState === "completed" || page.enrolState === "failed" ? "Done" : "Cancel"
+                    text: page.enrolState === "completed" || page.enrolState === "failed" ? I18n.tr("Done") : I18n.tr("Cancel")
                     onTriggered: page.closeEnrolment()
                 }
             }
@@ -427,9 +427,9 @@ SettingsPage {
             ValueRow {
                 width: parent.width
                 visible: page.keysReady
-                label: page.addingKey ? "Touch your security key now"
-                    : page.keyEntries.length === 0 ? "No security keys added" : "Add another security key"
-                hint: page.addingKey ? "Insert the key if it is not plugged in, then touch it when it flashes." : ""
+                label: page.addingKey ? I18n.tr("Touch your security key now")
+                    : page.keyEntries.length === 0 ? I18n.tr("No security keys added") : I18n.tr("Add another security key")
+                hint: page.addingKey ? I18n.tr("Insert the key if it is not plugged in, then touch it when it flashes.") : ""
                 hintTone: page.addingKey ? "active" : "info"
 
                 SettingsAction {

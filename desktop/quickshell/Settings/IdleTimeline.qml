@@ -50,7 +50,7 @@ Item {
         void labelMetrics.font;
         const widths = {};
         for (const event of Model.EVENTS)
-            widths[event.label] = Math.ceil(labelMetrics.advanceWidth(event.label))
+            widths[event.label] = Math.ceil(labelMetrics.advanceWidth(I18n.tr(event.label)))
                 + Theme.iconSmall + labelIconGap;
         return Model.layout(Model.groups(values, axisValues), {
             left: axisLeft,
@@ -216,7 +216,7 @@ Item {
                 }
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
-                    text: marker.modelData.label
+                    text: I18n.tr(marker.modelData.label)
                     font.family: Theme.fontMenu
                     font.pixelSize: Theme.typography.secondary
                     font.weight: Theme.weightSemibold

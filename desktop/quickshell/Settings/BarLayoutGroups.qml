@@ -78,7 +78,7 @@ Column {
             label: I18n.tr("Style")
             settingKey: "barStyle"
             resetKeys: ["barStyle", "gap", "barRadius"]
-            hint: page.floatingRowSought ? "Edge gap and Corner radius appear for the Floating style" : ""
+            hint: page.floatingRowSought ? I18n.tr("Edge gap and Corner radius appear for the Floating style") : ""
             model: [
                 { value: "hug", label: I18n.tr("Hug") },
                 { value: "floating", label: I18n.tr("Floating") },

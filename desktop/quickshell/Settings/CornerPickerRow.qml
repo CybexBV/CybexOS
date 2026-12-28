@@ -17,8 +17,8 @@ SettingsRow {
     signal picked(string value)
 
     function labelFor(value) {
-        const text = String(value || "").replace("-", " ");
-        return text.charAt(0).toUpperCase() + text.slice(1);
+        return ({ "top-left": I18n.tr("Top left"), "top-right": I18n.tr("Top right"),
+            "bottom-left": I18n.tr("Bottom left"), "bottom-right": I18n.tr("Bottom right") })[value] || "";
     }
 
     function pick(value) {

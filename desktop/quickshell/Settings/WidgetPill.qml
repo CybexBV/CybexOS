@@ -32,6 +32,7 @@ Rectangle {
     signal dragFinished()
     signal dragCanceled()
 
+    readonly property string name: entry.plugin ? entry.name : I18n.tr(entry.name)
     readonly property bool placed: entry.enabled === true
     readonly property string sectionTitle: entry.section === "left" ? I18n.tr("Left")
         : entry.section === "center" ? I18n.tr("Center")
@@ -65,7 +66,7 @@ Rectangle {
     opacity: dragInProgress ? 0.4 : 1
     activeFocusOnTab: true
     Accessible.role: Accessible.Button
-    Accessible.name: placed ? root.entry.name : I18n.format("Add %1", [root.entry.name])
+    Accessible.name: placed ? root.name : I18n.format("Add %1", [root.name])
     Accessible.description: placed
         ? I18n.format("%1. Opens its options. Alt+arrow keys reorder it; the Menu key moves or removes it.", [status])
         : I18n.format("%1. Adds it to the %2 section, or drag it into place; the Menu key offers another section.",
@@ -122,7 +123,7 @@ Rectangle {
         anchors.verticalCenter: parent.verticalCenter
         width: Math.max(0, Math.min(implicitWidth, moreAction.x - Theme.iconTextSpacing - x
             - (root.placed ? 0 : addGlyph.width + Theme.iconTextSpacing)))
-        text: root.entry.name
+        text: root.name
         textFormat: Text.PlainText
         font.family: Theme.fontMenu
         font.pixelSize: Theme.typography.secondary
@@ -180,8 +181,8 @@ Rectangle {
     }
 
     SettingsTooltip {
-        visible: !root.dragInProgress && mouse.containsMouse
-        text: root.placed ? root.entry.name + "\n" + root.status
+        visible: root.actionsEnabled && !root.dragInProgress && mouse.containsMouse
+        text: root.placed ? root.name + "\n" + root.status
             : I18n.format("Add to %1, or drag into a section", [root.sectionTitle]) + "\n" + root.entry.description
     }
 
@@ -195,8 +196,8 @@ Rectangle {
         anchors.verticalCenter: parent.verticalCenter
         width: parent.height - Theme.scaled(4)
         height: width
-        text: root.placed ? I18n.format("Move or remove %1", [root.entry.name])
-            : I18n.format("Choose a section for %1", [root.entry.name])
+        text: root.placed ? I18n.format("Move or remove %1", [root.name])
+            : I18n.format("Choose a section for %1", [root.name])
         tooltip: root.placed ? I18n.tr("Move or remove") : I18n.tr("Choose a section")
         glyph: "more_horiz"
         compact: true

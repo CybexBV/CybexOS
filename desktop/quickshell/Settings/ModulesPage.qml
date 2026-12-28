@@ -29,7 +29,7 @@ Item {
     readonly property bool subPageActive: subPage !== "" || presetsOpen
     // What the header's breadcrumb names after "Bar & Control Center".
     readonly property string subPageTitle: presetsOpen ? I18n.tr("Presets")
-        : subPage !== "" ? (selected ? selected.name : WidgetCatalog.widgetName(subPage))
+        : subPage !== "" ? (selected ? nameOf(selected) : I18n.tr(WidgetCatalog.widgetName(subPage)))
         : ""
     property var dragMod: null
     property var dropAt: null
@@ -65,6 +65,8 @@ Item {
         updates: Updates.showIndicator,
         tray: SystemTray.items.values.length > 0 })
 
+    // A plugin names itself; ours are translated.
+    function nameOf(entry) { return entry.plugin ? entry.name : I18n.tr(entry.name); }
     function openSubPage(id) {
         if (dragActive)
             return;
@@ -675,7 +677,7 @@ Item {
             Text {
                 anchors.verticalCenter: parent.verticalCenter
                 width: parent.width - Theme.iconSmall - parent.spacing
-                text: page.dragMod ? page.dragMod.name : ""
+                text: page.dragMod ? page.nameOf(page.dragMod) : ""
                 font.family: Theme.fontMenu
                 font.pixelSize: Theme.typography.control
                 font.weight: Theme.weightMedium
@@ -703,7 +705,7 @@ Item {
                     label: I18n.tr("Show on bar")
                     description: {
                         const now = page.selected ? page.switchStatus(page.selected) : "";
-                        return now !== "" ? now : page.selected ? page.selected.description : "";
+                        return now !== "" ? now : !page.selected ? "" : page.selected.plugin ? page.selected.description : I18n.tr(page.selected.description);
                     }
                     checked: page.selected !== null && page.selected.enabled
                     enabled: page.selected !== null && !page.membershipBusy

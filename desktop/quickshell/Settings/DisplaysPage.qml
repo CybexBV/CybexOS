@@ -314,8 +314,8 @@ SettingsPage {
             SettingsHint {
                 width: parent.width
                 text: page.drafts.length > 1
-                    ? "Drag displays to match where they stand, or select one to change it below. Arrow keys place the focused display beside the others."
-                    : "Connect another display to arrange them side by side."
+                    ? I18n.tr("Drag displays to match where they stand, or select one to change it below. Arrow keys place the focused display beside the others.")
+                    : I18n.tr("Connect another display to arrange them side by side.")
             }
         }
 
@@ -336,7 +336,7 @@ SettingsPage {
                 description: I18n.tr("A display turned off here turns back on by itself when the displays it was turned off beside are disconnected.")
                 disabledReason: page.selected && page.selected.enabled
                     && !Displays.canDisable(page.drafts, page.selected.key)
-                    ? "At least one display must stay on." : ""
+                    ? I18n.tr("At least one display must stay on.") : ""
                 onToggled: value => page.edit(page.selected.key, { enabled: value })
             }
             SystemChoice {
@@ -406,7 +406,7 @@ SettingsPage {
                             label: draft.label === draft.name ? draft.name : draft.name + " · " + draft.label }))) : []
                 current: page.selected ? page.selected.mirror : ""
                 hint: page.selected && page.selected.mirror !== ""
-                    ? "Shows the same picture and leaves the arrangement" : ""
+                    ? I18n.tr("Shows the same picture and leaves the arrangement") : ""
                 onPicked: value => page.edit(page.selected.key, { mirror: value })
             }
             SystemChoice {

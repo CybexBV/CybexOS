@@ -41,7 +41,7 @@ SettingsPage {
         if (!draft)
             return "";
         if (draft.ipv4.method === "disabled" && draft.ipv6.method === "disabled")
-            return "Enable at least one IP version";
+            return I18n.tr("Enable at least one IP version");
         return ipv4.problem || ipv6.problem;
     }
     summary: {
@@ -322,7 +322,7 @@ SettingsPage {
             SettingsHint {
                 width: parent.width
                 text: page.draft && !page.draft.supported
-                    ? "This connection uses IP settings only the advanced connection editor can change." : ""
+                    ? I18n.tr("This connection uses IP settings only the advanced connection editor can change.") : ""
             }
             SwitchRow {
                 width: parent.width

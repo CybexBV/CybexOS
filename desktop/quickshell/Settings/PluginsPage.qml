@@ -26,7 +26,7 @@ SettingsPage {
     // "install", a plugin id, or "" for a failure nobody here asked for
     // (a registry that will not read, a scan that timed out).
     property string actionTarget: ""
-    readonly property string status: UserPlugins.busy ? "Working…"
+    readonly property string status: UserPlugins.busy ? I18n.tr("Working…")
         : UserPlugins.error || UserPlugins.operationResult
     readonly property string statusTone: UserPlugins.error !== "" && !UserPlugins.busy ? "error" : "info"
     // A result for a plugin that is gone (removed, or replaced by its
@@ -154,7 +154,7 @@ SettingsPage {
             Repeater {
                 model: CybexPlugins.PLUGINS
 
-                delegate: ActionRow {
+                delegate: ValueRow {
                     id: cybexRow
                     required property var modelData
                     readonly property bool installed: CybexPlugins.installed(UserPlugins.plugins, modelData.id)

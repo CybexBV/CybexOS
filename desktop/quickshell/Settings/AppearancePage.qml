@@ -601,7 +601,7 @@ SettingsPage {
                     : Themes.message !== "" ? Themes.message
                     : page.themeState.label + " · " + I18n.tr("sets mode, colours, bar and font together")
                 hintTone: Themes.error !== "" ? "error" : "info"
-                disabledReason: !Themes.loaded && Themes.busy ? "Loading themes…" : ""
+                disabledReason: !Themes.loaded && Themes.busy ? I18n.tr("Loading themes…") : ""
                 // Saving the current look is the gallery's last tile; a second
                 // "Save current as theme…" button here said the same thing
                 // twice (2026-11-24 review). With no control of its own, the

@@ -18,6 +18,8 @@ Item {
     property real previewWidth: Theme.scaled(compact ? 180 : 200)
     // How wide the space between the pictures and the preview is.
     readonly property int gutter: Theme.scaled(11)
+    // Room for the search and its filters, a row of pictures and the button.
+    readonly property real leastHeight: Theme.scaled(width < Theme.scaled(560, Theme.typeScale) ? 360 : 300)
     readonly property var selected: tab === "online" ? OnlineWallpapers.selected : localSelection
     property var localSelection: null
     signal applied(string fileName)

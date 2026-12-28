@@ -293,8 +293,8 @@ Column {
         SettingsHint {
             width: parent.width
             text: root.schemaFields.length > 0
-                ? "Saved values the plugin does not describe. Structured values use JSON; text fields use plain text."
-                : "These settings are supplied by the plugin. Structured values use JSON; text fields use plain text."
+                ? I18n.tr("Saved values the plugin does not describe. Structured values use JSON; text fields use plain text.")
+                : I18n.tr("These settings are supplied by the plugin. Structured values use JSON; text fields use plain text.")
         }
         Repeater {
             model: JSON.parse(root.fieldsJson)[1]
@@ -360,7 +360,7 @@ Column {
         SettingsHint {
             width: parent.width
             text: Object.keys(root.settings).length === 0
-                ? "This plugin has no saved settings or declared defaults." : ""
+                ? I18n.tr("This plugin has no saved settings or declared defaults.") : ""
         }
     }
     SettingsGroup {

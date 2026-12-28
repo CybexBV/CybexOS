@@ -26,10 +26,10 @@ Rectangle {
     // False while something blocks applying; `detail` should then say what,
     // and it is drawn in the warning ink.
     property bool applyEnabled: true
-    property string applyText: "Apply"
-    property string discardText: "Discard"
-    property string keepText: "Keep changes"
-    property string revertText: "Revert now"
+    property string applyText: I18n.tr("Apply")
+    property string discardText: I18n.tr("Discard")
+    property string keepText: I18n.tr("Keep changes")
+    property string revertText: I18n.tr("Revert now")
     signal apply()
     signal discard()
     signal keep()
@@ -114,7 +114,7 @@ Rectangle {
         SettingsAction {
             primary: true
             enabled: root.trial || root.applyEnabled
-            text: root.busy ? "Applying…" : root.trial ? root.keepText : root.applyText
+            text: root.busy ? I18n.tr("Applying…") : root.trial ? root.keepText : root.applyText
             onTriggered: root.trial ? root.keep() : root.apply()
         }
     }

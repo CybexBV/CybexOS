@@ -132,8 +132,8 @@ SettingsGroup {
     SettingsHint {
         width: parent.width
         text: !root.service.loaded || root.vpns.length > 0 ? ""
-            : root.service.snapshot.extrasError ? "NetworkManager's VPN connections could not be read."
-            : "No VPN connections yet. Import a configuration file from your VPN provider."
+            : root.service.snapshot.extrasError ? I18n.tr("NetworkManager's VPN connections could not be read.")
+            : I18n.tr("No VPN connections yet. Import a configuration file from your VPN provider.")
         tone: root.service.snapshot.extrasError ? "warning" : "info"
     }
     // An import's failure, or what the last import or removal did.
@@ -148,7 +148,7 @@ SettingsGroup {
         hint: I18n.tr("OpenVPN (.ovpn) and WireGuard (.conf) files. Other VPN types and detailed settings are in the advanced editor.")
 
         SettingsAction {
-            text: root.request.op === "import" ? "Importing…" : "Import VPN…"
+            text: root.request.op === "import" ? I18n.tr("Importing…") : I18n.tr("Import VPN…")
             glyph: "add"
             enabled: !root.service.busy
             onTriggered: importDialog.openAt("~/Downloads")

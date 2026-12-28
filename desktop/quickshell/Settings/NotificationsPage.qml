@@ -88,7 +88,7 @@ SettingsPage {
                         settingKey: "notifQuietEnd"
                         resetLabel: "Quiet hours end"
                         note: Settings.notifQuietEnd < Settings.notifQuietStart
-                            ? "Ends the next day" : ""
+                            ? I18n.tr("Ends the next day") : ""
                     }
                 }
             }
@@ -138,7 +138,7 @@ SettingsPage {
                     color: Theme.popBg
                     border.width: Theme.surfaceBorderWidth > 0 ? Theme.surfaceBorderWidth : 1
                     border.color: Theme.surfaceBorderWidth > 0 ? Theme.surfaceBorderColor : Theme.cardEdge
-                    entry: ({ displayAppName: "WhatsApp", brandIcon: "whatsapp", displaySummary: "Sarah Jansen", arrived: Date.now(),
+                    entry: ({ displayAppName: I18n.tr("WhatsApp"), brandIcon: "whatsapp", displaySummary: "Sarah Jansen", arrived: Date.now(),
                         displayBody: I18n.tr("Sure, see you at 12:30 tomorrow then! I'll bring the plans, the paint samples and the measurements for the kitchen.") })
                     Accessible.role: Accessible.StaticText
                     Accessible.name: I18n.tr("Preview: a toast from WhatsApp, Sarah Jansen")
@@ -146,7 +146,7 @@ SettingsPage {
             }
             // Said on screen, not only to a screen reader: a test sent now
             // makes no pop-up.
-            ActionRow {
+            ValueRow {
                 width: parent.width
                 label: I18n.tr("See one on your screen")
                 hint: !Notifs.toastsSuppressed ? "" : Notifs.dnd

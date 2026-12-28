@@ -842,8 +842,8 @@ SettingsPage {
                 ]
                 current: view.opts.titleProvider
                 hint: view.opts.titleProvider === "off"
-                    ? "Titles stay local. Choose a CLI to enable Generate in the note editor."
-                    : "Uses your existing CLI sign-in. Text is sent when you click Generate or leave a note untitled, up to 12,000 characters."
+                    ? I18n.tr("Titles stay local. Choose a CLI to enable Generate in the note editor.")
+                    : I18n.tr("Uses your existing CLI sign-in. Text is sent when you click Generate or leave a note untitled, up to 12,000 characters.")
                 dirty: view.optDirty("titleProvider")
                 onPicked: value => view.setOpt("titleProvider", value)
                 onResetRequested: view.resetOpt("titleProvider")

@@ -16,7 +16,7 @@ SettingsPage {
         return !now ? "" : now.tap && now.naturalScroll ? I18n.tr("Tap to click, natural scrolling")
             : now.tap ? I18n.tr("Tap to click") : now.naturalScroll ? I18n.tr("Natural scrolling") : "";
     }
-    readonly property string disabledReason: service.busy ? "Applying…" : !service.loaded ? "Loading…" : ""
+    readonly property string disabledReason: service.busy ? I18n.tr("Applying…") : !service.loaded ? I18n.tr("Loading…") : ""
     bottomInset: applyBar.reservedHeight
     function edit(key, value) {
         const updated = Draft.clone(draft);

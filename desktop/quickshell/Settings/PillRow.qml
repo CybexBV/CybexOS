@@ -30,7 +30,7 @@ Item {
     readonly property real naturalWidth: {
         let total = 0;
         for (const item of model)
-            total += Math.ceil(metrics.advanceWidth(item.label)) + 1 + padH * 2;
+            total += Math.ceil(metrics.advanceWidth(I18n.tr(item.label))) + 1 + padH * 2;
         return total + Math.max(0, model.length - 1) * spacing + inset * 2;
     }
 

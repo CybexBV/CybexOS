@@ -29,7 +29,7 @@ SettingsGroup {
     // Not a typing mistake, so the empty field is not outlined; the Apply
     // bar still names it.
     readonly property string missingAddress: manual && root.entries(config.addresses).length === 0
-        ? "Manual needs at least one address with its prefix" : ""
+        ? I18n.tr("Manual needs at least one address with its prefix") : ""
     // The first problem, for the page's Apply bar.
     readonly property string problem: {
         const first = addressProblem || missingAddress || gatewayProblem || dnsProblem;
@@ -90,7 +90,7 @@ SettingsGroup {
         placeholder: root.v6 ? "2001:db8::20/64" : "192.168.1.20/24"
         invalid: root.addressProblem !== ""
         hint: root.addressProblem !== "" ? root.addressProblem
-            : "With its prefix; separate several with commas"
+            : I18n.tr("With its prefix; separate several with commas")
         onEdited: text => root.change("addresses", text)
     }
     DraftFieldRow {
@@ -100,7 +100,7 @@ SettingsGroup {
         value: root.config.gateway
         placeholder: root.v6 ? "2001:db8::1" : "192.168.1.1"
         invalid: root.gatewayProblem !== ""
-        hint: root.gatewayProblem !== "" ? root.gatewayProblem : "Optional"
+        hint: root.gatewayProblem !== "" ? root.gatewayProblem : I18n.tr("Optional")
         onEdited: text => root.change("gateway", text)
     }
     SwitchRow {
@@ -119,8 +119,8 @@ SettingsGroup {
         placeholder: root.v6 ? "2606:4700:4700::1111" : "1.1.1.1, 9.9.9.9"
         invalid: root.dnsProblem !== ""
         hint: root.dnsProblem !== "" ? root.dnsProblem
-            : root.config.autoDns ? "Used alongside the network's own servers; separate several with commas"
-            : "Separate several with commas"
+            : root.config.autoDns ? I18n.tr("Used alongside the network's own servers; separate several with commas")
+            : I18n.tr("Separate several with commas")
         onEdited: text => root.change("dns", text)
     }
 }

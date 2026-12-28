@@ -21,7 +21,7 @@ SettingsPage {
     readonly property SystemSettingsBackend service: SystemSettings.region
     property string timezoneQuery: ""
     property string localeQuery: ""
-    readonly property string disabledReason: service.busy ? "Preparing…" : !service.loaded ? "Loading…" : ""
+    readonly property string disabledReason: service.busy ? I18n.tr("Preparing…") : !service.loaded ? I18n.tr("Loading…") : ""
     summary: service.loaded ? [I18n.localeName(RegionDrafts.originalLocale), RegionDrafts.originalTimezone.replace(/_/g, " ")]
         .filter(Boolean).join(", ") : ""
     readonly property string draftText: [

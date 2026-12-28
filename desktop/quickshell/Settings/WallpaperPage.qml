@@ -3,13 +3,15 @@ import QtQuick
 import "../Common"
 import "../Common/WallpaperNames.js" as WallpaperNames
 
-// Finding a picture, over what is on the desktop now and how it changes.
-Item {
+// Finding a picture, over what is on the desktop now and how it changes. The
+// two fill the window; in one too short for them the page scrolls.
+SettingsPage {
     id: page
+    maxContentWidth: Theme.scaled(900, Theme.typeScale)
 
     readonly property string dirLabel: Settings.wallDir
     // Said on the window's first line.
-    readonly property string summary: (Settings.wall !== "" ? WallpaperNames.label(Settings.wall, false) : I18n.tr("Cybex OS default"))
+    summary: (Settings.wall !== "" ? WallpaperNames.label(Settings.wall, false) : I18n.tr("Cybex OS default"))
         + (Settings.shuffle === "Off" ? "" : Settings.shuffle === "15m" ? I18n.tr(", a new one every 15 minutes")
             : Settings.shuffle === "1h" ? I18n.tr(", a new one every hour") : I18n.tr(", a new one every day"))
     readonly property string currentPage: {
@@ -19,10 +21,8 @@ Item {
 
     Item {
         id: column
-        // The page reaches the window's edge; its content keeps its margin.
-        width: Math.min(Theme.scaled(900, Theme.typeScale), Math.max(0, page.width - Theme.panelPadding))
-        x: Math.max(0, Math.floor((page.width - Theme.panelPadding - width) / 2))
-        height: page.height - Theme.scaled(11)
+        width: page.columnWidth
+        height: Math.max(page.height - Theme.panelPadding, now.height + Theme.controlGap + picker.leastHeight)
 
         WallpaperPicker {
             id: picker
@@ -56,6 +56,9 @@ Item {
                 dirty: false
                 resetKeys: []
                 controlLeft: currentActions.x
+                narrowHeight: Theme.settingsControlHeight
+                narrowLabelY: Math.max(0, Math.round((Theme.settingsControlHeight - labelTextHeight) / 2))
+                narrowLabelInset: currentActions.width + endInset + Theme.controlSpacing
                 Row {
                     id: currentActions
                     x: currentRow.contentRight - width
