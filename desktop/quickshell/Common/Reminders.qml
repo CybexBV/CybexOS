@@ -48,12 +48,13 @@ Singleton {
         run(["add", String(minutes), message || ""]);
     }
 
-    function cancel(id) {
-        run(["cancel", id]);
+    // One for a time on the clock, in milliseconds.
+    function addAt(dueMs, message) {
+        run(["at", String(Math.round(dueMs / 1000)), message || ""]);
     }
 
-    function clear() {
-        run(["clear"]);
+    function cancel(id) {
+        run(["cancel", id]);
     }
 
     Process {
@@ -111,7 +112,7 @@ Singleton {
         }
     }
 
-    // add/cancel/clear refresh the shell over IPC once their work is done;
+    // add/at/cancel refresh the shell over IPC once their work is done;
     // this single delayed read is only the fallback for a missed call.
     Timer {
         id: settle

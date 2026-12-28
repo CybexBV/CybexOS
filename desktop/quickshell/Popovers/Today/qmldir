@@ -1,0 +1,16 @@
+# Sibling-type resolution inside Popovers/Today/: every *.qml type here must
+# be listed, qmldir.test.cjs enforces it.
+DayTile DayTile.qml
+EventDraft EventDraft.qml
+EventForm EventForm.qml
+EventTray EventTray.qml
+ForecastTray ForecastTray.qml
+FormCell FormCell.qml
+MonthGrid MonthGrid.qml
+MonthTile MonthTile.qml
+PlaceSearch PlaceSearch.qml
+QuickAdd QuickAdd.qml
+SkyTile SkyTile.qml
+TimeField TimeField.qml
+Timeline Timeline.qml
+TodayPopover TodayPopover.qml

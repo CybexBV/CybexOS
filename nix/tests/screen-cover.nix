@@ -312,7 +312,7 @@ in pkgs.testers.runNixOSTest {
         ipc("popouts", "open", "calendar")
         time.sleep(2)
         dump("calendar")
-        click(555, 83)
+        click(510, 136)
         film("month", 12, 0.03)
         time.sleep(0.5)
         ipc("popouts", "close")

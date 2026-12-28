@@ -87,29 +87,34 @@ A status pill (dot and label) sits beside its action.
 
 ## Popovers
 
-The bar's popovers follow one set of rules (2026-12 review, drawn first in the
-Prompt theme, whose pale accent made every accent fill look like a button):
+The Control Center, Today, Notes and Music are one family (owner's design,
+2026-12-28), described one by one below; Music has a page of its own
+([media-player.md](media-player.md)). What they share:
 
-- **One header:** `Popovers/PopoverHeader.qml`, a glyph and an 18 px title,
-  with an optional quiet detail ("Updated 10:42") and the panel's actions on
-  the right.
-- **Two widths:** `Theme.popWidth` for one column, `Theme.daySheetWidth` for
-  two panes. The weather opens at the calendar's size, so moving between the
-  two centre popovers doesn't change the panel's size.
-- **Two button styles:** `ActionButton { primary: true }` for the one action
-  a panel exists for (accent fill, `textOnAccent`, 14 px either side, an
-  optional glyph before the label), and the chip fill alone for everything
-  else. Popovers draw no outline or pill-shaped buttons. A destructive action
-  keeps its red tint.
+- **Tiles on one surface:** the panel takes `Theme.controlPanelRadius`, every
+  tile `controlTileRadius` and `controlTile`, and what is cut into the panel
+  (a field, a tray, the empty part of a fader) `controlWell`. The gap between
+  them is `controlGap`.
+- **The first line** says something, not only a name ("Free until 11:30",
+  "4 kept on this computer"), with the panel's own buttons at its end
+  (`Drawer/HeadButton`).
+- **Nothing is a page away:** detail opens in place, in a tray under its row
+  (`Drawer/ControlTray`). Escape takes back the last step, then closes the
+  panel.
+- **Two widths:** the Control Center's (`Theme.drawerWidth`), and
+  `Theme.todayWidth` for Today's two columns. A panel keeps its width whatever
+  is open in it.
+- **Three small buttons** (`PanelButton`): the accent for the one thing to do,
+  red text for one that takes something away, and a tile for the rest.
+- **Typing** happens in a `WellField`, which wears the accent's edge while it
+  has the keyboard.
 - **Chosen is not pressable:** one option among several is a raised segment
-  (`segmentSelected` on a `tile` track), never an accent fill. An on toggle,
-  today in the calendar and the media play button keep their fills: they are
-  states or the panel's main control.
-- **One height per row:** controls side by side share
-  `Theme.inlineActionHeight` and `Theme.chipRadius`.
-- **Mono for numbers:** times, temperatures and counts use `fontNumeric`;
-  choices and labels use the sans with units spelled out ("5 min").
+  (`SegmentedChoice`), never an accent fill. An on switch, today in the month
+  and what a typed line becomes keep theirs: they are states.
 - **Errors:** plain words first; a technical reason follows, quieter.
+
+Dialogs and notices keep `ActionButton`, with the accent for their one action.
+"More widgets", the menu for a narrow menubar, is a plain list.
 
 Text on the accent is the theme's own background where that reads at 4.5:1
 (`Theme.accentFg`): the Prompt theme's charcoal on its pale grey.
@@ -298,6 +303,81 @@ one surface with everything on it, `Popovers/Drawer/DrawerPopover.qml`.
   **Turn on**) and a service that is not running ("Sound service isn't
   running") read differently. Features that are not installed (Tailscale) stay
   out of sight.
+
+## Today
+
+The owner's design of 2026-12-28 ([before and after](measurements/menubar-panels-2026-12-28/README.md)):
+the calendar, the weather and the reminders are all about the day, so they are
+one panel, `Popovers/Today/TodayPopover.qml`, in the Control Center's shapes.
+`tests/today-panel.py` drives it with real clicks and keys.
+
+- **Three names, one panel:** the clock opens it on the day, the weather
+  widget with the forecast out, and the reminders with the line to add one
+  ready (`calendar`, `weather`, `reminders`). It always opens on today.
+- **The first line** says what today comes down to: the event that runs and
+  until when, how long it is free, "Nothing more today", or "The day is
+  yours". Under it are the date and what is still to come.
+- **The day** is drawn on its hours: events in their calendar's colour, side by
+  side where they overlap, reminders where they ring, and a red line at what
+  time it is. What has passed is faded. What lasts all day stands beside the
+  day's name. A press on a free hour starts an event there.
+- **One line adds anything** (`Common/QuickEntry.js`): "bread in 15 min" is a
+  reminder, "lunch with Eva tomorrow at 1" an event, and a line without a time
+  a note. It reads English and Dutch in either language, and says what the
+  line becomes before Enter; three buttons make it one of the others, and
+  **More…** opens the whole form. Typing anywhere on the panel starts it. A
+  bare hour means the likely half of the day (1 to 6 the afternoon), a time
+  that has passed means tomorrow, a day without a time the whole day, and a
+  reminder without one takes the length set for the reminder widget.
+- **Details open below:** an event, the form and the forecast each open in the
+  tray under both columns. On a short screen the hours and the sky give up
+  height first; after that the panel scrolls. Deleting an event asks in the
+  same place, because guests may be told; removing a reminder can be undone.
+- **The form** has no pickers of its own: a day is chosen in the month above it
+  (the month says so), and a time is typed or taken up and down by a quarter.
+  Moving the start moves the end.
+- **The sky** (`SkyTile`) is the weather now and what the next hours change.
+  Its colours are dark enough for white text in either mode. Without a place
+  it is a plain tile that asks for one, and the search opens in the tray.
+- **Escape** takes back the last step: the question, the day being chosen, the
+  form, the tray, the typed line, then the panel.
+
+## Notes
+
+The owner's design of 2026-12-28: a box to write in, ready for the keyboard,
+and everything kept under it (`Popovers/NotesPopover.qml`, `Popovers/Notes/`).
+`tests/notes-panel.py` drives it with real clicks and keys. It has the Control
+Center's width, corners and tiles.
+
+- **Writing:** Enter keeps the note, Shift+Enter starts a new line, and the box
+  grows to six lines. Of several lines the first becomes the title when it fits
+  and is not the start of a list. One line is the text, and its card shows only
+  that. What is not kept yet stays in the box when the panel closes.
+- **Cards** lie in two columns, each in the one that is shorter when its turn
+  comes: pinned first, then the last changed. A card shows about five lines
+  without their Markdown signs. A `- [ ]` line is a real checkbox; ticking it
+  changes the note but not the card's place until the panel opens again. The pin
+  appears under the pointer or with the keyboard's focus.
+- **Changing one:** the card opens in the place of the write box, on its own
+  colour, and the others stay below. It is saved while it is typed. Done,
+  Escape and Ctrl+Enter close it, and so does opening another. Deleting offers
+  Undo for five seconds.
+- **Search** takes the place of the panel's name and looks for every word in
+  titles and texts. Escape closes one thing at a time: the search or the open
+  note, whichever has the keyboard, then the other, then the panel.
+- **Keys:** Down goes from the box to the cards, the arrows between them, Enter
+  opens and Delete deletes. Ctrl+F searches.
+- **Colours:** five. A note has one from its id until somebody chooses another.
+  The ink on a card is lifted where its colour would take it under 4.5:1
+  (`NoteTones`).
+- **Many notes:** the head and what is being written stay put and the cards
+  scroll. Cards are made a few at a time as they come within reach.
+- **The file:** `~/.local/state/cybexos/shell/notes.json` is version 2 while no
+  note has a chosen colour or a pin, so the release before this design can read
+  it after a rollback. The first of either makes it version 3, with an optional
+  `color` and `pinned: true` per note; without them it is version 2 again. Any
+  other key or value blocks the file instead of being dropped
+  (`Common/NotesHelpers.js`).
 
 ## Notifications
 

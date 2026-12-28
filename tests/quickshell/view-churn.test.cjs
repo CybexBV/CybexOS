@@ -25,13 +25,15 @@ test("drawer Bluetooth rows survive discovery churn", () => {
     assert.doesNotMatch(drawer, /section\.modelData\.devices/);
 });
 
-test("drawer Sound rows survive streams coming and going", () => {
-    const drawer = read("Popovers/Drawer/DrawerSound.qml");
-
-    assert.match(drawer, /model:\s*ScriptModel \{\s*values:\s*root\.visibleSinks\s*\}/);
-    assert.match(drawer, /model:\s*ScriptModel \{\s*values:\s*root\.readyStreams\s*\}/);
-    assert.doesNotMatch(drawer, /model:\s*root\.(?:visibleSinks|readyStreams)\b/,
-        "a fresh node array as the model rebuilds every row, a dragged slider included");
+test("outputs, streams and players keep their rows while others come and go", () => {
+    for (const [file, values] of [["Popovers/Drawer/OutputList.qml", "root\\.visibleSinks"],
+        ["Popovers/Drawer/DrawerSound.qml", "root\\.readyStreams"],
+        ["Popovers/MediaPopover.qml", "root\\.player !== null \\? Media\\.others : \\[\\]"]]) {
+        const source = read(file);
+        assert.match(source, new RegExp(`model:\\s*ScriptModel \\{\\s*values:\\s*${values}\\s*\\}`), file);
+        assert.doesNotMatch(source, /model:\s*(?:root|Media)\.\w+/,
+            `${file}: a fresh array as the model rebuilds every row, a dragged slider included`);
+    }
 });
 
 test("the Sound tab samples the mic meter and releases a muted source", () => {
@@ -108,21 +110,14 @@ test("roving keyboard pickers move focus before they commit", () => {
 });
 
 test("open views tick no faster than what they display", () => {
-    // Reminder countdowns wake when the soonest label changes: about once a
-    // minute, every second only inside a reminder's final minute, and never
-    // while the panel is hidden.
-    const reminders = read("Popovers/ReminderPopover.qml");
-    assert.doesNotMatch(reminders, /SystemClock|precision:/);
-    assert.match(reminders, /Countdown\.soonestChangeMs\(/);
-    assert.match(reminders,
-        /function scheduleTick\(\) \{\s*tick\.stop\(\);\s*nowMs = Date\.now\(\);\s*if \(!visible\)\s*return;/);
-    assert.match(reminders, /onVisibleChanged:\s*scheduleTick\(\)/);
-    assert.match(reminders, /function onRecordsChanged\(\) \{\s*root\.scheduleTick\(\);/);
-    assert.match(reminders, /id:\s*tick\s*onTriggered:\s*root\.scheduleTick\(\)/);
-    // The pills word the time left in the units remainingLabel steps by, so
-    // the wake above lands where they change (countdown-helpers.test.cjs).
-    assert.match(reminders, /Countdown\.remainingParts\(Number\(due\) \* 1000 - nowMs\)/);
-    assert.match(reminders, /text: root\.remainingText\(reminderRow\.modelData\.due\)/);
+    // Today follows the menubar's own minute, and what is on it moves with
+    // that minute instead of being made again.
+    const timeline = read("Popovers/Today/Timeline.qml");
+    for (const file of ["TodayPopover", "Timeline", "QuickAdd", "SkyTile", "ForecastTray"])
+        assert.doesNotMatch(read(`Popovers/Today/${file}.qml`), /SystemClock|precision:/, file);
+    assert.match(read("Popovers/Today/TodayPopover.qml"), /readonly property double nowMs: WallClock\.date\.getTime\(\)/);
+    assert.match(timeline, /model: ScriptModel \{ values: root\.spread\.blocks\.map\(block => root\.eventKey\(block\.event\)\) \}/);
+    assert.match(timeline, /model: ScriptModel \{ values: root\.spread\.pills\.map\(pill => String\(pill\.reminder\.id\)\) \}/);
 
     // The Region & formats page's clock caption is HH:mm.
     const system = read("Settings/RegionPage.qml");

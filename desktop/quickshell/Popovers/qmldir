@@ -4,22 +4,13 @@
 # Popovers/*.qml type must be listed. qmldir.test.cjs enforces that.
 ActionButton ActionButton.qml
 BlockMeter BlockMeter.qml
-CalendarDatePicker CalendarDatePicker.qml
-CalendarEventDetail CalendarEventDetail.qml
-CalendarEventEditor CalendarEventEditor.qml
-CalendarTimePicker CalendarTimePicker.qml
-DaySheetPopover DaySheetPopover.qml
-HDivider HDivider.qml
-IconButton IconButton.qml
 LinkText LinkText.qml
 MediaPopover MediaPopover.qml
-MonthGrid MonthGrid.qml
 NotesPopover NotesPopover.qml
 OverflowPopover OverflowPopover.qml
-ReminderPopover ReminderPopover.qml
+PanelButton PanelButton.qml
 PopoutPanel PopoutPanel.qml
-PopoverHeader PopoverHeader.qml
 SectionLabel SectionLabel.qml
 SegmentedChoice SegmentedChoice.qml
 Surface Surface.qml
-WeatherPopover WeatherPopover.qml
+WellField WellField.qml

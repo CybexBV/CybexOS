@@ -51,6 +51,15 @@
       "timeout": 10
     },
     {
+      "name": "menubar-panels",
+      "where": "beast-nix",
+      "about": "The menubar's Today and Notes panels in private headless Sways, with clicks and typed keys, when they or what they read changed.",
+      "when": ["desktop/quickshell/Popovers/Today/**", "desktop/quickshell/Popovers/Notes/**", "desktop/quickshell/Popovers/NotesPopover.qml", "desktop/quickshell/Popovers/MonthGrid.qml", "desktop/quickshell/Popovers/Drawer/ControlTray.qml", "desktop/quickshell/Bar/PopoutHost.qml", "desktop/quickshell/Common/Calendar*", "desktop/quickshell/Common/Notes*", "desktop/quickshell/Common/QuickEntry.js", "desktop/quickshell/Common/DayHelpers.js",
+        "desktop/quickshell/Common/Reminders.qml", "desktop/quickshell/Common/Weather*", "assets/scripts/quickshell-reminder", "tests/today-panel.py", "tests/notes-panel.py", "tests/menubar_panels.py", "tests/control-center.py", "tests/assistant-overlay.py", "tests/shell_fonts.py", "tests/fast-test-container"],
+      "run": "tests/fast-test-container sh -c 'python3 -B tests/today-panel.py & today=$!; python3 -B tests/notes-panel.py; notes=$?; wait $today && [ $notes = 0 ]'",
+      "timeout": 10
+    },
+    {
       "name": "single-tests",
       "where": "beast-nix",
       "about": "A changed standalone test script, one after the other. Each one's Quickshell has a home, runtime directory, session bus and compositor of its own, so the step runs beside the others and beside another run.",
@@ -58,7 +67,7 @@
       "unless": ["tests/user-plugins.py", "tests/media-player.py", "tests/display-settings.py", "tests/keybindings-model.py",
         "tests/shell_native.py", "tests/shell_guard.py", "tests/settings-guide.py", "tests/test_*.py", "tests/settings-pages.py", "tests/shortcut-editor.py", "tests/software-app.py",
         "tests/update-flow.py", "tests/app-windows.py", "tests/wallpaper-picker.py", "tests/welcome-guide.py", "tests/shell_fonts.py",
-        "tests/assistant-overlay.py", "tests/assistant-reply-views.py", "tests/launcher.py", "tests/control-center.py", "tests/settings-runtime.py", "tests/omarchy-runtime.py",
+        "tests/assistant-overlay.py", "tests/assistant-reply-views.py", "tests/launcher.py", "tests/control-center.py", "tests/menubar_panels.py", "tests/today-panel.py", "tests/notes-panel.py", "tests/settings-runtime.py", "tests/omarchy-runtime.py",
         "tests/plugin-packages.py", "tests/theme-packs.py", "tests/system-settings.py", "tests/settings-ownership.py", "tests/qml-lifecycle.py", "tests/shell-motion.py"],
       "run": "tests/fast-test-container sh -c 'for f in \"$@\"; do python3 -B \"$f\" || exit 1; done' sh {files}"
     },

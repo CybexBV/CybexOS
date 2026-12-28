@@ -1,0 +1,8 @@
+# Sibling-type resolution inside Popovers/Music/ — same contract as the
+# parent directory: every *.qml type here must be listed, qmldir.test.cjs
+# enforces it.
+MusicQuiet MusicQuiet.qml
+MusicRow MusicRow.qml
+MusicStage MusicStage.qml
+OtherPlayer OtherPlayer.qml
+SeekBar SeekBar.qml

@@ -87,20 +87,16 @@ test("a bar module that owns a panel registers it under the registry's name", ()
     }
 });
 
-test("calendar, weather, and notifications each have one widget and one view", () => {
-    // The clock opens the calendar sheet and the optional weather pill opens
-    // its own compact weather sheet — both centerAnchored under the bar;
-    // the bell presents the drawer's Notifications tab.
-    assert.deepEqual(R.byName("calendar"), {
-        name: "calendar", island: "center", moduleId: "clock",
-        source: "Popovers/DaySheetPopover.qml", attached: true,
-        centerAnchored: true
-    });
-    assert.deepEqual(R.byName("weather"), {
-        name: "weather", island: "center", moduleId: "weather",
-        source: "Popovers/WeatherPopover.qml", attached: true,
-        centerAnchored: true
-    });
+test("calendar, weather, reminders and notifications each have one widget and one view", () => {
+    // The clock, the optional weather pill and the reminders open one panel,
+    // Today, each on its own part; the bell presents the Control Center's
+    // notifications.
+    for (const [name, moduleId] of [["calendar", "clock"], ["weather", "weather"], ["reminders", "indicators"]])
+        assert.deepEqual(R.byName(name), {
+            name, island: "center", moduleId,
+            source: "Popovers/Today/TodayPopover.qml", attached: true,
+            centerAnchored: true
+        });
     assert.deepEqual(R.byName("notifications"), {
         name: "notifications", island: "right", moduleId: "notifications",
         source: "Popovers/Drawer/DrawerPopover.qml",

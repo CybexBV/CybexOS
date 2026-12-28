@@ -45,7 +45,7 @@ Singleton {
     signal mutationSucceeded(string action, string uid, string calendarUid)
     signal mutationFailed(string message)
 
-    // The Day sheet is the only surface that shows events, so it is the only
+    // Today is the only surface that shows events, so it is the only
     // reason to poll: each open view holds a claim and asks for a fresh
     // window on arrival. With none open, the data waits for the next one.
     property int watchers: 0
@@ -176,11 +176,6 @@ Singleton {
         const end = new Date(date.getFullYear(), date.getMonth(),
             date.getDate() + daysAhead + 1).getTime();
         return CalendarHelpers.upcoming(events, now, end, limit);
-    }
-
-    function dayGroups(windowStartMs, windowEndMs, todayMs, selectedMs) {
-        return CalendarHelpers.dayGroups(events, windowStartMs, windowEndMs,
-            todayMs, selectedMs);
     }
 
     function clearMutationError() {
@@ -378,7 +373,7 @@ Singleton {
     // The default window starts from today: move it at local midnight rather
     // than waiting for the next poll. Re-armed after every firing, so a
     // suspend or DST change only delays it to the following check. With no
-    // Day sheet open, the next one to open asks for today's window itself.
+    // Today panel open, the next one to open asks for its window itself.
     Timer {
         id: dayRollover
         interval: root.msUntilNextDay()
@@ -426,7 +421,7 @@ Singleton {
 
     // Not needed for the first frame: the bar shows no events, and opening a
     // calendar surface fetches its own window. Kept off the startup burst;
-    // this one read is only so the first Day sheet opens with events drawn.
+    // this one read is only so the first Today panel opens with events drawn.
     Timer {
         id: warmUp
         property bool done: false

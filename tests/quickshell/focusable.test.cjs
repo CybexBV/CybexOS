@@ -62,7 +62,7 @@ test("everything Tab can reach has a role and a name", () => {
     for (const rel of qmlFiles()) {
         const lines = read(rel).split("\n");
         for (let i = 0; i < lines.length; i++) {
-            if (!/^\s*(Accessible\.)?activeFocusOnTab:/.test(lines[i])) continue;
+            if (!/^\s*(Accessible\.)?activeFocusOnTab:(?!\s*false\s*$)/.test(lines[i])) continue;
             const owner = ownerBlock(lines, i);
             if (!owner) continue;
             if (FOCUS_EXEMPT_HEADS.some(head => owner.head.endsWith(head))) continue;

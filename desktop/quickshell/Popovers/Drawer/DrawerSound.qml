@@ -20,30 +20,14 @@ Column {
     readonly property bool serviceDown: !Pipewire.ready
 
     readonly property var nodeValues: Pipewire.nodes ? Pipewire.nodes.values : []
-    readonly property var sinkCandidates: AudioHelpers.outputDevices(
-        nodeValues, Audio.outputSink, Audio.tuningPresent, Audio.speakerSink)
     readonly property var sourceCandidates: AudioHelpers.sourceDevices(
         nodeValues, Audio.source)
     readonly property var playbackCandidates: AudioHelpers.playbackStreams(nodeValues)
     readonly property var readyStreams: AudioHelpers.sortPlaybackStreams(
         playbackCandidates.filter(node => node && node.audio), Media.players)
 
-    // Local outputs are the short list the drawer always shows; the AirPlay
-    // and network targets can be a dozen rows, so they sit behind one
-    // disclosure. A connected network sink stays visible while current.
-    readonly property var localSinks: AudioHelpers.localSinks(
-        sinkCandidates, Audio.outputSink)
-    readonly property var networkSinks: AudioHelpers.networkSinks(
-        sinkCandidates, Audio.outputSink)
     // Two columns where there is room for a name in each.
     readonly property bool wide: width >= Theme.scaled(330)
-    readonly property var visibleSinks: {
-        const current = networkSinks.filter(node =>
-            AudioHelpers.sameNode(node, Audio.outputSink));
-        return networkOpen ? localSinks.concat(networkSinks)
-            : localSinks.concat(current);
-    }
-    property bool networkOpen: false
 
     width: parent ? parent.width : 0
     spacing: 0
@@ -58,7 +42,6 @@ Column {
             || properties["application.process.binary"] || "");
     }
 
-    PwObjectTracker { objects: root.sinkCandidates }
     PwObjectTracker { objects: root.sourceCandidates }
     PwObjectTracker { objects: root.playbackCandidates }
 
@@ -126,43 +109,7 @@ Column {
 
             Caption { text: I18n.tr("Play on") }
 
-            // Both lists derive from every PipeWire node, so any stream coming
-            // or going — a notification sound, a browser tab, this tray's own
-            // mic monitor — produced a fresh array. The ScriptModels diff it by
-            // node identity: rows that survive keep their delegates, a slider
-            // mid-drag included.
-            Repeater {
-                model: ScriptModel {
-                    values: root.visibleSinks
-                }
-
-                delegate: TrayRow {
-                    id: sinkRow
-
-                    required property var modelData
-                    readonly property bool current: AudioHelpers.sameNode(
-                        modelData, Audio.outputSink)
-                        || (Audio.tuningPresent && AudioHelpers.sameNode(
-                            modelData, Audio.speakerSink)
-                            && AudioHelpers.sameNode(Audio.outputSink, Audio.tuningSink))
-
-                    glyph: AudioHelpers.sinkGlyph(modelData)
-                    label: AudioHelpers.sinkLabel(modelData)
-                    selected: current
-                    accessibleName: I18n.format("Switch output to %1", [label])
-                    onPressed: Audio.setDefaultSink(modelData)
-                }
-            }
-
-            // The AirPlay and network targets, folded behind one row.
-            TrayRow {
-                visible: root.networkSinks.length > 0
-                glyph: "cast"
-                label: root.networkOpen ? I18n.tr("Hide network outputs")
-                    : I18n.format("%1 network outputs", [root.networkSinks.length])
-                endGlyph: root.networkOpen ? "expand_less" : "expand_more"
-                onPressed: root.networkOpen = !root.networkOpen
-            }
+            OutputList {}
         }
 
         // ---- apps and the microphone -------------------------------------------
@@ -175,6 +122,8 @@ Column {
                     : Audio.sourceReady ? I18n.tr("Apps and microphone") : I18n.tr("Apps")
             }
 
+            // Diffed by node, as OutputList: a stream that comes or goes
+            // leaves the other rows alone, a slider mid-drag included.
             Repeater {
                 model: ScriptModel {
                     values: root.readyStreams

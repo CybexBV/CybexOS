@@ -21,7 +21,6 @@ const EXPECTED_SHADERS = [
     "bar_sheen",
     "biometric_halo",
     "dock_caustic",
-    "media_aura",
     "specular_rim",
     "voice_orb",
     "wallpaper_morph",
@@ -96,8 +95,7 @@ test("every GPU ShaderEffect is gated on opticalEffects, GPU availability and ac
         "Bar/BarSheen.qml",
         "Common/OpticalRim.qml",
         "Common/WallpaperMorph.qml",
-        "Popovers/MediaPopover.qml",
-        "Popovers/WeatherPopover.qml",
+        "Popovers/Today/SkyTile.qml",
         "DockWindow.qml",
         "Common/VoiceOrb.qml",
         "PolkitPrompt.qml"
@@ -119,8 +117,7 @@ test("every GPU ShaderEffect is gated on opticalEffects, GPU availability and ac
 
     // Infinite UniformAnimators must run only while visible and active (0 fps at rest).
     const loopingHolders = [
-        ["Popovers/MediaPopover.qml", /running:\s*root\.visible && root\.playing && Theme\.opticalEffects/],
-        ["Popovers/WeatherPopover.qml", /running:\s*skyBackdrop\.activeSky/],
+        ["Popovers/Today/SkyTile.qml", /running:\s*root\.lively/],
         ["PolkitPrompt.qml", /running:\s*root\.waitingHalo && root\.visible && Theme\.opticalEffects/]
     ];
     for (const [rel, pattern] of loopingHolders) {
