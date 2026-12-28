@@ -28,30 +28,43 @@ MENU = """<node><interface name="com.canonical.dbusmenu">
 <method name="AboutToShow"><arg type="i" direction="in"/><arg type="b" direction="out"/></method>
 <signal name="LayoutUpdated"><arg type="u"/><arg type="i"/></signal>
 </interface></node>"""
-B, S, I = (lambda kind: lambda value: GLib.Variant(kind, value))("b"), lambda v: GLib.Variant("s", v), lambda v: GLib.Variant("i", v)
+
+
+def flag(value):
+    return GLib.Variant("b", value)
+
+
+def text(value):
+    return GLib.Variant("s", value)
+
+
+def number(value):
+    return GLib.Variant("i", value)
+
+
 state = {"background": 1}
 
 
 def tree():
-    line = {"type": S("separator")}
-    return [(1, {"label": S(f"_Open {title}")}, []), (2, line, []),
-            (3, {"label": S("Start in the _background"), "toggle-type": S("checkmark"), "toggle-state": I(state["background"])}, []),
-            (4, {"label": S("Status"), "children-display": S("submenu")}, [
-                (41, {"label": S("Active"), "toggle-type": S("radio"), "toggle-state": I(1)}, []),
-                (42, {"label": S("Away"), "toggle-type": S("radio"), "toggle-state": I(0)}, [])]),
-            (5, {"label": S("Check for updates"), "enabled": B(False)}, []), (6, line, []), (7, {"label": S("Quit")}, [])]
+    line = {"type": text("separator")}
+    return [(1, {"label": text(f"_Open {title}")}, []), (2, line, []),
+            (3, {"label": text("Start in the _background"), "toggle-type": text("checkmark"), "toggle-state": number(state["background"])}, []),
+            (4, {"label": text("Status"), "children-display": text("submenu")}, [
+                (41, {"label": text("Active"), "toggle-type": text("radio"), "toggle-state": number(1)}, []),
+                (42, {"label": text("Away"), "toggle-type": text("radio"), "toggle-state": number(0)}, [])]),
+            (5, {"label": text("Check for updates"), "enabled": flag(False)}, []), (6, line, []), (7, {"label": text("Quit")}, [])]
 
 
 def packed(entry):
-    number, words, below = entry
-    return GLib.Variant("(ia{sv}av)", (number, words, [packed(child) for child in below]))
+    place, words, below = entry
+    return GLib.Variant("(ia{sv}av)", (place, words, [packed(child) for child in below]))
 
 
-def find(number, entries):
+def find(wanted, entries):
     for entry in entries:
-        if entry[0] == number:
+        if entry[0] == wanted:
             return entry
-        below = find(number, entry[2])
+        below = find(wanted, entry[2])
         if below:
             return below
     return None
@@ -65,7 +78,7 @@ def write(line):
 def asked(bus, _sender, path, _interface, method, given, call):
     args = given.unpack()
     if method == "GetLayout":
-        entry = (0, {"children-display": S("submenu")}, tree()) if args[0] == 0 else find(args[0], tree())
+        entry = (0, {"children-display": text("submenu")}, tree()) if args[0] == 0 else find(args[0], tree())
         call.return_value(GLib.Variant.new_tuple(GLib.Variant("u", 1), packed(entry)))
     elif method == "GetGroupProperties":
         call.return_value(GLib.Variant("(a(ia{sv}))", ([(n, find(n, tree())[1]) for n in args[0] if n and find(n, tree())],)))
@@ -80,9 +93,9 @@ def asked(bus, _sender, path, _interface, method, given, call):
 
 
 def told(_bus, _sender, _path, _interface, wanted):
-    return {"Category": S("ApplicationStatus"), "Id": S(name), "Title": S(title), "IconName": S("dialog-information"), "ItemIsMenu": B(only_menu),
-            "Menu": GLib.Variant("o", "/Menu"), "Version": GLib.Variant("u", 3), "TextDirection": S("ltr"),
-            "IconThemePath": GLib.Variant("as", []), "Status": S("normal" if _path == "/Menu" else "Active")}[wanted]
+    return {"Category": text("ApplicationStatus"), "Id": text(name), "Title": text(title), "IconName": text("dialog-information"), "ItemIsMenu": flag(only_menu),
+            "Menu": GLib.Variant("o", "/Menu"), "Version": GLib.Variant("u", 3), "TextDirection": text("ltr"),
+            "IconThemePath": GLib.Variant("as", []), "Status": text("normal" if _path == "/Menu" else "Active")}[wanted]
 
 
 bus = Gio.bus_get_sync(Gio.BusType.SESSION)
