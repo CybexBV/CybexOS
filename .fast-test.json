@@ -51,6 +51,16 @@
       "timeout": 10
     },
     {
+      "name": "notifications",
+      "where": "beast-nix",
+      "about": "The messages on the desktop in private headless Sways, with real notify-send messages, clicks and typed keys, when they or what they read changed.",
+      "when": ["desktop/quickshell/NotificationToasts.qml", "desktop/quickshell/Common/Notif*", "desktop/quickshell/Common/BatteryWarning*", "desktop/quickshell/scripts/file-bin.py",
+        "desktop/quickshell/Popovers/PanelButton.qml", "desktop/quickshell/Popovers/WellField.qml", "desktop/quickshell/Popovers/ProgressLine.qml",
+        "tests/notifications.py", "tests/control-center.py", "tests/assistant-overlay.py", "tests/shell_fonts.py", "tests/fast-test-container"],
+      "run": "tests/fast-test-container python3 -B tests/notifications.py",
+      "timeout": 10
+    },
+    {
       "name": "menubar-panels",
       "where": "beast-nix",
       "about": "The menubar's Today and Notes panels in private headless Sways, with clicks and typed keys, when they or what they read changed.",
@@ -67,7 +77,7 @@
       "unless": ["tests/user-plugins.py", "tests/media-player.py", "tests/display-settings.py", "tests/keybindings-model.py",
         "tests/shell_native.py", "tests/shell_guard.py", "tests/settings-guide.py", "tests/test_*.py", "tests/settings-pages.py", "tests/shortcut-editor.py", "tests/software-app.py",
         "tests/update-flow.py", "tests/app-windows.py", "tests/wallpaper-picker.py", "tests/welcome-guide.py", "tests/shell_fonts.py",
-        "tests/assistant-overlay.py", "tests/assistant-reply-views.py", "tests/launcher.py", "tests/control-center.py", "tests/menubar_panels.py", "tests/today-panel.py", "tests/notes-panel.py", "tests/settings-runtime.py", "tests/omarchy-runtime.py",
+        "tests/assistant-overlay.py", "tests/assistant-reply-views.py", "tests/launcher.py", "tests/control-center.py", "tests/notifications.py", "tests/menubar_panels.py", "tests/today-panel.py", "tests/notes-panel.py", "tests/settings-runtime.py", "tests/omarchy-runtime.py",
         "tests/plugin-packages.py", "tests/theme-packs.py", "tests/system-settings.py", "tests/settings-ownership.py", "tests/qml-lifecycle.py", "tests/shell-motion.py"],
       "run": "tests/fast-test-container sh -c 'for f in \"$@\"; do python3 -B \"$f\" || exit 1; done' sh {files}"
     },
