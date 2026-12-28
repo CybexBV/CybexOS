@@ -450,7 +450,7 @@ test("the Today panel draws a month cheaply and builds its details only when ask
     // The forecast, the details and the form are trays: each is made the
     // first time it is opened (ControlTray).
     assert.match(panel, /ControlTray \{[\s\S]{0,120}?current: root\.tray\s*trays: \[\s*\{ name: "weather", content: weatherTray \},\s*\{ name: "event", content: eventTray \},\s*\{ name: "form", content: formTray \}/);
-    assert.match(read("Popovers/Today/MonthTile.qml"), /root\.browsed\(month\)/);
+    assert.match(read("Popovers/Today/MonthTile.qml"), /onMonthChanged: root\.browsed\(month\)/);
     assert.match(panel, /onBrowsed: shown => Calendar\.ensureMonth\(shown, false\)/);
 
     // Reopening is instant, and an unchanged answer redraws nothing.

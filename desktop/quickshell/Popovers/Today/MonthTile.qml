@@ -42,8 +42,10 @@ Rectangle {
             entering.play(way);
         }
         turnedFrom = offset;
-        root.browsed(month);
     }
+
+    // Not with the offset: the month still is the one before it then.
+    onMonthChanged: root.browsed(month)
 
     implicitHeight: content.implicitHeight + Theme.scaled(17)
     radius: Theme.controlTileRadius
