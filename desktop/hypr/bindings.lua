@@ -46,21 +46,21 @@ local function send_shortcut_once(mods, key)
 end
 
 bind(mainMod .. " + Return", hl.dsp.exec_cmd(terminal), { description = "Apps: Terminal" }, "apps.terminal")
-bind(mainMod .. " + SPACE", hl.dsp.global("quickshell:launcherToggle"), { description = "Shell: Launcher" }, "shell.launcher")
+bind(mainMod .. " + SPACE", hl.dsp.global("quickshell:launcherToggle"), { description = "Shell: Open anything" }, "shell.launcher")
 -- A global shortcut also reports the key's release, which is what lets a
 -- tap open the assistant's box and a hold record a question (docs/assistant.md).
 if features.assistant then
   bind(mainMod .. " + I", hl.dsp.global("quickshell:assistantTalk"),
-    { description = "Shell: Assistant" }, "shell.assistant")
+    { description = "Shell: Ask Cybex" }, "shell.assistant")
   bind(mainMod .. " + SHIFT + I", hl.dsp.global("quickshell:assistantSelection"),
-    { description = "Shell: Ask the assistant about the selection" }, "shell.assistant-selection")
+    { description = "Shell: Ask about the selected text" }, "shell.assistant-selection")
 end
 bind(mainMod .. " + CTRL + SHIFT + A", hl.dsp.exec_cmd(app("cybex agent --window")),
   { description = "Apps: AI agent" }, "apps.ai-agent")
 -- In-process global shortcuts avoid spawning bash + Python + a fresh `qs ipc`
 -- client on every keypress; the shell's IPC handlers remain as fallbacks.
 bind(mainMod .. " + comma", hl.dsp.global("quickshell:settingsToggle"),
-  { description = "Shell: Cybex OS Settings" }, "shell.settings")
+  { description = "Shell: Settings" }, "shell.settings")
 -- Shell surfaces the menubar also opens by click.
 bind(mainMod .. " + N", hl.dsp.global("quickshell:notificationsToggle"),
   { description = "Shell: Notifications" }, "shell.notifications")
@@ -83,7 +83,7 @@ if features.developer_tools then
   -- sudo because sudo's secure_path may differ from the user's package profile.
   local lazydocker = [[sh -c 'docker info >/dev/null 2>&1 && exec lazydocker; exec sudo "$(command -v lazydocker)"']]
   bind(mainMod .. " + D", hl.dsp.exec_cmd(terminal .. " " .. lazydocker),
-    { description = "Development: Docker (lazydocker)" }, "development.docker-lazydocker")
+    { description = "Development: Docker" }, "development.docker-lazydocker")
 end
 -- T3 Code comes with the developer tools (Software Development profile).
 if features.developer_tools then
@@ -99,41 +99,41 @@ bind(mainMod .. " + SHIFT + X", hl.dsp.exec_cmd(web_app("x")), { description = "
 -- second language set, Whisper recognises which of the two you speak.
 if features.developer_tools then
   bind(mainMod .. " + CTRL + X", hl.dsp.global("quickshell:dictationToggle"),
-    { description = "Dictation: Start or stop dictation" }, "dictation.toggle")
+    { description = "Dictation: Start or stop" }, "dictation.toggle")
   bind(mainMod .. " + CTRL + SHIFT + X", hl.dsp.global("quickshell:dictationHistory"),
-    { description = "Dictation: Show dictation history" }, "dictation.history")
+    { description = "Dictation: What you dictated" }, "dictation.history")
   bind("ALT + SPACE", hl.dsp.global("quickshell:dictationToggle"),
-    { description = "Dictation: Start or stop dictation" }, "dictation.toggle")
+    { description = "Dictation: Start or stop" }, "dictation.toggle")
   bind("ALT + SHIFT + SPACE", hl.dsp.global("quickshell:dictationAgain"),
-    { description = "Dictation: Type the last dictation again" }, "dictation.again")
+    { description = "Dictation: Type the last one again" }, "dictation.again")
   bind("F9", hl.dsp.global("quickshell:dictationToggle"),
-    { description = "Dictation: Start or stop dictation" }, "dictation.toggle")
+    { description = "Dictation: Start or stop" }, "dictation.toggle")
 end
 
 bind(mainMod .. " + C", function() send_shortcut_once("CTRL", "Insert") end, { description = "Clipboard: Copy" }, "clipboard.copy")
 bind(mainMod .. " + V", function() send_shortcut_once("SHIFT", "Insert") end, { description = "Clipboard: Paste" }, "clipboard.paste")
 bind(mainMod .. " + X", function() send_shortcut_once("CTRL", "X") end, { description = "Clipboard: Cut" }, "clipboard.cut")
 bind(mainMod .. " + SHIFT + V", hl.dsp.exec_cmd("clipboard-image-to-file"),
-  { description = "Clipboard: Save copied image to a file" }, "clipboard.save-copied-image-to-a-file")
+  { description = "Clipboard: Save a copied picture" }, "clipboard.save-copied-image-to-a-file")
 bind(mainMod .. " + CTRL + V", hl.dsp.global("quickshell:clipboardHistory"),
-  { description = "Clipboard: Clipboard history" }, "clipboard.history")
+  { description = "Clipboard: What you copied before" }, "clipboard.history")
 
-bind(mainMod .. " + Q", hl.dsp.window.close(), { description = "Windows: Close window" }, "windows.close")
-bind(mainMod .. " + F", function() require("workspaces").toggle_floating() end, { description = "Windows: Toggle floating" }, "windows.toggle-floating")
-bind(mainMod .. " + J", hl.dsp.layout("togglesplit"), { description = "Windows: Toggle split" }, "windows.toggle-split")
+bind(mainMod .. " + Q", hl.dsp.window.close(), { description = "Windows: Close" }, "windows.close")
+bind(mainMod .. " + F", function() require("workspaces").toggle_floating() end, { description = "Windows: Float" }, "windows.toggle-floating")
+bind(mainMod .. " + J", hl.dsp.layout("togglesplit"), { description = "Windows: Turn the split" }, "windows.toggle-split")
 bind(mainMod .. " + BACKSPACE", hl.dsp.window.set_prop({ prop = "alpha", value = "0.85 toggle" }),
-  { description = "Windows: Toggle transparency" }, "windows.toggle-transparency")
+  { description = "Windows: See through" }, "windows.toggle-transparency")
 -- In-process through Quickshell's global shortcut, like the launcher; the
 -- `overview` IPC target serves the touchpad gesture.
 bind(mainMod .. " + TAB", hl.dsp.global("quickshell:overviewToggle"), { description = "Windows: Overview" }, "windows.overview")
-bind("ALT + TAB", hl.dsp.global("quickshell:windowSwitchNext"), { description = "Windows: Switch window" }, "windows.switch-next")
-bind("ALT + SHIFT + TAB", hl.dsp.global("quickshell:windowSwitchPrev"), { description = "Windows: Previous window" }, "windows.switch-prev")
+bind("ALT + TAB", hl.dsp.global("quickshell:windowSwitchNext"), { description = "Windows: Switch to another" }, "windows.switch-next")
+bind("ALT + SHIFT + TAB", hl.dsp.global("quickshell:windowSwitchPrev"), { description = "Windows: Switch back" }, "windows.switch-prev")
 -- The Control Center's Log out, without its question; named in the shell's
 -- words, not the compositor's (2026-11-24). The helper lets apps quit first.
 bind(mainMod .. " + SHIFT + M", hl.dsp.exec_cmd("cybexos-session-action logout"),
   { description = "Shell: Log out" }, "shell.exit")
 bind(mainMod .. " + L", hl.dsp.exec_cmd("cybexos-session-action lock"),
-  { description = "Shell: Lock screen" }, "shell.lock")
+  { description = "Shell: Lock" }, "shell.lock")
 -- Effects, gaps and idle lock off for games; the helper notifies and the
 -- menubar shows an indicator while it is on.
 bind(mainMod .. " + SHIFT + G", hl.dsp.exec_cmd("game-mode toggle"),
@@ -141,12 +141,12 @@ bind(mainMod .. " + SHIFT + G", hl.dsp.exec_cmd("game-mode toggle"),
 
 for _, direction in ipairs({ "left", "right", "up", "down" }) do
   bind(mainMod .. " + " .. direction, function() require("tile_marks").focus(direction) end,
-    { description = "Windows: Move focus" }, "windows.focus." .. direction)
+    { description = "Windows: Go to the one beside it" }, "windows.focus." .. direction)
 end
 for _, direction in ipairs({ "left", "right", "up", "down" }) do
   local selected = direction
   bind(mainMod .. " + SHIFT + " .. direction, function() require("tile_moves").swap(selected) end,
-    { description = "Windows: Swap with the tile next to it" }, "windows.swap." .. direction)
+    { description = "Windows: Swap with the one beside it" }, "windows.swap." .. direction)
 end
 for i = 1, 10 do
   local key = i % 10
@@ -159,19 +159,19 @@ for i = 1, 10 do
   bind(mainMod .. " + SHIFT + ALT + " .. key, function() require("workspaces").send(nil, number) end,
     { description = "Workspaces: Send window to workspace " .. i }, "workspaces.send." .. i)
 end
-bind(mainMod .. " + mouse_down", function() require("workspaces").next(1) end, { description = "Workspaces: Next workspace" }, "workspaces.next-workspace")
-bind(mainMod .. " + mouse_up", function() require("workspaces").next(-1) end, { description = "Workspaces: Previous workspace" }, "workspaces.previous-workspace")
+bind(mainMod .. " + mouse_down", function() require("workspaces").next(1) end, { description = "Workspaces: Next" }, "workspaces.next-workspace")
+bind(mainMod .. " + mouse_up", function() require("workspaces").next(-1) end, { description = "Workspaces: Previous" }, "workspaces.previous-workspace")
 -- Super+L remains screen lock. These combinations were unused in the baseline.
 bind(mainMod .. " + CTRL + L", function() require("workspaces").cycle_layout() end,
-  { description = "Workspaces: Cycle workspace layout" }, "workspaces.cycle-workspace-layout")
+  { description = "Workspaces: Next layout" }, "workspaces.cycle-workspace-layout")
 bind(mainMod .. " + CTRL + ALT + M", function() require("workspaces").minimize() end,
-  { description = "Windows: Minimize window" }, "windows.minimize-window")
+  { description = "Windows: Put away" }, "windows.minimize-window")
 bind(mainMod .. " + CTRL + M", function() require("workspaces").restore_last() end,
-  { description = "Windows: Restore minimized window" }, "windows.restore-minimized-window")
+  { description = "Windows: Bring back" }, "windows.restore-minimized-window")
 for _, direction in ipairs({ "left", "right", "up", "down" }) do
   local selected = direction
   bind(mainMod .. " + CTRL + SHIFT + " .. direction, function() require("workspaces").move_monitor(selected) end,
-    { description = "Windows: Move window to display" }, "windows.move-display." .. direction)
+    { description = "Windows: To another screen" }, "windows.move-display." .. direction)
 end
 
 -- The scratchpad is a special workspace shown over the current one. Moving a
@@ -181,11 +181,11 @@ bind(mainMod .. " + minus", hl.dsp.workspace.toggle_special("scratchpad"),
 bind(mainMod .. " + SHIFT + minus", hl.dsp.window.move({ workspace = "special:scratchpad", follow = false }),
   { description = "Windows: Move window to the scratchpad" }, "windows.move-window-to-the-scratchpad")
 -- A group stacks windows in one tile with a tab bar; looknfeel themes it.
-bind(mainMod .. " + G", hl.dsp.group.toggle(), { description = "Windows: Toggle window group" }, "windows.toggle-window-group")
+bind(mainMod .. " + G", hl.dsp.group.toggle(), { description = "Windows: Stack with tabs" }, "windows.toggle-window-group")
 bind(mainMod .. " + CTRL + G", hl.dsp.window.move({ out_of_group = true }),
-  { description = "Windows: Move window out of group" }, "windows.move-window-out-of-group")
-bind(mainMod .. " + ALT + left", hl.dsp.group.prev(), { description = "Windows: Previous or next window in group" }, "windows.group-previous")
-bind(mainMod .. " + ALT + right", hl.dsp.group.next(), { description = "Windows: Previous or next window in group" }, "windows.group-next")
+  { description = "Windows: Take out of the stack" }, "windows.move-window-out-of-group")
+bind(mainMod .. " + ALT + left", hl.dsp.group.prev(), { description = "Windows: Previous or next tab" }, "windows.group-previous")
+bind(mainMod .. " + ALT + right", hl.dsp.group.next(), { description = "Windows: Previous or next tab" }, "windows.group-next")
 
 -- Cursor zoom magnifies the screen around the pointer. The factor is live
 -- compositor state and a configuration reload returns it to 1x, so Super+Z
@@ -212,32 +212,32 @@ end
 bind(mainMod .. " + Z", function() set_zoom(zoom_factor() > ZOOM_MIN + 0.01 and ZOOM_MIN or 2.0) end,
   { description = "Windows: Zoom in or out" }, "windows.zoom-in-or-out")
 bind(mainMod .. " + CTRL + equal", function() step_zoom(1) end,
-  { repeating = true, description = "Windows: Adjust zoom" }, "windows.zoom-in")
+  { repeating = true, description = "Windows: Zoom more or less" }, "windows.zoom-in")
 bind(mainMod .. " + CTRL + minus", function() step_zoom(-1) end,
-  { repeating = true, description = "Windows: Adjust zoom" }, "windows.zoom-out")
+  { repeating = true, description = "Windows: Zoom more or less" }, "windows.zoom-out")
 
 bind(mainMod .. " + grave", hl.dsp.exec_cmd("screenshot region"),
-  { description = "Capture: Screenshot a region or window" }, "capture.region")
+  { description = "Capture: Part or window" }, "capture.region")
 bind(mainMod .. " + SHIFT + grave", hl.dsp.exec_cmd("screen-record"),
-  { description = "Capture: Start or stop screen recording" }, "capture.start-or-stop-screen-recording")
+  { description = "Capture: Film the screen" }, "capture.start-or-stop-screen-recording")
 bind("Print", hl.dsp.exec_cmd("screenshot region"),
-  { description = "Capture: Screenshot a region or window" }, "capture.region")
+  { description = "Capture: Part or window" }, "capture.region")
 bind("SHIFT + Print", hl.dsp.exec_cmd("screenshot fullscreen"),
-  { description = "Capture: Screenshot the whole screen" }, "capture.screenshot-the-whole-screen")
+  { description = "Capture: Whole screen" }, "capture.screenshot-the-whole-screen")
 bind(mainMod .. " + SHIFT + O", hl.dsp.exec_cmd("screen-ocr"),
-  { description = "Capture: Copy text or QR code from a region" }, "capture.copy-text-or-qr-code-from-a-region")
+  { description = "Capture: Text or QR" }, "capture.copy-text-or-qr-code-from-a-region")
 -- Pressing the scrolling screenshot's key again finishes it, as do Enter and
 -- Escape, which the script binds only while a capture runs.
 bind("ALT + Print", hl.dsp.exec_cmd("screenshot scroll"),
-  { description = "Capture: Scrolling screenshot" }, "capture.scrolling-screenshot")
+  { description = "Capture: A long page" }, "capture.scrolling-screenshot")
 bind(mainMod .. " + ALT + grave", hl.dsp.exec_cmd("screenshot scroll"),
-  { description = "Capture: Scrolling screenshot" }, "capture.scrolling-screenshot")
+  { description = "Capture: A long page" }, "capture.scrolling-screenshot")
 bind(mainMod .. " + CTRL + SHIFT + grave", hl.dsp.exec_cmd("screen-record --webcam"),
-  { description = "Capture: Record with webcam" }, "capture.record-with-webcam")
+  { description = "Capture: Film with you in it" }, "capture.record-with-webcam")
 bind(mainMod .. " + Print", hl.dsp.exec_cmd("color-picker"),
-  { description = "Capture: Pick a colour" }, "capture.pick-a-colour")
+  { description = "Capture: A colour" }, "capture.pick-a-colour")
 bind(mainMod .. " + SHIFT + C", hl.dsp.exec_cmd("color-picker"),
-  { description = "Capture: Pick a colour" }, "capture.pick-a-colour")
+  { description = "Capture: A colour" }, "capture.pick-a-colour")
 bind(mainMod .. " + CTRL + Print", hl.dsp.global("quickshell:captureStudioToggle"),
   { description = "Capture: Capture Studio" }, "capture.studio")
 
@@ -271,7 +271,7 @@ bind("XF86AudioMute", hl.dsp.exec_cmd(volumeMute), { locked = true, description 
 if features.developer_tools then
   -- Not on the lock screen: the words would be typed into its password field.
   bind("XF86AudioMicMute", hl.dsp.global("quickshell:dictationToggle"),
-    { description = "Dictation: Start or stop dictation" }, "dictation.toggle")
+    { description = "Dictation: Start or stop" }, "dictation.toggle")
 else
   bind("XF86AudioMicMute", hl.dsp.exec_cmd("wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle"),
     { locked = true, description = "Hardware keys: Mute microphone" }, "hardware.mute-microphone")
@@ -281,9 +281,9 @@ bind("XF86AudioPause", hl.dsp.exec_cmd("playerctl play-pause"), { locked = true,
 bind("XF86AudioNext", hl.dsp.exec_cmd("playerctl next"), { locked = true, description = "Hardware keys: Next track" }, "hardware.next-track")
 bind("XF86AudioPrev", hl.dsp.exec_cmd("playerctl previous"), { locked = true, description = "Hardware keys: Previous track" }, "hardware.previous-track")
 bind("XF86Calculator", hl.dsp.exec_cmd(app("gnome-calculator")), { locked = true, description = "Hardware keys: Calculator" }, "hardware.calculator")
-bind(mainMod .. " + mouse:272", hl.dsp.window.drag(), { mouse = true, description = "Windows: Move window" }, "windows.move-window")
-bind(mainMod .. " + mouse:273", hl.dsp.window.resize(), { mouse = true, description = "Windows: Resize window" }, "windows.resize-window")
-bind(mainMod .. " + SHIFT + mouse:272", hl.dsp.window.resize(), { mouse = true, description = "Windows: Resize window" }, "windows.resize-window")
+bind(mainMod .. " + mouse:272", hl.dsp.window.drag(), { mouse = true, description = "Windows: Move" }, "windows.move-window")
+bind(mainMod .. " + mouse:273", hl.dsp.window.resize(), { mouse = true, description = "Windows: Resize" }, "windows.resize-window")
+bind(mainMod .. " + SHIFT + mouse:272", hl.dsp.window.resize(), { mouse = true, description = "Windows: Resize" }, "windows.resize-window")
 
 -- Remove handles from the previous load as well as replaced combinations.
 -- user.lua still loads last and may replace any of these in the usual way.

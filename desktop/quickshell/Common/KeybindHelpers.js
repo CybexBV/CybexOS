@@ -32,6 +32,26 @@ var HIDDEN_GROUPS = ["Hardware keys"];
 
 var OTHER_GROUP = "Other";
 
+// A group as people see it, in the sheet and in Settings: what it is called
+// where the binding's own word is a technical one, its icon and its colour.
+var GROUP_FACES = {
+    "Shell": { name: "Cybex OS", glyph: "sparkles", colour: "#874fc5" },
+    "Apps": { glyph: "apps", colour: "#3169d7" },
+    "Web apps": { glyph: "browser", colour: "#1178ce" },
+    "Web": { glyph: "world", colour: "#1178ce" },
+    "Development": { glyph: "code", colour: "#67788e" },
+    "Windows": { glyph: "layout-grid", colour: "#7851bd" },
+    "Workspaces": { glyph: "device-desktop", colour: "#3764cb" },
+    "Clipboard": { name: "Copy and paste", glyph: "copy", colour: "#d98a1f" },
+    "Capture": { glyph: "camera", colour: "#286dd7" },
+    "Dictation": { glyph: "microphone", colour: "#0d8185" }
+};
+
+function groupFace(title) {
+    var known = Object.prototype.hasOwnProperty.call(GROUP_FACES, title) ? GROUP_FACES[title] : {};
+    return { name: known.name || title, glyph: known.glyph || "keyboard", colour: known.colour || "#625dc1" };
+}
+
 // Keysym names as Hyprland reports them, lowercased, to what a key cap says.
 var KEY_NAMES = {
     "return": "Enter", "enter": "Enter", "kp_enter": "Enter",
@@ -321,6 +341,28 @@ function columnsFor(groups, count) {
     return out;
 }
 
+function countRows(groups) {
+    return (groups || []).reduce(function(total, group) { return total + group.rows.length; }, 0);
+}
+
+// What is left of the groups for what somebody typed: every word has to be in
+// the action's name, its group's or its keys, in either language.
+function filterGroups(groups, query, translate) {
+    var words = String(query || "").toLowerCase().split(/[\s+]+/).filter(Boolean);
+    var tr = translate || function(text) { return text; };
+    if (words.length === 0)
+        return groups || [];
+    return (groups || []).map(function(group) {
+        var name = groupFace(group.title).name;
+        return { title: group.title, rows: group.rows.filter(function(row) {
+            var text = [row.label, tr(row.label), group.title, name, tr(name)].concat(row.combos.map(function(combo) {
+                return combo.join(" ");
+            })).join(" ").toLowerCase();
+            return words.every(function(word) { return text.indexOf(word) >= 0; });
+        }) };
+    }).filter(function(group) { return group.rows.length > 0; });
+}
+
 // The complete step from hyprctl's stdout to what the overlay draws.
 function fromJson(text) {
     var binds;
@@ -338,6 +380,10 @@ var exported = {
     GROUP_ORDER: GROUP_ORDER,
     HIDDEN_GROUPS: HIDDEN_GROUPS,
     OTHER_GROUP: OTHER_GROUP,
+    GROUP_FACES: GROUP_FACES,
+    groupFace: groupFace,
+    countRows: countRows,
+    filterGroups: filterGroups,
     columnsFor: columnsFor,
     modifierNames: modifierNames,
     keyName: keyName,
