@@ -704,8 +704,8 @@ Surface {
             height: lensHeight.value
             radius: root.rowRadius
             color: Theme.controlTileHover
-            border.width: Theme.launcherChosenEdge
-            border.color: Theme.launcherChosenInk
+            border.width: Theme.chosenEdge
+            border.color: Theme.chosenInk
         }
 
         ListView {

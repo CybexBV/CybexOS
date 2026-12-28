@@ -1,6 +1,8 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import "../Common"
+import "../Common/PageColours.js" as PageColours
+import "../Panes"
 
 // Review changes (2026-10 redesign): every draft waiting for Apply, from
 // every page, in one sheet over the window. Nothing in it has happened yet,
@@ -11,7 +13,7 @@ import "../Common"
 // after a restart. Each row can be dropped on its own; Discard all and
 // Apply settle the rest. The sheet's footer holds the one Apply: while it
 // is open the page's own Apply bar steps back (SettingsChanges.reviewOpen).
-// The scrim covers the whole window, rail included. The sheet closes by
+// It lies over the whole window, rail included. The sheet closes by
 // itself once nothing is left to review.
 Item {
     id: root
@@ -51,153 +53,98 @@ Item {
         }
     }
 
-    // Click outside to dismiss: the scrim is not a button, so no hand.
-    Rectangle {
+    SettingsSheet {
         anchors.fill: parent
-        color: Theme.scrim
-        MouseArea {
-            anchors.fill: parent
-            cursorShape: Qt.ArrowCursor
-            onClicked: root.hide()
+        sheetWidth: Theme.scaled(580, Theme.typeScale)
+        glyph: "tune"
+        tint: PageColours.of("home")
+        title: I18n.tr("Review changes")
+        detail: (root.items.length === 1 ? I18n.tr("1 change waiting.") : I18n.format("%1 changes waiting.", [root.items.length]))
+            + " " + I18n.tr("Everything else in Settings applies as you change it.")
+        onDismissed: root.hide()
+
+        SettingsGroup {
+            width: parent.width
+            visible: root.liveItems.length > 0
+            title: I18n.tr("Takes effect when you apply")
+            Repeater {
+                model: root.liveItems
+                delegate: ChangeRow {}
+            }
         }
-    }
 
-    Rectangle {
-        id: sheet
-        width: Math.min(Theme.scaled(580, Theme.typeScale), root.width - Theme.scaled(32))
-        height: Math.min(body.implicitHeight + Theme.scaled(40), root.height - Theme.scaled(32))
-        anchors.centerIn: parent
-        radius: Theme.popRadius
-        color: Theme.popBg
-        border.width: 1
-        border.color: Theme.hairline
-        // Swallow clicks so they never reach the scrim's close.
-        MouseArea { anchors.fill: parent }
-
-        Flickable {
-            anchors.fill: parent
-            anchors.margins: Theme.scaled(20)
-            contentHeight: body.implicitHeight
-            clip: true
-            boundsBehavior: Flickable.StopAtBounds
-            interactive: contentHeight > height
-
-            Column {
-                id: body
+        SettingsGroup {
+            width: parent.width
+            visible: root.systemItems.length > 0
+            title: I18n.tr("Takes effect after a restart")
+            // The heading already says restart; the tag adds who asks.
+            changeTag: "admin"
+            Repeater {
+                model: root.systemItems
+                delegate: ChangeRow {}
+            }
+            SettingsHint {
                 width: parent.width
-                spacing: Theme.scaled(18)
-
-                Column {
-                    width: parent.width
-                    spacing: Theme.scaled(3)
-                    Text {
-                        text: I18n.tr("Review changes")
-                        font.family: Theme.fontMenu
-                        font.pixelSize: Theme.typography.heading
-                        font.weight: Theme.weightSemibold
-                        color: Theme.textHi
-                    }
-                    Text {
-                        width: parent.width
-                        wrapMode: Text.Wrap
-                        text: (root.items.length === 1 ? I18n.tr("1 change waiting.")
-                                : I18n.format("%1 changes waiting.", [root.items.length]))
-                            + " " + I18n.tr("Everything else in Settings applies as you change it.")
-                        font.family: Theme.fontMenu
-                        font.pixelSize: Theme.typography.secondary
-                        color: Theme.textFaint
-                    }
-                }
-
-                SettingsGroup {
-                    width: parent.width
-                    visible: root.liveItems.length > 0
-                    title: I18n.tr("Takes effect when you apply")
-                    Repeater {
-                        model: root.liveItems
-                        delegate: ChangeRow {}
-                    }
-                }
-
-                SettingsGroup {
-                    width: parent.width
-                    visible: root.systemItems.length > 0
-                    title: I18n.tr("Takes effect after a restart")
-                    // The heading already says restart; the tag adds who asks.
-                    changeTag: "admin"
-                    Repeater {
-                        model: root.systemItems
-                        delegate: ChangeRow {}
-                    }
-                    SettingsHint {
-                        width: parent.width
-                        text: I18n.tr("Cybex OS builds the new system in the background and keeps this one as a recovery point. Review it in Software Update; after the restart it starts once on trial, and the previous system comes back if the desktop does not start.")
-                    }
-                    // The updater keeps one deployment at a time: say which one
-                    // is in the way, and where to settle it.
-                    SettingsHint {
-                        width: parent.width
-                        visible: root.plan.waiting.length > 0
-                        tone: "warning"
-                        text: Updates.ready
-                            ? I18n.tr("Software Update holds a prepared change. Apply or discard it there first; these are prepared after it.")
-                            : Updates.rebootRecommended
-                            ? I18n.tr("Restart to finish the current system change first; these are prepared after it.")
-                            : SettingsChanges.systemBusy
-                            ? I18n.tr("Another system change is being prepared. These follow once it is finished.")
-                            : I18n.tr("Recovery point cleanup is prepared on its own, after this change is applied.")
-                    }
-                    SettingsAction {
-                        visible: root.plan.waiting.length > 0 && (Updates.ready || Updates.rebootRecommended)
-                        text: I18n.tr("Software Update…")
-                        onTriggered: {
-                            root.hide();
-                            Updates.show();
-                        }
-                    }
-                }
-
-                SettingsHint {
-                    width: parent.width
-                    visible: SettingsChanges.error !== ""
-                    tone: "error"
-                    text: SettingsChanges.error
-                }
-
-                Item {
-                    width: parent.width
-                    height: footer.height
-
-                    SettingsAction {
-                        anchors.left: parent.left
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: I18n.tr("Discard all")
-                        danger: true
-                        enabled: !SettingsChanges.applying
-                        onTriggered: SettingsChanges.discardAll()
-                    }
-                    Row {
-                        id: footer
-                        anchors.right: parent.right
-                        spacing: Theme.controlSpacing
-                        SettingsAction {
-                            text: I18n.tr("Cancel")
-                            onTriggered: root.hide()
-                        }
-                        SettingsAction {
-                            id: applyAction
-                            primary: true
-                            text: SettingsChanges.applying ? I18n.tr("Applying…")
-                                : root.plan.live.length > 0 && root.plan.system !== "" ? I18n.tr("Apply and prepare")
-                                : root.plan.system !== "" ? I18n.tr("Prepare system change")
-                                : I18n.tr("Apply changes")
-                            enabled: !SettingsChanges.applying && root.plan.steps.length > 0
-                            onTriggered: SettingsChanges.apply()
-                        }
+                maximumLines: 5
+                text: I18n.tr("Cybex OS builds the new system in the background and keeps this one as a recovery point. Review it in Software Update; after the restart it starts once on trial, and the previous system comes back if the desktop does not start.")
+            }
+            // The updater keeps one deployment at a time: say which one
+            // is in the way, and where to settle it.
+            SettingsHint {
+                width: parent.width
+                visible: root.plan.waiting.length > 0
+                tone: "warning"
+                text: Updates.ready
+                    ? I18n.tr("Software Update holds a prepared change. Apply or discard it there first; these are prepared after it.")
+                    : Updates.rebootRecommended
+                    ? I18n.tr("Restart to finish the current system change first; these are prepared after it.")
+                    : SettingsChanges.systemBusy
+                    ? I18n.tr("Another system change is being prepared. These follow once it is finished.")
+                    : I18n.tr("Recovery point cleanup is prepared on its own, after this change is applied.")
+            }
+            ActionRow {
+                width: parent.width
+                visible: root.plan.waiting.length > 0 && (Updates.ready || Updates.rebootRecommended)
+                SettingsAction {
+                    text: I18n.tr("Software Update…")
+                    onTriggered: {
+                        root.hide();
+                        Updates.show();
                     }
                 }
             }
         }
+
+        SettingsHint {
+            width: parent.width
+            visible: SettingsChanges.error !== ""
+            tone: "error"
+            text: SettingsChanges.error
+        }
+
+        answers: [
+            PaneButton {
+                quiet: true
+                danger: true
+                label: I18n.tr("Discard all")
+                enabled: !SettingsChanges.applying
+                onTriggered: SettingsChanges.discardAll()
+            },
+            PaneButton {
+                label: I18n.tr("Cancel")
+                onTriggered: root.hide()
+            },
+            PaneButton {
+                id: applyAction
+                primary: true
+                label: SettingsChanges.applying ? I18n.tr("Applying…")
+                    : root.plan.live.length > 0 && root.plan.system !== "" ? I18n.tr("Apply and prepare")
+                    : root.plan.system !== "" ? I18n.tr("Prepare system change")
+                    : I18n.tr("Apply changes")
+                enabled: !SettingsChanges.applying && root.plan.steps.length > 0
+                onTriggered: SettingsChanges.apply()
+            }
+        ]
     }
 
     // One change: where it was made, what it becomes, what it was.
@@ -205,10 +152,9 @@ Item {
         id: changeRow
         required property var modelData
         width: parent ? parent.width : 0
-        label: modelData.pageLabel + " › " + modelData.label
+        label: modelData.label
         value: modelData.after
-        hint: modelData.before !== "" ? I18n.format("Was %1", [modelData.before])
-            : modelData.system ? I18n.tr("Applies after a restart") : ""
+        hint: modelData.pageLabel + (modelData.before !== "" ? ". " + I18n.format("Was %1", [modelData.before]) : "")
         SettingsAction {
             compact: true
             glyph: "close"

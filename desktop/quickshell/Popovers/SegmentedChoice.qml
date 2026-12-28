@@ -92,8 +92,9 @@ Rectangle {
                 radius: Theme.concentricRadius(root.radius, root.inset)
                 color: on ? Theme.segmentSelected : "transparent"
                 activeFocusOnTab: !root.pages && (on || (!root.anyChosen && index === 0))
-                border.width: Theme.focusWidth(activeFocus)
-                border.color: Theme.focusRing
+                readonly property int ringWidth: Theme.focusWidth(activeFocus)
+                border.width: ringWidth > 0 ? ringWidth : on && Settings.highContrast ? Theme.chosenEdge : 0
+                border.color: ringWidth > 0 ? Theme.focusRing : Theme.chosenInk
                 Accessible.role: root.pages ? Accessible.PageTab : Accessible.RadioButton
                 Accessible.checked: on
                 Accessible.selected: on

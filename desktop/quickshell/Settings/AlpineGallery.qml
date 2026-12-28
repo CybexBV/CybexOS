@@ -8,8 +8,9 @@ Column {
     id: gallery
 
     property bool wallpaperOnly: false
-    readonly property int gap: Theme.scaled(14)
-    readonly property int inset: Theme.focusRingWidth + 2
+    readonly property int gap: Theme.scaled(9)
+    readonly property int edge: Theme.focusRingWidth + 2
+    readonly property int inset: Theme.settingsMarkInset - Theme.scaled(3)
     readonly property bool stacked: width < Theme.scaled(360, Theme.typeScale)
     spacing: Theme.settingsRowSpacing
 
@@ -36,7 +37,7 @@ Column {
         x: gallery.inset
         width: parent.width - 2 * gallery.inset
         spacing: gallery.gap
-        topPadding: gallery.inset
+        topPadding: Theme.scaled(4)
         bottomPadding: gallery.inset
 
         Repeater {
@@ -72,13 +73,14 @@ Column {
                         Themes.applyAlpine(modelData, gallery.wallpaperOnly);
                 }
 
-                Rectangle {
+                PreviewFrame {
                     id: picture
                     width: parent.width
                     height: Math.round(Math.min(width * 0.53, Theme.scaled(174)))
-                    radius: Theme.chipRadius
+                    radius: Theme.controlRowRadius
                     color: scene.ink
-                    clip: true
+                    surround: Qt.tint(Theme.background, Theme.controlTile)
+                    outline: Settings.highContrast ? Theme.textMid : Theme.cardEdge
 
                     Image {
                         anchors.fill: parent
@@ -142,24 +144,19 @@ Column {
                         pressed: pointer.pressed
                         pressPoint: Qt.point(pointer.mouseX, pointer.mouseY)
                     }
-                    // Mask the square image corners on the software renderer.
                     Rectangle {
-                        anchors.fill: parent
-                        anchors.margins: -Theme.scaled(5)
-                        radius: picture.radius + Theme.scaled(6)
-                        color: "transparent"
-                        border.width: Theme.scaled(6)
-                        border.color: Theme.background
-                    }
-                    Rectangle {
+                        z: 2
+                        visible: scene.chosen
                         anchors.fill: parent
                         color: "transparent"
                         radius: picture.radius
-                        border.width: scene.chosen ? 2 : 1
-                        border.color: scene.chosen ? Theme.textHi : Theme.hairline
+                        border.width: Theme.selectedBorderWidth
+                        border.color: Theme.selectedMark
                     }
                     Rectangle {
+                        z: 2
                         visible: scene.chosen
+                        // The check, over the picture.
                         anchors.right: parent.right
                         anchors.top: parent.top
                         anchors.margins: Theme.scaled(8)
@@ -167,7 +164,7 @@ Column {
                         height: width
                         radius: width / 2
                         color: Theme.accent
-                        border.color: Theme.background
+                        border.color: Theme.popBg
                         border.width: 2
                         Sym {
                             anchors.centerIn: parent
@@ -179,9 +176,9 @@ Column {
                 }
                 Rectangle {
                     anchors.fill: picture
-                    anchors.margins: -gallery.inset
+                    anchors.margins: -gallery.edge
                     color: "transparent"
-                    radius: picture.radius + gallery.inset
+                    radius: picture.radius + gallery.edge
                     border.width: Theme.focusWidth(scene.activeFocus)
                     border.color: Theme.focusRing
                 }
@@ -191,10 +188,9 @@ Column {
                     width: parent.width
                     text: scene.title
                     font.family: Theme.fontMenu
-                    font.pixelSize: Theme.typography.control
+                    font.pixelSize: Theme.typography.secondary
                     font.weight: Theme.weightSemibold
-                    color: scene.chosen ? Theme.accentText : Theme.textHi
-                    horizontalAlignment: Text.AlignHCenter
+                    color: scene.chosen ? Theme.textHi : Theme.textMid
                     wrapMode: Text.Wrap
                 }
                 MouseArea {

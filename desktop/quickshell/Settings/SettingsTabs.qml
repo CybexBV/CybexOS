@@ -95,8 +95,8 @@ Item {
                 radius: Theme.concentricRadius(Theme.controlRowRadius, Theme.scaled(3))
                 color: selected ? Theme.controlTileHover : "transparent"
                 readonly property int ringWidth: Theme.focusWidth(activeFocus)
-                border.width: ringWidth > 0 ? ringWidth : selected && !Theme.dark ? Theme.cardEdgeWidth : 0
-                border.color: ringWidth > 0 ? Theme.focusRing : Theme.cardEdge
+                border.width: ringWidth > 0 ? ringWidth : selected ? Theme.chosenEdge : 0
+                border.color: ringWidth > 0 ? Theme.focusRing : Theme.chosenInk
                 activeFocusOnTab: selected
                 Accessible.role: Accessible.PageTab
                 Accessible.name: tab.modelData.label

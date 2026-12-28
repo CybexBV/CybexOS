@@ -155,11 +155,13 @@ then `cybex plugin merge <id>` with the options the built-in widget had
 saved, which `shell.json` keeps for that. The widget
 presets are Focused and Everything.
 
-A widget's options in the Bar page open in a sheet with one scroll: the
-option pages inside it are embedded (`SettingsPage.embedded`), so they share
-its right-hand edge and add no scroll, clip or fade of their own. Under the
-sheet's **Show on bar** switch, the status line keeps only what the switch
-does not already say ("Needs a location", not "On your bar").
+A widget's options are a page of their own under the bar's picture, so every
+change shows there. The window's head names the widget and leads back, as do
+Escape and `Alt+Left`; the keyboard then returns to the widget it came from.
+The option pages are embedded (`SettingsPage.embedded`), so they add no scroll,
+clip or fade of their own. The line under **Show on bar** keeps only what the
+switch does not already say ("Needs a location", not "On your bar"), and the
+widget's description when there is nothing else to say.
 
 **Changed lately** keeps at most eight entries in
 `~/.local/state/cybexos/shell/settings-recent.json`. It records only settings
@@ -196,8 +198,8 @@ that has a draft. The header's chip counts the drafts, and **Review changes**
 lists every one with its old value. Nothing in the sheet has happened yet, so
 it groups the drafts by what Apply will do: **Takes effect when you apply**
 (session drafts) and **Takes effect after a restart** (a system change, with
-the **Administrator** tag). Its scrim covers the whole window, rail included,
-and its footer holds the one Apply: a page's own Apply bar steps back while
+the **Administrator** tag). It lies over the whole window, rail included,
+and its foot holds the one Apply: a page's own Apply bar steps back while
 the sheet is open (`SettingsChanges.reviewOpen`), and a keep-or-revert trial
 keeps its countdown in view.
 

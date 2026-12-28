@@ -456,10 +456,10 @@ test("a sum in Apps runs qalc, and Enter waits for the answer to what was typed"
 
 test("the chosen row or tile is raised, and says so with high contrast", () => {
     const theme = read("Common/Theme.qml");
-    assert.match(theme, /launcherChosenEdge: Settings\.highContrast \? 2 : dark \? 0 : cardEdgeWidth/);
+    assert.match(theme, /chosenEdge: Settings\.highContrast \? 2 : dark \? 0 : cardEdgeWidth/);
     for (const rel of ["LauncherView.qml", "Common/LauncherTiles.qml", "Common/LauncherMenu.qml"]) {
         const source = read(rel);
-        assert.match(source, /Theme\.controlTileHover[\s\S]{0,120}Theme\.launcherChosenEdge/, rel);
+        assert.match(source, /Theme\.controlTileHover[\s\S]{0,120}Theme\.chosenEdge/, rel);
         assert.doesNotMatch(source, /selectedFill|selectedBorderWidth|selectedEdgeWidth/, rel);
     }
     // Headings are ordinary words, and numbers are in the ordinary font.

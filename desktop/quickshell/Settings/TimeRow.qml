@@ -18,7 +18,7 @@ SettingsRow {
 
     readonly property bool inputValid: SettingsHelpers.parseClockMinutes(field.text, root.step) !== -1
 
-    hint: !inputValid && field.activeFocus ? "Enter a time such as 07:30" : note
+    hint: !inputValid && field.activeFocus ? I18n.tr("Enter a time such as 07:30") : note
     hintTone: !inputValid ? "error" : "info"
 
     function apply(next) {
@@ -61,7 +61,8 @@ SettingsRow {
             width: Theme.scaled(64, Theme.typeScale)
             height: Theme.settingsControlHeight
             horizontalAlignment: TextInput.AlignHCenter
-            font.family: Theme.fontMono
+            font.family: Theme.fontMenu
+            font.features: Theme.tabularNumberFeatures
             inputMethodHints: Qt.ImhTime
             invalid: !root.inputValid
             Accessible.name: root.label

@@ -12,11 +12,10 @@ Software Update and the welcome guide — uses it. Plugins keep their own API
 | State | Treatment | Token |
 | --- | --- | --- |
 | Hover | Neutral chip fill | `Theme.chip` / `chipHover` |
-| Selected (rail, list) | The raised tile; in a list to choose from, a tick and a mark in the page's colour | `controlTileHover` |
-| Selected (tile) | Accent tint + 2 px accent border | `selectedFill`, `selectedMark`, `selectedBorderWidth` |
+| Selected (rail, list) | The raised tile, no accent; in a list to choose from, a tick and a mark in the page's colour; a 2 px line in high contrast | `controlTileHover`, `chosenEdge` |
+| Selected (tile) | The raised tile + 2 px accent border | `controlTileHover`, `selectedMark`, `selectedBorderWidth` |
 | On (quick toggle) | Solid accent fill, glyph and label in `accentFg`, as an on switch's track | `accent`, `accentFg` |
-| Selected (theme card) | 2 px `textHi` border + accent check badge | `textHi`, `accent` |
-| Chosen (launcher row or tile) | The raised tile, no accent; a 2 px line in high contrast | `controlTileHover`, `launcherChosenEdge` |
+| Selected (theme or pointer card) | 2 px accent border, a line of the surface inside it + accent check badge | `selectedMark`, `accent` |
 | Selected (segmented control) | The neutral raised segment, no accent | `segmentSelected` |
 | Keyboard focus | 2 px ring, never a fill | `focusRing`, `Theme.focusWidth(activeFocus)` |
 
@@ -138,6 +137,24 @@ Buttons
 and switches are flat: no glow around them and no sheen over them. A level is
 the on-screen indicators' fader (`Indicators/IndicatorFader`), or a thin one
 with its number in it (`Common/HSlider`).
+
+What lies on a tile in Settings has one type each, in `Settings/`:
+
+- **A choice among a few pictures or words** (`SettingsCard`): cut into the
+  tile, and raised with a ring in the accent once it is chosen. A picture
+  (a theme, a pointer, a wallpaper, a display) wears the same ring. In a list
+  the chosen row is only the raised tile, without a ring or a tint.
+- **A sheet over the window** (`SettingsSheet`): one card with the panels'
+  corner, a `PanelHead`, what scrolls, and its answers under that, always in
+  sight. The window behind it is dimmed.
+- **A menu** (`SettingsMenu`, `SettingsMenuItem`): the list of a dropdown. What
+  takes something away stands last, in red. Lists, menus and tips inside a
+  window are opaque (`Theme.menuBg`): nothing blurs the page under them.
+- **A key** is a `KeyCap`; one that always stays is cut in, with a lock.
+
+A page says how things stand on the window's first line
+(`SettingsPage.summary`): one short true line, and nothing while it is not
+known.
 
 Text on the accent is the theme's own background where that reads at 4.5:1
 (`Theme.accentFg`): the Prompt theme's charcoal on its pale grey.

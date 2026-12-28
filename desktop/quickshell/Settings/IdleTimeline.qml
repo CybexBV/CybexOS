@@ -1,6 +1,5 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Shapes
 import "../Common"
 import "../Common/SettingsHelpers.js" as SettingsHelpers
 import "IdleTimelineModel.js" as Model
@@ -37,10 +36,10 @@ Item {
     readonly property real contentRight: Math.max(0, width - Theme.settingsEndInset)
     readonly property int neverWidth: Theme.scaled(56, Theme.typeScale)
     readonly property int neverHeight: Math.ceil(tickMetrics.height) + Theme.scaled(6)
-    readonly property real axisLeft: Theme.settingsMarkInset
+    readonly property real axisLeft: Theme.settingsMarkInset + Theme.scaled(4)
     readonly property real axisRight: Math.max(axisLeft + 1,
         contentRight - neverWidth - Theme.controlSpacing)
-    readonly property int dotSize: Theme.scaled(10)
+    readonly property int dotSize: Theme.scaled(12)
     readonly property int lineHeight: Math.ceil(labelMetrics.height)
     readonly property int lineGap: Theme.scaled(2)
     readonly property int labelIconGap: Theme.scaled(4)
@@ -51,7 +50,7 @@ Item {
         void labelMetrics.font;
         const widths = {};
         for (const event of Model.EVENTS)
-            widths[event.label] = Math.ceil(labelMetrics.advanceWidth(event.label))
+            widths[event.label] = Math.ceil(labelMetrics.advanceWidth(I18n.tr(event.label)))
                 + Theme.iconSmall + labelIconGap;
         return Model.layout(Model.groups(values, axisValues), {
             left: axisLeft,
@@ -72,23 +71,23 @@ Item {
 
     // Everything hangs off the axis line, which sits just below the
     // tallest stack of labels.
-    readonly property real axisY: Theme.scaled(4) + placement.top + dotSize / 2
+    readonly property real axisY: Theme.scaled(9) + placement.top + dotSize / 2
     readonly property real tickTop: axisY + Math.max(dotSize, neverHeight) / 2 + Theme.scaled(2)
-    readonly property real tickLabelTop: tickTop + Theme.scaled(6)
+    readonly property real tickLabelTop: tickTop + Theme.scaled(2)
     readonly property real trackHeight: tickLabelTop + Math.ceil(tickMetrics.height)
 
     function xAt(fraction) {
         return axisLeft + fraction * (axisRight - axisLeft);
     }
 
-    implicitHeight: trackHeight + Theme.settingsContentSpacing + summary.height
-        + Theme.settingsRowSpacing
+    implicitHeight: trackHeight + Theme.scaled(2) + summary.height
     height: implicitHeight
 
     FontMetrics {
         id: labelMetrics
         font.family: Theme.fontMenu
         font.pixelSize: Theme.typography.secondary
+        font.weight: Theme.weightSemibold
     }
 
     FontMetrics {
@@ -105,11 +104,11 @@ Item {
 
         Rectangle {
             x: root.axisLeft
-            y: root.axisY - 1
+            y: root.axisY - height / 2
             width: root.axisRight - root.axisLeft
-            height: 2
-            radius: 1
-            color: Theme.chipHover
+            height: Theme.scaled(7)
+            radius: height / 2
+            color: Theme.controlWell
         }
 
         // The stretch where the screen is dark but not locked.
@@ -118,11 +117,9 @@ Item {
             x: visible ? root.xAt(root.verdict.band.from) : 0
             width: visible ? Math.max(Theme.scaled(4), root.xAt(root.verdict.band.to) - x) : 0
             y: root.axisY - height / 2
-            height: Theme.scaled(8)
-            radius: 2
-            color: Theme.amberBg
-            border.width: 1
-            border.color: Theme.amber
+            height: Theme.scaled(7)
+            radius: height / 2
+            color: Theme.amber
         }
 
         Repeater {
@@ -134,13 +131,6 @@ Item {
                 required property int index
                 x: root.xAt(root.axisValues.length > 1 ? index / (root.axisValues.length - 1) : 0)
 
-                Rectangle {
-                    x: 0
-                    y: root.tickTop
-                    width: 1
-                    height: Theme.scaled(4)
-                    color: Theme.hairline
-                }
                 Text {
                     x: -width / 2
                     y: root.tickLabelTop
@@ -148,45 +138,27 @@ Item {
                     font.family: Theme.fontMenu
                     font.pixelSize: Theme.typography.metadata
                     font.features: Theme.tabularNumberFeatures
-                    color: Theme.textFaint
+                    color: Theme.textMid
                     Accessible.ignored: true
                 }
             }
         }
 
-        // Never is not a time, so it is a dashed zone rather than a tick.
-        Item {
+        // Never is not a time, so it is a place of its own past the line.
+        Rectangle {
             x: root.contentRight - root.neverWidth
             y: root.axisY - root.neverHeight / 2
             width: root.neverWidth
             height: root.neverHeight
+            radius: Theme.concentricRadius(Theme.controlRowRadius, Theme.scaled(3))
+            color: Theme.controlWell
 
-            // The default geometry renderer strokes the dashes.
-            Shape {
-                anchors.fill: parent
-
-                ShapePath {
-                    strokeColor: Theme.hairline
-                    strokeWidth: 1
-                    strokeStyle: ShapePath.DashLine
-                    dashPattern: [3, 3]
-                    fillColor: "transparent"
-
-                    PathRectangle {
-                        x: 0.5
-                        y: 0.5
-                        width: root.neverWidth - 1
-                        height: root.neverHeight - 1
-                        radius: Theme.scaled(5)
-                    }
-                }
-            }
             Text {
                 anchors.centerIn: parent
                 text: I18n.tr("Never")
                 font.family: Theme.fontMenu
                 font.pixelSize: Theme.typography.metadata
-                color: Theme.textFaint
+                color: Theme.textMid
                 Accessible.ignored: true
             }
         }
@@ -204,7 +176,7 @@ Item {
                     y: root.axisY - root.dotSize / 2 - group.modelData.stem
                     width: 1
                     height: group.modelData.stem
-                    color: Theme.hairline
+                    color: Theme.textDim
                 }
                 Rectangle {
                     x: group.modelData.x - width / 2
@@ -213,6 +185,8 @@ Item {
                     height: root.dotSize
                     radius: height / 2
                     color: Theme.accent
+                    border.width: 2
+                    border.color: Theme.popBg
                 }
             }
         }
@@ -238,14 +212,15 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     name: marker.modelData.icon
                     size: Theme.iconSmall
-                    color: marker.modelData.never ? Theme.textFaint : Theme.icon
+                    color: marker.modelData.never ? Theme.textMid : Theme.icon
                 }
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
-                    text: marker.modelData.label
+                    text: I18n.tr(marker.modelData.label)
                     font.family: Theme.fontMenu
                     font.pixelSize: Theme.typography.secondary
-                    color: marker.modelData.never ? Theme.textFaint : Theme.textHi
+                    font.weight: Theme.weightSemibold
+                    color: marker.modelData.never ? Theme.textMid : Theme.textHi
                     Accessible.ignored: true
                 }
             }
@@ -254,10 +229,10 @@ Item {
 
     SettingsHint {
         id: summary
-        y: root.trackHeight + Theme.settingsContentSpacing
+        y: root.trackHeight + Theme.scaled(2)
         width: root.contentRight
         text: root.overridden
-            ? "Shown for reference. Your hypridle.conf sets the idle timeouts."
+            ? I18n.tr("Shown for reference. Your hypridle.conf sets the idle timeouts.")
             : root.verdict.text
         tone: root.overridden ? "info" : root.verdict.tone
     }

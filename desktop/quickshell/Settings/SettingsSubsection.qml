@@ -14,7 +14,9 @@ Item {
 
     SectionHeader {
         id: heading
-        width: parent.width
+        // Its name stands where the rows' names do.
+        x: Theme.settingsMarkInset - Theme.scaled(5)
+        width: parent.width - x
         label: root.title
     }
     Column {

@@ -89,7 +89,7 @@ Column {
 
             SettingsAction {
                 id: searchButton
-                text: lookup.error !== "" ? "Retry" : "Search"
+                text: lookup.error !== "" ? I18n.tr("Retry") : I18n.tr("Search")
                 glyph: "search"
                 enabled: city.text.trim().length >= 2
                 onTriggered: root.acceptSearch()
@@ -100,14 +100,14 @@ Column {
             width: parent.width
             inset: false
             tone: lookup.error !== "" ? "error" : root.confirmation !== "" ? "active" : "info"
-            text: lookup.busy ? "Searching cities…"
+            text: lookup.busy ? I18n.tr("Searching cities…")
                 : lookup.error !== "" ? lookup.error
                 : lookup.searched && !lookup.results.length
-                    ? "No cities found. Check the spelling or try a nearby city."
-                : lookup.results.length > 1 ? "Choose your city below. Add a country or region after a comma to narrow the search."
-                : lookup.results.length === 1 ? "Press Enter or select the city below to use it."
+                    ? I18n.tr("No cities found. Check the spelling or try a nearby city.")
+                : lookup.results.length > 1 ? I18n.tr("Choose your city below. Add a country or region after a comma to narrow the search.")
+                : lookup.results.length === 1 ? I18n.tr("Press Enter or select the city below to use it.")
                 : root.confirmation !== "" ? root.confirmation
-                : "Type a city to find its coordinates. Press Enter to apply a single match."
+                : I18n.tr("Type a city to find its coordinates. Press Enter to apply a single match.")
         }
 
         ListView {
@@ -136,11 +136,10 @@ Column {
                 Keys.onReturnPressed: lookup.choose(index)
                 Keys.onEnterPressed: lookup.choose(index)
                 background: Rectangle {
-                    radius: Theme.chipRadius
-                    color: match.highlighted || match.hovered || match.activeFocus
-                        ? Theme.hoverFillStrong : Theme.cardFill
-                    border.width: match.activeFocus || match.highlighted ? 1 : 0
-                    border.color: Theme.accentText
+                    radius: Theme.concentricRadius(Theme.controlRowRadius, 1)
+                    color: match.highlighted || match.hovered ? Theme.controlTileHover : Theme.controlTile
+                    border.width: Math.max(match.highlighted ? Theme.selectedBorderWidth : 0, Theme.focusWidth(match.activeFocus))
+                    border.color: match.highlighted ? Theme.selectedMark : Theme.focusRing
                 }
                 contentItem: Column {
                     id: labels

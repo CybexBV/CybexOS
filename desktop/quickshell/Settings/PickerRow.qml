@@ -13,7 +13,6 @@ SettingsRow {
     property alias current: pills.current
     property alias mono: pills.mono
     property string caption: ""
-    property bool captionMono: true
     readonly property real captionWidth: caption === "" ? 0
         : Math.min(Theme.scaled(180), captionText.implicitWidth)
     readonly property real captionGap: captionWidth > 0 ? Theme.controlSpacing : 0
@@ -59,9 +58,10 @@ SettingsRow {
         wrapMode: root.narrow ? Text.Wrap : Text.NoWrap
         maximumLineCount: root.narrow ? 2 : 1
         text: root.caption
-        font.family: root.captionMono ? Theme.fontMono : Theme.fontMenu
-        font.pixelSize: Theme.typography.control
-        color: Theme.textFaint
+        font.family: Theme.fontMenu
+        font.features: Theme.tabularNumberFeatures
+        font.pixelSize: Theme.typography.secondary
+        color: Theme.textMid
         elide: root.narrow ? Text.ElideRight : Text.ElideLeft
     }
 }

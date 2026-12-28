@@ -115,3 +115,7 @@ WallpaperGrid WallpaperGrid.qml
 WallpaperColourFilter WallpaperColourFilter.qml
 SshServerGroup SshServerGroup.qml
 SudoGroup SudoGroup.qml
+SettingsCard SettingsCard.qml
+SettingsMenu SettingsMenu.qml
+SettingsMenuItem SettingsMenuItem.qml
+SettingsSheet SettingsSheet.qml

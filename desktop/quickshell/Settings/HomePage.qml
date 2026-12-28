@@ -41,7 +41,7 @@ SettingsPage {
             : [vendor, model].filter(Boolean).join(" ");
         const cpu = SysInfo.cpuModel.replace(/\((R|TM|tm|r)\)/g, "").replace(/\s+CPU\b.*$/, "")
             .replace(/\s+\d+-Core Processor$/, "").replace(/\s+/g, " ").trim();
-        return [device, cpu, page.memoryTotal].filter(Boolean).join(" · ");
+        return [device, cpu, page.memoryTotal].filter(Boolean).join(", ");
     }
     // Memory in binary units, labelled as such, and as a whole number: a
     // total reads the way the RAM was bought ("31 GiB"), where the drawer's

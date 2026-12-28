@@ -6,7 +6,7 @@ import "../Common"
 Rectangle {
     id: frame
     property color surround: Theme.appSurface
-    property color outline: Settings.highContrast ? Theme.textHi : Theme.hairline
+    property color outline: Settings.highContrast ? Theme.textHi : Theme.cardEdge
     clip: true
     radius: Theme.scaled(12)
     color: Theme.background

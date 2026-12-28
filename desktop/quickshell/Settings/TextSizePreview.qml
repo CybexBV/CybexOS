@@ -10,9 +10,7 @@ import "../Common"
 // of spelling it out in a sentence (2026-09 redesign); the caption keeps the
 // resulting pixel size for anyone who wants the number.
 //
-// It sits in the row grid: it starts at the label lane and ends where the
-// rows' controls end, one reset column short of the edge. Nothing in it is
-// interactive.
+// It is cut into the tile over the rows it shows. Nothing in it is interactive.
 Item {
     id: root
 
@@ -26,7 +24,7 @@ Item {
     readonly property bool captionBeside: content.width - popover.width - Theme.controlSpacing
         >= captionText.implicitWidth
 
-    implicitHeight: frame.height + Theme.scaled(4) * 2
+    implicitHeight: frame.height + frame.y * 2
     height: implicitHeight
     Accessible.role: Accessible.StaticText
     Accessible.name: root.caption
@@ -50,14 +48,12 @@ Item {
 
     Rectangle {
         id: frame
-        x: Theme.settingsMarkInset
-        y: Theme.scaled(4)
-        width: Math.max(0, root.width - x - Theme.settingsEndInset)
+        x: Theme.settingsMarkInset - Theme.scaled(3)
+        y: x
+        width: Math.max(0, root.width - x * 2)
         height: content.height + root.framePad * 2
-        radius: Theme.chipRadius + Theme.scaled(3)
-        color: "transparent"
-        border.width: 1
-        border.color: Theme.hairlineSoft
+        radius: Theme.controlRowRadius
+        color: Theme.controlWell
 
         Item {
             id: content
@@ -73,8 +69,8 @@ Item {
                 id: strip
                 width: parent.width
                 height: Theme.chipHeight + Theme.scaled(6)
-                radius: Theme.chipRadius + Theme.scaled(2)
-                color: Theme.chip
+                radius: Theme.concentricRadius(Theme.controlRowRadius, 1)
+                color: Theme.controlTile
 
                 Row {
                     anchors.left: parent.left
@@ -154,8 +150,8 @@ Item {
                 y: strip.height + root.gap
                 width: Math.min(parent.width, root.popoverWidth)
                 height: popoverRows.implicitHeight + Theme.scaled(10) * 2
-                radius: Theme.chipRadius + Theme.scaled(3)
-                color: Theme.chip
+                radius: Theme.controlRowRadius
+                color: Theme.controlTile
 
                 Column {
                     id: popoverRows
@@ -171,9 +167,9 @@ Item {
                     }
                     Rectangle {
                         width: parent.width
-                        height: Theme.scaled(4)
+                        height: Theme.scaled(5)
                         radius: height / 2
-                        color: Theme.chipHover
+                        color: Theme.controlWell
 
                         Rectangle {
                             width: parent.width * 0.4
@@ -185,7 +181,7 @@ Item {
                     PreviewLine {
                         glyph: "wifi"
                         label: I18n.tr("Wi-Fi")
-                        value: "Connected"
+                        value: I18n.tr("Connected")
                     }
                 }
             }
@@ -199,7 +195,7 @@ Item {
                 text: root.caption
                 font.family: Theme.fontMenu
                 font.pixelSize: Theme.typography.secondary
-                color: Theme.textFaint
+                color: Theme.textMid
                 elide: Text.ElideRight
             }
         }
@@ -240,7 +236,7 @@ Item {
             text: line.value
             font.family: Theme.fontMenu
             font.pixelSize: Theme.typography.control
-            color: Theme.textFaint
+            color: Theme.textMid
         }
     }
 }

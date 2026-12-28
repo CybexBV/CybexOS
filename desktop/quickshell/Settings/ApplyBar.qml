@@ -26,10 +26,10 @@ Rectangle {
     // False while something blocks applying; `detail` should then say what,
     // and it is drawn in the warning ink.
     property bool applyEnabled: true
-    property string applyText: "Apply"
-    property string discardText: "Discard"
-    property string keepText: "Keep changes"
-    property string revertText: "Revert now"
+    property string applyText: I18n.tr("Apply")
+    property string discardText: I18n.tr("Discard")
+    property string keepText: I18n.tr("Keep changes")
+    property string revertText: I18n.tr("Revert now")
     signal apply()
     signal discard()
     signal keep()
@@ -38,8 +38,9 @@ Rectangle {
     readonly property bool shown: trial || pending
     readonly property real reservedHeight: shown ? height + anchors.bottomMargin + Theme.settingsContentSpacing : 0
 
-    anchors.left: parent ? parent.left : undefined
-    anchors.right: parent ? parent.right : undefined
+    // On the page's own column (SettingsPage.contentRoot).
+    width: parent ? Math.min(Theme.scaled(760, Theme.typeScale), Math.max(0, parent.width - Theme.panelPadding)) : 0
+    x: parent ? Math.max(0, Math.floor((parent.width - Theme.panelPadding - width) / 2)) : 0
     anchors.bottom: parent ? parent.bottom : undefined
     anchors.bottomMargin: Theme.scaled(10)
     radius: Theme.controlTileRadius
@@ -48,7 +49,7 @@ Rectangle {
     // bar steps back rather than repeat it under the scrim. A trial keeps its
     // countdown in view. The page keeps its inset, so nothing reflows.
     visible: shown && (trial || !SettingsChanges.reviewOpen)
-    color: Theme.surfaceMenu
+    color: Theme.menuBg
     border.width: 1
     border.color: Theme.cardEdge
     Accessible.role: root.trial ? Accessible.AlertMessage : Accessible.StaticText
@@ -113,7 +114,7 @@ Rectangle {
         SettingsAction {
             primary: true
             enabled: root.trial || root.applyEnabled
-            text: root.busy ? "Applying…" : root.trial ? root.keepText : root.applyText
+            text: root.busy ? I18n.tr("Applying…") : root.trial ? root.keepText : root.applyText
             onTriggered: root.trial ? root.keep() : root.apply()
         }
     }

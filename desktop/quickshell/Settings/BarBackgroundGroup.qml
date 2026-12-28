@@ -91,12 +91,12 @@ SettingsGroup {
                         anchors.fill: parent
                         radius: width / 2
                         color: "transparent"
-                        border.width: colorChoice.selected ? 2 : colorChoice.activeFocus ? 1 : 0
-                        border.color: colorChoice.selected ? Theme.accentText : Theme.textHi
+                        border.width: Math.max(colorChoice.selected ? Theme.selectedBorderWidth : 0, Theme.focusWidth(colorChoice.activeFocus))
+                        border.color: Theme.focusWidth(colorChoice.activeFocus) > 0 ? Theme.focusRing : Theme.selectedMark
                     }
                     Rectangle {
                         anchors.centerIn: parent
-                        width: Math.round(parent.width * 0.68); height: width; radius: width / 2
+                        width: Math.round(parent.width * 0.7); height: width; radius: width / 2
                         color: colorChoice.previewHex
                         border.width: 1
                         border.color: Theme.stroke
@@ -126,7 +126,6 @@ SettingsGroup {
         reveal: Settings.barColorMode === "custom"
         Column {
             width: customColorReveal.width
-            spacing: Theme.settingsRowSpacing
             SliderRow {
                 width: parent.width
                 label: I18n.tr("Hue")

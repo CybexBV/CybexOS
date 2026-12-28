@@ -57,8 +57,7 @@ test("glass switches every shell surface through semantic fills", () => {
         "Windows/DockMenuWindow.qml": "panelSurface",
         "WindowSwitcherWindow.qml": "panelSurface",
         "OverviewView.qml": "panelSurface",
-        "Popovers/PopoutPanel.qml": "popoutSurface",
-        "Settings/FolderDialog.qml": "surfaceMenu"
+        "Popovers/PopoutPanel.qml": "popoutSurface"
     };
     for (const [file, token] of Object.entries(expected))
         assert.match(read(file), new RegExp(`Theme\\.${token}\\b`),

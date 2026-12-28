@@ -326,6 +326,8 @@ Item {
                         height: Theme.scaled(40)
                         radius: Theme.concentricRadius(Theme.controlTileRadius, result.inset)
                         color: result.selected || resultMouse.containsMouse ? Theme.controlTileHover : "transparent"
+                        border.width: result.selected ? Theme.chosenEdge : 0
+                        border.color: Theme.chosenInk
                         Accessible.role: Accessible.ListItem
                         Accessible.name: result.heading ? "" : result.modelData.title + ", " + result.modelData.crumb
                         Accessible.selected: result.selected

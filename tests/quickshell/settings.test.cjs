@@ -483,14 +483,13 @@ test("notification settings drive the toasts and the notification center", () =>
     assert.match(notifs, /Settings\.notifDuration \* 1000/);
     assert.match(page, /Send test notification/);
     assert.match(page, /Critical alerts ignore the timer/);
-    // The preview heads the Style group as a block in the page's one column
-    // (2026-09), not a second column beside the rows.
+    // The message itself heads the Style group, over the rows that change it.
     const style = page.slice(page.indexOf('title: "Style"'), page.indexOf('title: "On-screen display"'));
-    assert.ok(style.indexOf("id: previewBlock") >= 0
-        && style.indexOf("id: previewBlock") < style.indexOf('label: "Density"'),
+    assert.ok(style.indexOf("id: sampleToast") >= 0
+        && style.indexOf("id: sampleToast") < style.indexOf('label: "Density"'),
         "the sample toast sits above the style rows");
     assert.doesNotMatch(page, /sideBySide/);
-    assert.match(style, /id: sampleToast[\s\S]*id: sendTest/, "Send test sits at the preview's foot");
+    assert.match(style, /id: sampleToast[\s\S]*onTriggered: page\.sendTest\(\)[\s\S]*label: "Density"/, "Send test sits under the message");
     // Body preview offers exactly the line counts the store keeps.
     const clamp = read("Common/SettingsHelpers.js")
         .match(/notifBodyLines: intIn\(parsed\.notifBodyLines, (\d+), (\d+), 1,/);

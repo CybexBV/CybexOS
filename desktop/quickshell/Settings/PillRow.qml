@@ -30,7 +30,7 @@ Item {
     readonly property real naturalWidth: {
         let total = 0;
         for (const item of model)
-            total += Math.ceil(metrics.advanceWidth(item.label)) + 1 + padH * 2;
+            total += Math.ceil(metrics.advanceWidth(I18n.tr(item.label))) + 1 + padH * 2;
         return total + Math.max(0, model.length - 1) * spacing + inset * 2;
     }
 
@@ -73,13 +73,13 @@ Item {
 
                 width: Math.min(flow.width, pillText.implicitWidth + root.padH * 2)
                 height: root.pillHeight
-                radius: root.segmented ? Theme.concentricRadius(root.trackRadius, root.inset) : Theme.chipRadius
+                radius: root.segmented ? Theme.concentricRadius(root.trackRadius, root.inset) : Theme.concentricRadius(root.trackRadius, 1)
                 color: !pill.selected ? "transparent"
                     : Theme.controlTileHover
                 // Keyboard focus is the shared ring, shown for the keyboard
                 // only; by day the raised segment is white and has an edge.
-                border.width: ringShown ? Theme.focusRingWidth : pill.selected && !Theme.dark ? Theme.cardEdgeWidth : 0
-                border.color: ringShown ? Theme.focusRing : Theme.cardEdge
+                border.width: ringShown ? Theme.focusRingWidth : pill.selected ? Theme.chosenEdge : 0
+                border.color: ringShown ? Theme.focusRing : Theme.chosenInk
                 activeFocusOnTab: pill.selected || (!root.anySelected && index === 0)
 
                 Accessible.role: Accessible.RadioButton

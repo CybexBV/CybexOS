@@ -21,8 +21,8 @@ Column {
     property string notice: ""
     readonly property string text: !service ? ""
         : service.error !== "" ? service.error
-        : root.showBusy && service.busy ? "Applying…"
-        : !service.loaded ? "Loading…"
+        : root.showBusy && service.busy ? I18n.tr("Applying…")
+        : !service.loaded ? I18n.tr("Loading…")
         : root.notice
 
     visible: text !== ""

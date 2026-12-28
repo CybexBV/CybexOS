@@ -190,8 +190,8 @@ Item {
                         anchors.fill: parent
                         radius: Theme.concentricRadius(box.radius, Theme.scaled(5))
                         color: !slot.chosen ? "transparent" : slot.modelData.danger ? Theme.redBg : Theme.controlTileHover
-                        border.width: slot.chosen ? Theme.launcherChosenEdge : 0
-                        border.color: Theme.launcherChosenInk
+                        border.width: slot.chosen ? Theme.chosenEdge : 0
+                        border.color: Theme.chosenInk
 
                         Sym {
                             id: mark

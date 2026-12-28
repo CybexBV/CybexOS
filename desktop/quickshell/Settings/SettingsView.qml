@@ -46,7 +46,9 @@ PopoutPanel {
     readonly property bool canGoBack: inDetail || Settings.canGoBack || (Settings.page === "bar" && moduleSubPageActive)
     readonly property bool stepsBack: compactNav ? canGoBack : inDetail || (Settings.page === "bar" && moduleSubPageActive)
     readonly property SettingsPage shownPage: front.place === place ? front.item as SettingsPage : null
-    readonly property string pageSummary: shownPage ? shownPage.summary : ""
+    // The bar's page (ModulesPage) is no SettingsPage, but says something too.
+    readonly property ModulesPage barPage: front.place === place ? front.item as ModulesPage : null
+    readonly property string pageSummary: shownPage ? shownPage.summary : barPage ? barPage.summary : ""
     readonly property bool systemServicePage: currentPage.system === true
     readonly property string persistenceStatus: Settings.loadError
         ? (Settings.loadErrorText !== "" ? I18n.format("%1 Retry is available.", [Settings.loadErrorText])
@@ -461,8 +463,8 @@ PopoutPanel {
         // as the selection. Page icons keep their own colours.
         color: current ? Theme.controlTileHover : navMouse.containsMouse ? Theme.controlTile : "transparent"
         readonly property int ringWidth: Theme.focusWidth(activeFocus)
-        border.width: ringWidth > 0 ? ringWidth : current && !Theme.dark ? Theme.cardEdgeWidth : 0
-        border.color: ringWidth > 0 ? Theme.focusRing : Theme.cardEdge
+        border.width: ringWidth > 0 ? ringWidth : current ? Theme.chosenEdge : 0
+        border.color: ringWidth > 0 ? Theme.focusRing : Theme.chosenInk
         activeFocusOnTab: navItem.current
         Accessible.role: Accessible.PageTab
         // The name, and the dot's meaning in the status line's words.

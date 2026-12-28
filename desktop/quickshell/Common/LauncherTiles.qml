@@ -107,8 +107,8 @@ Item {
             height: root.current ? root.current.tileHeight : 0
             radius: Theme.concentricRadius(Theme.controlTileRadius, 2)
             color: Theme.controlTileHover
-            border.width: Theme.launcherChosenEdge
-            border.color: Theme.launcherChosenInk
+            border.width: Theme.chosenEdge
+            border.color: Theme.chosenInk
         }
 
         delegate: Line {}

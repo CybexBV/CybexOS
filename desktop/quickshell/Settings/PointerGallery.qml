@@ -14,7 +14,7 @@ import "../Common"
 // with Delete.
 //
 // It marks its states as the theme gallery does (docs/shell-states.md): the
-// pointer in use wears a 2 px textHi frame and the haloed accent check, and
+// pointer in use wears the ring in the accent and the check, and
 // keyboard focus is a separate ring 2 px clear of the picture.
 Item {
     id: root
@@ -22,10 +22,12 @@ Item {
     property var entries: []
     readonly property string current: Pointer.resolved.chosen
 
-    readonly property int gap: Theme.scaled(10)
+    readonly property int gap: Theme.scaled(9)
     // Room around the tiles for the focus ring, inside the gallery's bounds.
     readonly property int edge: Theme.focusRingWidth + 2
-    readonly property real innerWidth: Math.max(0, width - edge * 2)
+    // As far from the tile's edge as the rows' names.
+    readonly property int side: Theme.settingsMarkInset - Theme.scaled(3)
+    readonly property real innerWidth: Math.max(0, width - side * 2)
     // Wide enough for "Bibata Original Classic" in one line.
     readonly property int minimumTile: Theme.scaled(160, Theme.typeScale)
     readonly property int columns: Math.max(2, Math.floor((innerWidth + gap) / (minimumTile + gap)))
@@ -38,7 +40,7 @@ Item {
     readonly property real tileHeight: thumbHeight + Theme.scaled(6) + nameMetrics.height
 
     implicitHeight: entries.length === 0 ? 0
-        : Math.ceil(entries.length / columns) * (tileHeight + gap) - gap + Theme.scaled(4) + edge * 2
+        : Math.ceil(entries.length / columns) * (tileHeight + gap) - gap + side * 2
 
     TextMetrics {
         id: nameMetrics
@@ -63,8 +65,8 @@ Item {
             readonly property string action: modelData.installed ? I18n.tr("Use")
                 : modelData.downloadable ? I18n.tr("Download and use") : I18n.tr("Not available")
 
-            x: root.edge + (index % root.columns) * (root.tileWidth + root.gap)
-            y: root.edge + Theme.scaled(2) + Math.floor(index / root.columns) * (root.tileHeight + root.gap)
+            x: root.side + (index % root.columns) * (root.tileWidth + root.gap)
+            y: root.side + Math.floor(index / root.columns) * (root.tileHeight + root.gap)
             width: root.tileWidth
             height: root.tileHeight
             activeFocusOnTab: available
@@ -86,8 +88,8 @@ Item {
                 id: thumb
                 width: parent.width
                 height: root.thumbHeight
-                radius: Theme.chipRadius + 1
-                color: Theme.chip
+                radius: Theme.controlRowRadius
+                color: tile.selected ? Theme.controlTileHover : Theme.controlWell
                 clip: true
                 opacity: tile.available ? 1 : 0.45
 
@@ -143,7 +145,18 @@ Item {
                 radius: thumb.radius
                 color: "transparent"
                 border.width: tile.selected ? Theme.selectedBorderWidth : 1
-                border.color: tile.selected ? Theme.textHi : Theme.hairline
+                border.color: tile.selected ? Theme.selectedMark : Settings.highContrast ? Theme.textMid : Theme.cardEdge
+
+                // Between the ring and a picture drawn in the same accent.
+                Rectangle {
+                    visible: tile.selected
+                    anchors.fill: parent
+                    anchors.margins: Theme.selectedBorderWidth
+                    radius: Theme.concentricRadius(parent.radius, Theme.selectedBorderWidth)
+                    color: "transparent"
+                    border.width: 2
+                    border.color: Theme.popBg
+                }
             }
 
             Rectangle {
@@ -160,12 +173,12 @@ Item {
                 visible: tile.selected
                 x: Theme.scaled(5)
                 y: thumb.height - height - Theme.scaled(5)
-                width: Theme.scaled(22)
+                width: Theme.scaled(20)
                 height: width
                 radius: width / 2
                 color: Theme.accent
                 border.width: 2
-                border.color: Theme.panelSurface
+                border.color: Theme.popBg
                 Sym {
                     anchors.centerIn: parent
                     name: "check"
@@ -188,9 +201,9 @@ Item {
                 height: Theme.scaled(20)
                 width: kind === "yours" ? yoursText.implicitWidth + Theme.scaled(14) : height
                 radius: height / 2
-                color: kind === "remove" && removeMouse.containsMouse ? Theme.chipHover : Theme.popBg
+                color: kind === "remove" && removeMouse.containsMouse ? Theme.menuBg : Theme.popBg
                 border.width: 1
-                border.color: Theme.hairline
+                border.color: Theme.cardEdge
 
                 Sym {
                     visible: badge.kind !== "yours"
@@ -205,7 +218,7 @@ Item {
                     anchors.centerIn: parent
                     text: I18n.tr("Yours")
                     font.family: Theme.fontMenu
-                    font.pixelSize: Theme.typography.caption
+                    font.pixelSize: Theme.typography.metadata
                     font.weight: Theme.weightSemibold
                     color: Theme.textMid
                 }
@@ -230,8 +243,8 @@ Item {
                 elide: Text.ElideRight
                 font.family: Theme.fontMenu
                 font.pixelSize: Theme.typography.secondary
-                font.weight: tile.selected ? Theme.weightSemibold : Theme.weightMedium
-                color: tile.selected ? Theme.textHi : Theme.textLow
+                font.weight: Theme.weightSemibold
+                color: tile.selected ? Theme.textHi : Theme.textMid
             }
 
             SettingsTooltip {

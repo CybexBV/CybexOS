@@ -7,6 +7,7 @@ import "../Common/ThemeHelpers.js" as ThemeHelpers
 import "../Common/PointerHelpers.js" as PointerHelpers
 import "../Common/WallpaperNames.js" as WallpaperNames
 import "../Common/PageColours.js" as PageColours
+import "../Panes"
 
 // The overview is also the destination for direct mode, glass and accent
 // changes. Detail groups stay mounted so drafts and pending downloads
@@ -600,12 +601,13 @@ SettingsPage {
                     : Themes.message !== "" ? Themes.message
                     : page.themeState.label + " · " + I18n.tr("sets mode, colours, bar and font together")
                 hintTone: Themes.error !== "" ? "error" : "info"
-                disabledReason: !Themes.loaded && Themes.busy ? "Loading themes…" : ""
+                disabledReason: !Themes.loaded && Themes.busy ? I18n.tr("Loading themes…") : ""
                 // Saving the current look is the gallery's last tile; a second
                 // "Save current as theme…" button here said the same thing
                 // twice (2026-11-24 review). With no control of its own, the
                 // narrow row needs no control line under its label.
                 narrowHeight: Theme.panelRowHeight
+                controlLeft: contentRight
             }
             Common.Revealer {
                 id: saveThemeReveal
@@ -730,7 +732,7 @@ SettingsPage {
                 // a changed value out of sight.
                 resetKeys: ["paletteMode", "accent"]
                 hint: Settings.paletteMode === "wallpaper"
-                    ? "Follows the current wallpaper" : "Stays the same when the wallpaper changes"
+                    ? I18n.tr("Follows the current wallpaper") : I18n.tr("Stays the same when the wallpaper changes")
                 model: [
                     { value: "wallpaper", label: I18n.tr("Wallpaper") },
                     { value: "fixed", label: I18n.tr("Fixed") }
@@ -751,7 +753,6 @@ SettingsPage {
 
                 Column {
                     width: fixedColorReveal.width
-                    spacing: Theme.settingsRowSpacing
 
                     SliderRow {
                         id: accentHueRow
@@ -808,7 +809,7 @@ SettingsPage {
                                     radius: Theme.scaled(5)
                                     color: modelData.color
                                     border.width: 1
-                                    border.color: Theme.stroke
+                                    border.color: Theme.cardEdge
                                     Accessible.role: Accessible.StaticText
                                     Accessible.name: I18n.format("%1 palette colour", [modelData.label])
 
@@ -844,27 +845,18 @@ SettingsPage {
                 onClaimed: Pointer.refresh()
             }
 
-            Text {
-                width: parent.width
+            PaneCaption {
+                first: true
                 text: I18n.tr("On this computer")
-                font.family: Theme.fontMenu
-                font.pixelSize: Theme.typography.secondary
-                font.weight: Theme.weightMedium
-                color: Theme.textLow
             }
             PointerGallery {
                 width: parent.width
                 entries: page.pointerInstalled
             }
-            Text {
+            PaneCaption {
                 visible: page.pointerDownloads.length > 0
-                width: parent.width
-                topPadding: Theme.scaled(6)
+                first: true
                 text: I18n.tr("Download")
-                font.family: Theme.fontMenu
-                font.pixelSize: Theme.typography.secondary
-                font.weight: Theme.weightMedium
-                color: Theme.textLow
             }
             PointerGallery {
                 visible: page.pointerDownloads.length > 0
@@ -875,21 +867,19 @@ SettingsPage {
                 width: parent.width
                 label: I18n.tr("Pointer style")
                 settingKey: "pointerTheme"
+                narrowHeight: Theme.panelRowHeight
+                controlLeft: contentRight
                 hint: page.pointerStatus
                 hintDetail: Pointer.downloading === "" && Pointer.failure !== "" ? Pointer.failureDetail : ""
                 hintTone: page.pointerStatusTone
             }
-            Text {
+            SettingsHint {
                 width: parent.width
-                topPadding: Theme.scaled(4)
-                leftPadding: Theme.settingsMarkInset
                 text: I18n.tr("Try it: each place asks for its own pointer.")
-                font.family: Theme.fontMenu
-                font.pixelSize: Theme.typography.secondary
-                color: Theme.textFaint
             }
             PointerTryPad {
-                width: parent.width
+                x: Theme.settingsMarkInset - Theme.scaled(3)
+                width: parent.width - x * 2
                 theme: page.pointerEntry
                 mirrored: Settings.pointerLeftHanded && Pointer.resolved.leftAvailable
             }
@@ -992,7 +982,7 @@ SettingsPage {
                 settingKey: "surfaceBorderOpacity"
                 resetLabel: "Panel border opacity"
                 min: 0; max: 100; step: 5; unit: "%"
-                disabledReason: Settings.surfaceBorderWidth === 0 ? "No border at width 0" : ""
+                disabledReason: Settings.surfaceBorderWidth === 0 ? I18n.tr("No border at width 0") : ""
             }
             SliderRow {
                 width: parent.width

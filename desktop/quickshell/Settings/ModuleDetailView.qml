@@ -3,18 +3,14 @@ import QtQuick
 import "../Common"
 import "../Common/SettingsHelpers.js" as SettingsHelpers
 
-// Built-in options shared by the bar editor and standalone detail view.
-// The detail policy control lives here (storage stays in Settings.mods);
+// One built-in widget's own options, on its page under Bar & Control Center,
+// which has the heading and scrolls. The detail policy control lives here (storage stays in Settings.mods);
 // everything else reads and writes Settings.modOpts through setModuleOption.
 SettingsPage {
     id: view
 
     required property string moduleId
-    required property string moduleName
     property bool hasDetail: false
-    // The editor supplies the heading and scroll container when embedded.
-    property bool inlineMode: false
-    signal backRequested()
 
     readonly property var indicatorMeta: {
         const out = {};
@@ -25,7 +21,7 @@ SettingsPage {
     property int indicatorDragIndex: -1
     property int indicatorDropIndex: -1
     readonly property bool indicatorDragActive: indicatorDragIndex !== -1
-    readonly property int indicatorRowPitch: 36
+    readonly property int indicatorRowPitch: Theme.scaled(34)
 
     readonly property var opts: Settings.modOpts[moduleId] ?? ({})
     // The old options component can survive one binding update while switching widgets.
@@ -47,11 +43,6 @@ SettingsPage {
                 return hit;
         }
         return { detail: "auto" };
-    }
-
-    function focusFirst() {
-        if (!view.inlineMode)
-            backAction.forceActiveFocus();
     }
 
     function optDirty(key) {
@@ -170,66 +161,30 @@ SettingsPage {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: parent.top
-        spacing: Theme.settingsRowSpacing
+        spacing: Theme.settingsGroupSpacing
 
-        Row {
-            visible: !view.inlineMode
-            height: visible ? implicitHeight : 0
-            spacing: Theme.settingsContentSpacing
-
-            SettingsAction {
-                id: backAction
-                text: I18n.tr("Widgets")
-                glyph: "arrow_back"
-                Accessible.name: I18n.tr("Back to widgets")
-                onTriggered: view.backRequested()
-            }
-
-            Text {
-                anchors.verticalCenter: parent.verticalCenter
-                text: view.moduleName
-                font.family: Theme.fontMenu
-                font.pixelSize: Theme.typography.title
-                font.weight: Theme.weightSemibold
-                color: Theme.textHi
-            }
-        }
-
-        SectionHeader {
-            visible: !view.inlineMode
-            label: I18n.tr("OPTIONS")
-        }
-
-        PickerRow {
+        SettingsGroup {
             visible: view.hasDetail
             width: parent.width
-            label: I18n.tr("Detail")
-            model: [
-                { value: "auto", label: I18n.tr("Auto") },
-                { value: "prefer", label: I18n.tr("Prefer detail") },
-                { value: "compact", label: I18n.tr("Always compact") }
-            ]
-            current: view.modEntry.detail
-            dirty: view.modEntry.detail !== "auto"
-            onPicked: value => Settings.setModuleDetail(view.moduleId, value)
-            onResetRequested: Settings.setModuleDetail(view.moduleId, "auto")
+
+            PickerRow {
+                width: parent.width
+                label: I18n.tr("Detail")
+                model: [
+                    { value: "auto", label: I18n.tr("Auto") },
+                    { value: "prefer", label: I18n.tr("Prefer detail") },
+                    { value: "compact", label: I18n.tr("Always compact") }
+                ]
+                current: view.modEntry.detail
+                dirty: view.modEntry.detail !== "auto"
+                onPicked: value => Settings.setModuleDetail(view.moduleId, value)
+                onResetRequested: Settings.setModuleDetail(view.moduleId, "auto")
+            }
         }
 
         Loader {
             id: optionsLoader
             width: parent.width
-
-            // Detail and the first option are rows of one list. The first
-            // row of the options column draws no rule of its own (it sits at
-            // the top of its column), so draw the one between them here.
-            Rectangle {
-                visible: view.hasDetail && optionsLoader.item !== null
-                x: Theme.settingsMarkInset
-                y: -Math.ceil(Theme.settingsRowSpacing / 2) - 1
-                width: Math.max(0, parent.width - x)
-                height: 1
-                color: Theme.hairlineSoft
-            }
 
             sourceComponent: {
                 switch (view.moduleId) {
@@ -289,7 +244,7 @@ SettingsPage {
 
                 Item {
                     width: parent.width
-                    height: view.indicatorOrder.length * view.indicatorRowPitch
+                    height: view.indicatorOrder.length * view.indicatorRowPitch - 2
 
                     Column {
                         width: parent.width
@@ -310,8 +265,8 @@ SettingsPage {
 
                                 width: parent.width
                                 height: view.indicatorRowPitch - 2
-                                radius: Theme.rowRadius
-                                color: "transparent"
+                                radius: Theme.concentricRadius(Theme.controlTileRadius, Theme.scaled(3))
+                                color: indicatorDragArea.containsMouse ? Theme.controlTileHover : "transparent"
                                 opacity: dragged ? 0.35 : 1
                                 border.width: Theme.focusWidth(activeFocus)
                                 border.color: Theme.focusRing
@@ -361,6 +316,7 @@ SettingsPage {
                                     anchors.top: parent.top
                                     anchors.bottom: parent.bottom
                                     anchors.right: indicatorToggle.left
+                                    hoverEnabled: true
                                     cursorShape: view.indicatorDragActive
                                         ? Qt.ClosedHandCursor : Qt.OpenHandCursor
                                     preventStealing: true
@@ -387,21 +343,9 @@ SettingsPage {
                                     onClicked: indicatorRow.forceActiveFocus()
                                 }
 
-                                // The rule between rows, as SettingsRow draws it.
-                                Rectangle {
-                                    visible: indicatorRow.index > 0
-                                    x: Theme.settingsMarkInset
-                                    y: -2
-                                    width: Math.max(0, parent.width - x)
-                                    height: 1
-                                    color: Theme.hairlineSoft
-                                }
-
-                                // The grip sits in the modified-mark gutter so
-                                // the icon and name line up with row labels.
                                 Sym {
                                     id: indicatorHandle
-                                    x: Math.max(0, Math.round((Theme.settingsMarkInset - width) / 2) - 1)
+                                    x: Theme.scaled(8)
                                     anchors.verticalCenter: parent.verticalCenter
                                     name: "drag_indicator"
                                     size: Theme.iconSmall
@@ -410,7 +354,8 @@ SettingsPage {
 
                                 Sym {
                                     id: indicatorGlyph
-                                    x: Theme.settingsMarkInset
+                                    anchors.left: indicatorHandle.right
+                                    anchors.leftMargin: Theme.scaled(8)
                                     anchors.verticalCenter: parent.verticalCenter
                                     name: indicatorRow.meta.glyph
                                     size: Theme.iconMedium
@@ -420,39 +365,35 @@ SettingsPage {
                                 Text {
                                     id: indicatorLabel
                                     anchors.left: indicatorGlyph.right
-                                    anchors.leftMargin: 10
+                                    anchors.leftMargin: Theme.scaled(9)
                                     anchors.verticalCenter: parent.verticalCenter
-                                    width: 130
-                                    text: indicatorRow.meta.label
+                                    text: I18n.tr(indicatorRow.meta.label)
                                     font.family: Theme.fontMenu
                                     font.pixelSize: Theme.typography.control
-                                    font.weight: Theme.weightMedium
+                                    font.weight: Theme.weightSemibold
                                     color: indicatorRow.shown ? Theme.textHi : Theme.textLow
                                     elide: Text.ElideRight
                                 }
 
                                 Text {
                                     anchors.left: indicatorLabel.right
-                                    anchors.leftMargin: 8
+                                    anchors.leftMargin: Theme.controlSpacing
                                     anchors.right: indicatorToggle.left
-                                    anchors.rightMargin: 10
+                                    anchors.rightMargin: Theme.controlSpacing
                                     anchors.verticalCenter: parent.verticalCenter
-                                    text: indicatorRow.shown ? "available"
-                                        : (indicatorRow.modelData === "dictation"
-                                            || indicatorRow.modelData === "recording")
-                                            ? "hidden at rest · shown while active" : "hidden"
+                                    horizontalAlignment: Text.AlignRight
+                                    text: indicatorRow.shown || !["dictation", "recording"].includes(indicatorRow.modelData) ? ""
+                                        : I18n.tr("Only while it runs")
                                     font.family: Theme.fontMenu
                                     font.pixelSize: Theme.typography.secondary
-                                    color: Theme.textDim
+                                    color: Theme.textMid
                                     elide: Text.ElideRight
                                 }
 
                                 Toggle {
                                     id: indicatorToggle
-                                    // Ends where every row's control ends,
-                                    // clear of the reset column.
                                     anchors.right: parent.right
-                                    anchors.rightMargin: Theme.chipHeight + 2
+                                    anchors.rightMargin: Theme.settingsEndInset + 2
                                     anchors.verticalCenter: parent.verticalCenter
                                     metrics: Theme.switchCompact
                                     checked: indicatorRow.shown
@@ -466,10 +407,10 @@ SettingsPage {
 
                     Rectangle {
                         visible: view.indicatorDragActive
-                        x: 2
-                        width: parent.width - 4
-                        height: 2
-                        radius: 1
+                        x: Theme.settingsMarkInset
+                        width: parent.width - x * 2
+                        height: 3
+                        radius: 1.5
                         y: Math.max(0, view.indicatorDropIndex) * view.indicatorRowPitch - 1
                             + (view.indicatorDropIndex > view.indicatorDragIndex
                                 ? view.indicatorRowPitch - 2 : 0)
@@ -695,8 +636,7 @@ SettingsPage {
     Component {
         id: wsOptions
 
-        Column {
-            spacing: Theme.settingsRowSpacing
+        SettingsGroup {
 
             SliderRow {
                 width: parent.width
@@ -739,8 +679,7 @@ SettingsPage {
     Component {
         id: mediaOptions
 
-        Column {
-            spacing: Theme.settingsRowSpacing
+        SettingsGroup {
 
             PickerRow {
                 width: parent.width
@@ -773,8 +712,7 @@ SettingsPage {
     Component {
         id: clockOptions
 
-        Column {
-            spacing: Theme.settingsRowSpacing
+        SettingsGroup {
 
             SwitchRow {
                 width: parent.width
@@ -868,8 +806,7 @@ SettingsPage {
     Component {
         id: weatherOptions
 
-        Column {
-            spacing: Theme.settingsRowSpacing
+        SettingsGroup {
 
             WeatherLocationPicker {
                 width: parent.width
@@ -893,8 +830,7 @@ SettingsPage {
     Component {
         id: notesOptions
 
-        Column {
-            spacing: Theme.settingsRowSpacing
+        SettingsGroup {
 
             PickerRow {
                 width: parent.width
@@ -906,8 +842,8 @@ SettingsPage {
                 ]
                 current: view.opts.titleProvider
                 hint: view.opts.titleProvider === "off"
-                    ? "Titles stay local. Choose a CLI to enable Generate in the note editor."
-                    : "Uses your existing CLI sign-in. Text is sent when you click Generate or leave a note untitled, up to 12,000 characters."
+                    ? I18n.tr("Titles stay local. Choose a CLI to enable Generate in the note editor.")
+                    : I18n.tr("Uses your existing CLI sign-in. Text is sent when you click Generate or leave a note untitled, up to 12,000 characters.")
                 dirty: view.optDirty("titleProvider")
                 onPicked: value => view.setOpt("titleProvider", value)
                 onResetRequested: view.resetOpt("titleProvider")
@@ -971,8 +907,7 @@ SettingsPage {
     Component {
         id: notificationsOptions
 
-        Column {
-            spacing: Theme.settingsRowSpacing
+        SettingsGroup {
 
             PickerRow {
                 width: parent.width
@@ -994,8 +929,7 @@ SettingsPage {
     Component {
         id: volOptions
 
-        Column {
-            spacing: Theme.settingsRowSpacing
+        SettingsGroup {
 
             SliderRow {
                 width: parent.width
@@ -1038,8 +972,7 @@ SettingsPage {
     Component {
         id: battOptions
 
-        Column {
-            spacing: Theme.settingsRowSpacing
+        SettingsGroup {
 
             SwitchRow {
                 width: parent.width
@@ -1082,8 +1015,7 @@ SettingsPage {
     Component {
         id: updatesOptions
 
-        Column {
-            spacing: Theme.settingsRowSpacing
+        SettingsGroup {
 
             SliderRow {
                 width: parent.width
@@ -1192,8 +1124,7 @@ SettingsPage {
     Component {
         id: trayOptions
 
-        Column {
-            spacing: Theme.settingsRowSpacing
+        SettingsGroup {
 
             SwitchRow {
                 width: parent.width

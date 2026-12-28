@@ -182,7 +182,7 @@ Controls.ComboBox {
             Controls.ScrollIndicator.vertical: Controls.ScrollIndicator {}
         }
         background: Rectangle {
-            color: Theme.surfaceMenu
+            color: Theme.menuBg
             radius: Theme.controlMarkRadius
             border.width: 1
             border.color: Theme.cardEdge

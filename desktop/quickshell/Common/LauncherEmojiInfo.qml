@@ -80,8 +80,8 @@ Item {
                 height: width
                 radius: Theme.controlRowRadius
                 color: chosen ? Theme.segmentSelected : area.containsMouse ? Theme.controlTile : "transparent"
-                border.width: chosen ? Theme.launcherChosenEdge : 0
-                border.color: Theme.launcherChosenInk
+                border.width: chosen ? Theme.chosenEdge : 0
+                border.color: Theme.chosenInk
                 Accessible.role: Accessible.RadioButton
                 Accessible.name: I18n.tr(modelData.label)
                 Accessible.checked: chosen

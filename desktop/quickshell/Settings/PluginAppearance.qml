@@ -46,7 +46,6 @@ SettingsGroup {
 
         Column {
             width: overrides.width
-            spacing: Theme.settingsRowSpacing
 
             // The same name as the shell's own scale above, so the two read
             // as one control applied to different things.
@@ -96,8 +95,6 @@ SettingsGroup {
 
                 Column {
                     width: borderShapeReveal.width
-                    spacing: Theme.settingsRowSpacing
-
                     SliderRow {
                         width: parent.width
                         label: I18n.tr("Border width")
@@ -111,7 +108,7 @@ SettingsGroup {
                         settingKey: "pluginBorderOpacity"
                         resetLabel: "Plugin border opacity"
                         min: 0; max: 100; step: 5; unit: "%"
-                        disabledReason: Settings.pluginBorderWidth === 0 ? "No border at width 0" : ""
+                        disabledReason: Settings.pluginBorderWidth === 0 ? I18n.tr("No border at width 0") : ""
                     }
                 }
             }

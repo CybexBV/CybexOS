@@ -30,7 +30,7 @@ Controls.ToolTip {
 
     background: Rectangle {
         radius: Theme.concentricRadius(Theme.controlRowRadius, 1)
-        color: Theme.surfaceMenu
+        color: Theme.menuBg
         border.width: 1
         border.color: Theme.cardEdge
     }
