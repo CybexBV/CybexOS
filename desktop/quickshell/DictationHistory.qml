@@ -163,8 +163,10 @@ PanelWindow {
 
     function dayLabel(seconds) {
         const day = History.dayOf(seconds, now);
-        return day === "today" ? I18n.tr("Today") : day === "yesterday" ? I18n.tr("Yesterday")
+        const said = day === "today" ? I18n.tr("Today") : day === "yesterday" ? I18n.tr("Yesterday")
             : I18n.formatDate(new Date(seconds * 1000), "dddd d MMMM");
+        // A Dutch weekday starts small, and here it is a heading.
+        return said.charAt(0).toUpperCase() + said.slice(1);
     }
 
     // ---- search ------------------------------------------------------------------
