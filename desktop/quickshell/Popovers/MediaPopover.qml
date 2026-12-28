@@ -69,7 +69,7 @@ Surface {
 
     // Escape closes the tray first, then the panel (PopoutPanel.handleEscape).
     function handleEscape(): bool {
-        if (tray === "")
+        if (!outputs.open)
             return false;
         // A row in it that had the focus gives it back to the one it is under.
         if (focusedIn(outputs) !== null)

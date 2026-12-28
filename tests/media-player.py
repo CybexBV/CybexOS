@@ -690,10 +690,16 @@ def main():
             wait(lambda: state()['popout'] == '', 'Escape twice closes the panel')
             open_panel()
             assert value('', 'tray') == '' and not place('output-Speakers'), 'the tray was still out'
-            # Without a sound service there is no such row.
+            # Without a sound service there is no such row, and no tray of it
+            # for Escape to close.
+            tap('musicOutput')
+            wait(lambda: place('output-Speakers'), 'the outputs once more')
             ipc('media-test', 'sound', 'false')
-            wait(lambda: not place('musicOutput'), 'no output without a sound service')
+            wait(lambda: not place('musicOutput') and not place('output-Speakers'), 'no output without a sound service')
+            keys('-k', 'Escape')
+            wait(lambda: state()['popout'] == '', 'one Escape closes the panel')
             ipc('media-test', 'sound', 'true')
+            open_panel()
 
             # A panel opens with the focus on play: Space pauses and plays.
             assert place('musicPlay')['focus'], place('musicPlay')
