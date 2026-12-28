@@ -31,7 +31,7 @@ Rectangle {
     implicitWidth: label === "" ? height : content.implicitWidth + sidePadding
     width: implicitWidth
     height: Theme.scaled(25)
-    radius: Theme.concentricRadius(Theme.controlRowRadius, Theme.scaled(3))
+    radius: Theme.concentricRadius(Theme.controlRowRadius, 1)
     color: filled ? Theme.accent : quiet ? (mouse.containsMouse ? Theme.controlTile : "transparent")
         : mouse.containsMouse || !choice ? Theme.controlTileHover : Theme.controlTile
     opacity: enabled ? 1 : 0.45

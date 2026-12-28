@@ -159,7 +159,7 @@ test('defaults preserve the baseline with the reviewed dictation changes, includ
                     ...row,
                     keys: 'SUPER + CTRL + Print',
                     dispatcher: {name: 'global', args: ['quickshell:captureStudioToggle']},
-                    options: {description: 'Capture: Capture Studio'}
+                    options: {description: 'Capture: Open Capture'}
                 }];
             }
             if (row.options.description === 'Dictation: Dictate in Dutch') return [];

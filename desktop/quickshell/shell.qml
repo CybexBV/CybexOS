@@ -116,7 +116,7 @@ ShellRoot {
     GlobalShortcut {
         appid: "quickshell"
         name: "captureStudioToggle"
-        description: I18n.tr("Toggle Capture Studio")
+        description: I18n.tr("Open Capture")
         onPressed: CaptureStudio.toggle()
     }
 

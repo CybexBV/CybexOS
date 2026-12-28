@@ -239,7 +239,7 @@ bind(mainMod .. " + Print", hl.dsp.exec_cmd("color-picker"),
 bind(mainMod .. " + SHIFT + C", hl.dsp.exec_cmd("color-picker"),
   { description = "Capture: A colour" }, "capture.pick-a-colour")
 bind(mainMod .. " + CTRL + Print", hl.dsp.global("quickshell:captureStudioToggle"),
-  { description = "Capture: Capture Studio" }, "capture.studio")
+  { description = "Capture: Open Capture" }, "capture.studio")
 
 local volumeUp = "wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+"
 local volumeDown = "wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-"

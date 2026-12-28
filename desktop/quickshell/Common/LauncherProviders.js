@@ -188,7 +188,7 @@ var BUILTIN_ACTIONS = [
         id: "capture-studio",
         shortcut: "capture.studio",
         verb: "capture", group: "capture",
-        name: "Open Capture Studio",
+        name: "Open Capture",
         subtitle: "Screenshot, record, scan text or pick a colour",
         keywords: ["capture", "studio", "screenshot", "record", "ocr", "qr", "colour", "color"],
         glyph: "camera",

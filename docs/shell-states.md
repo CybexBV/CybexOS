@@ -113,7 +113,16 @@ The Control Center, Today, Notes and Music are one family (owner's design,
   and what a typed line becomes keep theirs: they are states.
 - **Errors:** plain words first; a technical reason follows, quieter.
 
-Dialogs and notices keep `ActionButton`, with the accent for their one action.
+**What opens over the desktop** is the same family (owner's design,
+2026-12-28): Capture, Dictations and the dictation offer, a Wi-Fi's code, the
+speed test, Tailscale, the shortcuts, changing the password and "More
+widgets". Each is one glass card whose first line is a `PanelHead` (a mark in
+the subject's colour, its name, a line that says something, closing it last).
+The desktop behind it is not dimmed. Escape takes back a step first, such as a
+search, then closes it. A key is a `KeyCap`, progress a `ProgressLine`.
+
+Settings, Software and Software Update keep `ActionButton`, with the accent for
+their one action.
 
 Text on the accent is the theme's own background where that reads at 4.5:1
 (`Theme.accentFg`): the Prompt theme's charcoal on its pale grey.
