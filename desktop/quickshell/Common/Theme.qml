@@ -561,6 +561,8 @@ Singleton {
     readonly property int fontDayNumber: Typography.pixels(fontBaseSize, 3.3)
     // The track on the Music panel's cover, read from across the desk.
     readonly property int fontTrack: Typography.pixels(fontBaseSize, 1.5)
+    // The one number a dialog is about: what the speed test measured.
+    readonly property int fontReading: Typography.pixels(fontBaseSize, 2.57)
     // Monospaced faces set wider than they are tall, so a measure that reads
     // comfortably at 1.45 in the proportional faces runs together in JetBrains
     // Mono. Space Grotesk's large x-height and tight default leading want a

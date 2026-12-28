@@ -83,30 +83,21 @@ Singleton {
         root.speedDevices = connected.map(device => {
             const type = NetworkHelpers.physicalType(device);
             const name = NetworkHelpers.interfaceName(device);
-            const baseLabel = type === "ethernet" ? "Ethernet" : "Wi-Fi";
-            const details = [name];
-            if (type === "wifi") {
-                if (device.ssid)
-                    details.push(device.ssid);
-                if (Number(device.signal) >= 0)
-                    details.push(I18n.format("%1% signal", [Math.round(Number(device.signal))]));
-            } else {
-                if (device.connection)
-                    details.push(device.connection);
-                if (device.speed)
-                    details.push(device.speed);
-            }
+            const baseLabel = type === "ethernet" ? I18n.tr("Cable") : I18n.tr("Wi-Fi");
+            const cable = NetworkHelpers.linkSpeed(device.speedMbps);
             return {
                 interfaceName: name,
                 type: type,
+                // Two of a kind are told apart by the name the system gives them.
                 label: typeCounts[type] > 1 ? baseLabel + " · " + name : baseLabel,
-                detail: details.join(" · ")
+                place: type !== "wifi" ? cable !== "" ? I18n.format("Cable, %1", [cable]) : I18n.tr("On a cable")
+                    : device.ssid ? I18n.format(NetworkHelpers.signalWords(device.ssid, device.signal), [device.ssid]) : I18n.tr("Wi-Fi")
             };
         });
         const requested = interfaceName || "";
         if (root.speedDevices.length === 0 && requested !== "")
             root.speedDevices = [{ interfaceName: requested, type: "",
-                label: requested, detail: requested }];
+                label: requested, place: requested }];
         const preferred = root.speedDevices.find(device =>
             device.interfaceName === requested);
         root.interfaceName = preferred ? preferred.interfaceName
