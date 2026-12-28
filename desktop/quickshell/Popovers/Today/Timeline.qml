@@ -61,14 +61,17 @@ Item {
         return Qt.formatTime(new Date(ms), Settings.timeFormat);
     }
 
-    // Brings that time to a little below the top. -1: now on today, and
-    // otherwise the first thing on the day.
+    // Brings that time to a little below the top, unless it is in view as it
+    // is. -1: now on today, and otherwise the first thing on the day.
     function show(minutes, animate) {
         let at = minutes / 60;
         if (minutes < 0) {
             const first = Math.min(...spread.blocks.map(block => block.top), ...spread.pills.map(pill => pill.top));
             at = today ? nowY / hour - 0.8 : Number.isFinite(first) ? first / hour : 9;
         }
+        const y = at * hour - flick.contentY;
+        if (minutes >= 0 && y > Theme.scaled(16) && y < flick.height - hour)
+            return;
         const target = Math.max(0, Math.min(flick.contentHeight - flick.height, (at - 0.5) * hour));
         glide.stop();
         if (animate && !Theme.reducedMotion && Math.abs(target - flick.contentY) > 1) {
@@ -96,8 +99,6 @@ Item {
         layer.effect: MultiEffect {
             maskEnabled: true
             maskSource: mask
-            maskThresholdMin: 0
-            maskSpreadAtMin: 1
         }
 
         Flickable {

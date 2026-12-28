@@ -204,7 +204,8 @@ def changing(s):
 def around(s):
     """The menubar's three names are one panel, and the weather is a part of it."""
     s.ask("panel", "weather", "true")
-    s.events([(0, 9, 10, "Standup", "Work")])
+    soon = min(HOUR + 0.6, 22.5)
+    s.events([(0, soon, soon + 1, "Standup", "Work")])
     s.open("calendar")
     s.place("event-Standup")
     s.click("todaySky")
