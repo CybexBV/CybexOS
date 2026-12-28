@@ -65,6 +65,7 @@ Rectangle {
                 // wrapping between alternatives.
                 readonly property bool stacked: words.implicitWidth + keys.across + Theme.controlSpacing > width
 
+                objectName: "shortcut-" + modelData.label
                 // Named, not `parent`: closing the sheet clears the outer
                 // model, and each row is unparented before its bindings go.
                 width: body.width

@@ -19,20 +19,28 @@ Item {
             total += button.width + (total > 0 ? row.spacing : 0);
         return total;
     }
-    readonly property bool stacked: text !== "" && note.implicitWidth > width - row.width - Theme.controlSpacing
+    readonly property real noteHeight: text === "" ? 0 : note.implicitHeight
+    readonly property bool stacked: text !== "" && natural.advanceWidth > width - row.width - Theme.controlSpacing
         && width - row.width < Theme.scaled(150)
 
     width: parent ? parent.width : implicitWidth
-    implicitHeight: lead + (stacked ? note.height + Theme.controlSpacing + row.height : Math.max(note.height, row.height))
+    implicitHeight: lead + (stacked ? noteHeight + Theme.controlSpacing + row.height : Math.max(noteHeight, row.height))
     height: implicitHeight
+
+    // How wide the words are on one line.
+    TextMetrics {
+        id: natural
+        font: note.font
+        text: root.text
+    }
 
     Text {
         id: note
         objectName: "dialogNote"
         x: Theme.scaled(2)
-        y: root.lead + (root.stacked ? 0 : Math.round((root.height - root.lead - height) / 2))
+        y: root.lead + (root.stacked ? 0 : Math.round((root.height - root.lead - root.noteHeight) / 2))
         width: Math.max(0, root.width - x - (root.stacked ? 0 : row.width + Theme.controlSpacing))
-        height: text === "" ? 0 : implicitHeight
+        visible: text !== ""
         text: root.text
         textFormat: Text.PlainText
         wrapMode: Text.Wrap

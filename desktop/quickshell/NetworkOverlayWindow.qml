@@ -18,22 +18,18 @@ DialogWindow {
     takeBack: () => shownPage !== null && shownPage.takeBack()
     onDismissed: NetworkOverlayState.close()
 
+    // A page is made anew each time one is opened, also over another.
     function load() {
+        if (NetworkOverlayState.open || !present)
+            page.source = "";
         if (NetworkOverlayState.open)
             page.source = Qt.resolvedUrl("Dialogs/" + pages[NetworkOverlayState.page]);
-        else if (!present)
-            page.source = "";
     }
 
     onOpenChanged: load()
     // Kept while it fades away.
-    onPresentChanged: load()
+    onPresentChanged: if (!present) load()
     Component.onCompleted: load()
-
-    Connections {
-        target: NetworkOverlayState
-        function onPageChanged() { root.load(); }
-    }
 
     Loader {
         id: page

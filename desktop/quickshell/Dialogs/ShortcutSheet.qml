@@ -60,6 +60,7 @@ DialogPage {
         glyph: "search"
         placeholder: I18n.tr("What do you want to do?")
         accessibleName: I18n.tr("Search shortcuts")
+        input.objectName: "shortcutsSearchLine"
         onEdited: scroll.contentY = 0
 
         // The list moves under the line: the keyboard stays in it. Home and

@@ -172,8 +172,8 @@ test("one disposable network overlay is registered at shell scope", () => {
     assert.match(overlay, /open:\s*NetworkOverlayState\.open/);
     // Its page is there from its opening until it has faded away, and then
     // gone with whatever it held.
-    assert.match(overlay, /function load\(\) \{\s*if \(NetworkOverlayState\.open\)\s*page\.source = [^\n]*\n\s*else if \(!present\)\s*page\.source = "";/);
-    assert.match(overlay, /onPresentChanged: load\(\)/);
+    assert.match(overlay, /if \(NetworkOverlayState\.open \|\| !present\)\s*page\.source = "";/);
+    assert.match(overlay, /onPresentChanged: if \(!present\) load\(\)/);
     assert.match(overlay, /onDismissed:\s*NetworkOverlayState\.close\(\)/);
     const dialog = read("Dialogs/DialogWindow.qml");
     assert.match(dialog, /Keys\.onEscapePressed: if \(!root\.takeBack\(\)\) root\.dismissed\(\)/);

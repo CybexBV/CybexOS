@@ -27,6 +27,7 @@ Singleton {
     }
 
     function openQr(screen, interfaceName) {
+        close();
         Popouts.close();
         Launcher.close();
         root.screen = screen ?? Screens.focused;
@@ -51,6 +52,7 @@ Singleton {
     // The hotspot's join card: the QR page for the hotspot's own profile,
     // which also shows the password for devices that cannot scan.
     function openHotspot(screen, ssid, uuid) {
+        close();
         Popouts.close();
         Launcher.close();
         root.screen = screen ?? Screens.focused;
@@ -62,6 +64,7 @@ Singleton {
     }
 
     function openSpeedTest(screen, interfaceName) {
+        close();
         Popouts.close();
         Launcher.close();
         root.screen = screen ?? Screens.focused;
