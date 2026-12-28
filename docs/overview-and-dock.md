@@ -1,7 +1,7 @@
 # Window overview, dock and top processes
 
-Four ways to find and manage what is running. The overview, the window switcher and the process
-list ship on; floating workspaces show the dock automatically.
+Four ways to find and manage what is running. The overview, the window switcher
+and the process list ship on; floating workspaces show the dock automatically.
 
 ## Window overview
 
