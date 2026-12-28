@@ -17,7 +17,7 @@ buttons, and **JetBrains Mono** for labels, keycaps, versions and data.
 | --- | --- | --- |
 | `Theme.fontMenu` | Space Grotesk (the Interface font setting) | Headings, body copy, buttons, rows, tooltips |
 | `Theme.fontNumeric` | JetBrains Mono | Readings (clock, percentages, meters), versions, tables of values, code |
-| `Theme.fontLabel` | JetBrains Mono | Uppercase section labels and kickers (`Popovers/SectionLabel`, `Settings/SectionHeader`, `Ui/PanelSectionHeader`) |
+| `Theme.fontLabel` | JetBrains Mono | Uppercase section labels and kickers (`Settings/SectionHeader`, `Ui/PanelSectionHeader`) |
 | `Theme.fontMono` | JetBrains Mono | Keycaps and other strictly monospaced text |
 
 `fontMenu` follows Settings → Appearance → Text & size → Interface font, whose choices are

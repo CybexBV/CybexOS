@@ -58,7 +58,7 @@ Surface {
                 join([Math.round(Battery.percent) + "%", Battery.statusText.toLowerCase()])];
         case "notifications":
             return [Notifs.dnd ? "notifications_off" : "notifications", PageColours.of("notifications"),
-                Notifs.dnd ? I18n.tr("Focus is on") : Notifs.count === 0 ? I18n.tr("None") : String(Notifs.count)];
+                Notifs.dnd ? I18n.tr("Focus is on") : Notifs.count === 1 ? I18n.tr("1 notification") : I18n.format("%1 notifications", [Notifs.count])];
         case "updates":
             return ["update", PageColours.of("power"), Updates.ready ? I18n.tr("Ready to install") : I18n.tr("Something new")];
         case "assistant":

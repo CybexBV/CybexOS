@@ -12,7 +12,6 @@ PanelButton PanelButton.qml
 PanelHead PanelHead.qml
 PopoutPanel PopoutPanel.qml
 ProgressLine ProgressLine.qml
-SectionLabel SectionLabel.qml
 SegmentedChoice SegmentedChoice.qml
 Surface Surface.qml
 WellField WellField.qml

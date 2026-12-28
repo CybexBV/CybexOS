@@ -6,13 +6,14 @@ import "../Common"
 Rectangle {
     id: root
 
-    // Rows of "1" and "0"; empty while it is being made.
+    // Rows of "1" and "0", with the light edge two wide that qrencode puts
+    // round them; empty while it is being made.
     property var matrix: []
-    property real codeSize: Theme.scaled(172)
+    property real codeSize: Theme.scaled(196)
     readonly property bool ready: matrix.length > 0
 
     width: parent ? parent.width : codeSize
-    implicitHeight: codeSize + Theme.scaled(28)
+    implicitHeight: codeSize + Theme.scaled(4)
     height: implicitHeight
     radius: Theme.controlTileRadius
     color: "#ffffff"
