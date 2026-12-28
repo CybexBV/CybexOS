@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Exercise the menubar music player (2026-11 redesign) in the real shell,
-under a private headless Sway and D-Bus session. Never touches a session, the
-user's config or the host.
+"""Exercise the menubar music player in the real shell, under a private
+headless Sway and D-Bus session. Never touches a session, the user's config or
+the host.
 
 Run through nix develop, e.g.
   nix develop -c python3 -B tests/media-player.py
@@ -9,12 +9,13 @@ Run through nix develop, e.g.
 Three fake MPRIS players share the session bus with the shell: a music app
 that plays (with covers), a browser YouTube web app that is paused on a live
 stream (no length, no seeking, no shuffle or repeat), and a video player with
-no cover. Real pointer input drives the chip's play button, a middle click,
-the wheel (which sets the player's own volume, here over MPRIS since the test
-has no PipeWire), the panel's seek bar, shuffle, repeat and its list of other
-players; the keyboard drives the panel's shortcuts. Every action is checked
-against what the fake player received. Only the PNG screenshots survive, and
-only in CYBEXOS_MEDIA_SCREENSHOTS when it is set.
+no cover. The test has no PipeWire: the players' own volume goes over MPRIS,
+and stand-ins hold the outputs and the headphones' charge (control-center.py).
+Real pointer input drives the chip's play button, a middle click, the wheel,
+and the panel's seek bar, volume, shuffle, repeat, outputs and other players;
+the keyboard drives the panel's shortcuts. Every action is checked against
+what the fake player received. Only the PNG screenshots survive, and only in
+CYBEXOS_MEDIA_SCREENSHOTS when it is set.
 """
 from __future__ import annotations
 import atexit
@@ -30,8 +31,9 @@ import shell_native
 import tempfile
 import time
 
-from PIL import Image, ImageChops, ImageDraw
+from PIL import Image, ImageDraw
 
+import menubar_panels
 import shell_fonts
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -81,12 +83,34 @@ TEST_IPC = '''
                 volume: Media.volume, volumeAvailable: Media.volumeAvailable,
                 position: Media.position, length: Media.length, title: p ? p.trackTitle : "",
                 shuffle: p ? p.shuffle : false, loop: p ? p.loopState : -1,
+                output: Audio.outputName, muted: Media.muted, drawerWidth: Theme.drawerWidth,
                 popout: Popouts.open ? Popouts.currentName : "", anchor: [a.x, a.y, a.width, a.height],
                 art: p ? p.trackArtUrl : "",
                 osd: Osd.active ? Osd.kind : "" });
         }
+        function sound(on: bool): void { Audio.ready = on; }
+        function network(on: bool): void { Audio.network = on; }
     }
 '''
+PHONES = '88:C9:E8:11:22:33'
+# The Control Center's outputs, with one on the network, headphones named the
+# way BlueZ names them, and a sound service that can stop.
+AUDIO = (menubar_panels.control_center.STAND_INS['Audio']
+         .replace('name: "bluez_output.1"; description: "WH-1000XM6 headphones"',
+                  f'name: "bluez_output.{PHONES.replace(":", "_")}.1"; description: "WH-1000XM6"\n'
+                  '        properties: ({ "device.icon-name": "audio-headphones-bluetooth" })')
+         .replace('fakeNodes: [phones, speakers, display]',
+                  'fakeNodes: network ? [phones, speakers, display, kitchen] : [phones, speakers, display]')
+         .replace('readonly property bool ready: true', 'property bool ready: true\n    property bool network: false\n'
+                  '    Sink { id: kitchen; name: "raop_sink.kitchen"; description: "Kitchen" }'))
+BLUETOOTH = menubar_panels.control_center.STAND_INS['BluetoothState'].replace('address: "1"', f'address: "{PHONES}"')
+ICONS = {
+    'spotify': '<circle cx="24" cy="24" r="24" fill="#1ed760"/><g fill="none" stroke="#0b1a10" stroke-width="4" stroke-linecap="round">'
+               '<path d="M11 17c9-3 18-2 26 3M13 25c8-2 15-1 21 3M15 32c6-1 12-1 17 2"/></g>',
+    'google-chrome': '<circle cx="24" cy="24" r="24" fill="#34a853"/><path d="M24 24 3 12A24 24 0 0 1 45 12z" fill="#ea4335"/>'
+                     '<path d="M24 24 45 12A24 24 0 0 1 24 48z" fill="#fbbc05"/><circle cx="24" cy="24" r="12" fill="#fff"/>'
+                     '<circle cx="24" cy="24" r="9" fill="#1a73e8"/>',
+}
 
 # A minimal MPRIS player per bus name. Every call the shell makes is logged
 # as one JSON line, so the test checks what the player was actually asked.
@@ -260,7 +284,7 @@ class Player(dbus.service.Object):
 
     @dbus.service.method(ROOT_IFACE)
     def Quit(self):
-        pass
+        self.connection.release_name(self.bus_name.get_name())
 
 
 # One connection each: a connection serves one object per path.
@@ -269,14 +293,12 @@ GLib.MainLoop().run()
 '''
 
 
-def cover(path: Path, top: tuple, bottom: tuple, sun: tuple | None = None):
+def cover(path: Path, top: tuple, bottom: tuple):
     image = Image.new('RGB', (256, 256))
     draw = ImageDraw.Draw(image)
     for y in range(256):
         t = y / 255
         draw.line([(0, y), (255, y)], fill=tuple(round(a + (b - a) * t) for a, b in zip(top, bottom)))
-    if sun:
-        draw.ellipse((150, 50, 210, 110), fill=sun)
     image.save(path)
     return 'file://' + str(path)
 
@@ -312,6 +334,19 @@ def main():
         source = source.replace('    id: shell', '    id: shell' + TEST_IPC, 1)
         assert 'media-test' in source
         entry.write_text(source)
+        patch = menubar_panels.control_center.ControlCenter.patch
+        patch(shell / 'Bar/PopoutHost.qml', ('import QtQuick.Effects\n', 'import QtQuick.Effects\nimport Quickshell.Io\n'),
+              ('    // The layer-shell input region.', menubar_panels.PROBE + '\n    // The layer-shell input region.'))
+        for name, body in (('Audio', AUDIO), ('BluetoothState', BLUETOOTH)):
+            (shell / f'Common/{name}.qml').write_text(menubar_panels.control_center.SINGLETON % body)
+        patch(shell / 'Popovers/Drawer/DrawerPopover.qml', ('        node: Audio.outputSink\n', '        node: null\n'))
+        patch(shell / 'Popovers/Drawer/OutputList.qml', ('Pipewire.nodes ? Pipewire.nodes.values : []', 'Audio.fakeNodes'))
+        applications = home / '.local/share/applications'
+        applications.mkdir(parents=True)
+        for name, drawing in ICONS.items():
+            (applications / f'{name}.svg').write_text(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48">{drawing}</svg>')
+            (applications / f'{name}.desktop').write_text(
+                f'[Desktop Entry]\nType=Application\nName={name}\nExec={name}\nIcon={applications / name}.svg\n')
 
         stub = subprocess.run(['node', '-e', "process.stdout.write(require(process.argv[1]).stub)",
                                str(ROOT / 'tests/quickshell/keybindings-support.cjs')],
@@ -329,9 +364,9 @@ def main():
         covers.mkdir()
         specs = [
             {'bus': 'spotify', 'identity': 'Spotify', 'entry': 'spotify', 'status': 'Playing', 'volume': 0.6,
-             'position': 102, 'tracks': [
-                 {'title': 'Glass Harbour', 'artist': ['Northbound Lights'], 'album': 'Low Tide Radio', 'length': 238,
-                  'art': cover(covers / 'c1.png', (255, 122, 89), (59, 29, 110), (255, 210, 122))},
+             'position': 78, 'tracks': [
+                 {'title': 'Slow Harbour', 'artist': ['Nordlys'], 'album': 'Coast', 'length': 233,
+                  'art': f'file://{ROOT}/tests/fixtures/control-center/cover.svg'},
                  {'title': 'Paper Satellites Over the Old Observatory', 'artist': ['Mira Okonkwo'],
                   'album': 'Field Recordings, Vol. 2', 'length': 301,
                   'art': cover(covers / 'c2.png', (127, 209, 255), (27, 31, 58))},
@@ -426,11 +461,56 @@ def main():
             subprocess.run(['wtype', *argv], env=env, check=True, capture_output=True)
             time.sleep(0.4)
 
-        def grab(name=None, region=None):
-            target = base / 'shot.png' if name is None else OUTPUT / name
-            argv = ['grim'] + (['-g', region] if region else []) + [str(target)]
+        def grab(name, region=None):
+            argv = ['grim'] + (['-g', region] if region else []) + [str(OUTPUT / name)]
             subprocess.run(argv, env=env, check=True, timeout=10)
-            return target
+
+        # What the open panel shows, by the names of what is in it.
+        def ask(question, *args):
+            try:
+                return json.loads(ipc('panel', question, *args).splitlines()[-1])
+            except (IndexError, json.JSONDecodeError):
+                return {}
+
+        def place(name):
+            return ask('item', name)
+
+        def value(name, wanted):
+            return ask('value', name, wanted)
+
+        def rest():
+            last = None
+            while (now := [ask('look').get(key) for key in ('height', 'width')] + [value('musicOutputs', 'settling')]) != last:
+                last = now
+                time.sleep(0.2)
+            time.sleep(0.4)
+
+        def spot(name, x=0.5, y=0.5):
+            item = wait(lambda: place(name), f'{name} to be there')
+            return item['x'] + item['width'] * x, item['y'] + item['height'] * y
+
+        def tap(name, x=0.5, y=0.5):
+            click(*spot(name, x, y))
+
+        def drag(name, start, end):
+            (x, y), (to_x, to_y) = spot(name, *start), spot(name, *end)
+            pointer.move(x, y)
+            pointer.press('left', True)
+            for step in range(1, 9):
+                pointer.move(x + (to_x - x) * step / 8, y + (to_y - y) * step / 8)
+            pointer.press('left', False)
+            time.sleep(0.3)
+
+        def open_panel():
+            tab = wait(lambda: state()['anchor'], 'where the chip is')
+            click(tab[0] + 40, tab[1] + tab[3] / 2)
+            wait(lambda: state()['popout'] == 'media', 'the panel from the chip')
+            rest()
+
+        def panel(name):
+            """A picture of the panel, with the menubar above it."""
+            if KEEP:
+                grab(name, f'0,0 640x{min(900, round(ask("look")["height"]) + 60)}')
 
         try:
             (base / 'sway.conf').write_text('output HEADLESS-1 mode 1440x900\nseat seat0 fallback true\n'
@@ -453,10 +533,10 @@ def main():
             bus = wait(lambda: bus_file.exists() and bus_file.read_text(), 'the session bus')
             pointer = Pointer(env, 1440, 900)
 
-            def player_call(name, method):
+            def player_call(name, method, interface='org.mpris.MediaPlayer2.Player'):
                 subprocess.run(['dbus-send', '--session', '--type=method_call',
                                 '--dest=org.mpris.MediaPlayer2.' + name, '/org/mpris/MediaPlayer2',
-                                'org.mpris.MediaPlayer2.Player.' + method],
+                                interface + '.' + method],
                                env={**env, 'DBUS_SESSION_BUS_ADDRESS': bus}, check=True, capture_output=True)
 
             # The playing app is the shell's player; the others wait in the list.
@@ -471,6 +551,8 @@ def main():
             # Where the chip is: the panel's anchor.
             ipc('popouts', 'open', 'media')
             opened = wait(lambda: (s := state())['popout'] == 'media' and s['anchor'][2] > 0 and s, 'the panel')
+            rest()
+            panel('06-panel.png')
             ipc('popouts', 'close')
             wait(lambda: state()['popout'] == '', 'the panel closed')
             ax, ay, aw, ah = opened['anchor']
@@ -513,106 +595,183 @@ def main():
             if KEEP:
                 grab('05-osd-player-volume.png')
 
-            # A click on the chip opens the panel.
+            # A click on the chip opens the panel, as wide as the Control Center.
             hover(700, 600)
-            time.sleep(1.6)
-            empty = Image.open(grab()).convert('RGB')
-            click(*body)
-            wait(lambda: state()['popout'] == 'media', 'the panel from the chip')
-            time.sleep(1.2)
-            shot = Image.open(grab('06-panel.png')).convert('RGB')
-            box = ImageChops.difference(empty.crop((0, 40, 1440, 900)), shot.crop((0, 40, 1440, 900))).getbbox()
-            assert box, 'the panel did not draw'
-            left, top, right, bottom = box[0], box[1] + 40, box[2], box[3] + 40
-            width = right - left
-            centre = left + width / 2
-            if KEEP:
-                shot.crop((max(0, left - 20), 0, min(1440, right + 20), min(900, bottom + 20))).save(OUTPUT / '06-panel.png')
+            open_panel()
+            assert ask('look')['width'] == state()['drawerWidth'], ask('look')
 
-            # Seek: hovering shows the time, a click seeks there.
-            track_y = top + 44 + 104 + 24
-            hover(left + 14 + (width - 28) * 0.5, track_y)
-            if KEEP:
-                grab('07-panel-seek-hover.png', f'{left - 20},0 {width + 40}x{bottom + 20}')
-            click(left + 14 + (width - 28) * 0.5, track_y)
-            wait(lambda: any(c['call'] == 'SetPosition' and abs(c['position'] - 150) <= 4 for c in calls()),
-                 'a seek to the middle of the track')
-            # Shuffle and repeat, either side of the transport.
-            transport_y = top + 44 + 104 + 52 + 34
-            click(centre - 110, transport_y)
+            # Seek: hovering shows the time, a press goes there, and a drag
+            # asks once, where it ends.
+            def seeks():
+                return [c['position'] for c in calls() if c['call'] == 'SetPosition']
+            hover(*spot('musicSeek'))
+            assert place('musicSeekTime'), 'no time under the pointer'
+            panel('07-panel-seek-hover.png')
+            tap('musicSeek')
+            wait(lambda: seeks() and abs(seeks()[-1] - 150) <= 4, 'a seek to the middle of the track')
+            before = len(seeks())
+            drag('musicSeek', (0.5, 0.5), (0.2, 0.5))
+            wait(lambda: len(seeks()) > before and abs(seeks()[-1] - 60) <= 4, 'a seek to where the drag ended')
+            assert len(seeks()) == before + 1, f'a drag asked more than once: {seeks()}'
+            # The time tells the length, or what is left once it is pressed.
+            assert value('musicTime', 'text').endswith(' / 5:01'), value('musicTime', 'text')
+            tap('musicTime')
+            wait(lambda: ' / -3:' in value('musicTime', 'text') or ' / -4:' in value('musicTime', 'text'), 'the time remaining')
+            tap('musicTime')
+            wait(lambda: value('musicTime', 'text').endswith(' / 5:01'), 'the length again')
+
+            tap('musicShuffle')
             wait(lambda: called('spotify', 'Set', name='Shuffle', value=True) and state()['shuffle'], 'shuffle on')
-            click(centre + 110, transport_y)
-            click(centre + 110, transport_y)
-            wait(lambda: called('spotify', 'Set', name='LoopStatus', value='Track'), 'repeat one track')
-            # The volume row is this player's.
-            volume_y = transport_y + 34 + 20
-            click(left + 14 + 36 + 6 + 10, volume_y)
-            wait(lambda: any(c['call'] == 'Set' and c.get('name') == 'Volume' and c['value'] < 0.2
-                             for c in calls()), 'the volume slider')
-            hover(centre, transport_y)
-            if KEEP:
-                time.sleep(0.6)
-                grab('08-panel-modifiers.png', f'{left - 20},0 {width + 40}x{bottom + 20}')
+            tap('musicRepeat')
+            wait(lambda: called('spotify', 'Set', name='LoopStatus', value='Playlist'), 'repeat')
+            assert value('musicRepeat', 'glyph') == 'repeat'
+            tap('musicRepeat')
+            wait(lambda: called('spotify', 'Set', name='LoopStatus', value='Track') and value('musicRepeat', 'glyph') == 'repeat_one',
+                 'repeat one track, with its own mark')
+            panel('08-panel-modifiers.png')
 
-            # The keyboard: arrows seek, Shift skips, Space plays and pauses.
-            # The volume slider took focus with the click and keeps its own
-            # arrows, so Tab on to the list first.
-            keys('-k', 'Tab')
+            # The volume is this player's: a press, a drag, the wheel, and the
+            # speaker at its foot, which mutes and gives the level back.
+            def loud(level, label):
+                wait(lambda: abs(state()['volume'] - level) <= 0.03, label)
+            tap('musicVolume', y=0.5)
+            loud(0.5, 'the volume where it was pressed')
+            drag('musicVolume', (0.5, 0.5), (0.5, 0.2))
+            loud(0.8, 'the volume where it was let go')
+            hover(*spot('musicVolume'))
+            pointer.scroll(1)
+            loud(0.75, 'one step of the wheel down')
+            tap('musicVolume', x=0.22, y=0.91)
+            wait(lambda: state()['muted'] and value('musicVolume', 'off'), 'mute')
+            panel('09-panel-muted.png')
+            tap('musicVolume', x=0.22, y=0.91)
+            loud(0.75, 'the level from before')
+
+            # The keyboard: the fader has the focus and keeps its own arrows.
+            tap('musicVolume', y=0.5)
+            keys('-k', 'Up')
+            loud(0.55, 'one key up')
+            # Elsewhere the arrows seek and Shift skips.
+            tap('musicSeek')
+            wait(lambda: abs(seeks()[-1] - 150) <= 4, 'the middle again')
             keys('-k', 'Right')
-            wait(lambda: called('spotify', 'SetPosition') and len([c for c in calls()
-                 if c['call'] == 'SetPosition']) >= 2, 'Right seeks forward')
+            wait(lambda: abs(seeks()[-1] - 161) <= 4, 'Right seeks ten seconds forward')
             keys('-M', 'shift', '-k', 'Right', '-m', 'shift')
-            wait(lambda: len([c for c in calls() if c['call'] == 'Next']) >= 2, 'Shift+Right skips')
-            # Space on a listed player plays it where it is: the player on top
-            # keeps its place while it plays.
-            row_player = 'mpv' if state()['others'][0] == 'mpv' else 'chromium.instance4242'
-            keys('-k', 'space')
-            wait(lambda: called(row_player, 'Play'), 'Space plays the focused row')
-            time.sleep(1)
-            assert state()['player'] == 'Spotify' and state()['playing'], state()
-            keys('-k', 'space')
-            wait(lambda: called(row_player, 'Pause'), 'Space pauses it again')
-            # A panel opens with focus on play: Space plays and pauses the
-            # player on top.
+            wait(lambda: state()['title'] == 'Salt Road', 'Shift+Right skips')
+            keys('-k', 'Down')
+            loud(0.5, 'Down turns it down')
+            panel('10-panel-light-cover.png')
+
+            # Where it plays: the row opens what there is to choose from.
+            assert value('musicOutput', 'detail') == 'Plays here · 74% charged', value('musicOutput', 'detail')
+            tap('musicOutput')
+            wait(lambda: value('', 'tray') == 'outputs' and place('output-Speakers'), 'the outputs')
+            rest()
+            panel('11-panel-outputs.png')
+            tap('output-Speakers')
+            wait(lambda: state()['output'] == 'Speakers' and value('musicOutput', 'title') == 'Speakers', 'another output')
+            assert value('musicOutput', 'detail') == 'Plays here', 'speakers without a charge'
+            ipc('media-test', 'network', 'true')
+            wait(lambda: place('outputsNetwork'), 'outputs on the network')
+            assert not place('output-Kitchen'), 'a network output that was not asked for'
+            rest()
+            tap('outputsNetwork')
+            wait(lambda: place('output-Kitchen'), 'the network outputs')
+            # Escape closes the tray first, then the panel.
             keys('-k', 'Escape')
-            wait(lambda: state()['popout'] == '', 'Escape closes the panel')
-            click(*body)
-            wait(lambda: state()['popout'] == 'media', 'the panel again')
-            time.sleep(0.8)
+            wait(lambda: value('', 'tray') == '' and place('musicOutput')['focus'], 'Escape closes the tray, with the focus on its row')
+            assert state()['popout'] == 'media', 'Escape closed the panel with its tray'
+            keys('-k', 'space')
+            wait(lambda: value('', 'tray') == 'outputs', 'Space opens it again')
+            rest()
+            keys('-k', 'Tab', '-k', 'Return')
+            wait(lambda: value('', 'tray') == 'outputs' and state()['playing'], 'Enter on the output in use')
+            keys('-k', 'Escape', '-s', '200', '-k', 'Escape')
+            wait(lambda: state()['popout'] == '', 'Escape twice closes the panel')
+            open_panel()
+            assert value('', 'tray') == '' and not place('output-Speakers'), 'the tray was still out'
+            # Without a sound service there is no such row.
+            ipc('media-test', 'sound', 'false')
+            wait(lambda: not place('musicOutput'), 'no output without a sound service')
+            ipc('media-test', 'sound', 'true')
+
+            # A panel opens with the focus on play: Space pauses and plays.
+            assert place('musicPlay')['focus'], place('musicPlay')
             keys('-k', 'space')
             wait(lambda: not state()['playing'], 'Space pauses the player on top')
+            if KEEP:
+                time.sleep(0.6)
+            panel('12-panel-paused.png')
             keys('-k', 'space')
             wait(lambda: state()['playing'], 'Space plays it again')
 
-            # Another player from the list: it is pinned while Spotify plays on.
-            rows_y = top + 44 + 104 + 52 + 68 + 40 + 10 + 1 + 31 + 24
-            click(left + 80, rows_y + 48 * state()['others'].index('Google Chrome'))
+            # Another player plays where it is, from its button and with Space:
+            # the player on top keeps its place while it plays.
+            tap('other-mpv-play')
+            wait(lambda: called('mpv', 'Play'), 'the row plays its player')
+            time.sleep(1)
+            assert state()['player'] == 'Spotify' and state()['playing'], state()
+            keys('-k', 'space')
+            wait(lambda: called('mpv', 'Pause'), 'Space pauses it again')
+            # A click brings one to the top: it is pinned while Spotify plays on.
+            tap('other-Google Chrome', x=0.4)
             wait(lambda: (s := state())['player'] == 'Google Chrome' and s['pinned'] != '', 'the browser picked')
             time.sleep(1.5)
             assert state()['player'] == 'Google Chrome', 'the pick did not hold while Spotify played'
             assert state()['others'][0] == 'Spotify', state()
-            if KEEP:
-                time.sleep(0.6)
-                shot = Image.open(grab()).convert('RGB')
-                shot.crop((max(0, left - 20), 0, min(1440, right + 20), 900)).save(OUTPUT / '09-panel-live-pinned.png')
-            # Its row button plays another player where it is.
-            hover(700, 860)
-            time.sleep(0.3)
+            # It is a stream without shuffle or repeat.
+            assert value('musicTime', 'text') == 'Live' and not place('musicShuffle') and not place('musicRepeat')
+            asked = len(calls())
+            tap('musicSeek')
+            assert len(calls()) == asked, calls()[asked:]
+            panel('13-panel-live-pinned.png')
 
             # A player that starts playing takes over from the pick.
             player_call('mpv', 'Play')
             wait(lambda: state()['pinned'] == '', 'a newly started player clears the pick')
             assert state()['player'] in ('Spotify', 'mpv'), state()
-
             keys('-k', 'Escape')
             wait(lambda: state()['popout'] == '', 'Escape closes the panel')
 
-            # Pause everything except mpv, which has no cover: the chip shows its mark.
+            # Pause everything except mpv, which has no cover: the chip and the
+            # panel show its mark.
             player_call('spotify', 'Pause')
             wait(lambda: (s := state())['player'] == 'mpv' and s['playing'], 'the video player alone playing')
             if KEEP:
                 time.sleep(1)
-                grab('10-chip-no-cover-two-players.png', f'0,0 {round(ax + aw + 160)}x40')
+                grab('14-chip-no-cover-two-players.png', f'0,0 {round(ax + aw + 160)}x40')
+            open_panel()
+            panel('15-panel-no-cover.png')
+
+            # On a screen too short for everything the stage stays, and what the
+            # keyboard goes to is brought into view.
+            keys('-k', 'Escape')
+            subprocess.run(['swaymsg', 'output', 'HEADLESS-1', 'mode', '1440x460'], env=env, check=True, capture_output=True)
+            time.sleep(1)
+            ipc('popouts', 'open', 'media')
+            wait(lambda: state()['popout'] == 'media' and ask('look').get('open'), 'the panel on a short screen')
+            rest()
+            wait(lambda: value('', 'rowsHeight') < value('', 'rowsFull') - 20, 'less room than there is to show')
+            keys('-k', 'Tab', '-k', 'Tab', '-k', 'Tab', '-k', 'Tab', '-k', 'Tab', '-k', 'Tab', '-k', 'Tab', '-k', 'Tab')
+            focused = wait(lambda: next((item for name in ask('names', 'other-') if (item := place(name)) and item['focus']), None),
+                           'the keyboard on another player')
+            wait(lambda: place('musicQuiet') == {} and focused['y'] + focused['height'] <= 460, 'it to come into view')
+            panel('16-panel-short-screen.png')
+            keys('-k', 'Escape')
+            subprocess.run(['swaymsg', 'output', 'HEADLESS-1', 'mode', '1440x900'], env=env, check=True, capture_output=True)
+            time.sleep(1)
+            open_panel()
+            wait(lambda: value('', 'rowsHeight') == value('', 'rowsFull'), 'room again')
+
+            # The players quit while the panel is open: it says so, in place.
+            for name in ('spotify', 'chromium.instance4242', 'mpv'):
+                player_call(name, 'Quit', 'org.mpris.MediaPlayer2')
+            wait(lambda: state()['player'] == '' and place('musicQuiet'), 'nothing playing')
+            assert state()['popout'] == 'media' and not place('musicVolume'), state()
+            rest()
+            panel('17-panel-nothing.png')
+            keys('-k', 'Escape')
+            wait(lambda: state()['popout'] == '', 'Escape closes the panel')
 
             log = (base / 'qs.log').read_text()
             problems = [line for line in log.splitlines() if QML_ERRORS.search(line)]
