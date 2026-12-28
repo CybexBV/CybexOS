@@ -15,4 +15,6 @@ ProgressLine ProgressLine.qml
 SectionLabel SectionLabel.qml
 SegmentedChoice SegmentedChoice.qml
 Surface Surface.qml
+TrayMenuList TrayMenuList.qml
+TrayMenuPopover TrayMenuPopover.qml
 WellField WellField.qml

@@ -95,10 +95,27 @@ test("a media chip in the right column shrinks towards the centre group too", ()
     assert.ok(rightStart - (result.centerX + 150) >= 12);
 });
 
+test("the name of the app in use gives way before anything else does", () => {
+    const wide = G.fitWithLabel(L.fitBar, bar(1400, 180), 12, 120);
+    assert.equal(wide.label, true);
+    assert.deepEqual([wide.compact, wide.overflow, wide.mediaCut], [[], [], 0]);
+    // The media title may still shorten for it, as for anything beside it.
+    const snug = G.fitWithLabel(L.fitBar, bar(1050, 180), 12, 120);
+    assert.equal(snug.label, true);
+    assert.ok(snug.mediaCut > 0);
+    // Too narrow for it: the bar is what it is without a name, whatever it shows now.
+    for (const width of [900, 800, 700, 600]) {
+        const { label, ...rest } = G.fitWithLabel(L.fitBar, bar(width, 180), 12, 120);
+        assert.equal(label, false, String(width));
+        assert.deepEqual(rest, G.fitMenubar(L.fitBar, bar(width, 180), 12), String(width));
+    }
+    assert.equal(G.fitWithLabel(L.fitBar, bar(1400, 180), 12, 0).label, false, "no app in use");
+});
+
 test("the bar measures a cut title at full width and applies the fit's cut", () => {
     const bar = read("Bar/Bar.qml");
     const media = read("Bar/Modules/Media.qml");
-    assert.match(bar, /BarGeometry\.fitMenubar\(LayoutHelpers\.fitBar,/);
+    assert.match(bar, /BarGeometry\.fitWithLabel\(LayoutHelpers\.fitBar,/);
     assert.match(bar, /mediaTitleCut = result\.mediaCut/);
     assert.match(bar, /shrinkable: slot\.detailShrinkable/);
     assert.match(bar, /width: slot\.width \+ \(moduleCompact\(id\) \? slot\.detailSaving : 0\) \+ cut/);

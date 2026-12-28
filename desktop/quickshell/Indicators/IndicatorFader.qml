@@ -28,7 +28,7 @@ Item {
 
     readonly property alias held: drag.pressed
     readonly property real level: Math.max(0, Math.min(1, value))
-    readonly property color face: off ? Theme.controlTileHover : Settings.highContrast ? Theme.textHi : tint
+    readonly property color face: off ? Theme.chipHover : Settings.highContrast ? Theme.textHi : tint
     readonly property color ink: off ? Theme.textMid : Settings.highContrast ? Theme.background
         : Qt.colorEqual(tint, Theme.accent) ? Theme.textOnAccent
         : SettingsHelpers.foregroundFor(tint.toString()) === "#ffffff" ? "#ffffff" : "#10151f"

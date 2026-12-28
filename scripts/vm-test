@@ -41,6 +41,7 @@ COVERS = {
     'hyprland-pointer': ('assets/scripts/cybexos-apps', 'nix/packages/folio.nix', 'nix/packages/omawrite.nix',
                          'nix/modules/applications.nix', 'desktop/hypr/**',
                          'desktop/quickshell/AssistantWindow.qml', 'desktop/quickshell/Common/Assistant.qml',
+                         'desktop/quickshell/Common/Osd.qml',
                          'desktop/quickshell/shell.qml'),
     # Chrome's extension policy and the browsers' native links to 1Password.
     'browser-1password': ('nix/modules/applications.nix',),

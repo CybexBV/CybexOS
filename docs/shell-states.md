@@ -139,7 +139,8 @@ Text on the accent is the theme's own background where that reads at 4.5:1
   (`WorkspaceMotion.CELL_WIDTH`), and the layout button beside them is one
   cell. Every icon-only target names itself in a tooltip.
 - **Running out of room:** the right cluster outranks the clock, the clock
-  the workspaces, and the workspaces the media chip. The media title first
+  the workspaces, and the workspaces the media chip. The name of the app in
+  use goes first (`BarGeometry.fitWithLabel`). Then the media title
   shortens so the chip ends 12 px short of the centre group, then goes, then
   the chip moves to **More** before the clock or the right cluster lose
   anything (`BarGeometry.fitMenubar` over `LayoutHelpers.fitBar`). Bar height,

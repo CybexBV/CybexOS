@@ -51,6 +51,15 @@
       "timeout": 10
     },
     {
+      "name": "indicators",
+      "where": "beast-nix",
+      "about": "The on-screen indicators and the tray's menus in private headless Sways, with a real pointer, keys and an app in the tray, when they changed.",
+      "when": ["desktop/quickshell/OsdWindow.qml", "desktop/quickshell/Indicators/**", "desktop/quickshell/Common/Osd*", "desktop/quickshell/Common/KeyboardLight.qml", "desktop/quickshell/Common/TrayMenu.qml", "desktop/quickshell/Popovers/TrayMenu*", "desktop/quickshell/Bar/Modules/Tray.qml", "desktop/quickshell/Bar/BarTooltip.qml",
+        "desktop/quickshell/Bar/PopoutHost.qml", "tests/indicators.py", "tests/fixtures/tray-app.py", "tests/menubar_panels.py", "tests/control-center.py", "tests/assistant-overlay.py", "tests/fast-test-container"],
+      "run": "tests/fast-test-container python3 -B tests/indicators.py",
+      "timeout": 10
+    },
+    {
       "name": "menubar-panels",
       "where": "beast-nix",
       "about": "The menubar's Today and Notes panels in private headless Sways, with clicks and typed keys, when they or what they read changed.",
@@ -67,7 +76,7 @@
       "unless": ["tests/user-plugins.py", "tests/media-player.py", "tests/display-settings.py", "tests/keybindings-model.py",
         "tests/shell_native.py", "tests/shell_guard.py", "tests/settings-guide.py", "tests/test_*.py", "tests/settings-pages.py", "tests/shortcut-editor.py", "tests/software-app.py",
         "tests/update-flow.py", "tests/app-windows.py", "tests/wallpaper-picker.py", "tests/welcome-guide.py", "tests/shell_fonts.py",
-        "tests/assistant-overlay.py", "tests/assistant-reply-views.py", "tests/launcher.py", "tests/control-center.py", "tests/menubar_panels.py", "tests/today-panel.py", "tests/notes-panel.py", "tests/settings-runtime.py", "tests/omarchy-runtime.py",
+        "tests/assistant-overlay.py", "tests/assistant-reply-views.py", "tests/launcher.py", "tests/control-center.py", "tests/menubar_panels.py", "tests/today-panel.py", "tests/notes-panel.py", "tests/indicators.py", "tests/settings-runtime.py", "tests/omarchy-runtime.py",
         "tests/plugin-packages.py", "tests/theme-packs.py", "tests/system-settings.py", "tests/settings-ownership.py", "tests/qml-lifecycle.py", "tests/shell-motion.py"],
       "run": "tests/fast-test-container sh -c 'for f in \"$@\"; do python3 -B \"$f\" || exit 1; done' sh {files}"
     },
@@ -97,7 +106,7 @@
     {
       "name": "vm-tests",
       "about": "The NixOS VM tests a change touches: a changed test, the tests using a changed helper in nix/tests, and those scripts/vm-test ties to changed code (COVERS). They are built and run on The Beast with KVM; this step only waits for them. A change touching more than three of them leaves them to the release check.",
-      "when": ["nix/tests/**", "assets/scripts/cybexos-apps", "nix/packages/folio.nix", "nix/packages/omawrite.nix", "nix/modules/applications.nix", "desktop/hypr/**", "desktop/quickshell/AssistantWindow.qml", "desktop/quickshell/Common/Assistant.qml", "desktop/quickshell/shell.qml", "nix/modules/applications.nix", "nix/packages/ardia.nix", "arch/vendor/ardia.json", "lifecycle/bin/cybexos-update-records", "lifecycle/bin/cybexos-update-routine", "nix/modules/lifecycle.nix", "nix/modules/request-jobs.nix", "nix/packages/agent-tools/**", "nix/modules/agent-tools.nix", "lifecycle/cybexos/tools.py", "lifecycle/bin/cybexos-personal-init", "nix/modules/desktop.nix", "desktop/bin/cybexos-session-start", "desktop/sddm/**", "nix/packages/sddm-theme.nix",
+      "when": ["nix/tests/**", "assets/scripts/cybexos-apps", "nix/packages/folio.nix", "nix/packages/omawrite.nix", "nix/modules/applications.nix", "desktop/hypr/**", "desktop/quickshell/AssistantWindow.qml", "desktop/quickshell/Common/Assistant.qml", "desktop/quickshell/Common/Osd.qml", "desktop/quickshell/shell.qml", "nix/modules/applications.nix", "nix/packages/ardia.nix", "arch/vendor/ardia.json", "lifecycle/bin/cybexos-update-records", "lifecycle/bin/cybexos-update-routine", "nix/modules/lifecycle.nix", "nix/modules/request-jobs.nix", "nix/packages/agent-tools/**", "nix/modules/agent-tools.nix", "lifecycle/cybexos/tools.py", "lifecycle/bin/cybexos-personal-init", "nix/modules/desktop.nix", "desktop/bin/cybexos-session-start", "desktop/sddm/**", "nix/packages/sddm-theme.nix",
         "desktop/quickshell/Common/EarlyWallpaper.qml",
         "nix/modules/desktop.nix", "desktop/quickshell/Common/FirstFrame.qml", "desktop/quickshell/Common/Activity.qml", "desktop/quickshell/Common/PowerProfileState.qml", "desktop/quickshell/Common/PowerProfilesBridge.qml", "desktop/quickshell/Common/Battery.qml", "desktop/quickshell/Common/UPowerBridge.qml", "desktop/quickshell/Common/WifiState.qml", "desktop/quickshell/Common/NetworkingBridge.qml", "desktop/quickshell/Common/BluetoothState.qml", "desktop/quickshell/Common/BluetoothBridge.qml",
         "desktop/plymouth/**",

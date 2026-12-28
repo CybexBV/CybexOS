@@ -47,10 +47,9 @@ PanelWindow {
         height: Osd.level && Osd.active ? pill.height : 0
     }
 
-    readonly property var audio: Osd.sink && Osd.sink.audio ? Osd.sink.audio : null
-    readonly property bool muted: Osd.kind === "volume" ? audio !== null && audio.muted
+    readonly property bool muted: Osd.kind === "volume" ? Audio.muted
         : Osd.kind === "player" && Media.muted
-    readonly property real value: Osd.kind === "volume" ? (audio ? audio.volume : 0)
+    readonly property real value: Osd.kind === "volume" ? Audio.level
         : Osd.kind === "player" ? Media.volume
         : Osd.kind === "keyboard" ? Math.max(0, KeyboardLight.level)
         : Math.max(0, SysInfo.brightness) / 100
@@ -225,6 +224,7 @@ PanelWindow {
 
             IndicatorFader {
                 id: fader
+                objectName: "osdFader"
                 visible: Osd.level
                 width: implicitWidth
                 height: parent.height
@@ -244,6 +244,7 @@ PanelWindow {
 
             IndicatorWord {
                 id: word
+                objectName: "osdWord"
                 visible: !Osd.level && Osd.kind !== "layout"
                 width: implicitWidth
                 height: parent.height
@@ -264,12 +265,13 @@ PanelWindow {
 
             IndicatorChoice {
                 id: choice
+                objectName: "osdChoice"
                 visible: Osd.kind === "layout"
                 width: implicitWidth
                 height: parent.height
                 most: root.most - pill.inset * 2
                 eased: root.settled
-                model: Osd.layoutChoices
+                model: Osd.layoutChoices.map(entry => ({ label: I18n.tr(entry.label), on: entry.on }))
             }
         }
 
