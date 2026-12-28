@@ -277,6 +277,16 @@ def main():
                 session.ipc("setDraftOf", conversation_at_work, "")
             session.screenshot("reply-with-steps.png")
 
+            # ---- typing goes to the line, whatever was clicked last ----------------------
+            if check:
+                session.click_item("assistantCopyReply")
+                session.press("Then", "-k", "space", "what")
+                assert session.ipc("draft") == "Then what", session.ipc("draft")
+                # wtype takes its keyboard along: Sway may leave the window
+                # without one, so the line's place in the panel says it.
+                assert session.item("assistantField")["localFocus"], session.item("assistantField")
+                session.ipc("setDraft", "")
+
             # ---- the actions taken ---------------------------------------------------
             if check:
                 toggle = session.wait(lambda: (lambda i: i if i.get("visible") else None)(
@@ -507,6 +517,21 @@ def main():
             session.screenshot("conversation-stopped-actions.png")
             session.ipc("close")
 
+            # ---- the largest text on this screen: the panel keeps to it ------------------------
+            session.ipc("setting", "textScale", '"larger"')
+            session.ipc("open", SEEDED)
+            session.wait(lambda: session.item("assistantThread").get("visible"), "the conversation in large text")
+            session.click_item("assistantModelButton")
+            if check:
+                panel, line, tray, new = session.still("assistantPanel", "assistantLine", "assistantModelPicker",
+                                                       "assistantNewButton")
+                assert panel["y"] >= 40 and panel["y"] + panel["height"] <= 900, panel
+                assert tray["y"] + tray["height"] <= line["y"] + 1 and new["y"] >= panel["y"], (panel, tray, line, new)
+                for part in (line, tray, new):
+                    assert panel["x"] <= part["x"] and part["x"] + part["width"] <= panel["x"] + panel["width"], part
+            session.screenshot("conversation-large-text.png")
+            session.ipc("close")
+
             if check:
                 errors = [line for line in session.log().splitlines() if OVERLAY.QML_ERRORS.search(line)]
                 assert not errors, "\n".join(errors)
@@ -514,7 +539,7 @@ def main():
                   "Try again and Edit on a failed answer, a widget already on the bar, and a conversation from History "
                   "with its steps, lost-context line, chips and Try again, chips per conversation, a refused question's "
                   "chips back in its own draft, an aside and a drop while the assistant works, Ask Cybex without the draft's chips, "
-                  "Ask Cybex from a notification over a conversation and while the assistant works, "
+                  "Ask Cybex from a notification over a conversation and while the assistant works, typing after a click, large text, "
                   "and a stopped answer's wrapped actions and long steps, in the reply and its conversation, passed")
         finally:
             session.stop()
