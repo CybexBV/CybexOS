@@ -299,6 +299,44 @@ one surface with everything on it, `Popovers/Drawer/DrawerPopover.qml`.
   running") read differently. Features that are not installed (Tailscale) stay
   out of sight.
 
+## Today
+
+The owner's design of 2026-12-28 ([before and after](measurements/menubar-panels-2026-12-28/README.md)):
+the calendar, the weather and the reminders are all about the day, so they are
+one panel, `Popovers/Today/TodayPopover.qml`, in the Control Center's shapes.
+`tests/today-panel.py` drives it with real clicks and keys.
+
+- **Three names, one panel:** the clock opens it on the day, the weather
+  widget with the forecast out, and the reminders with the line to add one
+  ready (`calendar`, `weather`, `reminders`). It always opens on today.
+- **The first line** says what today comes down to: the event that runs and
+  until when, how long it is free, "Nothing more today", or "The day is
+  yours". Under it are the date and what is still to come.
+- **The day** is drawn on its hours: events in their calendar's colour, side by
+  side where they overlap, reminders where they ring, and a red line at what
+  time it is. What has passed is faded. What lasts all day stands beside the
+  day's name. A press on a free hour starts an event there.
+- **One line adds anything** (`Common/QuickEntry.js`): "bread in 15 min" is a
+  reminder, "lunch with Eva tomorrow at 1" an event, and a line without a time
+  a note. It reads English and Dutch in either language, and says what the
+  line becomes before Enter; three buttons make it one of the others, and
+  **More…** opens the whole form. Typing anywhere on the panel starts it. A
+  bare hour means the likely half of the day (1 to 6 the afternoon), a time
+  that has passed means tomorrow, a day without a time the whole day, and a
+  reminder without one takes the length set for the reminder widget.
+- **Details open below:** an event, the form and the forecast each open in the
+  tray under both columns. On a short screen the hours and the sky give up
+  height first; after that the panel scrolls. Deleting an event asks in the
+  same place, because guests may be told; removing a reminder can be undone.
+- **The form** has no pickers of its own: a day is chosen in the month above it
+  (the month says so), and a time is typed or taken up and down by a quarter.
+  Moving the start moves the end.
+- **The sky** (`SkyTile`) is the weather now and what the next hours change.
+  Its colours are dark enough for white text in either mode. Without a place
+  it is a plain tile that asks for one, and the search opens in the tray.
+- **Escape** takes back the last step: the question, the day being chosen, the
+  form, the tray, the typed line, then the panel.
+
 ## Notifications
 
 - **Card:** the same card in toasts and the Control Center's full list:

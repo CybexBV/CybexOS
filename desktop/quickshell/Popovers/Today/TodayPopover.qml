@@ -467,7 +467,7 @@ Surface {
             HeadButton {
                 objectName: "todayBack"
                 visible: !root.showsToday || month.offset !== 0
-                glyph: "today"
+                glyph: "history"
                 accessibleName: I18n.tr("Back to today")
                 onClicked: root.chooseDay(root.today)
             }

@@ -368,7 +368,7 @@ Item {
                     Accessible.ignored: true
                 }
                 Text {
-                    visible: block.low && width > Theme.scaled(30)
+                    visible: block.low && words.width - title.width > Theme.scaled(38)
                     anchors.baseline: title.baseline
                     width: Math.min(implicitWidth, parent.width - title.width - parent.spacing)
                     text: block.event ? root.clock(block.event.startMs) : ""

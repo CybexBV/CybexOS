@@ -46,6 +46,11 @@ Item {
             : first + ", " + clock(event.startMs) + " – " + clock(event.endMs);
     }
 
+    // A place's name goes on the first line; a link has its own button, and
+    // what is long or has lines of its own a line of its own.
+    readonly property string where: event && !/^https?:\/\/\S+$/.test(event.location.trim()) ? event.location.trim() : ""
+    readonly property bool brief: where.length <= 32 && where.indexOf("\n") < 0
+
     readonly property string repeats: {
         if (!event || !event.recurring)
             return "";
@@ -108,10 +113,10 @@ Item {
         }
         Detail {
             objectName: "todayEventWhen"
-            text: [root.when, root.event ? root.event.calendar : "", root.repeats,
+            text: [root.when, root.event ? root.event.calendar : "", root.brief ? root.where : "", root.repeats,
                 root.changeable ? "" : I18n.tr("Read-only")].filter(Boolean).join(" · ")
         }
-        Detail { text: root.event && !/^https?:\/\/\S+$/.test(root.event.location.trim()) ? root.event.location : "" }
+        Detail { text: root.brief ? "" : root.where }
         Detail { text: root.guests }
         Detail {
             id: about
