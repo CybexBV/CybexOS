@@ -1,6 +1,6 @@
 # Cybex OS Assistant
 
-The assistant is **Ask Cybex**: a compact panel at the bottom centre of the
+The assistant is **Ask Cybex**: a glass panel at the bottom centre of the
 display. Ask it about Cybex OS by typing, or by holding a key and talking. It
 can change desktop preferences, create personal widgets, prepare system
 changes for review, write small programs and answer general questions. The
@@ -13,12 +13,37 @@ suggestions and its routines all follow something the person did or set up
 themselves. Nothing floats over the desktop while it is closed: the panel
 opens when asked and goes again when closed.
 
+## The panel
+
+John's design of 2026-12-28, in the Control Center's family
+([shell states](shell-states.md)). It has three parts, and only the middle one
+changes:
+
+- **The head** says what is going on in words, beside one living orb: still,
+  following your voice, gathered while it works, green for a moment when an
+  answer is there, red when there is none. The orb lights the panel in the
+  same colours, amber while something waits for you. The buttons that are
+  always possible there (Conversations, New question, Close) are in it.
+- **The line** at the foot is always in the same place on the screen. You ask
+  in it, answer in it, ask something else in it while the assistant works,
+  and search your conversations in it. What it holds follows what it is used
+  for, and each use keeps its own words.
+- **In between** is whatever the moment asks for: ideas, what you say, the
+  work so far, the answer, a decision, your conversations, or the accounts to
+  choose from. A tray over the line holds who answers and the steps behind an
+  answer; it takes its room from a long answer, never from the panel.
+
+Closed or minimised, the panel flies up into the menubar's clock, and comes
+back from there. With reduced motion it only fades. The orb comes to rest
+after about twelve seconds in which nothing happens, and at rest the panel
+draws no frames.
+
 ## Using it
 
 - **Connect an account first.** The welcome guide's Connect step offers it
   right after Hello ([welcome](welcome.md)). When the selected agent is not
-  signed in, the panel shows setup with **Sign in to Claude Code** and
-  **Sign in to Codex**. Each opens that agent's own sign-in in the browser.
+  signed in, the panel asks **Who should answer?**, with **Sign in to Claude
+  Code** and **Sign in to Codex** as two large choices. Each opens that agent's own sign-in in the browser.
   The panel checks for completion automatically; **Check sign-in** also works
   after signing in elsewhere. Your draft stays in the field until you send
   it. A missing agent links to Software. Settings → Assistant also shows
@@ -29,16 +54,17 @@ opens when asked and goes again when closed.
   windows, with the field ready for typing. `Esc`, the close button, the
   menubar button or a click outside closes it. `cybex assistant show`,
   `hide` and `toggle` do the same from a terminal.
-- **Talk.** Hold `Super+I` and speak. Release it to send. The orb stays
-  still while you type. When you see **Listening**, a larger orb in the
-  panel lights up with your voice, just as it does in dictation. With
-  Settings → Dictation → **Live text** on, your words appear below it as
-  you speak. Otherwise they appear once you release. Voxtype transcribes
+- **Talk.** Hold `Super+I` and speak. Release it to send. When you see
+  **Listening**, the orb travels to the middle of the panel, grows and lights
+  up with your voice, just as it does in dictation. With
+  Settings → Dictation → **Live text** on, your words appear below it, large,
+  as you speak. Otherwise they appear once you release. Voxtype transcribes
   the words locally with dictation's speech model and languages
   ([dictation](dictation.md)). No audio leaves the computer. To read what was
-  heard before it goes, use the microphone button instead: choose **Type instead** to put the final words in the field for editing,
-  or **Ask Cybex** to send them directly. `Esc` or the cancel button discards a recording.
-- **Attachments.** What goes with a question shows as chips above the field,
+  heard before it goes, click the line (**Change the words before they go**): the final words come into it for editing.
+  Started with the microphone button instead of the key, Enter or the send button asks them directly. `Esc` or the
+  close button discards a recording.
+- **Attachments.** What goes with a question shows as chips in the line,
   each with its own remove button, and goes with that one question only:
   - the focused window's app and title, added when the panel opens on a new
     question (Settings → **Include the focused window**, on by default);
@@ -53,25 +79,24 @@ opens when asked and goes again when closed.
     attaches one screenshot of the display the panel is on, taken with the
     panel hidden. It is deleted when the reply finishes.
 
-  A new question and a reply's own field show the same chips
-  (`AssistantAttachments`): what is attached in one is there in the other
-  until it is sent. They stay while you hold the key to talk, and go with
+  A window wears its app's icon and an image its own picture
+  (`AssistantAttachments`). They stay while you hold the key to talk, and go with
   what you say. A dropped image says **Attaching…** until its copy is there,
   and **Could not be attached** in red when the copy failed; neither is
   sent. Send waits for the one and asks you to remove the other. Each image
   tells the agent whether it is a desktop screenshot or a picture of your own
   (`screenshot` under [Protocol](#protocol)).
-- **Suggestions that fit.** A new question offers a few plain suggestions
-  for what is in front of you, and none of them changes anything until you
-  say so: an update that failed ("Why did the update fail?", with what
+- **Suggestions that fit.** A new question offers a few things to ask as
+  tiles, and none of them changes anything until you say so: **Check this
+  computer**, **Find an app**, **Change a setting** and, with screen context
+  on, **Ask about this page** (or my screen), else **Show me where** to change
+  the wallpaper. One more goes first, across both columns, when the moment
+  asks for it: an update that failed ("Why did the update fail?", with what
   Software Update knows attached), a Cybex OS update that was kept ("What's
   new in 1.0.10?"), a warning repeated three times in an hour ("Why does
-  "Wi-Fi disconnected" keep happening?"), the latest notification that is not
-  the assistant's own (in the last hour), the focused app, **Check this
-  computer**, **Find an app for…** and, with screen context on, **Explain
-  what is on my screen**. A grey line says why a suggestion that follows an
-  event is there; it lasts an hour, until it is used, or until something
-  else is asked, and there is never more than one of those.
+  "Wi-Fi disconnected" keep happening?"), or the latest notification of the
+  last hour that is not the assistant's own. It says why it is there, and
+  lasts an hour, until it is used, or until something else is asked.
 - **Check this computer.** A suggestion, Settings → Assistant, the welcome
   guide's Ready step and `cybexos-runtime ipc assistant check` all ask the
   same question. It tells the service this is a system check, so the agent
@@ -79,17 +104,17 @@ opens when asked and goes again when closed.
   it found and proposes fixes. Nothing changes until you agree; system
   changes are staged for review as below. The report goes to your AI
   provider as part of the question, like anything else the agent reads.
-- **Agent, model and effort.** The logo at the end of the field shows who
-  answers; resting on it names the agent, model and effort. A click opens a
-  small picker over the panel. It holds the agent (Claude Code or Codex), a
-  ticked list of its models (Default leaves it to the agent's own setting),
-  its effort (Default, then Low to Max, Extra high shown short as XHigh;
-  Codex also has None) and, for Codex signed in with ChatGPT, **Fast**, which
-  answers sooner and uses the plan's limits faster. A bolt on the logo says
-  Fast is on. The choice is for this conversation only; Settings → Assistant
-  keeps the defaults. A continued conversation keeps its agent (the other is
-  greyed: "Started with …"), so only its model, effort and Fast can change.
-  An agent that is not signed in offers sign-in. Esc closes the picker
+- **Agent, model and effort.** The logo at the end of the line shows who
+  answers; resting on it names the agent, model and effort. A click opens the
+  tray over the line: the agent (Claude Code or Codex), its models (Default
+  leaves it to the agent's own setting), its effort (Default, then Low to Max,
+  Extra high shown short as XHigh; Codex also has None) and, for Codex signed
+  in with ChatGPT, its speed: **Fast** answers sooner and uses the plan's
+  limits faster. A bolt on the logo says Fast is on. The choice is for this
+  conversation only; **Change the default** opens Settings → Assistant.
+  A continued conversation keeps its agent (the other is
+  greyed: "Started with …"), so only its model, effort and speed can change.
+  An agent that is not signed in offers sign-in. Esc closes the tray
   before the panel. The models and efforts come from one list,
   `Common/AgentModels.js`, which the picker, Settings → Assistant and the
   Notes widget all read, so a vendor's rename is made once. A saved model
@@ -100,45 +125,46 @@ opens when asked and goes again when closed.
   Cybex in the launcher and `cybex assistant ask` start a new conversation
   once the panel has closed. The exception keeps an answer from getting
   lost: while a question is still running or waiting for your answer, or its
-  answer has not been seen, the panel opens on that one instead. **Reply**
-  under an answer, or a conversation picked from History, continues it.
-- **While it works** a small orb pulses slowly beside the current step
-  ("Reading shell.json", "Installing GIMP"). The menubar orb always stays
-  still. With reduced motion on or optical effects off, the panel uses still
-  images too. Below the step the latest lines of the answer appear as plain
-  text (`AssistantTurnViews.streamTail`), growing a line at a time to two to
-  five lines so the panel never jumps far. **Ask something else…** under the
-  progress asks a second question meanwhile (below); **Stop** ends the
-  question.
+  answer has not been seen, the panel opens on that one instead. What you
+  type under an answer, or in a conversation picked from the list, continues
+  it.
+- **While it works** the head names the step at hand ("Reading shell.json",
+  "Installing GIMP") and how long it takes, and the panel lists what was done
+  so far, the last five steps with their file, command or place, and the
+  current one turning. The menubar orb always stays still. Under the steps the
+  latest lines of the answer appear as plain text
+  (`AssistantTurnViews.streamTail`), up to five, so the panel never jumps far.
+  The line asks a second question meanwhile (below), and its round button
+  stops the first.
 - **Minimise into the clock.** The panel's minimise button, or closing it
   while a question runs, folds the work into the clock's live activity in
   the menubar, which says what it is doing. A click on the live activity
   brings the panel back where it was. A minimised question stays in the clock when it needs a decision or
   has an answer. Click it to continue.
 - **How it ended.** A finished answer shows in the panel. A failed one says
-  what went wrong in plain words and offers the fix that matches it:
-  **Sign in again** when the agent's sign-in expired, **Open Software** when
-  the agent is missing, **Try again** after a crash or a network error,
-  **Open Software Update** for a staged change that failed, and **Edit** to
-  change the question. Each failure names whose answer failed (Claude Code
-  or Codex) and keeps the agent's own message under it.
-- **Replies.** The header says who answered and how long it took; your
-  question sits in a bubble on the right, up to three lines. The answer leads
-  with its first sentence as a headline (`AssistantMarkdown`'s `lead`), and
-  is laid out block by block: a short line ending in ":" right before a list
+  **That didn't work** on a red card, whose answer failed (Claude Code or
+  Codex) and the agent's own message, and offers what helps: **Sign in** when
+  the agent's sign-in expired, **Assistant settings** when the agent is
+  missing, else **Try again**, and **Change the question**.
+- **Replies.** The head names the conversation, who answered and how long it
+  took; your question sits in a bubble on the right, up to three lines. The
+  answer leads with its first sentence as a headline (`AssistantMarkdown`'s
+  `lead`), and is laid out block by block: a short line ending in ":" right before a list
   becomes the list's small name; a bullet list whose items all start with a
   bold title becomes a tile with one titled row per item; other lists get
   small accent dots and a compact indent; `code` sits on a faint chip;
   paragraphs keep their space. Tables still use Qt's own Markdown, and raw
-  HTML shows as written. A long answer scrolls inside the panel, with its
-  bottom edge fading and a **More** chip; what the answer left behind (a
-  failure, a staged change, routines, what changed, widgets) scrolls with it.
-  Under it, quiet buttons: Speak, Copy, and Terminal (Continue in a terminal:
-  opens the same Claude Code or Codex session in Kitty, for longer coding
-  work). At the bottom is the reply's own field: type and press Enter to
-  continue the conversation right there (Shift+Enter adds a line, Esc closes
-  the panel). A button drawn with only a glyph shows its name on hover or
-  keyboard focus, and every button takes the pointer over at least 32 px.
+  HTML shows as written. A long answer scrolls inside the panel, with a
+  **More** button at its cut edge; what the answer left behind (a staged
+  change, routines, what changed, widgets) scrolls with it. What changed shows
+  one line each, a setting in its Settings page's own colour with the old
+  value struck out and the new one after it, and its own **Undo**. Under it,
+  quiet buttons read it out loud, copy it and continue it in a terminal (the
+  same Claude Code or Codex session in Kitty, for longer coding work). Type in
+  the line and press Enter to continue the conversation right there
+  (Shift+Enter adds a line, Esc closes the panel). A button drawn with only a
+  glyph shows its name on hover or keyboard focus. Words typed while a button
+  has the keyboard go to the line.
   Each code block has its own **Copy** button.
 - **Actions that fit the answer.** The buttons under an answer follow what
   it did: **Add to bar** for a widget it made that is not on the bar yet,
@@ -146,20 +172,21 @@ opens when asked and goes again when closed.
   **Open** for an app it opened or a file it wrote, **Show in Settings** for
   a setting it named, and **Undo** for what it changed.
 - **Installing a recommended app.** When the agent proposes a Flathub app through its install tool,
-  the panel shows a card with the app’s name, publisher, source and **Install**. Nothing is installed until you press it,
+  the panel shows a card with the app’s name, why it is suggested, its maker, licence, download, everything it may
+  reach outside its sandbox and **Install**. Nothing is installed until you press it,
   whatever Tool permissions says; the agent's own install request shows the
   same card. A Flathub app is installed for your account and can be undone;
   a NixOS or Arch app follows the system update path. It is staged first.
   Applying it requires administrator authentication. With **Ask first**,
   the panel also shows the package changes for review before applying.
-- **What it did.** Under an answer, a quiet **N steps** toggle opens the
-  numbered list of the tools it used (the service keeps at most 60), each
-  with its file, command or place in grey (`AssistantSteps`). It starts
-  folded for every answer. The reply and History's conversations show it.
-- **Try again and Edit.** A failed or stopped answer offers **Try again**,
+- **What it did.** Under an answer, a quiet **3 steps** opens the list of the
+  tools it used in the tray over the line (the service keeps at most 60), each
+  with its file, command or place in grey (`AssistantSteps`). Answers in the
+  list's conversations have it too.
+- **Try again.** A failed or stopped answer offers **Try again**,
   which asks the same question again in the same conversation with its
-  agent, model and effort, and **Edit**, which puts the question back in the
-  field to change before sending. In a conversation from History only the
+  agent, model and effort, and **Change the question**, which puts the question back in the
+  field to change before sending. In an earlier conversation only the
   latest answer offers them. Try again does not send the question's images
   again (the service deleted them once used).
 - **Lost context.** When the agent could not pick the conversation's
@@ -172,8 +199,8 @@ opens when asked and goes again when closed.
   read-only commands and desktop tools. If it needs to change something, it
   says what it would change and waits as **Up next**; the assistant asks it
   again, with changes allowed, as soon as the current question is done.
-  **Run now** stops the current question first (after asking); × removes the
-  waiting one. At most one question runs alongside and one waits; a
+  **Run now** stops the current question first (after asking); **Remove**
+  drops the waiting one. At most one question runs alongside and one waits; a
   question that continues the running conversation waits too.
 - **A draft per conversation.** Words typed and not sent stay with their
   conversation: closing the panel, opening another conversation or starting
@@ -186,28 +213,27 @@ opens when asked and goes again when closed.
   its own draft. A question asked from elsewhere (Ask Cybex in the launcher,
   `cybex assistant ask`, Check this computer) starts a new conversation on
   its own and never takes the chips waiting in the new question's draft.
-- **History.** A new question lists your three most recent conversations
-  under the suggestions (fewer when the panel has no room); **History** opens
-  them all in the panel, grouped by day and searchable across questions and
-  answers. A conversation still running says **Working**, one waiting for you
-  **Your move**. Picking one shows its questions and answers laid out like a
-  reply; what you type continues it with the agent it started with, even if
-  Settings now prefers the other. Its **⋯** menu has **Continue in a
-  terminal**, **Copy conversation**, **New conversation** and **Delete
-  conversation**. History can be read while another question runs; a new
+- **Conversations.** A new question lists your three most recent ones under
+  **Go on with**; the clock button in the head opens them all in the panel, a
+  tile per day, and the line then searches their questions and answers (Enter
+  opens the first one found, the down arrow goes into the list). A
+  conversation still running says **Working**, one waiting for you **Your
+  move**. Picking one shows its questions and answers laid out like a reply;
+  what you type continues it with the agent it started with, even if Settings
+  now prefers the other. They can be read while another question runs; a new
   question waits until the assistant is free.
-- **Deleting and clearing.** Hovering a row in History shows its delete
-  button; the conversation goes at once and **Undo** brings it back until the
-  panel closes or another is deleted. **Clear history…** asks once, inside
+- **Deleting and clearing.** Hovering a row in the list shows its delete
+  button (the Delete key does the same); the conversation goes at once and **Undo** brings it back until the
+  panel closes or another is deleted. The bin in the head asks once, inside
   the panel, and removes every conversation, stopping one still running (a
   change it already staged stays in Software Update). Only the assistant's
   history is cleared: Claude Code's and Codex's own session files stay, so
   their own `--resume` lists are untouched. Settings → Assistant →
   Conversations shows the count and opens or clears the history too.
-- **Empty states say what to do.** With no conversations yet, History says
-  "No conversations yet" and nothing else; with no agent signed in, the
-  panel shows only the sign-in buttons; a search that finds nothing says "No
-  conversations match".
+- **Empty states say what to do.** With no conversations yet, the list says
+  "No conversations yet"; with no agent signed in, the panel shows only the
+  two accounts to choose from; a search that finds nothing says so with the
+  words searched for.
 - **Ask Cybex from the launcher.** When what you type in the launcher
   (`Super+Space`) matches no app, setting or action, the first row is **Ask
   Cybex**, with your words quoted. Enter or a click closes the launcher and asks
@@ -223,7 +249,7 @@ opens when asked and goes again when closed.
   new conversation with what that place knows attached as a chip and the
   question typed; nothing is sent until Enter. A question you were still
   typing elsewhere is kept, and while the assistant works on something else
-  the question appears in the panel's **Ask something else…** field. They
+  the question appears in the panel's line. They
   show only while the assistant can answer.
 - **Ask where a setting is.** "Where do I change the wallpaper?" or "where
   do I turn on the glass effect?" opens Settings on that page, scrolled to
@@ -242,14 +268,12 @@ opens when asked and goes again when closed.
   Settings → **Notify when an answer is ready**: When Ask Cybex is closed
   (default), Always, Never. Focus and game mode keep it in the
   notification centre, as any notification.
-- **Corners and focus.** The panel follows the panels' corner (Settings →
-  Appearance → Motion & effects → Panels → Corners; the sizes here are for its default, 16): the
-  panel 16, the picker and question bubbles 14 (4 at the corner towards
-  you), a field, card or the red block across the panel 12, the picker's
-  segment bars 10, rows and buttons 8, and small chips (suggestions,
-  attachments, Working) are pills. Square panels square all of it
-  (`Theme.assistant*Radius`). Focus rings show only while you use the
-  keyboard (`Common/FocusModality`): a click leaves none.
+- **Corners and focus.** The panel is in the Control Center's family
+  (`Theme.control*`): its corners follow Settings → Appearance → Motion &
+  effects → Panels → Corners, tiles and the line are a step tighter, rows and
+  buttons tighter again, and a question's bubble has one small corner towards
+  you. Square panels square all of it. Focus rings show only while you use
+  the keyboard (`Common/FocusModality`): a click leaves none.
 - **From a terminal**, `cybex ask "…"` (or `cybex assistant ask "…"`) asks
   the same assistant and prints the reply. With **Ask first** selected,
   approval cards appear on screen. `cybex assistant status` says whether the
@@ -492,10 +516,19 @@ the shortcut and the service; nothing in `shell.json` is lost.
 - `desktop/quickshell/Common/Assistant.qml` — the shell's client: connection,
   turn state, voice, screen capture, attachments and notifications. `Common/AssistantTools.qml` carries out the desktop tools only
   the shell can.
-- `desktop/quickshell/AssistantWindow.qml` and `Assistant/` — the panel's
-  layer surface, the composer, the working view and the reply.
-  `Common/AssistantOrb.qml` draws the still icon. `AssistantVisualizer.qml`
-  uses dictation's `Common/VoiceOrb.qml` for speech and progress.
+- `desktop/quickshell/AssistantWindow.qml` — the panel's layer surface: which
+  view shows, the keyboard, and coming and going. It is as wide as the panel
+  and at most as high as it gets, because the compositor blurs all of a layer
+  behind glass.
+- `desktop/quickshell/Assistant/` — the panel (`AssistantPanel.qml`): its head
+  (`AssistantHead`), its one line (`AssistantLine`), its orb
+  (`AssistantLight`, dictation's `Common/VoiceOrb.qml`; the menubar's still one
+  is `Common/AssistantOrb.qml`), its trays (`AssistantModelPicker`,
+  `AssistantSteps`) and one file per view: `AssistantStart`, `AssistantTalk`,
+  `AssistantWorking`, `AssistantReply`, `AssistantThread`, `AssistantHistory`
+  and `AssistantSetup`. A question with its answer is one
+  `AssistantExchange` everywhere, with what it left behind in
+  `AssistantExtras`.
 - `desktop/quickshell/Bar/Modules/Assistant.qml` — the menubar button; the
   clock's live activity shows a minimised question.
 

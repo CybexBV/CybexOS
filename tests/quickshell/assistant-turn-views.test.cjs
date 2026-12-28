@@ -91,48 +91,73 @@ test("a widget added from the reply, Settings or the command line is on the bar"
     assert.equal(V.widgetOnBar("personal.cputemp", undefined, ["personal.cputemp"]), true);
 });
 
-test("the working box streams the answer under the step, inside its room", () => {
+test("the panel streams the answer under its steps, a few lines at most", () => {
     const working = read("Assistant/AssistantWorking.qml");
     assert.match(working, /objectName: "assistantStream"/);
     assert.match(working, /AssistantTurnViews\.streamTail\(root\.turn\.text/);
-    // A few lines at most, and a share of the room the box has.
-    assert.match(working, /cap: Math\.max\(lineHeight \* 2, Math\.min\(lineHeight \* 5, root\.room \* 0\.3\)\)/);
+    assert.match(working, /cap: 5 \* lines\.lineSpacing/);
     assert.match(working, /height: visible \? Math\.min\(streamText\.implicitHeight, cap\) : 0/);
     assert.match(working, /textFormat: Text\.PlainText/);
+    // The service writes a step down as it starts: the last one is at hand.
+    assert.match(working, /return thinking \|\| Assistant\.waiting \? steps : steps\.slice\(0, -1\);/);
     // A refused question asked alongside comes back to that field only:
     // its words when the field is empty, and its chips first.
-    assert.match(working, /function onAsideDraftChanged\(\)/);
+    const line = read("Assistant/AssistantLine.qml");
+    assert.match(line, /function onAsideDraftChanged\(\)/);
     const assistant = read("Common/Assistant.qml");
     assert.match(assistant, /function returnAside\(prompt, chips\) \{\s*if \(asideDraft\.trim\(\) === ""\)\s*asideDraft = prompt;/);
     assert.match(assistant, /if \(aside\) \{\s*root\.returnAside\(prompt, sent\);/);
-    assert.doesNotMatch(assistant, /asideReturned/);
-    assert.match(working, /Assistant\.send\(text, true\)/);
-    assert.doesNotMatch(working, /function onDraftChanged/);
+    // A question on its way shows at once: the panel never closes in between.
+    assert.match(assistant, /if \(!wasBusy\)\s*asking = prompt;/);
+    assert.match(assistant, /onConnectedChanged: if \(!connected\) asking = ""/);
 });
 
-test("the reply keeps its draft, offers steps, Try again, Edit, attachments and the lost-context notice", () => {
-    const reply = read("Assistant/AssistantReply.qml");
-    // Hiding no longer empties the field: it is the conversation's draft.
-    assert.doesNotMatch(reply, /replyInput\.text = ""/);
-    assert.match(reply, /Component\.onCompleted: text = Assistant\.draft/);
-    assert.match(reply, /if \(!syncing\)\n\s+Assistant\.draft = text;/);
-    assert.match(reply, /AssistantSteps \{[^}]*steps: root\.steps/);
-    assert.match(reply, /objectName: "assistantRetry"[^]*Assistant\.retry\(\)/);
-    assert.match(reply, /objectName: "assistantEditQuestion"/);
-    assert.match(reply, /AssistantAttachments \{/);
-    assert.match(reply, /Assistant\.pasteImage\(\)/);
-    // Every paste key attaches a picture, in the reply's field and a new
-    // question's: Ctrl+V, and Shift+Insert, which Super+V sends.
-    for (const field of [reply, read("Assistant/AssistantComposer.qml")]) {
-        assert.match(field, /else if \(event\.matches\(StandardKey\.Paste\)\) \{[^}]*Assistant\.pasteImage\(\);/);
-        assert.doesNotMatch(field, /Qt\.Key_V/);
-    }
-    assert.match(reply, /Assistant\.toggleScreen\(\)/);
-    assert.match(reply, /Assistant\.attachUrls\(drop\.urls\)/);
-    assert.match(reply, /visible: root\.contextLost/);
-    assert.match(reply, /I lost track of our earlier messages, so I answered this one on its own\./);
-    assert.match(reply, /objectName: "assistantWidgetOnBar"/);
-    assert.match(reply, /UserPlugins\.enabledWidgets/);
+test("the one line keeps each draft where it belongs", () => {
+    const line = read("Assistant/AssistantLine.qml");
+    // What it holds follows its use; hiding or changing use empties nothing.
+    assert.match(line, /onUseChanged: sync\(\)/);
+    assert.match(line, /if \(!syncing\)\n\s+root\.keep\(text\);/);
+    assert.match(line, /input\.syncing = true;\s*input\.text = words;/);
+    // Every paste key attaches a picture: Ctrl+V, and Shift+Insert, which
+    // Super+V sends.
+    assert.match(line, /else if \(event\.matches\(StandardKey\.Paste\) && root\.use === "ask"\) \{[^}]*Assistant\.pasteImage\(\);/);
+    assert.doesNotMatch(line, /Qt\.Key_V/);
+    assert.match(line, /Assistant\.toggleScreen\(\)/);
+    // It stands at the panel's foot, whatever grows above it.
+    const panel = read("Assistant/AssistantPanel.qml");
+    assert.equal(panel.match(/AssistantLine \{/g).length, 1);
+    assert.match(panel, /id: line\s*x: root\.inset\s*y: root\.height - root\.inset - height/);
+    assert.match(panel, /if \(root\.shownView === "reply"\)\s*Assistant\.followReply\(\);\s*Assistant\.attachUrls\(drop\.urls\);/);
+});
+
+test("an answer offers its steps, Try again, the question, and says what it lost", () => {
+    const exchange = read("Assistant/AssistantExchange.qml");
+    assert.match(exchange, /objectName: root\.live \? "assistantRetry" : "assistantConversationRetry"/);
+    assert.match(exchange, /objectName: root\.live \? "assistantEditQuestion" : "assistantConversationEdit"/);
+    assert.match(exchange, /objectName: "assistantStepsToggle"[^]*?onTriggered: root\.stepsRequested\(root\.turn\)/);
+    assert.match(exchange, /visible: root\.contextLost/);
+    assert.match(exchange, /I lost track of our earlier messages, so I answered this one on its own\./);
+    // Copy and Speak only for an answer there is; only the newest one,
+    // failed or stopped, is offered again.
+    assert.match(exchange, /canCopy: !failed && !confirmsInstall && answer !== ""/);
+    assert.match(exchange, /canSpeak: latest && Assistant\.speechAvailable && canCopy/);
+    assert.match(exchange, /canRetry: latest && !failed && AssistantTurnViews\.retryable\(turn\)/);
+    // Too many for one line, they wrap beside the steps.
+    assert.match(exchange, /Flow \{\s*id: row\s*width: parent\.width - \(stepsButton\.visible/);
+    const failure = read("Assistant/AssistantFailure.qml");
+    assert.match(failure, /visible: root\.latest/);
+    for (const source of [exchange, failure])
+        assert.match(source, /I18n\.tr\("Ask the same question again, with the same model\. Attached images are not sent again\."\)/);
+    // The answer that just came and a conversation from the list ask and
+    // edit each their own.
+    const reply = read("Assistant/AssistantReply.qml"), thread = read("Assistant/AssistantThread.qml");
+    assert.match(reply, /onRetried: Assistant\.retry\(\)/);
+    assert.match(thread, /onRetried: Assistant\.retry\(modelData\)/);
+    assert.match(thread, /Assistant\.editQuestion\(modelData\);/);
+    assert.match(thread, /latest: index === 0/);
+    const extras = read("Assistant/AssistantExtras.qml");
+    assert.match(extras, /objectName: "assistantWidgetOnBar"/);
+    assert.match(extras, /UserPlugins\.enabledWidgets/);
 });
 
 test("Assistant keeps a draft per conversation and clears only what was sent", () => {
@@ -157,36 +182,16 @@ test("Assistant keeps a draft per conversation and clears only what was sent", (
     assert.match(source, /function editQuestion\(shown\) \{[^}]*const last = shown \|\| turn;[^]*?draft = last\.prompt;/);
 });
 
-test("the conversation view shows each answer's steps, the lost-context notice and Try again", () => {
-    const composer = read("Assistant/AssistantComposer.qml");
-    const exchange = /delegate: Column \{\n\s*id: exchange[^]*?\n {12}\}\n {8}\}/.exec(composer)[0];
-    assert.match(exchange, /AssistantSteps \{[^}]*steps: exchange\.modelData\.steps \|\| \[\][^}]*turnId: exchange\.modelData\.id \|\| ""/);
-    assert.match(exchange, /objectName: "assistantConversationContextLost"[^]*?visible: AssistantTurnViews\.contextLost\(exchange\.modelData\)/);
-    assert.match(exchange, /I lost track of our earlier messages, so I answered this one on its own\./);
-    // Only the latest answer, failed or stopped, is offered again.
-    assert.match(exchange, /readonly property bool canRetry: exchange\.latest && AssistantTurnViews\.retryable\(exchange\.modelData\)/);
-    assert.match(exchange, /objectName: "assistantConversationRetry"[^]*?visible: exchange\.canRetry[^]*?Assistant\.retry\(exchange\.modelData\)/);
-    assert.match(exchange, /objectName: "assistantConversationEdit"[^]*?Assistant\.editQuestion\(exchange\.modelData\)/);
-    assert.match(exchange, /visible: exchange\.latest && \(exchange\.canCopy \|\| exchange\.canRetry\)/);
-    // Copy and Speak only for an answer there is.
-    assert.match(exchange, /readonly property bool canCopy: !exchange\.failed && exchange\.answer !== ""/);
-    assert.match(exchange, /objectName: "assistantCopyAnswer"\n\s*visible: exchange\.canCopy/);
-});
-
-test("the composer shows what goes with the question as the reply does", () => {
-    const composer = read("Assistant/AssistantComposer.qml");
-    // One component for both fields; no chips of its own.
-    assert.match(composer, /AssistantAttachments \{\n\s*id: attached\n\s*width: parent\.width\n\s*blockRadius: root\.innerRadius\n\s*visible: hasAny && !Assistant\.setupRequired\n/);
-    assert.doesNotMatch(composer, /id: screenChip|id: attachmentFlow|Assistant\.detachScreen\(\)|Assistant\.removeAttachment\(/);
-    // Its height counts above the field and against the transcript's room.
-    assert.match(composer, /readonly property real aboveField:[^]*?\+ \(attached\.visible \? attached\.height \+ root\.spacing : 0\)\n/);
-    assert.match(composer, /readonly property real chrome:[^]*?attached\.visible \? attached\.height \+ root\.spacing : 0/);
+test("what goes with a question shows in the line that asks it", () => {
     const chips = read("Assistant/AssistantAttachments.qml");
     assert.match(chips, /objectName: "assistantScreenChip"/);
-    assert.match(chips, /objectName: "assistantAttachment_" \+ attachmentChip\.modelData\.id/);
-    assert.match(chips, /onTriggered: Assistant\.detachScreen\(\)/);
+    assert.match(chips, /objectName: "assistantAttachment_" \+ modelData\.id/);
+    assert.match(chips, /onRemoved: Assistant\.detachScreen\(\)/);
     assert.match(chips, /property var remove: id => Assistant\.removeAttachment\(id\)/);
-    assert.match(chips, /onTriggered: root\.remove\(attachmentChip\.modelData\.id\)/);
+    assert.match(chips, /onRemoved: root\.remove\(modelData\.id\)/);
+    // Its height counts in the line's, and the line's in the panel's room.
+    assert.match(read("Assistant/AssistantLine.qml"), /chips\.visible \? chips\.height \+ Theme\.scaled\(7\) : 0/);
+    assert.match(read("Assistant/AssistantPanel.qml"), /readonly property real chrome:[^]*?line\.visible \? line\.height \+ gap : 0/);
     // Each image still says whether it is a desktop screenshot when it is sent.
     assert.match(read("Common/Assistant.qml"),
         /item\.kind === "image" \? \{ screenshot: item\.screenshot === true \} : \{\}/);
@@ -285,9 +290,6 @@ test("only the draft's own question carries what is attached", () => {
     // Dropped on him while he works: it waits for the next question there,
     // and says so only when it took the drop.
     assert.match(source, /if \(working && owner === busyConversation && chips\.length === paths\.length\)\s*notice = I18n\.tr\("Attached to your next question in this conversation\."\);/);
-    // Try again is labelled for what it does.
-    for (const file of ["Assistant/AssistantReply.qml", "Assistant/AssistantComposer.qml"])
-        assert.match(read(file), /tip: I18n\.tr\("Ask the same question again, with the same model\. Attached images are not sent again\."\)/, file);
 });
 
 test("a paste holds Send once it is a picture, a send before that waits, and a copy's last lines are read first", () => {
@@ -315,24 +317,19 @@ test("a paste holds Send once it is a picture, a send before that waits, and a c
     assert.match(script, /then echo pasted; else rm -f -- "\$2"; exit 1; fi$/);
 });
 
-test("the reply's Send waits for images and its notice stays by the field", () => {
-    const reply = read("Assistant/AssistantReply.qml");
-    const send = /objectName: "assistantReplySend"[^]*?onTriggered: root\.sendReply\(\)/.exec(reply)[0];
-    assert.match(send, /enabled: replyInput\.text\.trim\(\) !== "" && Assistant\.connected && !Assistant\.busy\s*&& Assistant\.attachmentsReady/);
-    const body = /id: bodyFlick[^]*?id: scroller/.exec(reply)[0];
-    assert.doesNotMatch(body, /Assistant\.notice/, "not inside the scrolling answer");
-    assert.match(reply, /id: attached[^]*?id: replyNotice\s*objectName: "assistantReplyNotice"[^]*?id: field\b/);
-    assert.match(reply, /readonly property real chromeHeight:[^]*?replyNotice\.visible \? replyNotice\.height \+ spacing : 0/);
-    // The steps fold under what the turn left to act on.
-    assert.match(body, /id: extras[^]*AssistantSteps \{/);
-    assert.doesNotMatch(body, /AssistantSteps \{[^]*id: extras/);
+test("the notice stays by the line, outside what scrolls", () => {
+    const panel = read("Assistant/AssistantPanel.qml");
+    assert.match(panel, /id: notice\s*objectName: "assistantNotice"/);
+    assert.match(panel, /readonly property real chrome:[^]*?notice\.visible \? notice\.height \+ gap : 0/);
+    for (const file of ["AssistantReply", "AssistantThread", "AssistantExchange", "AssistantScroller"])
+        assert.doesNotMatch(read(`Assistant/${file}.qml`), /Assistant\.notice/, file);
 });
 
 test("a chip keeps room for Remove and its spinner turns", () => {
     const chips = read("Assistant/AssistantAttachments.qml");
-    assert.match(chips, /readonly property real fixed: startPad \+ glyphSlot\.width \+ chipRow\.spacing \+ chipRow\.spacing\s*\+ removeButton\.width \+ endPad/);
-    assert.match(chips, /id: removeButton\s*anchors\.right: parent\.right\s*anchors\.rightMargin: attachmentChip\.endPad/);
-    assert.match(chips, /RotationAnimator on rotation \{\s*running: attachmentChip\.pending && root\.visible && !Theme\.reducedMotion/);
+    assert.match(chips, /readonly property real fixed: Theme\.scaled\(7\) \+ mark\.width \+ row\.spacing \+ cross\.width/);
+    assert.match(chips, /readonly property real textRoom: Math\.max\(0, root\.width - fixed\)/);
+    assert.match(chips, /RotationAnimator on rotation \{\s*running: chip\.pending && root\.visible && !Theme\.reducedMotion/);
 });
 
 test("asked alongside, the conversation in view stays, and the reply answers in its own", () => {
@@ -411,14 +408,16 @@ test("a conversation gone from the history takes its parked chips with it", () =
     assert.match(adopt, /for \(const key of Object\.keys\(parkedExtras\)\) \{\s*if \(key !== "" && kept\.indexOf\(key\) === -1 && !rows\.some\(row => row\.id === key\)\)\s*discardExtras\(key\);/);
 });
 
-test("the reply's actions wrap in the card and the opened steps start in view", () => {
-    const reply = read("Assistant/AssistantReply.qml");
-    assert.match(reply, /Flow \{\s*id: actions\s*objectName: "assistantReplyActions"\s*x: -Theme\.scaled\(6\)\s*width: parent\.width \+ Theme\.scaled\(6\)/);
-    assert.doesNotMatch(reply, /Row \{\s*id: actions/);
-    // Its height, however many lines, counts in the room.
-    assert.match(reply, /readonly property real chromeHeight:[^]*?actions\.visible \? actions\.height \+ spacing : 0/);
-    assert.match(reply, /readonly property real aboveField:[^]*?actions\.visible \? actions\.height \+ spacing : 0/);
-    assert.match(reply, /function showSteps\(\) \{\s*scroller\.to = Math\.max\(0, Math\.min\(stepsView\.y, bodyFlick\.contentHeight - bodyFlick\.height\)\);/);
+test("steps and the model open in one tray over the line, which takes its room from the answer", () => {
+    const panel = read("Assistant/AssistantPanel.qml");
+    assert.match(panel, /ControlTray \{\s*id: trays/);
+    assert.match(panel, /\{ name: "model", content: picker \},\s*\{ name: "steps", content: stepsList \}/);
+    assert.match(panel, /restingBody: Math\.max\(0, Math\.min\(natural, room - chrome - trays\.full\)\)/);
+    // Another view starts without one, and Esc closes it before the panel.
+    assert.match(panel, /onViewChanged: \{[^}]*tray = "";/);
+    assert.match(panel, /function backOut\(\) \{\s*if \(tray !== ""\) \{\s*tray = "";\s*return;/);
+    // A long list scrolls in it.
+    assert.match(read("Assistant/AssistantSteps.qml"), /implicitHeight: Math\.min\(list\.implicitHeight, most\)/);
 });
 
 test("Ask Cybex's question goes after the words a field holds, once", () => {

@@ -1,8 +1,11 @@
 import QtQuick
 import "../Common"
+import "Drawer"
 
-// The small buttons on Today and Notes: `primary` for the one thing to do,
-// `danger` for one that takes something away, and the rest on a tile.
+// The small buttons on Today, Notes and Ask Cybex: `primary` for the one
+// thing to do, `danger` for one that takes something away, `quiet` for one
+// that has nothing behind it until the pointer is there, and the rest on a
+// tile. One with a glyph alone is square and shows its name on hover.
 Rectangle {
     id: root
 
@@ -10,26 +13,34 @@ Rectangle {
     property string glyph: ""
     property bool primary: false
     property bool danger: false
+    property bool quiet: false
     // One of a few: the chosen one is filled (what a typed line becomes).
     property bool choice: false
     property bool chosen: false
+    property string accessibleName: label
+    // Its glyph after the words: what opens something under it.
+    property bool glyphLast: false
     readonly property bool filled: primary || chosen
-    readonly property color ink: filled ? Theme.textOnAccent : danger ? Theme.redText : choice ? Theme.textMid : Theme.textHi
+    readonly property color ink: filled ? Theme.textOnAccent : danger ? Theme.redText
+        : choice || quiet && !mouse.containsMouse ? Theme.textMid : Theme.textHi
     signal triggered()
 
-    implicitWidth: content.implicitWidth + Theme.scaled(20)
+    implicitWidth: label === "" ? height : content.implicitWidth + Theme.scaled(quiet ? 15 : 20)
     width: implicitWidth
     height: Theme.scaled(25)
     radius: Theme.concentricRadius(Theme.controlRowRadius, Theme.scaled(3))
-    color: filled ? Theme.accent : mouse.containsMouse || !choice ? Theme.controlTileHover : Theme.controlTile
+    color: filled ? Theme.accent : quiet ? (mouse.containsMouse ? Theme.controlTile : "transparent")
+        : mouse.containsMouse || !choice ? Theme.controlTileHover : Theme.controlTile
     opacity: enabled ? 1 : 0.45
     scale: mouse.pressed && enabled && !Theme.reducedMotion ? 0.96 : 1
     activeFocusOnTab: enabled && visible
-    border.width: Theme.focusWidth(activeFocus)
-    border.color: filled ? Theme.textOnAccent : Theme.focusRing
+    // By day it is white on a white tile: an edge says where it is.
+    readonly property int ringWidth: Theme.focusWidth(activeFocus)
+    border.width: ringWidth > 0 ? ringWidth : Theme.dark || filled || quiet ? 0 : Theme.cardEdgeWidth
+    border.color: ringWidth === 0 ? Theme.cardEdge : filled ? Theme.textOnAccent : Theme.focusRing
     Accessible.role: choice ? Accessible.RadioButton : Accessible.Button
     Accessible.checked: chosen
-    Accessible.name: label
+    Accessible.name: accessibleName
     Accessible.onPressAction: if (root.enabled) root.triggered()
 
     Behavior on color {
@@ -57,17 +68,19 @@ Rectangle {
         id: content
         anchors.centerIn: parent
         spacing: Theme.scaled(5)
+        layoutDirection: root.glyphLast ? Qt.RightToLeft : Qt.LeftToRight
 
         Sym {
             visible: root.glyph !== ""
             anchors.verticalCenter: parent.verticalCenter
             name: root.glyph
-            size: Theme.iconSmall
+            size: root.label === "" ? Theme.iconMedium : Theme.iconSmall
             color: root.ink
         }
 
         Text {
             anchors.verticalCenter: parent.verticalCenter
+            visible: root.label !== ""
             text: root.label
             font.family: Theme.fontMenu
             font.pixelSize: Theme.typography.secondary
@@ -75,6 +88,11 @@ Rectangle {
             color: root.ink
             Accessible.ignored: true
         }
+    }
+
+    ControlTip {
+        text: root.label === "" || root.accessibleName !== root.label ? root.accessibleName : ""
+        wanted: mouse.containsMouse || (root.activeFocus && FocusModality.keyboard)
     }
 
     MouseArea {

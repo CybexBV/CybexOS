@@ -121,7 +121,7 @@ Singleton {
     property int workspace: 0
     property var panelArea: null
     readonly property bool shown: available && !GameMode.active
-        && (composing || historyOpen || replyOpen || (busy && workingOpen))
+        && (composing || historyOpen || replyOpen || ((busy || asking !== "") && workingOpen))
     readonly property ShellScreen screen: Screens.byName(workspaceOutput) ?? Screens.byName(output) ?? Screens.focused ?? null
     readonly property string screenName: screen ? screen.name : ""
     readonly property string workspaceOutput: DesktopWorkspaces.outputOf(workspace)
@@ -189,6 +189,9 @@ Singleton {
     readonly property bool canAskAside: !appOnly && !waiting && !(queue !== null && sideBusy)
     // Minimise only the view. A background turn keeps running in the clock.
     property bool workingOpen: false
+    // A question on its way to the service, which has not taken it yet: the
+    // panel shows it at once instead of closing for a moment.
+    property string asking: ""
     property bool replyOpen: false
     property bool unread: false
     property string notice: ""
@@ -837,13 +840,6 @@ Singleton {
         });
     }
 
-    function copyConversation() {
-        if (!thread)
-            return;
-        Quickshell.clipboardText = AssistantHelpers.conversationText(thread);
-        notice = I18n.tr("Copied.");
-    }
-
     // ---- Super+I: tap to type, hold to talk ------------------------------------
     function shortcutPressed() {
         if (!available)
@@ -1006,8 +1002,11 @@ Singleton {
         unread = false;
         closeHistory();
         const wasBusy = busy;
+        if (!wasBusy)
+            asking = prompt;
         request("turn.start", params, (result, error) => {
             if (error) {
+                root.asking = "";
                 if (!root.busy)
                     root.workingOpen = false;
                 root.notice = error.code === -32001
@@ -1067,6 +1066,7 @@ Singleton {
                 return;
             }
             if (result.queued) {
+                root.asking = "";
                 root.queue = result.queued;
                 root.notice = I18n.tr("Queued until the current task finishes.");
                 return;
@@ -1074,6 +1074,7 @@ Singleton {
             if (result.turn)
                 root.askedWithByTurn = AssistantTurnViews.noteAsked(root.askedWithByTurn, result.turn.id, asked);
             if (result.turn && result.turn.lane === "side") {
+                root.asking = "";
                 root.adoptSide(result.turn);
                 return;
             }
@@ -1081,6 +1082,7 @@ Singleton {
             root.continuing = result.turn ? result.turn.conversation || "" : "";
             root.thread = null;
             root.adopt(result.turn);
+            root.asking = "";
             if (wasBusy)
                 root.composing = false;
         });
@@ -1749,9 +1751,17 @@ Singleton {
         if (!window || (window.title || "") === "")
             return null;
         const ipc = window.lastIpcObject || {};
-        const app = String(ipc.class || "").replace(/^.*\./, "");
-        const label = (app !== "" ? app.charAt(0).toUpperCase() + app.slice(1) + " · " : "") + window.title;
-        return { kind: "window", label: label.length > 160 ? label.slice(0, 159) + "…" : label };
+        const appClass = String(ipc.class || "");
+        const entry = Dock.entryFor({ entryId: Dock.entryIdFor(appClass) });
+        const bare = appClass.replace(/^.*\./, "");
+        const app = entry && entry.name !== "" ? entry.name : bare === "" ? ""
+            : bare.charAt(0).toUpperCase() + bare.slice(1);
+        const title = AssistantHelpers.windowTitle(window.title, app);
+        const label = [app, title].filter(part => part !== "").join(" · ");
+        // The panel shows more of it than the agent is sent: the app's icon
+        // and name, and whether it is a page.
+        return { kind: "window", label: label.length > 160 ? label.slice(0, 159) + "…" : label, app: app,
+            title: title, appClass: appClass, web: AssistantHelpers.isBrowser(entry ? entry.categories : [], appClass) };
     }
 
     // Super+Shift+I: the box, with the selected text attached.
@@ -2025,6 +2035,7 @@ Singleton {
 
     // Asked nothing with them before the work ended: the working box's words
     // and chips become a new conversation's draft, after any words there.
+    onConnectedChanged: if (!connected) asking = ""
     onBusyChanged: {
         if (busy || (asideDraft.trim() === "" && asideAttachments.length === 0))
             return;

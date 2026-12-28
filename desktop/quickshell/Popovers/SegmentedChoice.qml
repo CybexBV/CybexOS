@@ -12,8 +12,11 @@ import "Drawer/DrawerFormat.js" as DrawerFormat
 Rectangle {
     id: root
 
-    // [{ value, label, glyph? }]
+    // [{ value, label, glyph?, spoken? }]: `spoken` is its whole name, where
+    // the label is short to fit.
     property var model: []
+    // What the segments are called for a test to find: this and their value.
+    property string segmentName: ""
     property var current
     property string accessibleName: ""
     // Its segments as wide as their labels instead of sharing its width.
@@ -71,6 +74,7 @@ Rectangle {
                 readonly property bool on: root.current === modelData.value
                 readonly property real naturalWidth: content.implicitWidth + Theme.scaled(14)
 
+                objectName: root.segmentName === "" ? "" : root.segmentName + modelData.value
                 width: root.natural ? naturalWidth
                     : root.stacked ? root.width - root.inset * 2
                     : (root.width - root.inset * 2 - row.spacing * (root.model.length - 1)) / root.model.length
@@ -82,7 +86,7 @@ Rectangle {
                 border.color: Theme.focusRing
                 Accessible.role: Accessible.RadioButton
                 Accessible.checked: on
-                Accessible.name: modelData.label
+                Accessible.name: modelData.spoken || modelData.label
                 Accessible.onPressAction: root.choose(index)
 
                 Behavior on color {

@@ -7,44 +7,48 @@ import Quickshell.Wayland
 import "Common"
 import "Assistant"
 
-// One panel on the active output. Only its rectangle accepts input. The
+// Ask Cybex's panel at the bottom centre of the active output
+// (Assistant/AssistantPanel.qml). Only its rectangle accepts input. The
 // service and conversation state outlive the layer, including parked work.
+//
+// The layer is as wide as the panel and as high as it may get, not the whole
+// output: the compositor blurs every pixel of a layer behind glass,
+// transparent or not (LauncherWindow.qml). The room above a short panel is
+// what it flies through on its way to and from the menubar's clock.
 PanelWindow {
     id: root
 
+    readonly property real outputWidth: root.screen ? root.screen.width : 0
+    readonly property real outputHeight: root.screen ? root.screen.height : 0
     readonly property real barInset: Screens.hasBar(Assistant.screen)
         ? Theme.barHeight + Theme.barTopMargin : 0
-    readonly property real bottomInset: Theme.scaled(24) + (Settings.position === "bottom" ? barInset : 0)
+    readonly property real bottomInset: Theme.scaled(18) + (Settings.position === "bottom" ? barInset : 0)
+    readonly property real room: Math.max(0, root.outputHeight - root.bottomInset - Theme.scaled(16)
+        - (Settings.position === "top" ? root.barInset : 0))
+    // Around the panel: for its shadow without glass, and for buttons' names.
+    readonly property int pad: Theme.scaled(24)
     readonly property bool covered: Welcome.open && !Welcome.aside
 
-    // One surface at a time: History wins, then another conversation read
-    // while a question runs, the working box, the reply and the composer.
+    // One view at a time: the list of conversations wins, then another
+    // conversation read while a question runs, the work, the answer and the
+    // new question.
     readonly property bool showHistory: Assistant.historyOpen
     readonly property bool readingOther: Assistant.busy && Assistant.composing
         && Assistant.continuing !== "" && Assistant.continuing !== Assistant.busyConversation
-    readonly property bool showWorking: Assistant.busy && Assistant.workingOpen
+    readonly property bool showWorking: (Assistant.busy || Assistant.asking !== "") && Assistant.workingOpen
         && !showHistory && !readingOther
     readonly property bool showReply: Assistant.replyOpen && !Assistant.composing && !Assistant.busy
-        && !showHistory
-    readonly property bool showComposer: Assistant.composing && !showHistory
+        && !showHistory && !showWorking
+    readonly property bool showComposer: Assistant.composing && !showHistory && !showWorking
         && (!Assistant.busy || readingOther)
-    // Each box that is not the composer is built when first shown, then kept.
-    property bool historyUsed: false
-    property bool workingUsed: false
-    property bool replyUsed: false
-    onShowHistoryChanged: if (showHistory) historyUsed = true
-    onShowWorkingChanged: if (showWorking) {
-        workingUsed = true;
-        Qt.callLater(root.focusPanel);
-    }
-    onShowReplyChanged: if (showReply) {
-        replyUsed = true;
-        Qt.callLater(root.focusPanel);
-    }
+    readonly property string view: showHistory ? "history" : showWorking ? "work" : showReply ? "reply"
+        : !showComposer ? "" : Assistant.connected && Assistant.setupRequired ? "setup"
+        : Assistant.listening || Assistant.transcribing ? "talk"
+        : Assistant.continuing !== "" ? "thread" : "start"
     readonly property bool boxOpen: Assistant.present && !covered && !Assistant.capturing
         && (showComposer || showWorking || showReply || showHistory)
 
-    // The keyboard goes to the box only when it was asked for. Exclusive
+    // The keyboard goes to the panel only when it was asked for. Exclusive
     // first, so the compositor hands it over without a click; then OnDemand
     // under a focus grab, so a click anywhere else takes it back (the
     // launcher's arrangement, LauncherWindow.qml).
@@ -64,31 +68,60 @@ PanelWindow {
         else if (keyboardActive)
             grabReady = true;
     }
+    onShowWorkingChanged: if (showWorking) Qt.callLater(root.focusPanel)
+    onShowReplyChanged: if (showReply) Qt.callLater(root.focusPanel)
 
-    // Focus a safe target when a loader first appears or a parked
-    // question is restored. Never default to the Install action.
+    // To the line, or to the panel itself while a decision waits: never to
+    // the Install action.
     function focusPanel() {
-        if (!keyboardWanted || !boxOpen)
-            return;
-        if (showReply && replyCard.item)
-            (replyCard.item as AssistantReply).focusInput();
-        else if (showWorking && working.item)
-            (working.item as AssistantWorking).focusInput();
+        if (keyboardWanted && boxOpen)
+            panel.takeFocus();
     }
 
+    // ---- coming and going ------------------------------------------------------------
+    // Closed or minimised, it flies up to the clock, where its work goes on,
+    // and comes back from there. Out of sight for another reason (another
+    // workspace, a screenshot being taken, the welcome guide), it is gone at
+    // once and there again at once.
+    property bool hushed: false
     onBoxOpenChanged: {
-        if (!boxOpen)
-            root.contentItem.forceActiveFocus();
+        // An answer takes the working view's place a moment after it goes.
+        Qt.callLater(root.settle);
+    }
+
+    function settle() {
+        if (root.boxOpen) {
+            if (root.hushed)
+                motion.place();
+            else
+                motion.open();
+            root.hushed = false;
+        } else if (Assistant.shown || Assistant.capturing || root.covered) {
+            root.hushed = true;
+            motion.rest();
+        } else {
+            motion.close();
+        }
     }
 
     screen: Assistant.screen
-    visible: root.boxOpen && Assistant.screen !== null
+    // Only `settle` lets it go: one view giving way to another leaves none for
+    // an instant, and a layer taken away in the middle of its flight would
+    // come back unseen.
+    visible: (root.boxOpen || motion.present) && Assistant.screen !== null
     anchors {
-        top: true
         bottom: true
         left: true
-        right: true
     }
+    // PanelWindow.margins is a Quickshell group qmllint cannot resolve.
+    // qmllint disable unqualified
+    margins {
+        bottom: root.bottomInset - root.pad
+        left: Math.round((root.outputWidth - root.implicitWidth) / 2)
+    }
+    // qmllint enable unqualified
+    implicitWidth: panel.width + root.pad * 2
+    implicitHeight: Math.min(root.room, Theme.scaled(720)) + root.pad * 2
     exclusionMode: ExclusionMode.Ignore
     color: "transparent"
 
@@ -98,7 +131,16 @@ PanelWindow {
         : root.keyboardWanted && !grab.active ? WlrKeyboardFocus.Exclusive
         : WlrKeyboardFocus.OnDemand
 
-    mask: Region { item: dock }
+    readonly property Region passThrough: Region {}
+    // Where it lands: a region that follows the item is measured once, in the
+    // middle of the flight, and knows nothing of what moves around the item.
+    readonly property Region onPanel: Region {
+        x: panel.x
+        y: panel.y
+        width: panel.width
+        height: panel.height
+    }
+    mask: root.boxOpen ? root.onPanel : root.passThrough
 
     HyprlandFocusGrab {
         id: grab
@@ -111,104 +153,52 @@ PanelWindow {
         }
     }
 
+    // Where it ends up on the output, so toasts step aside once and not on
+    // every frame it grows.
     Binding {
         target: Assistant
         property: "panelArea"
-        value: root.visible ? Qt.rect(dock.x, dock.y, dock.width, dock.height) : null
+        value: root.boxOpen && root.visible ? Qt.rect(Math.round((root.outputWidth - panel.width) / 2),
+            root.outputHeight - root.bottomInset - panel.fullHeight, panel.width, panel.fullHeight) : null
+    }
+
+    SurfaceMotion {
+        id: motion
+        mover: mover
+        grower: grower
+        // Half its size, its top at the top of the layer.
+        travel: Theme.reducedMotion ? 0 : -Math.max(0, root.height - root.pad * 2 - panel.fullHeight / 2)
+        smallest: Theme.reducedMotion ? 1 : 0.5
+        openLength: Theme.overviewDuration
+        closeLength: Theme.overviewDuration
+        fadeInLength: Theme.overviewFadeDuration
+        fadeOutLength: Theme.reducedMotion ? Theme.quick : Theme.steady
+        enterCurve: Theme.easeOutCurve
+        exitCurve: Theme.easeOutCurve
+        Component.onCompleted: {
+            rest();
+            root.settle();
+        }
     }
 
     Item {
-        id: dock
-        objectName: "assistantPanel"
-        readonly property Item current: root.showHistory ? history
-            : root.showWorking ? working
-            : root.showReply ? replyCard : root.showComposer ? composer : null
-        readonly property real room: Math.max(0, root.height - root.bottomInset - Theme.scaled(16)
-            - (Settings.position === "top" ? root.barInset : 0))
-        width: Math.max(0, Math.min(Theme.scaled(470), root.width - Theme.scaled(32)))
-        height: current ? current.height : 0
-        x: Math.round((root.width - width) / 2)
-        y: Math.max(0, root.height - height - root.bottomInset)
-        visible: root.boxOpen
+        id: mover
+        width: parent.width
+        height: parent.height
 
-        property real reveal: 1.0
-        opacity: reveal
-        scale: Theme.reducedMotion ? 1.0 : 0.965 + 0.035 * reveal
-        transformOrigin: Item.Bottom
-        transform: Translate {
-            y: Theme.reducedMotion ? 0 : (1.0 - dock.reveal) * Theme.scaled(14)
-        }
+        Item {
+            id: grower
+            anchors.fill: parent
+            transformOrigin: Item.Bottom
 
-        NumberAnimation {
-            id: revealAnim
-            target: dock
-            property: "reveal"
-            from: 0.0
-            to: 1.0
-            duration: Theme.popoutOpenDuration
-            easing.type: Easing.BezierSpline
-            easing.bezierCurve: Theme.popoutEnterCurve
-        }
-
-        Connections {
-            target: root
-            function onBoxOpenChanged() {
-                if (root.boxOpen && !Theme.reducedMotion) {
-                    dock.reveal = 0.0;
-                    revealAnim.restart();
-                } else {
-                    revealAnim.stop();
-                    dock.reveal = 1.0;
-                }
-            }
-        }
-
-        Keys.onEscapePressed: Assistant.hide()
-
-        AssistantComposer {
-            id: composer
-            width: parent.width
-            visible: root.showComposer
-            room: dock.room
-        }
-
-        // History, the working box and the reply are built the first
-        // time they are shown and kept from then on: opening the box the
-        // first time builds the composer alone, and opening it again
-        // builds nothing. Hidden, they run no animation or timer.
-        Loader {
-            id: history
-            width: parent.width
-            active: root.historyUsed || root.showHistory
-            visible: root.showHistory
-            sourceComponent: AssistantHistory {
-                width: dock.width
-                visible: root.showHistory
-                room: dock.room
-            }
-        }
-
-        Loader {
-            id: working
-            width: parent.width
-            active: root.workingUsed || root.showWorking
-            visible: root.showWorking
-            sourceComponent: AssistantWorking {
-                width: dock.width
-                visible: root.showWorking
-                room: dock.room
-            }
-        }
-
-        Loader {
-            id: replyCard
-            width: parent.width
-            active: root.replyUsed || root.showReply
-            visible: root.showReply
-            sourceComponent: AssistantReply {
-                width: dock.width
-                visible: root.showReply
-                room: dock.room
+            AssistantPanel {
+                id: panel
+                focus: true
+                x: root.pad
+                y: grower.height - root.pad - height
+                width: Math.max(0, Math.min(Theme.scaled(508), root.outputWidth - Theme.scaled(16)))
+                room: root.implicitHeight - root.pad * 2
+                view: root.boxOpen ? root.view : ""
             }
         }
     }

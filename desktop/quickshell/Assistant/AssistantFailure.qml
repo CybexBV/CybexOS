@@ -1,82 +1,87 @@
 import QtQuick
 import "../Common"
 import "../Common/AssistantHelpers.js" as AssistantHelpers
+import "../Popovers"
 
-// A failed answer as a soft red block (the 2026-11-26 mockup): a heading
-// that says whose answer failed, the agent's own message under it, and the
-// one fix when there is one (Sign in, Assistant settings, Start the
-// assistant). The reply and the conversation on screen both show it.
-Rectangle {
+// An answer that did not come, as a soft red card: whose it was, the agent's
+// own message, and what helps: signing in again or starting the service when
+// that is the matter, else the same question again, or changed first. Only
+// the latest failure offers any of it; an older one is history.
+AssistantTile {
     id: root
 
     // The failed turn: its error, its errorKind and, for the reply's, its agent.
     property var answer: null
     // A conversation's turns leave their agent to the conversation.
     property string agent: answer ? answer.agent || "" : ""
-    // Only the latest failure offers its fix; an older one is history.
-    property bool offersFix: true
+    property bool latest: true
+    property string retryName: "assistantRetry"
+    property string editName: "assistantEditQuestion"
     readonly property string kind: answer ? answer.errorKind || "" : ""
-    readonly property var fixAction: offersFix && answer ? AssistantHelpers.errorAction(kind, agent) : null
+    readonly property var fixAction: latest && answer ? AssistantHelpers.errorAction(kind, agent) : null
+    signal retried()
+    signal edited()
 
-    implicitHeight: failureColumn.implicitHeight + Theme.scaled(22)
     color: Theme.redBgSoft
-    border.width: 1
-    border.color: Qt.rgba(Theme.red.r, Theme.red.g, Theme.red.b, 0.3)
+    border.width: 0
+    spacing: Theme.scaled(3)
 
-    Sym {
-        id: failureGlyph
-        x: Theme.scaled(11)
-        y: Theme.scaled(12)
-        name: "error"
-        size: Theme.iconMedium
-        color: Theme.redText
+    Text {
+        width: parent.width
+        text: Assistant.failureTitle(root.kind, root.agent)
+        textFormat: Text.PlainText
+        wrapMode: Text.Wrap
+        color: Theme.textHi
+        font.family: Theme.fontMenu
+        font.pixelSize: Theme.typography.title
+        font.weight: Theme.weightSemibold
     }
 
-    Column {
-        id: failureColumn
-        anchors.left: failureGlyph.right
-        anchors.leftMargin: Theme.scaled(9)
-        anchors.right: parent.right
-        anchors.rightMargin: Theme.scaled(11)
-        y: Theme.scaled(11)
-        spacing: Theme.scaled(2)
+    Text {
+        width: parent.width
+        text: root.answer ? root.answer.error || I18n.tr("Something went wrong.") : ""
+        textFormat: Text.PlainText
+        wrapMode: Text.Wrap
+        color: Theme.textMid
+        font.family: Theme.fontMenu
+        font.pixelSize: Theme.typography.control
+    }
 
-        Text {
-            width: parent.width
-            text: Assistant.failureTitle(root.kind, root.agent)
-            textFormat: Text.PlainText
-            wrapMode: Text.Wrap
-            color: Theme.textHi
-            font.family: Theme.fontMenu
-            font.pixelSize: Theme.typography.secondary
-            font.weight: Theme.weightSemibold
-        }
+    Item {
+        width: 1
+        height: Theme.scaled(6)
+        visible: root.latest
+    }
 
-        Text {
-            width: parent.width
-            text: root.answer ? root.answer.error || I18n.tr("Something went wrong.") : ""
-            textFormat: Text.PlainText
-            wrapMode: Text.Wrap
-            color: Theme.textMid
-            font.family: Theme.fontMenu
-            font.pixelSize: Theme.typography.secondary
-        }
+    AssistantChoices {
+        visible: root.latest
 
-        Item {
-            width: parent.width
+        PanelButton {
+            objectName: "assistantFix"
             visible: root.fixAction !== null
-            height: visible ? fixButton.height + Theme.scaled(9) : 0
+            height: Theme.scaled(31)
+            primary: true
+            label: root.kind === "auth" ? I18n.tr("Sign in")
+                : root.kind === "missing" ? I18n.tr("Assistant settings")
+                : I18n.tr("Start the assistant")
+            onTriggered: Assistant.fix(root.kind, root.agent)
+        }
 
-            AssistantButton {
-                id: fixButton
-                y: Theme.scaled(9)
-                label: !root.fixAction ? ""
-                    : root.kind === "auth" ? I18n.tr("Sign in")
-                    : root.kind === "missing" ? I18n.tr("Assistant settings")
-                    : I18n.tr("Start the assistant")
-                primary: true
-                onTriggered: Assistant.fix(root.kind, root.agent)
-            }
+        PanelButton {
+            objectName: root.retryName
+            height: Theme.scaled(31)
+            primary: root.fixAction === null
+            label: I18n.tr("Try again")
+            accessibleName: I18n.tr("Ask the same question again, with the same model. Attached images are not sent again.")
+            enabled: Assistant.connected && !Assistant.busy
+            onTriggered: root.retried()
+        }
+
+        PanelButton {
+            objectName: root.editName
+            height: Theme.scaled(31)
+            label: I18n.tr("Change the question")
+            onTriggered: root.edited()
         }
     }
 }
