@@ -420,6 +420,10 @@ function workspaceNumber(label) {
 function groupGlyph(group) {
     return KeybindHelpers.groupFace(group).glyph;
 }
+// What the sheet calls it too: "Shell" is "Cybex OS" to people.
+function groupName(group) {
+    return KeybindHelpers.groupFace(group).name;
+}
 
 // Super+K sheet markers: "Group: Label" → "changed" or "user", for rows the
 // sheet can name exactly. Collapsed numbered rows stay unmarked.
@@ -442,6 +446,6 @@ var exported = { FILTERS: FILTERS, WEBAPPS: WEBAPPS, RUN_TYPES: RUN_TYPES, DEFAU
     recorderCommand: recorderCommand, keyboardMap: keyboardMap, mapMove: mapMove, runTarget: runTarget,
     runValue: runValue, labelError: labelError, appChoices: appChoices, webappChoices: webappChoices,
     sheetMarks: sheetMarks, liveCaps: liveCaps, releaseCombo: releaseCombo,
-    workspaceNumber: workspaceNumber, groupGlyph: groupGlyph };
+    workspaceNumber: workspaceNumber, groupGlyph: groupGlyph, groupName: groupName };
 if (typeof module !== "undefined" && module.exports)
     module.exports = exported;

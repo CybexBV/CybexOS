@@ -59,7 +59,7 @@ Item {
         if (key.shared) return key.owners.map(owner => map.label(owner)).join(", ");
         if (key.protected) return I18n.format("%1 always keeps this key. You can give it other keys as well.", [map.label(key.owner)]);
         if (!key.owner.editable) return I18n.tr("This shortcut cannot be changed here.");
-        return I18n.actionLabel(key.owner.group);
+        return I18n.tr(Helpers.groupName(key.owner.group));
     }
 
     KioskIntro {
