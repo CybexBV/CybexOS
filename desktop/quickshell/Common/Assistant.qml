@@ -840,13 +840,6 @@ Singleton {
         });
     }
 
-    function copyConversation() {
-        if (!thread)
-            return;
-        Quickshell.clipboardText = AssistantHelpers.conversationText(thread);
-        notice = I18n.tr("Copied.");
-    }
-
     // ---- Super+I: tap to type, hold to talk ------------------------------------
     function shortcutPressed() {
         if (!available)

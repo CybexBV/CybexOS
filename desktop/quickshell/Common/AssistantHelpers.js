@@ -119,14 +119,6 @@ function copyText(turn) {
     return String(turn && turn.text || "").replace(/\s+$/, "");
 }
 
-// A whole conversation as it is copied: each question, then its answer.
-function conversationText(conversation) {
-    return ((conversation && conversation.turns) || []).map(function(turn) {
-        var answer = turn.status === "failed" ? (turn.error || "") : (turn.text || "");
-        return "> " + String(turn.prompt || "").split("\n").join("\n> ") + "\n\n" + answer.replace(/\s+$/, "");
-    }).join("\n\n");
-}
-
 // ---- conversation history ---------------------------------------------------
 // The new box lists this many recent conversations under its suggestions.
 var RECENT_LIMIT = 3;
@@ -786,24 +778,6 @@ function effortChoices(agent) {
     return agent === "codex" ? CODEX_EFFORTS : CLAUDE_EFFORTS;
 }
 
-// The picker's segment widths in a track `room` wide with `gap` between
-// them, each needing `needed[i]` for its whole label: equal while every
-// label fits its share; else each label's own width and the rest of the room
-// shared equally, so a longer word ("Default") is not cut off; equal again
-// when even that does not fit, and the labels elide.
-function segmentWidths(room, gap, needed) {
-    var count = needed.length;
-    if (count === 0)
-        return [];
-    var inner = Math.max(0, room - gap * (count - 1));
-    var equal = inner / count;
-    var total = needed.reduce(function(sum, width) { return sum + width; }, 0);
-    if (needed.every(function(width) { return width <= equal; }) || total > inner)
-        return needed.map(function() { return equal; });
-    var share = (inner - total) / count;
-    return needed.map(function(width) { return width + share; });
-}
-
 // The effort sent with a turn: "" leaves it to the agent, like modelFor.
 function effortFor(agent, claudeEffort, codexEffort) {
     var value = agent === "codex" ? codexEffort : claudeEffort;
@@ -925,7 +899,6 @@ var exported = {
     onWorkspace: onWorkspace,
     coversDisplay: coversDisplay,
     fullscreenOn: fullscreenOn,
-    conversationText: conversationText,
     markdownBlocks: markdownBlocks,
     inlineHtml: inlineHtml,
     leadParts: leadParts,
@@ -942,7 +915,6 @@ var exported = {
     modelChoices: modelChoices,
     modelLabel: modelLabel,
     effortChoices: effortChoices,
-    segmentWidths: segmentWidths,
     effortFor: effortFor,
     NOTIFY_AFTER_MS: NOTIFY_AFTER_MS,
     NOTIFY_APP_NAME: NOTIFY_APP_NAME,

@@ -280,8 +280,6 @@ test("conversation history: day headings, time labels and live status", () => {
     assert.equal(A.liveStatus(row, { conversation: "a", status: "failed" }), "completed",
         "a finished turn is the list's own status");
     assert.equal(A.RECENT_LIMIT, 3);
-    assert.equal(A.conversationText({ turns: [{ prompt: "Hi", text: "Hello.\n" },
-        { prompt: "Again", status: "failed", error: "Signed out" }] }), "> Hi\n\nHello.\n\n> Again\n\nSigned out");
 });
 
 test("a click opens a new conversation unless the last one still needs the person", () => {
