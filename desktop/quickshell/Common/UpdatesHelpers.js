@@ -642,13 +642,6 @@ function preparation(deployment) {
         downloads: d.active || d.done ? d : null, builds: b.active || b.expected || b.done ? b : null };
 }
 
-function elapsed(seconds) {
-    const value = Number.isFinite(seconds) && seconds >= 0 ? Math.floor(seconds) : 0;
-    const pad = n => String(n).padStart(2, "0");
-    return value >= 3600 ? Math.floor(value / 3600) + ":" + pad(Math.floor(value / 60) % 60) + ":" + pad(value % 60)
-        : Math.floor(value / 60) + ":" + pad(value % 60);
-}
-
 // "112 of 340 MB": one unit where both have it.
 function downloaded(done, expected) {
     const of = downloadSize(expected), unit = of.slice(of.lastIndexOf(" ")), now = downloadSize(done);
@@ -666,5 +659,5 @@ if (typeof module !== "undefined") module.exports = {
     active, pending, statusPollInterval, validSources, validDeployment, channel, packages, scope, scopeLabel, capabilities, firmwareRestart, restartSuggested,
     overviewVisible, indicator, waitingPackages, incompatible, held, quietHold, holdTarget, repoHold, holdCleared, COMPONENTS, component, page, wentBack, personalBuilds, confirmFailed, problem, statusIcon, keptRelease,
     announce, releaseNotes, versionParts, releaseOrder, newerRelease, IDENTITY_ORDER, trialVersions,
-    summary, noteItems, notices, history, sizeChange, targetKey, autoPrepare, preparedUpdate, replacement, replacementRequest, PREPARATION_LABELS, preparation, elapsed, downloaded, downloadSize
+    summary, noteItems, notices, history, sizeChange, targetKey, autoPrepare, preparedUpdate, replacement, replacementRequest, PREPARATION_LABELS, preparation, downloaded, downloadSize
 };

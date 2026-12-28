@@ -79,7 +79,7 @@ machine.send_key("esc")
 assert wait(lambda: updates() is None, 5), updates()
 
 # One that was tiled keeps the tile's size, whatever it has to say, and is as
-# large as that again once it floats.
+# large as what it says once it floats again.
 ipc("updates", "open")
 large = settled()
 lua('require("workspaces").set_layout(1, "dwindle")')
@@ -96,3 +96,16 @@ floats = settled(False, tiled["size"][1])
 assert near(floats["size"], small["size"], 2), (floats, small)
 ipc("updates", "close")
 assert wait(lambda: updates() is None, 5), updates()
+
+# Tiled and closed: it opens at its own size again, and still follows what it says.
+ipc("updates", "open")
+lua(f'require("workspaces").toggle_floating("{settled()["address"]}")')
+assert wait(lambda: not updates()["floating"], 10), updates()
+ipc("updates", "close")
+assert wait(lambda: updates() is None, 5), updates()
+ipc("updates", "open")
+again = settled()
+assert again["floating"] and near(again["size"], small["size"], 2), (again, small)
+told(UPDATE_READY)
+assert near(settled(True, small["size"][1])["size"], large["size"], 2), (updates(), large)
+ipc("updates", "close")

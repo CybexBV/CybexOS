@@ -49,9 +49,6 @@ test("unknown totals and malformed telemetry never produce a fake percentage or 
         assert.equal(result.fraction, -1);
         assert.doesNotMatch(result.label, /private|secret/);
     }
-    assert.equal(H.elapsed(294), "4:54");
-    assert.equal(H.elapsed(3661), "1:01:01");
-    assert.equal(H.elapsed(-1), "0:00");
     assert.equal(H.downloadSize(25e6), "25.0 MB");
 });
 

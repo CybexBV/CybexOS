@@ -56,7 +56,18 @@ AppWindow {
         shown.height = window.wantedHeight;
     }
 
-    onVisibleChanged: if (!visible) window.resizing = false
+    // Tiled or resized by hand lasts until it is closed: it opens at its own
+    // size again.
+    onVisibleChanged: {
+        if (window.visible)
+            return;
+        window.resizing = false;
+        const hidden = window.contentItem.Window.window;
+        if (hidden && window.at !== window.wanted) {
+            hidden.width = window.wantedWidth;
+            hidden.height = window.wantedHeight;
+        }
+    }
 
     Connections {
         target: window.resizing ? window.contentItem.Window.window : null
