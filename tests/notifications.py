@@ -175,7 +175,11 @@ def replies(session):
     session.click("send", x=-3)
     session.until("the field again", typing=True)
     session.press("-M", "ctrl", "a", "-m", "ctrl", "I am on it")
-    session.screenshot("reply-typing.png")
+    if session.screenshots:
+        # The keyboard is gone with wtype, and the field's edge with it: one that stays for the picture.
+        keyboard = subprocess.Popen(["wtype", "-s", "2500"], env=session.env)
+        session.screenshot("reply-typing.png")
+        keyboard.wait(timeout=10)
     session.press("-k", "Return")
     session.until("the message to be answered and gone", toasts=0, typing=False, count=1)
     session.wait(lambda: '"I am on it"' in (session.base / "replies.log").read_text(), "the app to be told")
@@ -215,7 +219,7 @@ def files(session):
     session.screenshot("screenshot.png")
     below = session.place("Copying 1,204 photos")["y"]
     session.click("Move to the bin")
-    session.says("In the bin", shot.name)
+    session.says("In the bin", shot.name, without=("Edit",))
     assert not shot.exists() and (session.home / ".local/share/Trash/files" / shot.name).exists()
     # Without its picture the card is smaller, and the next one moves up to it.
     session.wait(lambda: session.place("Copying 1,204 photos")["y"] < below - 80, "the next message to close up", timeout=6)

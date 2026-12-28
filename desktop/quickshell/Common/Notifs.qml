@@ -464,7 +464,7 @@ Singleton {
     }
 
     function defaultAction(entry) {
-        return entry && entry.live ? Helpers.defaultAction(entry.actions) : null;
+        return entry && entry.live && !entry.binned ? Helpers.defaultAction(entry.actions) : null;
     }
 
     // ---- the file a message is about (NotifSmart.subject) ------------------
@@ -488,8 +488,8 @@ Singleton {
         if (path === "" || fileMove.running)
             return;
         fileMove.key = entry.key;
-        fileMove.before = away ? { file: entry.file, picture: entry.picture, displaySummary: entry.displaySummary,
-            displayBody: entry.displayBody, binned: null } : entry.binned.before;
+        fileMove.before = away ? { file: entry.file, picture: entry.picture, image: entry.image, appIcon: entry.appIcon,
+            displaySummary: entry.displaySummary, displayBody: entry.displayBody, binned: null } : entry.binned.before;
         fileMove.path = path;
         fileMove.away = away;
         fileMove.command = ["python3", "-B", Quickshell.shellDir + "/scripts/file-bin.py"]
@@ -511,7 +511,7 @@ Singleton {
                 root.updateEntry(key, { displaySummary: away ? I18n.tr("It couldn't be moved to the bin") : I18n.tr("It couldn't be put back"),
                     displayBody: path.split("/").pop() });
             else
-                root.updateEntry(key, !away ? before : { file: "", picture: "", displaySummary: I18n.tr("In the bin"),
+                root.updateEntry(key, !away ? before : { file: "", picture: "", image: "", appIcon: "", displaySummary: I18n.tr("In the bin"),
                     displayBody: path.split("/").pop(), binned: { place: place, path: path, before: before } });
         }
     }
@@ -520,7 +520,8 @@ Singleton {
         if (!entry)
             return [];
         // Every sender action: the card shows two and keeps the rest under More.
-        let result = (entry.live ? Helpers.senderActions(entry.actions) : [])
+        // Nothing its sender offers is possible with what is in the bin.
+        let result = (entry.live && !entry.binned ? Helpers.senderActions(entry.actions) : [])
             .concat((entry.offers || []).map(offer => ({ kind: "offer", id: offer.id, text: offer.text, tone: offer.tone })),
                 fileActions(entry));
         // Something went wrong: Ask Cybex can explain it (docs/assistant.md).

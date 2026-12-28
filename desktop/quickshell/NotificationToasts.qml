@@ -167,9 +167,11 @@ Scope {
             property real reservedListHeight: 0
             // Never below zero: before the screen attaches the band has no
             // height yet (outputHeight 0) while its inset already counts.
-            implicitHeight: headroom + Math.max(0, Math.min(reservedListHeight + listPad * 2 + shadowRoom,
+            // Rounded up: a surface has whole pixels, and a list that is a
+            // fraction too long for it would cut its last card's edge.
+            implicitHeight: headroom + Math.ceil(Math.max(0, Math.min(reservedListHeight + listPad * 2 + shadowRoom,
                 root.screen ? root.screen.height - Theme.barHeight - 32 : 800,
-                band.end - band.start + listPad * 2 + shadowRoom))
+                band.end - band.start + listPad * 2 + shadowRoom)))
             exclusionMode: ExclusionMode.Ignore
             color: "transparent"
 
@@ -532,7 +534,9 @@ Scope {
                             required property int index
                             readonly property int inset: Theme.scaled(11) * (index + 1)
                             x: inset
-                            y: card.height + index * height
+                            // From the last whole pixel of the card, or what is
+                            // behind both shows as a line between them.
+                            y: Math.floor(card.height) - 1 + index * height
                             width: card.width - inset * 2
                             height: Theme.scaled(6)
                             opacity: index === 0 ? 1 : 0.65

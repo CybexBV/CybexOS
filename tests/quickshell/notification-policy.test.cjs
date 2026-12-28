@@ -520,5 +520,6 @@ test('a message about a file offers to open it, show it and throw it away; its s
     assert.deepEqual(kinds(c.entries[0]),[],'a website never hands over a file');
     const binned={...c.entries[1],file:'',binned:{place:'/home/me/.local/share/Trash/files/a.mp4',path:'/home/me/Videos/a.mp4'}};
     assert.deepEqual(kinds(binned),['undo-bin']);
+    assert.deepEqual(kinds({...c.entries[2],file:'',binned:binned.binned}),['undo-bin'],'and its sender\'s Edit has nothing left to edit');
     assert.deepEqual(kinds({...binned,binned:{...binned.binned,place:''}}),[],'another disk\'s bin has no way back from here');
 });
