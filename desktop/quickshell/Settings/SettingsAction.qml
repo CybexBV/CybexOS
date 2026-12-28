@@ -41,6 +41,8 @@ Rectangle {
     readonly property real hitInsetY: Math.min(0, (height - Theme.inlineActionHeight) / 2)
 
     property int sidePadding: Theme.scaled(filled ? 10 : 7)
+    // The password box writes its buttons a size up.
+    property int textSize: Theme.typography.secondary
     width: compact ? Theme.chipHeight : actionRow.implicitWidth + 2 * sidePadding
     height: Theme.chipHeight
     radius: Theme.concentricRadius(Theme.controlRowRadius, 1)
@@ -119,7 +121,7 @@ Rectangle {
             visible: !root.compact
             text: root.text
             font.family: Theme.fontMenu
-            font.pixelSize: Theme.typography.secondary
+            font.pixelSize: root.textSize
             font.weight: Theme.weightSemibold
             color: root.labelInk
         }
