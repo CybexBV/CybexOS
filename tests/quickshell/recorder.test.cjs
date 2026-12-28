@@ -16,6 +16,9 @@ test("the recording PID is published last as a verified ready marker", () => {
     assert.ok(outputAt >= 0 && stampAt > outputAt && ticksAt > stampAt
         && pidAt > ticksAt,
         "consumers must not see active before the output path and start time exist");
+    // What is recorded, for Capture's first line, is there as well, and goes with the rest.
+    assert.ok(tail.indexOf('publish_state "$MODE_STATE" "$capture_mode"') < pidAt);
+    assert.match(script, /rm -f -- [^}]*"\$MODE_STATE"/);
     assert.match(script, /exec 9>"\$STATE_DIR\/action\.lock"[\s\S]*flock -n 9/,
         "start and stop must share one lock");
     assert.doesNotMatch(script, /pkill slurp/,

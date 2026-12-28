@@ -26,6 +26,8 @@ Singleton {
     property string expectedStartTicks: ""
     property string actualStartTicks: ""
     property string outputFile: ""
+    // "region", "window" or "screen"; "" for a recording that didn't say.
+    property string mode: ""
     // Epoch seconds. 0 while not recording, or while a recording started by an
     // older copy of the script left no stamp behind.
     property double startedAt: 0
@@ -67,6 +69,7 @@ Singleton {
         ticksView.reload();
         stampView.reload();
         outputView.reload();
+        modeView.reload();
         webcamView.reload();
     }
 
@@ -246,6 +249,16 @@ Singleton {
         onFileChanged: reload()
         onLoaded: root.outputFile = text().trim()
         onLoadFailed: root.outputFile = ""
+    }
+
+    FileView {
+        id: modeView
+        path: root.stateDir + "/mode"
+        printErrors: false
+        watchChanges: true
+        onFileChanged: reload()
+        onLoaded: root.mode = text().trim()
+        onLoadFailed: root.mode = ""
     }
 
     Timer {
