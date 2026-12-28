@@ -15,6 +15,9 @@ Item {
     property string detail: ""
     // As many lines as its name and what it says may each take.
     property int lines: 1
+    // Its mark changes along with what it is about, at once (Software Update's
+    // states), rather than fading from one glyph into the next.
+    property alias still: mark.still
     // "" where it can't be closed from here.
     property string closeName: I18n.tr("Close")
     property alias closeButton: close

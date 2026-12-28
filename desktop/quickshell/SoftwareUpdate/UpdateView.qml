@@ -59,6 +59,7 @@ Item {
         y: root.inset
         width: root.wide
         lines: 2
+        still: true
         glyph: root.whatsNew ? "sparkles" : Helpers.statusIcon(root.page, root.problem,
             Helpers.confirmFailed(root.deployment.state, root.deployment.request))
         tint: root.whatsNew ? "#874fc5" : status.tints[tone]
