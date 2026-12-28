@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import QtQuick.Effects
 import Quickshell
 import Quickshell.Widgets
 import "../Common"
@@ -72,6 +73,18 @@ Item {
         HoverHandler {
             id: hover
             blocking: false
+        }
+
+        // The new one is glass: a shadow would show through it.
+        RectangularShadow {
+            visible: !root.isNew
+            anchors.fill: parent
+            anchors.topMargin: Theme.scaled(9)
+            anchors.leftMargin: Theme.scaled(5)
+            anchors.rightMargin: anchors.leftMargin
+            radius: surface.radius
+            blur: Theme.scaled(20)
+            color: Qt.rgba(0, 0, 0, Theme.dark ? 0.55 : 0.36)
         }
 
         Item {

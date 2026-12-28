@@ -78,7 +78,7 @@ Item {
             anchors.rightMargin: anchors.leftMargin
             radius: picture.radius
             blur: Theme.scaled(34)
-            color: Qt.rgba(0, 0, 0, (Theme.dark ? 0.6 : 0.34) * (1 - root.progress))
+            color: Qt.rgba(0, 0, 0, (Theme.dark ? 0.6 : 0.46) * (1 - root.progress))
         }
 
         WindowPicture {
