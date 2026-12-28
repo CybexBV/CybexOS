@@ -70,14 +70,15 @@ test("launcher commands run detached, with the text passed as an argument", () =
     assert.match(launcher, /notify-send "Launcher command failed"/);
 });
 
-test("the notes list is not rebuilt behind the editor and edits are debounced", () => {
-    const panel = read("Popovers/NotesPopover.qml");
-    assert.match(panel, /model:\s*root\.editing \? \[\] : Notes\.records/);
-    assert.match(panel, /onTextChanged:\s*\{\s*if \(!noteEdit\.syncing\)\s*persistTimer\.restart\(\);/);
-    const finish = panel.slice(panel.indexOf("function finishEditing("),
-        panel.indexOf("function deleteEditing("));
-    assert.match(finish, /persistTimer\.stop\(\);\s*persistEditor\(\);\s*const id = editingId;/,
-        "a draft inside the debounce window must be committed before closing");
+test("the cards of notes are kept while one is edited, and edits are debounced", () => {
+    const columns = read("Popovers/Notes/NoteColumns.qml");
+    assert.match(columns, /model: ScriptModel \{\s*values: root\.ids\.slice\(0, root\.made\)/,
+        "cards are keyed by their note's id, so a save does not build them again");
+    const editor = read("Popovers/Notes/NoteEditor.qml");
+    assert.match(editor, /onTyped: \{\s*root\.touched = true;\s*saveTimer\.restart\(\);/);
+    const leave = editor.slice(editor.indexOf("function leave("), editor.indexOf("function remove("));
+    assert.match(leave, /save\(\);\s*writing = false;[\s\S]*Notes\.flush\(\);/,
+        "what is inside the debounce window must be saved before closing");
 });
 
 test("the palette is gated on wallpaper mode, bounded, and keyed by file", () => {

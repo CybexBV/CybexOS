@@ -105,10 +105,10 @@ function dataKeys() {
     // Bar widget names: the overflow menu and the drag proxy (Bar.qml).
     for (const widget of Object.values(load("WidgetCatalog.js").WIDGETS))
         add(widget.name);
-    // Compact ages and countdowns, formatted whole by the views that show them
-    // (NotesPopover.qml, ReminderPopover.qml).
-    for (const template of load("NotesHelpers.js").RELATIVE_TIME_FORMATS)
-        keys.add(template);
+    // A note's colours (NoteEditor.qml).
+    for (const color of load("NotesHelpers.js").COLORS)
+        add(color.label);
+    // Countdowns, formatted whole by the view that shows them (ReminderPopover.qml).
     for (const template of load("CountdownHelpers.js").REMAINING_FORMATS)
         keys.add(template);
     // The password box's titles, buttons and touch cues (PolkitPrompt.qml).

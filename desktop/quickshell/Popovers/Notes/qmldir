@@ -1,0 +1,11 @@
+# Sibling-type resolution inside Popovers/Notes/ — same contract as the
+# parent directory: every *.qml type here must be listed, qmldir.test.cjs
+# enforces it.
+NoteButton NoteButton.qml
+NoteCard NoteCard.qml
+NoteColumns NoteColumns.qml
+NoteComposer NoteComposer.qml
+NoteEditor NoteEditor.qml
+NoteSearch NoteSearch.qml
+NoteText NoteText.qml
+NoteTones NoteTones.qml
