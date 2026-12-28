@@ -16,6 +16,10 @@ Item {
     // "" where it can't be closed from here.
     property string closeName: I18n.tr("Close")
     property alias closeButton: close
+    // False while something takes the place of the mark and the names: a
+    // search field, as wide as `room`.
+    property bool named: true
+    readonly property real room: row.x - Theme.controlGap
     default property alias buttons: row.data
     signal closed()
 
@@ -27,8 +31,8 @@ Item {
         id: mark
         x: Theme.scaled(4)
         anchors.verticalCenter: names.verticalCenter
-        visible: root.glyph !== ""
-        width: visible ? Theme.scaled(34) : 0
+        visible: root.named && root.glyph !== ""
+        width: root.glyph !== "" ? Theme.scaled(34) : 0
         glyph: root.glyph
         glyphSize: Theme.iconLarge
         tint: root.tint
@@ -37,8 +41,9 @@ Item {
 
     Column {
         id: names
+        visible: root.named
         anchors.left: mark.right
-        anchors.leftMargin: mark.visible ? Theme.scaled(11) : 0
+        anchors.leftMargin: root.glyph !== "" ? Theme.scaled(11) : 0
         anchors.right: row.left
         anchors.rightMargin: Theme.controlGap
         y: Math.round((root.height - Theme.scaled(8) - height) / 2)
