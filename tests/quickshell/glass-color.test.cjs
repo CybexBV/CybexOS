@@ -115,7 +115,7 @@ test("detached solid surfaces draw drop shadows only when glass is inactive", ()
     const shadowed = [
         "Bar/Bar.qml", "Bar/PopoutHost.qml", "NotificationToasts.qml",
         "LauncherWindow.qml", "DockWindow.qml", "OsdWindow.qml",
-        "DictationOrb.qml", "DictationOffer.qml",
+        "DictationOrb.qml", "DictationOffer.qml", "DictationHistory.qml", "CaptureStudioWindow.qml",
     ];
     for (const file of shadowed) {
         const text = read(file);
@@ -125,7 +125,7 @@ test("detached solid surfaces draw drop shadows only when glass is inactive", ()
             `${file} must use !Theme.glassActive so high contrast keeps its shadow`);
     }
     for (const file of ["LauncherWindow.qml", "DockWindow.qml", "NotificationToasts.qml",
-        "OsdWindow.qml", "DictationOrb.qml", "DictationOffer.qml"])
+        "OsdWindow.qml", "DictationOrb.qml", "DictationOffer.qml", "DictationHistory.qml", "CaptureStudioWindow.qml"])
         assert.match(read(file), /border\.width:\s*Math\.max\(1,\s*Theme\.surfaceBorderWidth\)/,
             `${file} must keep a 1 px hairline in solid mode`);
     // Bar-attached popouts rely on shadow rather than an extra outer rim.

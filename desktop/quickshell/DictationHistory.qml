@@ -100,7 +100,6 @@ PanelWindow {
     }
     // Nothing is listed for a panel nobody sees.
     readonly property var rows: visible ? History.rows(Dictation.historyEntries, searching ? search.text : "", suggestion !== null) : []
-    readonly property bool empty: !rows.some(row => row.kind === "entry")
     readonly property int weekWords: visible ? History.weekWords(Dictation.historyEntries.filter(entry => entry.id !== Dictation.discarded), now) : 0
     readonly property string kept: {
         switch (Settings.modOpts.indicators.dictationHistory) {
@@ -126,7 +125,7 @@ PanelWindow {
         now = Date.now();
         icons = {};
         list.positionViewAtBeginning();
-        content.forceActiveFocus();
+        resting.forceActiveFocus();
         motion.open();
     }
 
@@ -144,12 +143,15 @@ PanelWindow {
     }
 
     // An app's icon, asked for once: the list builds its rows all the time.
+    // "" for one that is gone.
     property var icons: ({})
     function iconOf(appClass) {
         if (!appClass)
             return "";
-        if (!(appClass in icons))
-            icons[appClass] = Dock.iconFor({ entryId: Dock.entryIdFor(appClass), appId: appClass });
+        if (!(appClass in icons)) {
+            const app = Dock.entryFor({ entryId: Dock.entryIdFor(appClass) });
+            icons[appClass] = Icons.path(app && app.icon !== "" ? app.icon : appClass);
+        }
         return icons[appClass];
     }
 
@@ -172,7 +174,7 @@ PanelWindow {
     function closeSearch() {
         searching = false;
         search.text = "";
-        content.forceActiveFocus();
+        resting.forceActiveFocus();
     }
 
     // ---- the keyboard's way through the list ------------------------------------------
@@ -318,13 +320,22 @@ PanelWindow {
                     const held = event.modifiers & ~(Qt.ShiftModifier | Qt.KeypadModifier);
                     if (event.key === Qt.Key_F && event.modifiers === Qt.ControlModifier)
                         root.openSearch("");
-                    else if (event.key === Qt.Key_Down || event.key === Qt.Key_Up)
-                        root.takeRow(root.at !== "" ? root.rowOf(root.at) : History.nextEntry(root.rows, -1, 1));
+                    else if ([Qt.Key_Up, Qt.Key_Down].includes(event.key) && root.rowOf(root.at) >= 0)
+                        root.takeRow(root.rowOf(root.at));
+                    else if ([Qt.Key_Up, Qt.Key_Down, Qt.Key_Home, Qt.Key_End].includes(event.key))
+                        root.step(-1, event.key);
                     else if (!root.searching && root.editing === "" && !held && event.text > " " && event.text !== "\u007f")
                         root.openSearch(event.text);
                     else
                         return;
                     event.accepted = true;
+                }
+
+                // Has the keyboard while nothing in particular does. The scope
+                // itself would hand it back to the search field, seen or not.
+                Item {
+                    id: resting
+                    focus: true
                 }
 
                 PanelHead {
@@ -374,7 +385,7 @@ PanelWindow {
                     id: body
                     y: head.height
                     width: parent.width
-                    height: root.empty && root.rows.length === 0 ? quiet.implicitHeight + Theme.scaled(48)
+                    height: root.rows.length === 0 ? quiet.implicitHeight + Theme.scaled(48)
                         : Math.min(list.contentHeight, card.listRoom)
 
                     Text {
@@ -423,6 +434,11 @@ PanelWindow {
                             required property int index
                             readonly property Item entryItem: modelData.kind === "entry" ? holder.item as Item : null
 
+                            // One that waits to be used again is only not drawn:
+                            // the keyboard would still find it.
+                            ListView.onPooled: visible = false
+                            ListView.onReused: visible = true
+
                             width: list.width
                             height: holder.height + (modelData.kind === "entry" || modelData.kind === "suggestion" ? Theme.controlGap : 0)
 
@@ -462,7 +478,7 @@ PanelWindow {
                                             Dictation.acceptSuggestion(suggestion);
                                         else
                                             Dictation.declineSuggestion(suggestion);
-                                        content.forceActiveFocus();
+                                        resting.forceActiveFocus();
                                     }
                                 }
                             }
@@ -477,7 +493,7 @@ PanelWindow {
                                     onAsked: on => root.clearing = on
                                     onCleared: {
                                         root.clearing = false;
-                                        content.forceActiveFocus();
+                                        resting.forceActiveFocus();
                                         Dictation.clearHistory();
                                     }
                                 }

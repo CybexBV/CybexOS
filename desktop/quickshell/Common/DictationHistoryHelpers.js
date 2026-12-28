@@ -55,10 +55,11 @@ function rows(entries, query, suggested) {
         }
         found.push({ kind: "entry", key: "entry-" + entry.id, id: entry.id });
     }
-    if (needle === "" && suggested)
-        found.unshift({ kind: "suggestion", key: "suggestion" });
-    if (needle === "" && entries.length > 0)
+    if (needle === "" && found.length > 0) {
+        if (suggested)
+            found.unshift({ kind: "suggestion", key: "suggestion" });
         found.push({ kind: "all", key: "all" });
+    }
     return found;
 }
 

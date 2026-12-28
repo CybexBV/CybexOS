@@ -374,7 +374,7 @@ test("the history lists its dictations by day, with what is asked once around th
     assert.equal(kinds(H.rows(entries, " INVOICE", true)), "day c");
     assert.equal(kinds(H.rows(entries, "firefox", false)), "day a");
     assert.equal(kinds(H.rows(entries, "nothing", true)), "");
-    assert.equal(kinds(H.rows([], "", false)), "");
+    assert.equal(kinds(H.rows([], "", true)), "");
     // The list keeps its rows by key, so no two are the same.
     const rows = H.rows(entries, "", true);
     assert.equal(new Set(rows.map(row => row.key)).size, rows.length);
