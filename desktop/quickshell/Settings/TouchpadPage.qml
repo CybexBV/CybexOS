@@ -41,7 +41,6 @@ SettingsPage {
 
         SettingsGroup {
             width: parent.width
-            title: I18n.tr("Touchpad")
 
             SwitchRow {
                 width: parent.width

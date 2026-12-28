@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import "../Common"
 import "../Common/SettingsHelpers.js" as SettingsHelpers
+import "../Popovers/Drawer"
 
 // A level as an on-screen indicator: the Control Center's fader lying down,
 // with what it is and how much it is written in it. A press puts the level
@@ -26,6 +27,9 @@ Item {
     property real peak: 0
     property bool keyed: false
     property real step: 0.05
+    // Its glyph turns it off and on ("Mute output"); "" for one that can't.
+    property string switchName: ""
+    signal switched()
     // Still, for a level that just took another's place.
     property bool eased: true
     signal moved(real value)
@@ -218,5 +222,45 @@ Item {
         }
         onPositionChanged: mouse => put(mouse)
         onWheel: wheel => root.wheeled(wheel.angleDelta.y / 120)
+    }
+
+    Rectangle {
+        id: toggle
+        visible: root.switchName !== ""
+        x: Theme.scaled(5)
+        anchors.verticalCenter: parent.verticalCenter
+        width: Theme.scaled(32)
+        height: width
+        radius: Theme.concentricRadius(Theme.controlMarkRadius, Theme.scaled(5))
+        color: toggleMouse.containsMouse ? Qt.rgba(root.ink.r, root.ink.g, root.ink.b, 0.14) : "transparent"
+        border.width: Theme.focusWidth(activeFocus)
+        border.color: Theme.focusRing
+        activeFocusOnTab: visible && root.enabled
+        Accessible.role: Accessible.CheckBox
+        Accessible.name: root.switchName
+        Accessible.checkable: true
+        Accessible.checked: root.off
+        Accessible.onToggleAction: root.switched()
+        Accessible.onPressAction: root.switched()
+
+        Keys.onPressed: event => {
+            if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space) {
+                root.switched();
+                event.accepted = true;
+            }
+        }
+
+        MouseArea {
+            id: toggleMouse
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: root.switched()
+        }
+
+        ControlTip {
+            text: root.switchName
+            wanted: toggleMouse.containsMouse || (toggle.activeFocus && FocusModality.keyboard)
+        }
     }
 }

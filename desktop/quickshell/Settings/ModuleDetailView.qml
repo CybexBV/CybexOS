@@ -826,7 +826,6 @@ SettingsPage {
                 step: 1
                 value: view.optValue("daysAhead")
                 unit: value === 1 ? "day" : "days"
-                valueWidth: 62
                 dirty: view.optDirty("daysAhead")
                 onMoved: value => view.settleOpt("daysAhead", value)
                 onResetRequested: view.resetOpt("daysAhead")
@@ -842,7 +841,6 @@ SettingsPage {
                 value: view.optValue("pollMins")
                 unit: "min"
                 // Match Look ahead so both tracks end at the same edge.
-                valueWidth: 62
                 dirty: view.optDirty("pollMins")
                 onMoved: value => view.settleOpt("pollMins", value)
                 onResetRequested: view.resetOpt("pollMins")

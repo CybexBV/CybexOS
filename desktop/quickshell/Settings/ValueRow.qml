@@ -32,25 +32,25 @@ SettingsRow {
     readonly property bool stacked: narrow && hasValue
     // The control line: the row's own line when wide, the line under the
     // label when a narrow row stacks its value.
-    readonly property real controlTop: stacked ? Theme.settingsStackOffset : 0
+    readonly property real controlTop: stacked ? stackTop : 0
     readonly property real controlHeight: stacked ? Theme.settingsControlHeight : lineHeight
     readonly property real actionsLeft: contentRight - actionsWidth
 
     dirty: false
     resetKeys: []
     // The mono copy below stands in for the row's own label.
-    labelColor: labelMono ? "transparent" : Theme.textMid
+    labelColor: labelMono ? "transparent" : Theme.textHi
     narrowHeight: stacked ? Theme.settingsStackOffset + Theme.settingsControlHeight
         : Math.max(Theme.settingsControlHeight, labelTextHeight)
     narrowLabelY: stacked ? 0
         : Math.max(0, Math.round((Theme.settingsControlHeight - labelTextHeight) / 2))
-    narrowLabelInset: stacked ? undoWidth : actionsWidth + undoWidth + Theme.controlSpacing
+    narrowLabelInset: stacked ? endInset : actionsWidth + endInset + Theme.controlSpacing
     controlLeft: hasValue ? valueLine.x : actionsWidth > 0 ? actionsLeft : contentRight
 
     Text {
         visible: root.labelMono
         x: root.markInset
-        y: root.narrow ? root.narrowLabelY : (root.lineHeight - height) / 2
+        y: root.narrow ? root.rowPad + root.narrowLabelY : (root.lineHeight - height) / 2
         width: root.narrow ? Math.max(0, root.width - root.narrowLabelInset - root.markInset)
             : Math.max(0, root.controlLeft - root.markInset - Theme.controlSpacing)
         text: root.label
@@ -76,9 +76,9 @@ SettingsRow {
             id: dot
             visible: root.dotColor.a > 0
             anchors.verticalCenter: parent.verticalCenter
-            width: 7
-            height: 7
-            radius: 4
+            width: Theme.scaled(7)
+            height: width
+            radius: width / 2
             color: root.dotColor
         }
         Text {
@@ -87,7 +87,8 @@ SettingsRow {
                 - (dot.visible ? dot.width + valueLine.spacing : 0)))
             text: root.value
             font.family: root.valueMono ? Theme.fontMono : Theme.fontMenu
-            font.pixelSize: root.valueMono ? Theme.typography.secondary : Theme.typography.control
+            font.pixelSize: Theme.typography.secondary
+            font.features: Theme.tabularNumberFeatures
             color: root.valueColor
             elide: Text.ElideRight
         }

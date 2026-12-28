@@ -241,7 +241,6 @@ Column {
                         decimals: row.field.type === "integer" || row.field.step >= 1 ? 0
                             : row.field.step === 0 ? 2
                             : Math.min(3, (String(row.field.step).split(".")[1] || "").length)
-                        valueWidth: 52
                         dirty: row.field.dirty
                         onMoved: value => {
                             row.pending = value;

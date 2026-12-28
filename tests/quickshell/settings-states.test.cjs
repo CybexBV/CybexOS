@@ -96,13 +96,14 @@ test("settings actions come in three tiers with a 32 px target", () => {
 
 test("the sidebar separates selection from keyboard focus and the narrow view names every page", () => {
     const view = read("Settings/SettingsView.qml");
-    assert.match(view, /component NavItem: Rectangle \{[\s\S]*?color: current \? Theme\.selectedFill : "transparent"/);
+    assert.match(view, /component NavItem: Rectangle \{[\s\S]*?color: current \? Theme\.controlTileHover : navMouse\.containsMouse \? Theme\.controlTile : "transparent"/);
     assert.doesNotMatch(view.slice(view.indexOf("component NavItem"), view.indexOf("component NavGroup")),
         /focused: navItem\.activeFocus/, "keyboard focus on the rail is the ring alone");
     // Compact navigation offers every page by name, and a labelled button
     // for the keyboard to return to when the palette is dismissed.
     assert.match(view, /visible: \(navLabel\.truncated \|\| navItem\.pending\) && \(navMouse\.containsMouse\s*\|\| Theme\.focusWidth\(navItem\.activeFocus\) > 0\)/);
-    assert.match(view, /text: "Search settings \(\/\)"/);
+    assert.match(view, /WellField \{\s+id: searchBox[^]*?accessibleName: "Search settings"[^]*?label: "\/"/);
+    assert.match(view, /input\.Keys\.onPressed: event => palette\.handleKey\(event\)/);
     assert.match(view, /id: browseAction[^]*?visible: root\.compactNav[^]*?text: "All settings"[^]*?onTriggered: root\.openPalette\(""/);
     assert.match(view, /if \(compactNav\)\s+return browseAction;/);
     assert.match(view, /PageIcon \{[^]*?pageId: navItem\.modelData\.id/);
@@ -111,43 +112,25 @@ test("the sidebar separates selection from keyboard focus and the narrow view na
     assert.match(view, /function onPageChanged\(\) \{[\s\S]{0,400}?as NavItem;[\s\S]{0,200}?Theme\.focusVisible[\s\S]{0,200}?item\.forceActiveFocus\(\)/);
 });
 
-test("Home reflows and keeps its formats, tiers and static memory", () => {
+test("Home says what there is to look at, in one colour and one action each", () => {
     const home = read("Settings/HomePage.qml");
     assert.match(read("Settings/SettingsPage.qml"),
         /compactWidth: Theme\.scaled\(560, Theme\.typeScale\)\s+readonly property bool compact: columnWidth < compactWidth/);
-    // Four across, or two by two; values wrap and never elide.
-    assert.match(home, /readonly property int columns: page\.compact \? 2 : 4/);
-    const cell = home.slice(home.indexOf("component GlanceCell"), home.indexOf("    Column {\n        anchors.left"));
-    assert.doesNotMatch(cell, /elide:/);
-    assert.equal((cell.match(/wrapMode: Text\.Wrap/g) || []).length, 3);
+    // Two by two, and under each other in a very narrow window.
+    assert.match(home, /columns: page\.columnWidth < Theme\.scaled\(330, Theme\.typeScale\) \? 1 : 2/);
     // Storage decimal, memory in whole GiB, one percent format.
     assert.match(home, /"%1 free", \[SysInfoHelpers\.formatStorageBytes\(SysInfo\.rootFsAvailableBytes\)\]/);
     assert.match(home, /SysInfoHelpers\.formatIecBytes\(Math\.round\(SysInfo\.memTotalBytes \/ 1073741824\) \* 1073741824\)/);
     assert.doesNotMatch(home, /BackupHelpers\.formatBytes|" GB"|" %"/);
     // Memory has no page: no button semantics.
-    assert.match(home, /interactive: Battery\.isLaptop/);
-    assert.match(cell, /activeFocusOnTab: interactive\s+Accessible\.role: interactive \? Accessible\.Button : Accessible\.StaticText/);
-    // The hero's state stacks under the identity in a narrow column.
-    assert.match(home, /height: page\.compact \? identityHeight \+ Theme\.scaled\(12\) \+ heroSide\.height/);
-    assert.match(home, /StatusPill \{\s+id: updatePill/);
-    assert.match(home, /id: updateAction[\s\S]{0,400}?secondary: true/);
-    // One primary in Needs attention: the most urgent item whose action is
-    // needed. A suggestion never leads (2026-11-24 review).
-    assert.match(home, /leadAttention: attention\.findIndex\(item => item\.action !== "" && item\.needed\)/);
-    assert.match(home, /needed: check\.state === "problem"/);
-    assert.match(home, /primary: attentionRow\.index === page\.leadAttention\s+secondary: !primary/);
-    for (const status of ["Restart needed", "Ready", "In progress", "Not set up"])
-        assert.ok(home.includes(`status: "${status}"`), status);
-    // At most one pill a row, coloured only when something is asked of the
-    // person: waiting changes say so in their title, and suggestions, work
-    // in progress and the check's verdict stay neutral.
-    assert.match(home, /id: "changes", tone: "neutral", status: ""/);
-    assert.match(home, /id: "preparing", tone: "neutral"/);
+    assert.match(home, /glyph: "cpu"[^]*?pressable: false/);
+    assert.match(read("Panes/PaneTile.qml"), /activeFocusOnTab: pressable && enabled && visible\s+Accessible\.role: pressable \? Accessible\.Button : Accessible\.StaticText/);
     // A finding keeps Welcome Ready's colours: red problem, amber suggestion.
     assert.match(home, /tone: check\.state === "problem" \? "red" : "amber"/);
-    assert.doesNotMatch(home, /"Not applied"/);
-    assert.doesNotMatch(home, /: "ok"/);
+    // Never "works" while something is wrong or nothing was checked yet.
+    assert.match(home, /if \(Doctor\.report === null \|\| attention\.some\(item => item\.tone === "red"\)\)\s+return count > 0 \? things : "";/);
     assert.match(home, /"Updates not checked yet"/);
+    // Nothing on Home is urgent enough for an accent fill.
     assert.equal((home.match(/primary: true/g) || []).length, 0);
 });
 
@@ -196,14 +179,14 @@ test("theme and pointer cards mark the choice apart from keyboard focus", () => 
 
 // 2026-11-24 council review: one way back, one primary, one name per thing,
 // and focus rings that are the shared ring with concentric corners.
-test("Back shows only when the trail has a page to return to", () => {
+test("Back is there for one step deeper, and for the whole trail where there is no rail", () => {
     const view = read("Settings/SettingsView.qml");
-    assert.match(view, /id: backAction[\s\S]{0,200}?visible: root\.canGoBack/);
-    assert.doesNotMatch(view, /enabled: root\.canGoBack/, "a dimmed arrow on the first page went nowhere");
-    // The title keeps the arrow's slot, so it never jumps when Back hides.
-    assert.match(view, /anchors\.left: backAction\.right\s*anchors\.leftMargin: Theme\.scaled\(6\)/);
-    // A keyboard Back to the first page hands focus to the rail.
-    assert.match(view, /if \(fromBack && !root\.canGoBack\)/);
+    assert.match(view, /stepsBack: compactNav \? canGoBack : inDetail \|\| \(Settings\.page === "bar" && moduleSubPageActive\)/);
+    assert.match(view, /id: backAction[\s\S]{0,300}?visible: root\.stepsBack/);
+    // Alt+Left goes the whole way back in any window.
+    assert.match(view, /Qt\.Key_Left && event\.modifiers & Qt\.AltModifier\) \{\s+goBack\(\);/);
+    // A keyboard Back to a page without the button hands focus to the rail.
+    assert.match(view, /if \(fromBack && !root\.stepsBack\)/);
 });
 
 test("Settings tiles mark the choice with the selected tile and focus with the shared ring", () => {

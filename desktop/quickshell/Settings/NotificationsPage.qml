@@ -126,7 +126,7 @@ SettingsPage {
             Item {
                 id: previewBlock
                 readonly property real laneWidth: Math.max(0,
-                    width - Theme.settingsMarkInset - Theme.chipHeight)
+                    width - Theme.settingsMarkInset - Theme.settingsEndInset)
                 width: parent.width
                 height: previewColumn.implicitHeight + Theme.scaled(4) * 2
 

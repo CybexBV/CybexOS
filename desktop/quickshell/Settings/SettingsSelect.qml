@@ -41,9 +41,9 @@ Controls.ComboBox {
     valueRole: "value"
     currentIndex: (model || []).findIndex(choice => choice.value === combo.current)
     implicitWidth: naturalWidth
-    implicitHeight: Theme.settingsControlHeight
-    leftPadding: Theme.controlSpacing + Theme.scaled(3)
-    rightPadding: Theme.settingsControlHeight
+    implicitHeight: Math.max(Theme.chipHeight, Theme.typography.secondary + Theme.scaled(12))
+    leftPadding: Theme.scaled(11)
+    rightPadding: Theme.scaled(27)
     Accessible.name: accessibleName
     onActivated: index => combo.picked(combo.model[index].value)
 
@@ -71,7 +71,8 @@ Controls.ComboBox {
     FontMetrics {
         id: metrics
         font.family: Theme.fontMenu
-        font.pixelSize: Theme.typography.control
+        font.pixelSize: Theme.typography.secondary
+        font.weight: Theme.weightSemibold
     }
 
     contentItem: Text {
@@ -81,7 +82,8 @@ Controls.ComboBox {
         color: Theme.textHi
         font.family: combo.fontFor && combo.currentIndex >= 0
             ? combo.fontFor(combo.model[combo.currentIndex].value) : Theme.fontMenu
-        font.pixelSize: Theme.typography.control
+        font.pixelSize: Theme.typography.secondary
+        font.weight: Theme.weightSemibold
         verticalAlignment: Text.AlignVCenter
         elide: Text.ElideRight
 
@@ -98,13 +100,21 @@ Controls.ComboBox {
         y: (combo.height - height) / 2
         name: "expand_more"
         size: Theme.iconSmall
-        color: Theme.textDim
+        color: Theme.textMid
     }
     background: Rectangle {
-        color: combo.hovered || combo.popup.visible ? Theme.hoverFillStrong : Theme.cardFill
-        radius: Theme.chipRadius
-        border.width: 1
-        border.color: combo.activeFocus ? Theme.accentText : Theme.stroke
+        readonly property int ringWidth: Theme.focusWidth(combo.activeFocus)
+        color: Theme.controlTileHover
+        radius: Theme.concentricRadius(Theme.controlRowRadius, 1)
+        border.width: ringWidth > 0 ? ringWidth : Theme.dark ? 0 : Theme.cardEdgeWidth
+        border.color: ringWidth > 0 ? Theme.focusRing : Theme.cardEdge
+
+        Rectangle {
+            anchors.fill: parent
+            radius: parent.radius
+            color: Theme.textHi
+            opacity: combo.hovered || combo.popup.visible ? Theme.stateHoverOpacity : 0
+        }
     }
     delegate: Controls.ItemDelegate {
         id: option
@@ -150,8 +160,8 @@ Controls.ComboBox {
             }
         }
         background: Rectangle {
-            radius: Theme.chipRadius
-            color: option.highlighted || option.hovered ? Theme.hoverFillStrong : "transparent"
+            radius: Theme.concentricRadius(Theme.controlMarkRadius, Theme.scaled(4))
+            color: option.highlighted || option.hovered ? Theme.controlTileHover : "transparent"
         }
     }
     popup: Controls.Popup {
@@ -159,8 +169,8 @@ Controls.ComboBox {
         width: Math.max(combo.width, Math.min(combo.maximumWidth + Theme.scaled(60),
             combo.naturalWidth + Theme.scaled(40)))
         x: combo.width - width
-        padding: 4
-        implicitHeight: Math.min(contentItem.implicitHeight + 8, Theme.scaled(300))
+        padding: Theme.scaled(4)
+        implicitHeight: Math.min(contentItem.implicitHeight + padding * 2, Theme.scaled(300))
         contentItem: ListView {
             clip: true
             implicitHeight: contentHeight
@@ -170,7 +180,7 @@ Controls.ComboBox {
         }
         background: Rectangle {
             color: Theme.surfaceMenu
-            radius: Theme.chipRadius + 3
+            radius: Theme.controlMarkRadius
             border.width: 1
             border.color: Theme.cardEdge
         }

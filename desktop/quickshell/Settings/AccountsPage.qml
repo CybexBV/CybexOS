@@ -71,7 +71,6 @@ SettingsPage {
 
         SettingsGroup {
             width: parent.width
-            title: I18n.tr("Online accounts")
 
             // The group's note, clear of the rule that opens the first row.
             Item {
@@ -206,7 +205,6 @@ SettingsPage {
                     SwitchRow {
                         x: page.logoIndent
                         width: parent.width - x
-                        divider: false
                         visible: account.info.calendar
                         label: I18n.tr("Use calendars")
                         accessibleName: I18n.format("Use calendars from %1", [account.info.identity || account.info.provider])
@@ -219,7 +217,6 @@ SettingsPage {
                     ValueRow {
                         x: page.logoIndent
                         width: parent.width - x
-                        divider: false
                         visible: account.confirming
                         label: I18n.tr("Remove from this computer?")
                         hint: account.info.identity

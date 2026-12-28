@@ -147,7 +147,7 @@ SettingsGroup {
                 required property int index
                 readonly property bool chosen: root.desktopId === modelData.desktopId
                 x: Theme.settingsMarkInset
-                width: appList.width - Theme.settingsMarkInset - Theme.chipHeight
+                width: appList.width - Theme.settingsMarkInset - Theme.settingsEndInset
                 height: Theme.listRowHeight
                 radius: Theme.rowRadius
                 // Chosen is the accent tint, hover the neutral chip, focus the ring.
@@ -290,7 +290,6 @@ SettingsGroup {
     }
     ValueRow {
         width: parent.width
-        divider: false
         label: ""
 
         SettingsAction {

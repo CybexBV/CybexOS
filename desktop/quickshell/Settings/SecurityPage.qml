@@ -232,7 +232,6 @@ SettingsPage {
                     }
                     ValueRow {
                         width: parent.width
-                        divider: false
                         visible: finger.confirming
                         label: I18n.tr("Remove this fingerprint?")
                         hint: I18n.tr("It no longer unlocks the screen or approves prompts.")
@@ -286,7 +285,6 @@ SettingsPage {
             }
             ValueRow {
                 width: parent.width
-                divider: false
                 visible: page.readerReady && page.enrolState !== ""
                 label: page.enrolState === "choose" ? "Scan it several times"
                     : page.enrolState === "completed" ? "Fingerprint added"
@@ -415,7 +413,6 @@ SettingsPage {
                     }
                     ValueRow {
                         width: parent.width
-                        divider: false
                         visible: key.confirming
                         label: I18n.tr("Remove this key?")
                         hint: I18n.tr("It no longer unlocks the screen or approves prompts on this computer.")

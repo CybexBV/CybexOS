@@ -52,7 +52,7 @@ Item {
         id: frame
         x: Theme.settingsMarkInset
         y: Theme.scaled(4)
-        width: Math.max(0, root.width - x - Theme.chipHeight)
+        width: Math.max(0, root.width - x - Theme.settingsEndInset)
         height: content.height + root.framePad * 2
         radius: Theme.chipRadius + Theme.scaled(3)
         color: "transparent"

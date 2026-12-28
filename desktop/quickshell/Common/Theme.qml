@@ -741,22 +741,21 @@ Singleton {
     // stack below their labels only when the page itself becomes narrow.
     // Settings distinguish compact rows, related content, subsections and
     // groups. A subsection owns its leading space, including inside revealers.
-    // A settings page is read top to bottom rather than glanced at like a
-    // popover, so it spaces its groups wider than the panels do: the gap alone
-    // separates them, and a heading sits visibly closer to its own rows than
-    // to the group above.
+    // Groups are tiles, as far apart as any two tiles; a heading brings the
+    // air above it itself (Settings/SectionHeader.qml).
     readonly property int settingsRowSpacing: scaled(4)
     readonly property int settingsContentSpacing: scaled(8)
-    readonly property int settingsSubsectionSpacing: scaled(20)
-    readonly property int settingsGroupSpacing: scaled(28)
+    readonly property int settingsSubsectionSpacing: scaled(12)
+    readonly property int settingsGroupSpacing: controlGap
     readonly property int controlSpacing: scaled(8)
     readonly property int iconTextSpacing: scaled(6)
     readonly property int settingsStackOffset: typography.control + settingsContentSpacing
 
     readonly property int settingsLabelWidth: scaled(132, typeScale)
-    // The modified-mark gutter in front of every settings row: a 6px dot and
-    // its gap, reserved so a row changing state never shifts its label.
-    readonly property int settingsMarkInset: scaled(18)
+    // What a row keeps free on a tile: before its label, where the small
+    // mark of a changed setting stands, and after its control.
+    readonly property int settingsMarkInset: scaled(10)
+    readonly property int settingsEndInset: scaled(6)
     readonly property int settingsNarrowWidth: scaled(520, typeScale)
 
     // Switch geometry per surface, for Common/Toggle.qml: `box` is the space

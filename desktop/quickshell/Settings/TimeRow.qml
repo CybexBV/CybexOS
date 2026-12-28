@@ -43,7 +43,7 @@ SettingsRow {
     Row {
         id: stepper
         x: root.narrow ? root.markInset : root.contentRight - width
-        y: root.narrow ? Theme.settingsStackOffset : (root.lineHeight - height) / 2
+        y: root.narrow ? root.stackTop : (root.lineHeight - height) / 2
         height: Theme.settingsControlHeight
         spacing: 2
         opacity: root.controlOpacity

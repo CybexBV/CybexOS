@@ -187,7 +187,7 @@ SettingsPage {
         Column {
             id: toolbar
             x: Theme.settingsMarkInset
-            width: parent.width - Theme.settingsMarkInset - Theme.chipHeight
+            width: parent.width - Theme.settingsMarkInset - Theme.settingsEndInset
             spacing: Theme.controlSpacing
 
             Item {

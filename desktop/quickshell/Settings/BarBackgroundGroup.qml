@@ -37,13 +37,13 @@ SettingsGroup {
             : barColorControls.barColorLabel + " · " + Settings.effectiveBarColor.toUpperCase()
         narrowHeight: Theme.settingsStackOffset + swatches.height
         wideHeight: Math.max(Theme.panelRowHeight, swatches.height) + barColorRow.rowPad * 2
-        narrowLabelInset: barColorRow.undoWidth
+        narrowLabelInset: barColorRow.endInset
         controlLeft: swatches.x
 
         Row {
             id: swatches
             x: barColorRow.narrow ? barColorRow.markInset : barColorRow.contentRight - width
-            y: barColorRow.narrow ? Theme.settingsStackOffset : (barColorRow.lineHeight - height) / 2
+            y: barColorRow.narrow ? barColorRow.stackTop : (barColorRow.lineHeight - height) / 2
             opacity: barColorRow.controlOpacity
             spacing: Theme.scaled(2)
             Accessible.role: Accessible.Grouping

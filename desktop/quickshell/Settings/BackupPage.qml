@@ -151,7 +151,6 @@ SettingsPage {
         SettingsGroup {
             id: backups
             width: parent.width
-            title: I18n.tr("Backups")
 
             SettingsHint {
                 width: parent.width

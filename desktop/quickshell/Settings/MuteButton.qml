@@ -16,8 +16,8 @@ Rectangle {
 
     width: Theme.settingsControlHeight
     height: Theme.settingsControlHeight
-    radius: Theme.chipRadius
-    color: muted ? Theme.redBgSoft : "transparent"
+    radius: Theme.concentricRadius(Theme.controlRowRadius, 1)
+    color: muted ? Theme.redBgSoft : mouse.containsMouse ? Theme.controlTileHover : "transparent"
     border.width: Theme.focusWidth(activeFocus)
     border.color: Theme.focusRing
     opacity: enabled ? 1 : 0.45

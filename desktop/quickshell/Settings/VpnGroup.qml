@@ -108,7 +108,6 @@ SettingsGroup {
             }
             ValueRow {
                 width: parent.width
-                divider: false
                 visible: entry.confirming
                 label: I18n.format("Remove %1?", [entry.vpn.name])
                 hint: I18n.tr("Its settings and saved sign-in are deleted from this computer.")

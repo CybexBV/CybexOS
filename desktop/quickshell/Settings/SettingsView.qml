@@ -2,7 +2,9 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import "../Common"
 import "../Popovers"
+import "../Popovers/Drawer"
 import "../Common/MotionHelpers.js" as MotionHelpers
+import "../Common/PageColours.js" as PageColours
 
 // Full windows keep the labelled sidebar. At smaller sizes search and the
 // page list move up top, leaving the full width for the controls.
@@ -13,9 +15,9 @@ PopoutPanel {
     availableWidth: 960
     availableHeight: 700
     readonly property bool compactNav: availableWidth < Theme.scaled(740, Theme.typeScale)
-    readonly property int headerHeight: Theme.scaled(compactNav ? 40 : 50)
-    readonly property int stripHeight: compactNav ? Theme.scaled(44) : 0
-    readonly property int paneLeft: compactNav ? 0 : navWidth + 1
+    readonly property int headerHeight: head.y + head.height + Theme.scaled(1)
+    readonly property int stripHeight: compactNav ? searchBox.height + gutter : 0
+    readonly property int paneLeft: compactNav ? 0 : navWidth
     readonly property var shortcuts: [
         { id: "appearance", label: I18n.tr("Style") },
         { id: "wallpaper", label: I18n.tr("Wallpaper") },
@@ -25,8 +27,8 @@ PopoutPanel {
     function hasShortcuts(id) {
         return compactNav && shortcuts.some(entry => entry.id === id);
     }
-    readonly property int gutter: Theme.panelPadding
-    readonly property int navWidth: Theme.scaled(209, Theme.typeScale)
+    readonly property int gutter: Theme.scaled(11)
+    readonly property int navWidth: Theme.scaled(200, Theme.typeScale)
     readonly property int preferredWidth: Theme.scaled(960, Theme.contentScale)
     readonly property int preferredHeight: Theme.scaled(700)
     property bool moduleDragActive: false
@@ -42,6 +44,9 @@ PopoutPanel {
     readonly property AppearancePage appearance: Settings.page === "appearance" ? front.item as AppearancePage : null
     readonly property bool inDetail: appearance !== null && appearance.detail !== ""
     readonly property bool canGoBack: inDetail || Settings.canGoBack || (Settings.page === "bar" && moduleSubPageActive)
+    readonly property bool stepsBack: compactNav ? canGoBack : inDetail || (Settings.page === "bar" && moduleSubPageActive)
+    readonly property SettingsPage shownPage: front.place === place ? front.item as SettingsPage : null
+    readonly property string pageSummary: shownPage ? shownPage.summary : ""
     readonly property bool systemServicePage: currentPage.system === true
     readonly property string persistenceStatus: Settings.loadError
         ? (Settings.loadErrorText !== "" ? I18n.format("%1 Retry is available.", [Settings.loadErrorText])
@@ -212,7 +217,7 @@ PopoutPanel {
     function openPalette(text) {
         changesSheet.hide();
         accountPicker.hide();
-        // Whoever opened the palette has found it; the tip has done its job.
+        // Whoever opened the search has found it; the tip has done its job.
         searchHintSeen = true;
         palette.show(text || "");
     }
@@ -254,7 +259,7 @@ PopoutPanel {
         // got there would leave focus on nothing, so it moves to the rail.
         const fromBack = backAction.activeFocus;
         const moved = Settings.goBack();
-        if (fromBack && !root.canGoBack) {
+        if (fromBack && !root.stepsBack) {
             const item = root.navDelegate(Settings.page);
             if (item)
                 item.forceActiveFocus();
@@ -365,6 +370,12 @@ PopoutPanel {
         return null;
     }
 
+    // A page chosen from the rail also puts an open search away.
+    function selectPage(id) {
+        palette.put();
+        Settings.selectPage(id);
+    }
+
     function selectVisible(position) {
         if (navItems.length === 0)
             return;
@@ -376,7 +387,7 @@ PopoutPanel {
             item.forceActiveFocus();
             navFlick.revealItem(item);
         }
-        Settings.selectPage(navItems[clamped].id);
+        root.selectPage(navItems[clamped].id);
     }
 
     function selectOffset(delta) {
@@ -443,16 +454,15 @@ PopoutPanel {
         readonly property string navPageId: modelData.id
 
         width: navColumn.width
-        height: Math.max(Theme.panelRowHeight, Theme.scaled(31, Theme.typeScale))
-        radius: Theme.chipRadius
-        // Where you are, apart from where the pointer or the keyboard is
-        // (2026-11, docs/shell-states.md): the current page takes the calm
-        // accent tint, a 3 px edge on its leading side and an accented
-        // label. Page icons keep their own colours. Hover stays the neutral layer below and
-        // keyboard focus only the ring, so neither can read as the selection.
-        color: current ? Theme.selectedFill : "transparent"
-        border.width: Theme.focusWidth(activeFocus)
-        border.color: Theme.focusRing
+        height: Math.max(Theme.scaled(30), navLabel.implicitHeight + Theme.scaled(11))
+        radius: Theme.concentricRadius(Theme.controlRowRadius, 1)
+        // Where you are is the raised tile, as in every list; hover is a
+        // quieter one and keyboard focus only the ring, so neither can read
+        // as the selection. Page icons keep their own colours.
+        color: current ? Theme.controlTileHover : navMouse.containsMouse ? Theme.controlTile : "transparent"
+        readonly property int ringWidth: Theme.focusWidth(activeFocus)
+        border.width: ringWidth > 0 ? ringWidth : current && !Theme.dark ? Theme.cardEdgeWidth : 0
+        border.color: ringWidth > 0 ? Theme.focusRing : Theme.cardEdge
         activeFocusOnTab: navItem.current
         Accessible.role: Accessible.PageTab
         // The name, and the dot's meaning in the status line's words.
@@ -460,10 +470,7 @@ PopoutPanel {
             ? I18n.format("%1: changes waiting", [navItem.modelData.label]) : navItem.modelData.label
         Accessible.name: navItem.spokenName
         Accessible.selected: navItem.current
-        Accessible.onPressAction: {
-            navState.pulseCenter();
-            Settings.selectPage(navItem.modelData.id);
-        }
+        Accessible.onPressAction: root.selectPage(navItem.modelData.id)
         // A long translation and the meaning of the pending dot stay available.
         SettingsTooltip {
             visible: (navLabel.truncated || navItem.pending) && (navMouse.containsMouse
@@ -487,47 +494,15 @@ PopoutPanel {
                 root.selectVisible(root.navItems.length - 1); event.accepted = true;
             } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter
                     || event.key === Qt.Key_Space) {
-                navState.pulseCenter();
-                Settings.selectPage(modelData.id);
+                root.selectPage(modelData.id);
                 event.accepted = true;
             }
-        }
-
-        // Hover and press only: keyboard focus is the ring, never a fill.
-        StateLayer {
-            id: navState
-            anchors.fill: parent
-            radius: parent.radius
-            hovered: navMouse.containsMouse
-            pressed: navMouse.pressed
-            tint: navItem.current ? Theme.accent : Theme.textHi
-            pressPoint: Qt.point(navMouse.mouseX, navMouse.mouseY)
-        }
-
-        Rectangle {
-            visible: navItem.current && Theme.glassActive
-            anchors.fill: parent
-            radius: parent.radius
-            gradient: Gradient {
-                GradientStop { position: 0.0; color: Theme.cardSheenTop }
-                GradientStop { position: 0.6; color: "transparent" }
-            }
-        }
-
-        Rectangle {
-            visible: navItem.current
-            anchors.left: parent.left
-            anchors.verticalCenter: parent.verticalCenter
-            width: Theme.selectedEdgeWidth
-            height: Math.max(Theme.scaled(12), parent.height - Theme.scaled(14))
-            radius: width / 2
-            color: Theme.selectedMark
         }
 
         PageIcon {
             id: navIcon
             anchors.left: parent.left
-            anchors.leftMargin: Theme.scaled(8)
+            anchors.leftMargin: Theme.scaled(7)
             anchors.verticalCenter: parent.verticalCenter
             pageId: navItem.modelData.id
             glyph: navItem.modelData.glyph
@@ -536,26 +511,26 @@ PopoutPanel {
         Text {
             id: navLabel
             anchors.left: navIcon.right
-            anchors.leftMargin: 9
+            anchors.leftMargin: Theme.scaled(8)
             anchors.right: pendingDot.visible ? pendingDot.left : parent.right
-            anchors.rightMargin: 8
+            anchors.rightMargin: Theme.scaled(6)
             anchors.verticalCenter: parent.verticalCenter
             text: navItem.modelData.label
             font.family: Theme.fontMenu
             font.pixelSize: Theme.typography.navigation
-            font.weight: navItem.current ? Theme.weightSemibold : Theme.weightMedium
-            color: navItem.current ? Theme.accentText : Theme.textHi
+            font.weight: Theme.weightMedium
+            color: Theme.textHi
             elide: Text.ElideRight
         }
 
         Rectangle {
             id: pendingDot
             visible: navItem.pending
-            x: parent.width - width - 10
+            x: parent.width - width - Theme.scaled(9)
             y: (parent.height - height) / 2
-            width: 7
-            height: 7
-            radius: 3.5
+            width: Theme.scaled(7)
+            height: width
+            radius: width / 2
             color: Theme.accent
         }
 
@@ -567,7 +542,7 @@ PopoutPanel {
             onContainsMouseChanged: root.point(root.placeOf(navItem.modelData.id), containsMouse)
             onClicked: {
                 navItem.forceActiveFocus();
-                Settings.selectPage(navItem.modelData.id);
+                root.selectPage(navItem.modelData.id);
             }
         }
     }
@@ -577,7 +552,6 @@ PopoutPanel {
         required property string modelData
         required property int index
         width: navColumn.width
-        spacing: 1
 
         function itemFor(id) {
             for (let i = 0; i < pageRepeater.count; i++) {
@@ -602,19 +576,18 @@ PopoutPanel {
     component GroupLabel: Item {
         property alias text: labelText.text
         width: navColumn.width
-        height: visible ? Theme.sectionHeaderHeight + Theme.scaled(4) : 0
+        height: visible ? labelText.implicitHeight + Theme.scaled(13) : 0
 
         Text {
             id: labelText
             anchors.left: parent.left
-            anchors.leftMargin: 8
+            anchors.leftMargin: Theme.scaled(8)
             anchors.bottom: parent.bottom
-            anchors.bottomMargin: 3
+            anchors.bottomMargin: Theme.scaled(4)
             font.family: Theme.fontMenu
             font.pixelSize: Theme.typography.section
             font.weight: Theme.weightSemibold
-            font.letterSpacing: 0.1
-            color: Theme.textFaint
+            color: Theme.textDim
         }
     }
 
@@ -626,142 +599,69 @@ PopoutPanel {
 
         Rectangle {
             anchors.fill: parent
-            color: Theme.glassActive ? Theme.surfaceStrong : Theme.popBg
+            visible: !root.compactNav
+            color: Theme.appRail
         }
         MouseArea {
             width: parent.width
-            height: root.headerHeight
+            height: searchBox.y + searchBox.height
             cursorShape: Qt.SizeAllCursor
             onPressed: root.moveRequested()
         }
-        Row {
-            id: brand
-            x: root.gutter
-            height: root.compactNav ? root.stripHeight : root.headerHeight
-            spacing: Theme.iconTextSpacing
-            Rectangle {
-                anchors.verticalCenter: parent.verticalCenter
-                width: Theme.scaled(24, Theme.typeScale)
-                height: width
-                color: Theme.darkBackground
-                radius: Theme.scaled(7)
-                BrandIcon {
-                    anchors.centerIn: parent
-                    width: parent.width * 0.83
-                    height: width
-                    name: "cybexos"
-                }
+
+        // Typing here finds pages, settings and things to do, on the page's
+        // side of the window (SettingsPalette).
+        WellField {
+            id: searchBox
+            objectName: "settingsSearch"
+            x: root.compactNav ? root.gutter : Theme.scaled(9)
+            y: root.gutter
+            width: (root.compactNav ? browseAction.x - Theme.controlGap : root.navWidth - Theme.scaled(9)) - x
+            glyph: "search"
+            placeholder: root.searchHintShown ? I18n.tr("Press / to search pages") : I18n.tr("Search")
+            accessibleName: I18n.tr("Search settings")
+            onEdited: palette.look(text)
+            input.onActiveFocusChanged: if (input.activeFocus && !Theme.focusVisible) palette.look(text)
+            input.Keys.onPressed: event => palette.handleKey(event)
+
+            KeyCap {
+                visible: searchBox.text === "" && !root.searchHintShown
+                anchors.verticalCenter: parent ? parent.verticalCenter : undefined
+                label: "/"
             }
-            Text {
-                anchors.verticalCenter: parent.verticalCenter
-                visible: !root.compactNav || rail.width > Theme.scaled(365, Theme.typeScale)
-                text: I18n.tr("Settings")
-                font.family: Theme.fontMenu
-                font.pixelSize: Theme.typography.title
-                font.weight: Theme.weightSemibold
-                color: Theme.textHi
+            HeadButton {
+                visible: searchBox.text !== ""
+                width: Theme.scaled(25)
+                height: width
+                radius: Theme.concentricRadius(Theme.controlRowRadius, Theme.scaled(4))
+                color: "transparent"
+                glyph: "close"
+                glyphSize: Theme.iconSmall
+                accessibleName: I18n.tr("Clear the search")
+                onClicked: palette.look("")
             }
         }
 
-        Rectangle {
-            id: searchBox
-            readonly property int ringWidth: Theme.focusWidth(activeFocus)
-            objectName: "settingsSearch"
-            x: root.compactNav ? parent.width - width - root.gutter : root.gutter * 0.75
-            y: root.compactNav ? (root.stripHeight - height) / 2 : root.headerHeight
-            width: root.compactNav ? Math.max(0, Math.min(Theme.scaled(270, Theme.typeScale),
-                parent.width - brand.x - brand.width - root.gutter * 2)) : root.navWidth - root.gutter * 1.5
-            height: Math.max(Theme.settingsControlHeight, Theme.scaled(29, Theme.typeScale))
-            radius: Theme.chipRadius
-            color: searchMouse.containsMouse ? Theme.chipHover : Theme.menuBg
-            border.width: ringWidth > 0 ? ringWidth : Theme.cardEdgeWidth
-            border.color: ringWidth > 0 ? Theme.focusRing : Theme.cardEdge
-            activeFocusOnTab: true
-            Accessible.role: Accessible.Button
-            Accessible.name: I18n.tr("Search settings")
-            Accessible.onPressAction: root.openPalette("")
-            Keys.onPressed: event => {
-                if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space) {
-                    root.openPalette("");
-                    event.accepted = true;
-                } else if (event.text.length === 1 && event.text.trim() !== ""
-                        && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier))) {
-                    // Typing on the focused field starts the search with it.
-                    root.openPalette(event.text);
-                    event.accepted = true;
-                }
-            }
-
-            Sym {
-                id: searchGlyph
-                anchors.left: parent.left
-                anchors.leftMargin: 9
-                width: implicitWidth
-                horizontalAlignment: Text.AlignHCenter
-                anchors.verticalCenter: parent.verticalCenter
-                name: "search"
-                size: Theme.iconSmall
-                color: Theme.textFaint
-            }
-            Text {
-                anchors.left: searchGlyph.right
-                anchors.right: keyHint.left
-                anchors.rightMargin: Theme.iconTextSpacing
-                elide: Text.ElideRight
-                anchors.leftMargin: 7
-                anchors.verticalCenter: parent.verticalCenter
-                text: root.searchHintShown ? I18n.tr("Press / to search pages") : I18n.tr("Search settings")
-                font.family: Theme.fontMenu
-                font.pixelSize: Theme.typography.control
-                color: Theme.textFaint
-            }
-            Rectangle {
-                id: keyHint
-                visible: !root.searchHintShown
-                anchors.right: parent.right
-                anchors.rightMargin: 6
-                anchors.verticalCenter: parent.verticalCenter
-                width: hintText.implicitWidth + 10
-                height: 16
-                radius: 4
-                color: "transparent"
-                border.width: 1
-                border.color: Theme.hairline
-
-                Text {
-                    id: hintText
-                    anchors.centerIn: parent
-                    text: "/"
-                    font.family: Theme.fontMono
-                    font.pixelSize: Theme.typography.metadata
-                    font.weight: Theme.weightSemibold
-                    color: Theme.textFaint
-                }
-            }
-            MouseArea {
-                id: searchMouse
-                anchors.fill: parent
-                hoverEnabled: true
-                cursorShape: Qt.IBeamCursor
-                onClicked: root.openPalette("")
-            }
-            // Preserve the key hint when the label is truncated.
-            SettingsTooltip {
-                visible: root.compactNav && (searchMouse.containsMouse
-                    || Theme.focusWidth(searchBox.activeFocus) > 0)
-                text: I18n.tr("Search settings (/)")
-                x: parent.width + Theme.scaled(6)
-                y: (parent.height - height) / 2
-            }
+        SettingsAction {
+            id: browseAction
+            objectName: "settingsBrowse"
+            anchors.right: parent.right
+            anchors.rightMargin: root.gutter
+            anchors.verticalCenter: searchBox.verticalCenter
+            visible: root.compactNav
+            secondary: true
+            text: I18n.tr("All settings")
+            glyph: "layout-grid"
+            onTriggered: root.openPalette("")
         }
 
         Flickable {
             id: navFlick
             visible: !root.compactNav
-            y: searchBox.y + searchBox.height + Theme.scaled(8)
+            y: searchBox.y + searchBox.height + Theme.scaled(7)
             width: parent.width
             height: Math.max(0, parent.height - y)
-            contentHeight: navColumn.height + root.gutter
+            contentHeight: navColumn.height + root.gutter * 2
             interactive: contentHeight > height
             boundsBehavior: Flickable.StopAtBounds
             clip: true
@@ -785,10 +685,8 @@ PopoutPanel {
 
             Column {
                 id: navColumn
-                x: root.gutter / 2
-                y: Theme.scaled(2)
-                width: root.navWidth - root.gutter
-                spacing: 1
+                x: Theme.scaled(7)
+                width: root.navWidth - x * 2
 
                 // Groups follow what the person is doing — personalizing the
                 // desktop, a device, the system — not where a value happens
@@ -811,36 +709,19 @@ PopoutPanel {
             anchors.fill: navFlick
             target: navFlick
             visible: navFlick.visible && overflow
-            edgeColor: Theme.glassActive ? Theme.surfaceStrong : Theme.popBg
-            thumbColor: Theme.textLow
+            edgeColor: Theme.surfaceStrong
+            // Only while it moves: the list is short enough to know.
+            thumbColor: navFlick.moving ? Theme.textLow : "transparent"
             fadeSize: Theme.scaled(14)
         }
-    }
-
-    Rectangle {
-        visible: !root.compactNav
-        x: root.navWidth
-        width: 1
-        height: parent.height
-        color: Theme.hairlineSoft
-    }
-
-    // Crisp macOS-style studio canvas behind the right-hand Settings pane so
-    // dense forms and descriptions stay completely readable over any window
-    // while the left sidebar carries the frosted glass depth.
-    Rectangle {
-        x: root.paneLeft
-        y: root.stripHeight
-        width: parent.width - x
-        height: parent.height - y
-        color: Theme.appSurface
     }
 
     // ---- page ------------------------------------------------------------
     Item {
         id: body
         x: root.paneLeft
-        y: root.stripHeight + root.headerHeight + 1
+        y: root.stripHeight + root.headerHeight
+        visible: !palette.open
         width: parent.width - x
         height: parent.height - y
 
@@ -850,11 +731,9 @@ PopoutPanel {
         SettingsTabs {
             id: pageTabs
             readonly property bool ahead: root.front.page !== Settings.page
-            readonly property int columnWidth: Math.min(Theme.scaled(640, Theme.typeScale),
-                Math.max(0, pageArea.width - 8))
+            readonly property int columnWidth: Math.min(Theme.scaled(760, Theme.typeScale), pageArea.width - root.gutter)
             visible: tabs.length > 0
-            x: pageArea.x + Math.max(0, Math.floor((pageArea.width - 8 - columnWidth) / 2))
-            y: root.hasShortcuts(root.front.page) ? 0 : root.gutter - Theme.scaled(6)
+            x: pageArea.x + Math.max(0, Math.floor((pageArea.width - root.gutter - columnWidth) / 2))
             width: columnWidth
             height: visible ? implicitHeight : 0
             readonly property bool linked: root.hasShortcuts(root.front.page)
@@ -929,7 +808,7 @@ PopoutPanel {
             active: place !== "" && (Settings.panelOpen || pageRelease.running || (page === "home" && root.homeWarm))
             // Under its own tabs, also while the next page has none.
             y: root.hasShortcuts(page) || Settings.tabsOf(page).length > 0
-                ? pageTabs.y + pageTabs.implicitHeight + Theme.scaled(12) - pageArea.y : 0
+                ? pageTabs.implicitHeight + Theme.controlGap : 0
             width: parent.width
             height: parent.height - y
             // Out of sight a page keeps still: what it watches or measures it
@@ -986,9 +865,9 @@ PopoutPanel {
         Item {
             id: pageArea
             x: root.gutter
-            y: root.gutter
-            width: parent.width - root.gutter * 2
-            height: parent.height - y - root.gutter
+            // Pages reach the window's edge: their scrollbar is in its margin.
+            width: parent.width - x
+            height: parent.height
 
             PageSlot { id: slotA; focus: true }
             PageSlot { id: slotB }
@@ -1067,6 +946,7 @@ PopoutPanel {
         x: root.paneLeft
         width: parent.width - x
         height: root.headerHeight
+        visible: !palette.open
 
         MouseArea {
             anchors.fill: parent
@@ -1074,47 +954,38 @@ PopoutPanel {
             onPressed: root.moveRequested()
         }
 
-        // Shown only while the trail has somewhere to go: a dimmed arrow on
-        // the first page opened read as a way back to nowhere (2026-11-24
-        // review). Its slot stays, so the title never shifts sideways.
-        SettingsAction {
+        // One step back out of a page's own page (a look's detail, a widget),
+        // or, where there is no rail, along the way that was come. From the
+        // rail every page is one press away; Alt+Left goes back there too.
+        HeadButton {
             id: backAction
             objectName: "settingsBack"
-            x: root.gutter / 2
-            anchors.verticalCenter: parent.verticalCenter
-            visible: root.canGoBack
-            compact: true
+            x: root.gutter
+            anchors.verticalCenter: undefined
+            y: head.y + Math.round((head.height - Theme.scaled(8) - height) / 2)
+            visible: root.stepsBack
             glyph: "arrow_back"
-            text: I18n.tr("Back")
-            Accessible.name: I18n.tr("Back to the previous page")
-            onTriggered: root.goBack()
+            accessibleName: I18n.tr("Back to the previous page")
+            onClicked: root.goBack()
         }
 
-        Text {
-            id: headerTitle
-            anchors.left: backAction.right
-            anchors.leftMargin: Theme.scaled(6)
-            anchors.right: headerActions.left
-            anchors.rightMargin: Theme.controlSpacing
-            anchors.verticalCenter: parent.verticalCenter
+        PanelHead {
+            id: head
+            objectName: "settingsHead"
             readonly property string subTitle: root.inDetail ? root.appearance.detailTitle
                 : Settings.page === "bar" ? root.moduleSubPageTitle : ""
-            text: subTitle === "" ? root.currentPage.label
-                : root.compactNav ? subTitle : root.currentPage.label + "  ›  " + subTitle
-            textFormat: Text.PlainText
-            elide: Text.ElideRight
-            font.family: Theme.fontMenu
-            font.pixelSize: Theme.typography.heading
-            font.weight: Theme.weightSemibold
-            color: Theme.textHi
-        }
-
-        Row {
-            id: headerActions
-            anchors.right: parent.right
-            anchors.rightMargin: root.gutter / 2
-            anchors.verticalCenter: parent.verticalCenter
-            spacing: Theme.scaled(8)
+            x: backAction.visible ? backAction.x + backAction.width + Theme.scaled(3) : root.gutter
+            y: root.compactNav ? 0 : root.gutter
+            width: parent.width - x - root.gutter
+            glyph: root.currentPage.glyph
+            tint: PageColours.of(Settings.page)
+            title: subTitle !== "" ? subTitle : root.currentPage.label
+            // What the page has to say; what it is about, until it has.
+            detail: subTitle !== "" ? root.currentPage.label
+                : root.pageSummary !== "" ? root.pageSummary
+                : root.currentTab ? root.currentTab.description : root.currentPage.description
+            closeName: I18n.tr("Close")
+            onClosed: Settings.closePanel()
 
             Row {
                 visible: root.statusShown
@@ -1126,7 +997,9 @@ PopoutPanel {
 
                 Rectangle {
                     anchors.verticalCenter: parent.verticalCenter
-                    width: 6; height: 6; radius: 3
+                    width: Theme.scaled(6)
+                    height: width
+                    radius: width / 2
                     color: Settings.undoAvailable ? Theme.accent
                         : Settings.persistenceError ? Theme.red
                         : Settings.savePending ? Theme.amber : Theme.connected
@@ -1145,7 +1018,7 @@ PopoutPanel {
                         : I18n.tr("Saved")
                     font.family: Theme.fontMenu
                     font.pixelSize: Theme.typography.secondary
-                    color: Settings.persistenceError ? Theme.redText : Theme.textFaint
+                    color: Settings.persistenceError ? Theme.redText : Theme.textMid
                     elide: Text.ElideRight
                 }
             }
@@ -1173,17 +1046,6 @@ PopoutPanel {
                 onTriggered: Settings.retrySave()
             }
 
-            SettingsAction {
-                id: browseAction
-                objectName: "settingsBrowse"
-                anchors.verticalCenter: parent.verticalCenter
-                visible: root.compactNav
-                compact: root.width < Theme.scaled(490, Theme.typeScale)
-                text: I18n.tr("All settings")
-                glyph: "layout-grid"
-                onTriggered: root.openPalette("")
-            }
-
             // Home lists the same waiting changes under Needs attention, with
             // their action: one way to review them at a time (2026-11-24
             // review), so the chip steps back there.
@@ -1194,23 +1056,7 @@ PopoutPanel {
                 hidden: Settings.page === "home"
                 onReviewRequested: root.openChanges()
             }
-
-            SettingsAction {
-                anchors.verticalCenter: parent.verticalCenter
-                compact: true
-                text: I18n.tr("Close")
-                glyph: "close"
-                onTriggered: Settings.closePanel()
-            }
         }
-    }
-
-    Rectangle {
-        x: root.paneLeft
-        y: root.stripHeight + root.headerHeight
-        width: parent.width - x
-        height: 1
-        color: Theme.hairlineSoft
     }
 
     // ---- overlays --------------------------------------------------------
@@ -1246,8 +1092,13 @@ PopoutPanel {
     SettingsPalette {
         id: palette
         objectName: "settingsPalette"
-        anchors.fill: parent
-        z: 1
+        x: root.paneLeft
+        y: root.stripHeight
+        width: parent.width - x
+        height: parent.height - y
+        margin: root.gutter
+        field: searchBox
+        onMoveRequested: root.moveRequested()
         onFinished: {
             const item = root.navDelegate(Settings.page);
             if (item)

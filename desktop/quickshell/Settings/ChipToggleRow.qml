@@ -31,7 +31,7 @@ SettingsRow {
     narrowHeight: Theme.settingsStackOffset + Math.max(Theme.settingsControlHeight,
         chips.implicitHeight) + Theme.settingsRowSpacing
     wideHeight: Math.max(Theme.panelRowHeight, chips.implicitHeight) + root.rowPad * 2
-    narrowLabelInset: root.undoWidth
+    narrowLabelInset: root.endInset
     controlLeft: chips.x
 
     FontMetrics {
@@ -46,7 +46,7 @@ SettingsRow {
         width: root.narrow ? Math.max(0, root.contentRight - root.markInset)
             : Math.min(root.naturalWidth, Math.max(0, root.contentRight - root.labelWidth))
         x: root.narrow ? root.markInset : root.contentRight - width
-        y: root.narrow ? Theme.settingsStackOffset : (root.lineHeight - height) / 2
+        y: root.narrow ? root.stackTop : (root.lineHeight - height) / 2
         opacity: root.controlOpacity
         spacing: Theme.panelRowSpacing
 

@@ -59,7 +59,7 @@ RowCluster {
         resetKeys: []
         narrowHeight: Theme.settingsControlHeight
         narrowLabelY: Math.max(0, Math.round((Theme.settingsControlHeight - row.labelTextHeight) / 2))
-        narrowLabelInset: controls.width + row.undoWidth + Theme.controlSpacing
+        narrowLabelInset: controls.width + row.endInset + Theme.controlSpacing
         controlLeft: controls.x
 
         Row {
@@ -154,7 +154,6 @@ RowCluster {
     FieldRow {
         id: cloneRow
         width: parent.width
-        divider: false
         visible: root.cloning
         label: I18n.tr("New ID")
         placeholder: root.plugin.id + "-custom"
@@ -188,7 +187,6 @@ RowCluster {
 
     ValueRow {
         width: parent.width
-        divider: false
         visible: root.confirmRemoval
         label: I18n.tr("Remove this plugin?")
         hint: I18n.tr("Deletes its files. Its settings and data stay, so installing it again restores them.")

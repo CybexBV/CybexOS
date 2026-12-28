@@ -24,7 +24,7 @@ SettingsPage {
     Column {
         width: parent.width; spacing: Theme.settingsGroupSpacing
         SettingsGroup {
-            width: parent.width; title: I18n.tr("Disk space")
+            width: parent.width
             visible: page.section === "storage"
             ValueRow { width: parent.width; label: I18n.tr("Available space"); value: Maintenance.bytes(page.status.space.available) + " / " + Maintenance.bytes(page.status.space.total); valueColor: page.status.space.low ? Theme.amber : Theme.textMid }
             SettingsHint { width: parent.width; visible: page.status.space.low === true; text: I18n.tr("Storage is running low. Review cleanup before building another deployment."); tone: "warning" }
@@ -51,7 +51,7 @@ SettingsPage {
             ValueRow { width: parent.width; visible: page.status.reclaimedBytes !== undefined; label: I18n.tr("Last cleanup removed"); value: Maintenance.bytes(page.status.reclaimedBytes); hint: page.arch ? I18n.tr("System snapshots share unchanged files; filesystem space can differ.") : I18n.tr("Uncompressed store contents; filesystem space can differ.") }
         }
         SettingsGroup {
-            width: parent.width; title: I18n.tr("Recovery points")
+            width: parent.width
             visible: page.section === "recovery"
             property string searchAnchor: "recoveryPoints"
             SettingsHint { width: parent.width; text: I18n.tr("The running system, its fallback and pending recovery are always protected. Pin another confirmed recovery point to keep it indefinitely.") }

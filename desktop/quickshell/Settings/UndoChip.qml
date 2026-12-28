@@ -60,8 +60,7 @@ Item {
     Rectangle {
         anchors.fill: parent
         radius: Theme.chipRadius
-        color: mouse.pressed ? Theme.hoverFillStrong
-            : mouse.containsMouse || root.activeFocus ? Theme.hoverFill : "transparent"
+        color: mouse.containsMouse || root.activeFocus ? Theme.controlTileHover : "transparent"
         border.width: Theme.focusWidth(root.activeFocus)
         border.color: Theme.focusRing
     }

@@ -371,8 +371,8 @@ test("progressive disclosure hides inactive controls without discarding latent v
     assert.match(appearance, /function fontFamily\(id\)[\s\S]{0,200}?Settings\.fontChoices\.find/);
     // Three size controls stay in view under a live preview; the base size
     // they multiply is an advanced option that a search jump still opens.
-    const sizing = appearance.slice(appearance.indexOf('title: "Text & size"'),
-        appearance.indexOf('title: "Colours"'));
+    const sizing = appearance.slice(appearance.indexOf('detailId: "text"'),
+        appearance.indexOf('detailId: "colours"'));
     assert.match(sizing, /^\s*TextSizePreview \{/m);
     assert.doesNotMatch(sizing, /Text renders at/);
     for (const [label, key] of [["Text size", "textScale"], ["Interface scale", "shellScale"],
@@ -388,7 +388,7 @@ test("progressive disclosure hides inactive controls without discarding latent v
     assert.match(preview, /SystemClock \{\s*id:\s*clock\s*precision:\s*SystemClock\.Minutes\s*enabled:\s*root\.visible/,
         "the preview clock ticks on the minute and only while shown");
     assert.match(read("Settings/qmldir"), /^TextSizePreview TextSizePreview\.qml$/m);
-    assert.ok(appearance.indexOf('title: "Text & size"') < fixedAt,
+    assert.ok(appearance.indexOf('detailId: "text"') < fixedAt,
         "typography must be reachable before the long color controls");
     for (const key of ["barColorMode", "barCustomHue", "barCustomSaturation",
         "barCustomLightness"])

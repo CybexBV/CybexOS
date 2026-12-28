@@ -117,7 +117,7 @@ Item {
                         : Wallpaper.files.length === 1 ? I18n.tr("1 image")
                         : I18n.format("%1 images", [Wallpaper.files.length])
                     hintTone: Wallpaper.directoryError !== "" ? "error" : "info"
-                    narrowLabelInset: folderRow.undoWidth
+                    narrowLabelInset: folderRow.endInset
                     controlLeft: folderActions.x
 
                     Text {
@@ -139,7 +139,7 @@ Item {
                         id: folderActions
                         x: folderRow.narrow ? folderRow.markInset : folderRow.contentRight - width
                         y: folderRow.narrow
-                            ? Theme.settingsStackOffset + (Theme.settingsControlHeight - height) / 2
+                            ? folderRow.stackTop + (Theme.settingsControlHeight - height) / 2
                             : (folderRow.lineHeight - height) / 2
                         spacing: Theme.iconTextSpacing
 

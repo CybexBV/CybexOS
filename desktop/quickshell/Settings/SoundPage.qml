@@ -5,13 +5,15 @@ import Quickshell.Services.Pipewire
 import "../Common"
 import "../Common/AudioHelpers.js" as AudioHelpers
 import "../Common/Format.js" as Format
+import "../Indicators"
+import "../Panes"
 
-// Settings -> Sound, built from settings rows (2026-09 redesign). It used to
-// embed the bar drawer's Sound tab, whose own headings ("MICROPHONE 100")
-// and row styles did not belong on a settings page. The data is the same:
-// the Audio singleton for levels, mute and the default devices, PipeWire's
-// node list for the devices to choose from, and SystemSettings.sound (pactl)
-// for what Quickshell cannot reach — ports, balance, profiles and routing.
+// Sound: the volume and the microphone as the indicators on the screen draw
+// them, what there is to play on under it, and each app's own level. The data
+// is the Audio singleton's for levels, mute and the default devices,
+// PipeWire's node list for the devices to choose from, and
+// SystemSettings.sound (pactl) for what Quickshell cannot reach — ports,
+// balance, profiles and routing.
 //
 // Everything here applies at once; PipeWire owns these values, so there is
 // nothing to reset and no Apply bar.
@@ -39,6 +41,13 @@ SettingsPage {
     property var networkOutputs: []
     property var inputs: []
     property real micPeak: 0
+    readonly property color speakerTint: "#ef9a7d"
+    readonly property color microphoneTint: "#63d68c"
+    readonly property string outputName: Audio.outputSink ? AudioHelpers.sinkLabel(Audio.outputSink) : ""
+    readonly property string inputName: Audio.source ? AudioHelpers.sourceLabel(Audio.source) : ""
+    summary: !Audio.ready ? I18n.tr("No speakers or headphones")
+        : Audio.muted ? I18n.format("%1, muted", [outputName])
+        : I18n.format("%1, %2", [outputName, Math.round(Audio.level * 100)])
 
     readonly property var snapshotSinks: service.snapshot.sinks || []
     readonly property var snapshotSources: service.snapshot.sources || []
@@ -170,71 +179,52 @@ SettingsPage {
         }
     }
 
-    // [label][level meter] lined up under the volume track above it.
-    component LevelRow: SettingsRow {
-        id: levelRow
-
-        property real level: 0
-        property real trackX: labelWidth
-        property real trackSpan: 0
-
-        controlLeft: meter.x
-
-        Rectangle {
-            id: meter
-            x: levelRow.trackX
-            y: levelRow.narrow
-                ? Theme.settingsStackOffset + (Theme.settingsControlHeight - height) / 2
-                : (levelRow.lineHeight - height) / 2
-            width: Math.max(0, levelRow.trackSpan)
-            height: 4
-            radius: 2
-            color: Theme.hairline
-            opacity: levelRow.controlOpacity
-            Accessible.role: Accessible.ProgressBar
-            Accessible.name: levelRow.label
-
-            Rectangle {
-                width: Math.round(parent.width * Format.clamp01(levelRow.level))
-                height: parent.height
-                radius: 2
-                color: Theme.ok
-            }
-        }
+    // How full a Bluetooth output is, beside that it is one.
+    function outputDetail(node) {
+        if (AudioHelpers.sinkGlyph(node).indexOf("bluetooth") !== 0)
+            return "";
+        const address = String(node.name || "").split(".")[1] || "";
+        const device = BluetoothState.devices.find(item => item.address
+            && item.address.replace(/:/g, "_").toLowerCase() === address.toLowerCase());
+        return device && device.batteryAvailable
+            ? I18n.format("Bluetooth, %1% charged", [Math.round(device.battery * 100)]) : I18n.tr("Bluetooth");
     }
 
     Column {
         width: parent.width
-        spacing: Theme.settingsGroupSpacing
 
         SystemServiceStatus {
             width: parent.width
+            bottomPadding: Theme.controlGap
             service: page.service
             // Sound changes take a moment; a status line appearing above
             // would push the page down under the pointer mid-drag.
             showBusy: false
         }
 
-        SettingsGroup {
+        IndicatorFader {
+            objectName: "soundOutput"
             width: parent.width
-            title: I18n.tr("Output")
+            keyed: true
+            enabled: Audio.ready
+            value: Audio.level
+            off: Audio.muted
+            step: 0.05
+            name: Audio.ready ? page.outputName : I18n.tr("No speakers or headphones")
+            glyph: Audio.muted ? "volume_off" : Audio.level === 0 ? "volume_mute" : Audio.level < 0.5 ? "volume_down" : "volume_up"
+            blend: true
+            number: !Audio.ready ? "" : Audio.muted ? I18n.tr("Muted") : String(Math.round(Audio.level * 100))
+            tint: page.speakerTint
+            switchName: Audio.muted ? I18n.tr("Unmute") : I18n.tr("Mute")
+            onSwitched: Audio.toggleMuted()
+            onMoved: value => Audio.setVolume(value)
+            onWheeled: steps => Audio.setVolume(Format.clamp01(Audio.level + steps * 0.05))
+        }
+        Item { width: 1; height: Theme.controlGap; visible: outputList.visible }
+        PaneGroup {
+            id: outputList
+            visible: page.localOutputs.length > 1 || page.networkOutputs.length > 0
 
-            VolumeRow {
-                width: parent.width
-                label: I18n.tr("Volume")
-                channelName: I18n.tr("output")
-                value: Audio.level
-                muted: Audio.muted
-                disabledReason: Audio.ready ? "" : "No output device"
-                onMoved: value => Audio.setVolume(value)
-                onMuteToggled: Audio.toggleMuted()
-            }
-            SettingsRow {
-                width: parent.width
-                visible: page.localOutputs.length > 0
-                label: I18n.tr("Output device")
-                narrowHeight: Theme.settingsControlHeight
-            }
             Repeater {
                 model: ScriptModel {
                     values: page.localOutputs
@@ -242,9 +232,9 @@ SettingsPage {
                 delegate: ChoiceRow {
                     id: output
                     required property var modelData
-                    width: parent ? parent.width : 0
                     glyph: page.deviceGlyph(AudioHelpers.sinkGlyph(output.modelData))
                     label: AudioHelpers.sinkLabel(output.modelData)
+                    detail: page.outputDetail(output.modelData)
                     checked: page.isOutput(output.modelData)
                     onActivated: Audio.setDefaultSink(output.modelData)
                 }
@@ -264,7 +254,6 @@ SettingsPage {
                     delegate: ChoiceRow {
                         id: networkOutput
                         required property var modelData
-                        width: parent ? parent.width : 0
                         glyph: "cast"
                         label: AudioHelpers.sinkLabel(networkOutput.modelData)
                         checked: page.isOutput(networkOutput.modelData)
@@ -272,55 +261,33 @@ SettingsPage {
                     }
                 }
             }
-            SystemChoice {
-                width: parent.width
-                visible: page.outputInfo !== null && page.outputInfo.ports.length > 1
-                label: I18n.tr("Port")
-                choices: page.outputInfo ? page.outputInfo.ports : []
-                current: page.outputInfo ? page.outputInfo.port : ""
-                onPicked: value => page.service.run({action: "port", kind: "sinks",
-                    name: page.outputInfo.name, value: value})
-            }
-            SliderRow {
-                width: parent.width
-                visible: page.outputInfo !== null
-                label: I18n.tr("Balance")
-                disabledReason: page.outputInfo && !page.outputInfo.stereo
-                    ? I18n.tr("Only stereo outputs have a balance") : ""
-                value: !isNaN(page.heldBalance) ? page.heldBalance
-                    : page.outputInfo ? page.outputInfo.balance : 0
-                min: -1
-                max: 1
-                step: 0.05
-                marks: [0]
-                valueLabel: Math.abs(value) < 0.001 ? I18n.tr("Center")
-                    : value < 0 ? I18n.format("L %1", [Math.round(Math.abs(value) * 100)])
-                    : I18n.format("R %1", [Math.round(Math.abs(value) * 100)])
-                onMoved: value => {
-                    page.heldBalance = value;
-                    page.pendingBalance = {action: "balance", kind: "sinks",
-                        name: page.outputInfo.name, value: value};
-                    balanceDelay.restart();
-                    balanceRelease.restart();
-                }
-            }
         }
 
-        SettingsGroup {
+        PaneCaption {
+            text: I18n.tr("Microphone")
+        }
+        IndicatorFader {
+            objectName: "soundInput"
             width: parent.width
-            title: I18n.tr("Input")
+            keyed: true
+            enabled: Audio.sourceReady
+            value: Audio.sourceLevel
+            peak: Audio.sourceMuted ? 0 : page.micPeak
+            off: Audio.sourceMuted
+            name: Audio.sourceReady ? page.inputName : I18n.tr("No microphone")
+            glyph: Audio.sourceMuted || !Audio.sourceReady ? "mic_off" : "mic"
+            number: !Audio.sourceReady ? "" : Audio.sourceMuted ? I18n.tr("Muted") : String(Math.round(Audio.sourceLevel * 100))
+            tint: page.microphoneTint
+            switchName: Audio.sourceMuted ? I18n.tr("Unmute microphone") : I18n.tr("Mute microphone")
+            onSwitched: Audio.toggleSourceMuted()
+            onMoved: value => Audio.setSourceVolume(value)
+            onWheeled: steps => Audio.setSourceVolume(Format.clamp01(Audio.sourceLevel + steps * 0.05))
+        }
+        Item { width: 1; height: Theme.controlGap; visible: inputList.visible }
+        PaneGroup {
+            id: inputList
+            visible: page.inputs.length > 1
 
-            SettingsHint {
-                width: parent.width
-                text: page.inputs.length === 0 && !Audio.sourceReady
-                    ? "No microphone or other input is connected." : ""
-            }
-            SettingsRow {
-                width: parent.width
-                visible: page.inputs.length > 0
-                label: I18n.tr("Input device")
-                narrowHeight: Theme.settingsControlHeight
-            }
             Repeater {
                 model: ScriptModel {
                     values: page.inputs
@@ -328,73 +295,18 @@ SettingsPage {
                 delegate: ChoiceRow {
                     id: input
                     required property var modelData
-                    width: parent ? parent.width : 0
                     glyph: page.deviceGlyph(AudioHelpers.sourceGlyph(input.modelData))
                     label: AudioHelpers.sourceLabel(input.modelData)
                     checked: AudioHelpers.sameNode(input.modelData, Audio.source)
                     onActivated: Audio.setDefaultSource(input.modelData)
                 }
             }
-            VolumeRow {
-                id: inputVolume
-                width: parent.width
-                visible: Audio.sourceReady
-                label: I18n.tr("Input volume")
-                channelName: I18n.tr("microphone")
-                glyph: "mic"
-                mutedGlyph: "mic_off"
-                value: Audio.sourceLevel
-                muted: Audio.sourceMuted
-                onMoved: value => Audio.setSourceVolume(value)
-                onMuteToggled: Audio.toggleSourceMuted()
-            }
-            LevelRow {
-                width: parent.width
-                visible: Audio.sourceReady
-                label: I18n.tr("Input level")
-                level: page.micPeak
-                trackX: inputVolume.trackX
-                trackSpan: inputVolume.trackSpan
-                hint: Audio.sourceMuted ? "Unmute the input to see its level" : ""
-            }
-            SystemChoice {
-                width: parent.width
-                visible: page.inputInfo !== null && page.inputInfo.ports.length > 1
-                label: I18n.tr("Port")
-                choices: page.inputInfo ? page.inputInfo.ports : []
-                current: page.inputInfo ? page.inputInfo.port : ""
-                onPicked: value => page.service.run({action: "port", kind: "sources",
-                    name: page.inputInfo.name, value: value})
-            }
         }
 
-        SettingsGroup {
-            width: parent.width
-            visible: page.cards.length > 0
-            title: I18n.tr("Hardware profiles")
-
-            Repeater {
-                model: ScriptModel {
-                    values: page.cards.map(card => card.name)
-                }
-                delegate: SystemChoice {
-                    id: profile
-                    required property string modelData
-                    readonly property var card: page.cards.find(item => item.name === profile.modelData)
-                        || {label: "", profiles: [], profile: "", name: ""}
-                    width: parent ? parent.width : 0
-                    label: card.label
-                    choices: card.profiles
-                    current: card.profile
-                    onPicked: value => page.service.run({action: "profile", name: profile.card.name, value: value})
-                }
-            }
+        PaneCaption {
+            text: I18n.tr("Playing now")
         }
-
-        SettingsGroup {
-            width: parent.width
-            title: I18n.tr("Applications")
-
+        PaneGroup {
             Repeater {
                 model: ScriptModel {
                     values: page.streams.map(stream => stream.serial)
@@ -407,9 +319,10 @@ SettingsPage {
                     readonly property var destinations: (stream.info.kind === "sink-inputs"
                         ? page.snapshotSinks : page.snapshotSources)
                     readonly property var node: page.streamNode(stream.modelData)
-                    width: parent ? parent.width : 0
                     label: info.label
+                    icon: node ? Media.streamIcon(node) : ""
                     recording: info.kind !== "sink-inputs"
+                    tint: recording ? page.microphoneTint : page.speakerTint
                     audio: node && node.audio ? node.audio : null
                     // PipeWire's own flag answers at once; pactl's arrives
                     // with the next snapshot.
@@ -431,19 +344,89 @@ SettingsPage {
                     }
                 }
             }
-            SettingsHint {
+            PaneRow {
+                visible: page.streams.length === 0
+                glyph: "music_note"
+                title: I18n.tr("Nothing right now")
+                detail: I18n.tr("Apps that play or record show up here, each with its own volume")
+            }
+        }
+
+        PaneCaption {
+            text: I18n.tr("More")
+        }
+        PaneGroup {
+            SettingsDisclosure {
                 width: parent.width
-                text: page.service.loaded && page.streams.length === 0
-                    ? "No application is playing or recording right now." : ""
+                visible: page.outputInfo !== null || page.inputInfo !== null || page.cards.length > 0
+                text: I18n.tr("Balance, ports and profiles")
+
+                SliderRow {
+                    width: parent.width
+                    visible: page.outputInfo !== null
+                    label: I18n.tr("Balance")
+                    disabledReason: page.outputInfo && !page.outputInfo.stereo
+                        ? I18n.tr("Only stereo outputs have a balance") : ""
+                    value: !isNaN(page.heldBalance) ? page.heldBalance
+                        : page.outputInfo ? page.outputInfo.balance : 0
+                    min: -1
+                    max: 1
+                    step: 0.05
+                    marks: [0]
+                    valueLabel: Math.abs(value) < 0.001 ? I18n.tr("Center")
+                        : value < 0 ? I18n.format("L %1", [Math.round(Math.abs(value) * 100)])
+                        : I18n.format("R %1", [Math.round(Math.abs(value) * 100)])
+                    onMoved: value => {
+                        page.heldBalance = value;
+                        page.pendingBalance = {action: "balance", kind: "sinks",
+                            name: page.outputInfo.name, value: value};
+                        balanceDelay.restart();
+                        balanceRelease.restart();
+                    }
+                }
+                SystemChoice {
+                    width: parent.width
+                    visible: page.outputInfo !== null && page.outputInfo.ports.length > 1
+                    label: I18n.tr("Output port")
+                    choices: page.outputInfo ? page.outputInfo.ports : []
+                    current: page.outputInfo ? page.outputInfo.port : ""
+                    onPicked: value => page.service.run({action: "port", kind: "sinks",
+                        name: page.outputInfo.name, value: value})
+                }
+                SystemChoice {
+                    width: parent.width
+                    visible: page.inputInfo !== null && page.inputInfo.ports.length > 1
+                    label: I18n.tr("Input port")
+                    choices: page.inputInfo ? page.inputInfo.ports : []
+                    current: page.inputInfo ? page.inputInfo.port : ""
+                    onPicked: value => page.service.run({action: "port", kind: "sources",
+                        name: page.inputInfo.name, value: value})
+                }
+                Repeater {
+                    model: ScriptModel {
+                        values: page.cards.map(card => card.name)
+                    }
+                    delegate: SystemChoice {
+                        id: profile
+                        required property string modelData
+                        readonly property var card: page.cards.find(item => item.name === profile.modelData)
+                            || {label: "", profiles: [], profile: "", name: ""}
+                        width: parent ? parent.width : 0
+                        label: card.label
+                        hint: I18n.tr("Profile")
+                        choices: card.profiles
+                        current: card.profile
+                        onPicked: value => page.service.run({action: "profile", name: profile.card.name, value: value})
+                    }
+                }
             }
             ActionRow {
                 width: parent.width
-                label: I18n.tr("Advanced audio controls")
-                hint: I18n.tr("Every port, profile and stream option, in Volume Control")
+                label: I18n.tr("Volume Control")
+                hint: I18n.tr("Every port, profile and stream there is")
 
                 SettingsAction {
                     text: I18n.tr("Open")
-                    glyph: "open_in_new"
                     enabled: !SystemSettings.externalBusy
                     onTriggered: SystemSettings.openExternal("sound")
                 }

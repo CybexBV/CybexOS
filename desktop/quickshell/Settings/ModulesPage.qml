@@ -423,7 +423,7 @@ Item {
             x: group.laneX
             y: group.narrow ? sectionLabel.y + sectionLabel.height + Theme.settingsContentSpacing : group.pad
             // Ends on the page's control edge, clear of the reset column.
-            width: Math.max(0, group.width - Theme.chipHeight - x)
+            width: Math.max(0, group.width - Theme.settingsEndInset - x)
             height: group.widgets.length ? widgetGrid.height : emptyHint.height
             Grid {
                 id: widgetGrid
@@ -514,7 +514,7 @@ Item {
             id: preview
             // From the label edge to the control edge, like every row.
             x: Theme.settingsMarkInset
-            width: Math.max(0, parent.width - x - Theme.chipHeight)
+            width: Math.max(0, parent.width - x - Theme.settingsEndInset)
             entries: page.presetsOpen ? page.presetEntries : page.entries
             draggingKey: page.dragMod ? page.dragMod.key : ""
             interactive: !page.presetsOpen
@@ -636,7 +636,7 @@ Item {
                 Flow {
                     id: availableFlow
                     x: Theme.settingsMarkInset
-                    width: Math.max(0, parent.width - x - Theme.chipHeight)
+                    width: Math.max(0, parent.width - x - Theme.settingsEndInset)
                     spacing: Theme.controlSpacing
                     visible: page.availableEntries.length > 0
                     Repeater {
@@ -922,7 +922,7 @@ Item {
                     SettingsAction {
                         id: applyPreset
                         anchors.right: parent.right
-                        anchors.rightMargin: Theme.chipHeight
+                        anchors.rightMargin: Theme.settingsEndInset
                         text: I18n.tr("Apply preset")
                         glyph: "check"
                         primary: true

@@ -34,7 +34,7 @@ Item {
 
     // The axis runs along the label lane and stops, like every control on
     // the page, at the rows' reset column; the Never zone ends it.
-    readonly property real contentRight: Math.max(0, width - Theme.chipHeight)
+    readonly property real contentRight: Math.max(0, width - Theme.settingsEndInset)
     readonly property int neverWidth: Theme.scaled(56, Theme.typeScale)
     readonly property int neverHeight: Math.ceil(tickMetrics.height) + Theme.scaled(6)
     readonly property real axisLeft: Theme.settingsMarkInset

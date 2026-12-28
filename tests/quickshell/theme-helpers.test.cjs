@@ -333,7 +333,7 @@ test("Appearance leads with a live preview and keeps the Alpine, accessibility a
     const theme = page.indexOf('label: "Theme"');
     const mode = page.indexOf('label: "Mode"');
     const scenes = page.indexOf("AlpineGallery {");
-    const access = page.indexOf('title: "Accessibility"');
+    const access = page.indexOf('detailId: "access"');
     const preview = page.indexOf("DesktopPreview {");
     assert.ok(preview > 0 && preview < mode && mode < scenes && scenes < access && access < gallery && gallery < theme);
     for (const id of ["alpine", "themes", "access", "text", "pointer", "effects"]) {

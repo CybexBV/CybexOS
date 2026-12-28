@@ -22,6 +22,8 @@ Rectangle {
     property string endGlyph: ""
     property bool pressable: false
     property string accessibleName: title
+    // Search landed here: a short wash over the whole line.
+    property bool highlighted: false
     default property alias extras: end.data
     signal pressed()
 
@@ -32,7 +34,7 @@ Rectangle {
     implicitHeight: Math.max(Theme.scaled(40), words.implicitHeight + Theme.scaled(12))
     height: implicitHeight
     radius: Theme.concentricRadius(Theme.controlTileRadius, Theme.scaled(3))
-    color: pressable && mouse.containsMouse ? Theme.controlTileHover : "transparent"
+    color: highlighted ? Theme.accentAlpha(0.16) : pressable && mouse.containsMouse ? Theme.controlTileHover : "transparent"
     border.width: Theme.focusWidth(activeFocus)
     border.color: Theme.focusRing
     activeFocusOnTab: pressable && enabled && visible

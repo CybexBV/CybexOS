@@ -34,7 +34,7 @@ SettingsRow {
     Rectangle {
         id: screen
         x: root.narrow ? root.markInset : root.contentRight - width
-        y: root.narrow ? Theme.settingsStackOffset : (root.lineHeight - height) / 2
+        y: root.narrow ? root.stackTop : (root.lineHeight - height) / 2
         width: root.screenWidth
         height: root.screenHeight
         radius: Theme.scaled(5)

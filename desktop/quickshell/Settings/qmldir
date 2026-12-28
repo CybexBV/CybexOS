@@ -91,15 +91,12 @@ ChoiceRow ChoiceRow.qml
 ControlIconGroup ControlIconGroup.qml
 ActionRow ActionRow.qml
 MuteButton MuteButton.qml
-VolumeRow VolumeRow.qml
 StreamRow StreamRow.qml
 DraftFieldRow DraftFieldRow.qml
 BarPreview BarPreview.qml
 BarWidgetIcon BarWidgetIcon.qml
 IdleTimeline IdleTimeline.qml
 ValueRow ValueRow.qml
-AttentionRow AttentionRow.qml
-StatusPill StatusPill.qml
 FieldRow FieldRow.qml
 RowCluster RowCluster.qml
 PluginRow PluginRow.qml
