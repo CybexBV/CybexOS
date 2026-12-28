@@ -12,7 +12,7 @@ Software Update and the welcome guide — uses it. Plugins keep their own API
 | State | Treatment | Token |
 | --- | --- | --- |
 | Hover | Neutral chip fill | `Theme.chip` / `chipHover` |
-| Selected (rail, list) | Accent tint + 3 px accent edge on the inline-start side + accent icon + `textHi` label | `selectedFill`, `selectedMark`, `selectedEdgeWidth` |
+| Selected (rail, list) | The raised tile; in a list to choose from, a tick and a mark in the page's colour | `controlTileHover` |
 | Selected (tile) | Accent tint + 2 px accent border | `selectedFill`, `selectedMark`, `selectedBorderWidth` |
 | On (quick toggle) | Solid accent fill, glyph and label in `accentFg`, as an on switch's track | `accent`, `accentFg` |
 | Selected (theme card) | 2 px `textHi` border + accent check badge | `textHi`, `accent` |
@@ -533,13 +533,13 @@ and Left open and close a submenu, Enter chooses. Quickshell's own
 
 ## Settings
 
-- The **sidebar** keeps each page's icon colour. A tint, leading edge and
-  accented label mark the selection. Keyboard focus adds a ring. In high
+- The **sidebar** keeps each page's icon colour. The selected page is the
+  raised tile, hover a quieter one, and keyboard focus adds a ring. In high
   contrast, the icon tiles use the foreground and background colours.
 - **Narrow windows** use the full width for the page below 740 scaled pixels.
   Search moves above the title. **All settings** lists the pages by name.
   The four desktop tabs scroll to keep the selected tab visible.
-- **Narrow content:** below about 560 px of content, Home's summary becomes
-  2×2, values wrap instead of eliding, and status-plus-action rows stack.
+- **Narrow content:** controls go under their names, and explanations under
+  the whole row.
 - **Rows:** Settings turns off `StateLayer`'s focus tint on rows, tiles and
   switches: a ring, never a fill.

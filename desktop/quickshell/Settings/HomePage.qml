@@ -28,10 +28,10 @@ SettingsPage {
         : !ShellHealth.healthy || ShellHealth.issueCount > 0 ? "amber" : "ok"
     summary: {
         const count = attention.length;
-        const things = count === 1 ? I18n.tr("1 thing to look at") : I18n.format("%1 things to look at", [count]);
+        const things = count === 1 ? I18n.tr("One thing to look at.") : I18n.format("%1 things to look at.", [count]);
         if (Doctor.report === null || attention.some(item => item.tone === "red"))
             return count > 0 ? things : "";
-        return count === 0 ? I18n.tr("Everything works") : I18n.tr("Everything works") + ". " + things;
+        return count === 0 ? I18n.tr("Everything works.") : I18n.tr("Everything works.") + " " + things;
     }
 
     readonly property string systemName: [SysInfo.osName, SysInfo.osVersion].filter(Boolean).join(" ")
@@ -112,11 +112,12 @@ SettingsPage {
 
     function checkAction(id) {
         switch (id) {
-        case "firmware-updates": return I18n.tr("Software Update…");
-        case "storage": return I18n.tr("Disk space…");
-        case "battery": return I18n.tr("Power…");
-        case "audio": return I18n.tr("Sound…");
-        case "time": return I18n.tr("Region…");
+        case "firmware-updates":
+        case "storage":
+        case "battery":
+        case "audio":
+        case "time":
+            return I18n.tr("Show me");
         }
         return Assistant.connected ? I18n.tr("Ask Cybex") : "";
     }
