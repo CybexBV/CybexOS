@@ -211,8 +211,7 @@ running trial and drops edits that were not applied.
 ## Alpine desktop
 
 Open **Appearance → Alpine desktop** and choose **Lake · Light** or **Aurora · Dark**. **Full look**
-pairs the picture with its colours, a full-width glass bar, system icons and the
-compact Control Center. It leaves your dock, widgets, custom shortcuts, fonts,
+pairs the picture with its colours, a full-width glass bar and system icons. It leaves your dock, widgets, custom shortcuts, fonts,
 rotation schedule and accessibility preferences alone. High contrast keeps panels
 solid. **Undo** restores the whole change for eight seconds.
 
@@ -220,10 +219,18 @@ Choose **Wallpaper only** first to keep the current layout and colours.
 For the colours alone, choose **Alpine Lake** or **Alpine Aurora** under
 **Colour themes**. Switching light or dark mode later leaves the picture alone.
 
-To use the quick controls with any theme, open **Bar & Control Center**, choose
-the **Control Center** widget and turn on **Compact Control Center** under
-**Behaviour**. Open a card for details. Escape returns to the quick controls.
-If you hide the cards or sliders, **More** keeps their detail pages available.
+## Control Center
+
+The button at the end of the menubar opens it (Super+A). Open **Bar & Control Center** and
+choose the **Control Center** widget for what is on it: which **Tiles**, which **Contents**
+(the music, the sliders, notifications and so on), its width and whether pointing at a
+menubar icon opens that icon's part. **Edit**, at the foot of the Control Center itself,
+puts the tiles in order.
+
+**Night light** can follow the sun: choose **Sunset to sunrise** behind the chevron on its
+tile, or under **Displays → Night light** (`nightLightSchedule`). The times are worked out on
+the computer from the weather's place, or from the city your time zone is named after
+(`Common/SunHelpers.js`); nothing is asked of the network. It is **Always** until you choose.
 
 ## Optical effects
 
@@ -243,7 +250,8 @@ Small movements that say something happened stay on without Optical effects and 
 - **A window in your hand.** A window you drag rises 3 pixels over a deeper shadow, and settles when you let go.
 - **Icons.** Wi-Fi strength, the volume, the battery and the bell blend into their next form, and play and pause turn into each other.
 - **Things that come and go.** The dock makes room for a new app's icon and closes up when an app leaves. A dismissed notification in Control Center slides off before the others close up, and **Clear all** sends them off one after another.
-- **Pages.** A Control Center page, a calendar month and a Settings page slide in a few pixels from the side you are heading for. Settings prepares a page while your pointer rests on its name, so it is there when you click.
+- **Trays.** What a row of the Control Center opens grows out from under it while the rest moves down.
+- **Pages.** A calendar month and a Settings page slide in a few pixels from the side you are heading for. Settings prepares a page while your pointer rests on its name, so it is there when you click.
 - **Numbers.** In the clock, the volume, the battery and the temperature only the digits that change roll over.
 - **Notifications.** One whose time is up shrinks into the bell, where you find it later. One you dismiss slides aside.
 

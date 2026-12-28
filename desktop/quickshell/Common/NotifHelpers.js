@@ -437,7 +437,18 @@ function countdownTickMs(untilMs, nowMs, minimumMs) {
     return Math.max(minimumMs === undefined ? 50 : minimumMs, wait);
 }
 
+// When a Focus "until this evening" ends: six o'clock today, and once that is
+// less than an hour away, eight o'clock tomorrow morning.
+function eveningMs(nowMs) {
+    var now = new Date(nowMs);
+    var evening = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 18, 0, 0, 0);
+    if (evening.getTime() - nowMs >= 3600000)
+        return evening.getTime();
+    return new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 8, 0, 0, 0).getTime();
+}
+
 var exported = {
+    eveningMs: eveningMs,
     textValue: textValue,
     actionList: actionList,
     actionSignature: actionSignature,

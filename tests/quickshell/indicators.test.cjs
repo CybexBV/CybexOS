@@ -213,14 +213,13 @@ test("indicator settings cover ordering, display, actions, and feature defaults"
 
 test("all shared toggles use one persisted write path", () => {
     const sys = read("Common/SysInfo.qml");
-    const control = read("Popovers/Drawer/DrawerOverview.qml");
     assert.match(sys, /readonly property bool nightLight:\s*Settings\.nightLight/);
     assert.match(sys,
         /readonly property bool idleInhibited:\s*idleInhibitMode !== "off"/);
     assert.match(sys, /readonly property string idleInhibitMode:\s*Settings\.idleInhibitMode/);
     assert.match(sys, /readonly property double idleInhibitUntilMs:\s*Settings\.idleInhibitUntilMs/);
     assert.match(sys, /function setIdleInhibitMode\(mode\)/);
-    assert.match(sys, /\["off", "30m", "1h", "unplugged", "always"\]/);
+    assert.match(sys, /\["off", "30m", "1h", "2h", "unplugged", "always"\]/);
     assert.match(sys, /idleInhibitUntilMs/);
     assert.match(sys, /onPluggedInChanged/);
     assert.match(sys, /function setNightLight\(value\)/);
@@ -243,12 +242,6 @@ test("all shared toggles use one persisted write path", () => {
         /nightLightLifecycle = "error"[\s\S]*nightLightRetry\.restart\(\)/);
     assert.match(sys,
         /idleInhibitLifecycle = "error"[\s\S]*idleInhibitRetry\.restart\(\)/);
-    // The drawer's tiles show the process reality, and a press on a tile
-    // whose start failed retries it instead of withdrawing the request.
-    assert.match(control, /on:\s*SysInfo\.nightLightEffective\s*requested:\s*SysInfo\.nightLight\s*pending:\s*SysInfo\.nightLightPending\s*error:\s*SysInfo\.nightLightError/);
-    assert.match(control, /onToggled:\s*nightTile\.target === SysInfo\.nightLight\s*\? SysInfo\.syncNightLight\(\) : SysInfo\.toggleNightLight\(\)/);
-    assert.match(control, /on:\s*SysInfo\.idleInhibitEffective\s*requested:\s*SysInfo\.idleInhibited\s*pending:\s*SysInfo\.idleInhibitPending\s*error:\s*SysInfo\.idleInhibitError/);
-    assert.match(control, /onToggled:\s*awakeTile\.target === SysInfo\.idleInhibited\s*\? SysInfo\.syncIdleInhibit\(\) : SysInfo\.toggleIdleInhibited\(\)/);
     assert.match(sys, /function syncNightLight\(\)/);
     assert.match(sys, /function syncIdleInhibit\(\)/);
     const systemPage = read("Settings/PowerPage.qml");

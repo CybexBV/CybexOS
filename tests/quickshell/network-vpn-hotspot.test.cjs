@@ -95,11 +95,9 @@ test("the drawer's VPN switch exists only for people with a VPN profile", () => 
         /onToggled: value => NetworkDetails\.runVpnAction\(\{\s*action: value \? "connect" : "disconnect", uuid: vpnRow\.uuid/);
     assert.match(drawer, /enabled: NetworkDetails\.vpnBusyUuid === ""/);
     assert.match(drawer, /text: vpnRow\.failure/, "a failed connect says why under the row");
-    // Below Tailscale and above DNS, inside the existing section.
-    const tailscale = drawer.indexOf("Tailscale.showSetup()");
+    // Under the networks and above what is behind "Details".
     const vpn = drawer.indexOf("id: vpnRow");
-    const dns = drawer.indexOf("id: dnsMark");
-    assert.ok(tailscale > 0 && tailscale < vpn && vpn < dns);
+    assert.ok(drawer.indexOf("model: root.networkSsids") < vpn && vpn < drawer.indexOf("id: dnsChoice"));
     assert.doesNotMatch(drawer, /Repeater \{\s*model: NetworkDetails\.vpnProfiles/, "one compact row, not a list");
 
     const details = read("Common/NetworkDetails.qml");

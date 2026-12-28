@@ -4,13 +4,18 @@ const { load } = require("./shell.cjs");
 
 const H = load("SettingsHelpers.js");
 
-test("compact controls default on and round-trip through sparse settings", () => {
+test("the Control Center's tiles round-trip, and its old layouts are dropped", () => {
     const defaults = H.defaults();
-    assert.equal(defaults.compactControls, true);
-    assert.equal(H.merge({ v: H.VERSION, compactControls: "false" }).compactControls, true);
-    assert.equal("compactControls" in JSON.parse(H.serializeDocument(defaults, {}, [])), false);
-    const saved = H.serializeDocument({ ...defaults, compactControls: false }, {}, ["compactControls"]);
-    assert.equal(H.merge(JSON.parse(saved)).compactControls, false);
+    assert.deepEqual(defaults.controlTiles, ["dark", "focus", "night", "awake"]);
+    const old = { v: H.VERSION, compactControls: false, drawerTabs: [{ id: "sound", on: false }], drawerWidth: 440 };
+    const saved = JSON.parse(H.serializeDocument({ ...H.merge(old), controlTiles: ["night", "screenshot"] }, old,
+        ["controlTiles", "drawerWidth"]));
+    assert.ok(!("compactControls" in saved) && !("drawerTabs" in saved), "it has one layout now");
+    assert.equal(saved.drawerWidth, 440);
+    assert.deepEqual(H.merge(saved).controlTiles, ["night", "screenshot"]);
+    assert.equal(defaults.nightLightSchedule, "always", "an update changes nobody's evening");
+    assert.equal(H.normalizeKey("nightLightSchedule", "sunset"), "sunset");
+    assert.equal(H.normalizeKey("nightLightSchedule", "noon"), "always");
 });
 
 test("defaults carry the design values", () => {
@@ -23,11 +28,8 @@ test("defaults carry the design values", () => {
     assert.ok(!d.mods.left.some(m => m.id === "control"));
     assert.equal(d.controlIcon, "cybex");
     assert.equal(d.controlIconPrompt, true);
-    assert.deepEqual(d.drawerTabs.map(t => t.id),
-        ["overview", "sound", "network", "bluetooth", "power", "notifications"]);
-    assert.ok(d.drawerTabs.every(t => t.on === true));
     assert.deepEqual(d.drawerOverview,
-        { media: true, sliders: true, tiles: true, updates: true, processes: true });
+        { media: true, sliders: true, tiles: true, updates: true, notifications: true, system: true });
     assert.equal(d.drawerHover, "open");
     assert.equal(d.drawerWidth, 410);
     assert.equal(d.themeMode, "dark");
@@ -886,6 +888,8 @@ test("assistant preferences are validated and the retired character's state is d
     const character = { v: 36, assistantSize: "large", assistantHover: "open", assistantFade: false,
         assistantTuck: "left", assistantTuckHintSeen: true, assistantShown: true, assistantScreen: "DP-1",
         assistantX: 812, assistantY: 64, assistantWorkspace: 3, assistantAllWorkspaces: true };
+    // The Control Center's two old layouts went the same way.
+    Object.assign(character, { drawerTabs: [{ id: "sound", on: false }], compactControls: false });
     assert.deepEqual(Object.keys(character).filter(key => key !== "v").sort(), H.RETIRED_KEYS.slice().sort());
     const kept = H.merge(character);
     for (const key of H.RETIRED_KEYS) {
@@ -983,7 +987,7 @@ test("schema-22 migrates and validates restart-safe timed toggle state", () => {
 
     const invalid = H.merge({
         v: 23,
-        idleInhibitMode: "2h",
+        idleInhibitMode: "3h",
         idleInhibitUntilMs: -1,
         notifDnd: false,
         notifDndUntilMs: 2000000000123
@@ -1114,20 +1118,6 @@ test("reset snapshots restore only the covered values", () => {
     assert.deepEqual(snapshot, { accent: "#9ecbeb", font: "inter" });
 });
 
-
-test("Bluetooth migrates beside Network without changing existing drawer preferences", () => {
-    const old = [
-        { id: "network", on: false },
-        { id: "overview", on: true }, { id: "sound", on: true },
-        { id: "notifications", on: true }, { id: "power", on: false }
-    ];
-    const migrated = H.normalizeDrawerTabs(old);
-    assert.deepEqual(migrated.filter(t => t.id !== "bluetooth"), old);
-    assert.deepEqual(migrated[1], { id: "bluetooth", on: true });
-    const custom = [{ id: "bluetooth", on: false }, ...old];
-    assert.deepEqual(H.normalizeDrawerTabs(custom), custom);
-    assert.deepEqual(H.normalizeDrawerTabs(migrated), migrated);
-});
 
 test("typed quiet-hour times parse, snap to the step, and reject non-times", () => {
     for (const [text, minutes] of [["7", 420], ["7:30", 450], ["07:30", 450], ["0730", 450],
@@ -1313,7 +1303,7 @@ test("a widget dragged to another column stays there after the save reloads", ()
     assert.equal(saved.mods.right.at(-1).future, 1);
 });
 
-test("schema 25 drops the retired usage widget, drawer tab, options and poll ceiling", () => {
+test("schema 25 drops the retired usage widget, options and poll ceiling", () => {
     // The Model Usage plugin replaced the first built-in widget. A settings
     // file written before that keeps every other choice but loses each trace
     // of the old widget rather than reviving it; schema 26's `modelusage` is
@@ -1326,10 +1316,6 @@ test("schema 25 drops the retired usage widget, drawer tab, options and poll cei
             center: [{ id: "clock", on: true }],
             right: [{ id: "t3", on: true }, { id: "hermes", on: false }]
         },
-        drawerTabs: [
-            { id: "usage", on: true }, { id: "overview", on: true },
-            { id: "sound", on: false }
-        ],
         modOpts: {
             usage: { source: "cliproxy", cliproxyUrl: "https://proxy.test", warnAt: 35 },
             batt: { warnAt: 30 }
@@ -1344,9 +1330,6 @@ test("schema 25 drops the retired usage widget, drawer tab, options and poll cei
     assert.deepEqual([...ids].sort(), [...H.MODULE_IDS].sort());
     assert.deepEqual(merged.mods.left.slice(0, 1), [{ id: "ws", on: true, detail: "auto" }]);
     assert.ok(!ids.includes("t3") && !ids.includes("hermes"), "schema 36 retired them");
-    assert.ok(!merged.drawerTabs.some(t => t.id === "usage"), "the usage drawer tab survived");
-    assert.deepEqual(merged.drawerTabs.slice(0, 2),
-        [{ id: "overview", on: true }, { id: "sound", on: false }]);
     assert.ok(!("usage" in merged.modOpts), "modOpts.usage survived migration");
     assert.equal(merged.modOpts.batt.warnAt, 30);
     assert.ok(!("pollMax" in merged), "the top-level pollMax survived migration");
@@ -1354,8 +1337,6 @@ test("schema 25 drops the retired usage widget, drawer tab, options and poll cei
     const text = H.serialize(merged);
     assert.doesNotMatch(text, /"usage"|pollMax/);
     assert.deepEqual(H.merge(H.parse(text).value), merged);
-    assert.deepEqual(H.normalizeDrawerTabs([{ id: "usage", on: true }]).map(t => t.id),
-        H.DRAWER_TAB_IDS);
     assert.ok(!("usage" in H.normalizeModOpts({ usage: { warnAt: 35 } })));
 });
 

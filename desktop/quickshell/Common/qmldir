@@ -30,6 +30,7 @@ singleton Launcher Launcher.qml
 singleton LauncherProviders LauncherProviders.qml
 singleton Notifs Notifs.qml
 singleton SysInfo SysInfo.qml
+singleton Sun Sun.qml
 singleton Osd Osd.qml
 singleton Weather Weather.qml
 singleton Calendar Calendar.qml

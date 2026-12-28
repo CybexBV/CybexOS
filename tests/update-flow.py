@@ -192,6 +192,11 @@ IPC = '''
             const item = shell.updateItem(name);
             if (item && item.enabled) item.triggered();
         }
+        // The Control Center's session buttons are held, not clicked.
+        function hold(name: string, on: string): void {
+            const item = shell.updateItem(name);
+            if (item && item.enabled) on === "true" ? item.hold() : item.release();
+        }
         // Settings → Updates chooses the channel; Software Update has no switch.
         function channel(name: string): void { Updates.setChannel(name); }
         function toggle(name: string, value: string): void {
@@ -244,9 +249,8 @@ IPC = '''
                 details: !!shell.updateItem("updateChanges"),
                 restartChip: !!shell.updateItem("updateRestartChip"),
                 sourcesLabel: (shell.updateItem("updateSourcesLabel") || {text: null}).text,
-                overviewRestart: !!shell.updateItem("overviewUpdateRestart"),
-                overviewReview: !!shell.updateItem("overviewUpdateReview"),
-                sessionQuestion: !!shell.updateItem("drawerSessionConfirm"),
+                notice: (shell.updateItem("controlNoticeAction") || {label: null}).label,
+                sessionHint: (shell.updateItem("sessionHint") || {text: null}).text,
                 automaticToggle: !!shell.updateItem("updateAutomatic"),
                 restartSuggested: !!shell.updateItem("updateRestartSuggested"),
                 betaSwitch: !!shell.updateItem("updateBeta"),
@@ -339,7 +343,7 @@ def main():
         imports = shell_native.imports(base)
         session = Session(base, imports)
         session.env.update(CYBEXOS_WELCOME='0', CYBEXOS_ASSISTANT='1')
-        session.patch_settings(drawerOverview={'updates':True,'processes':False,'media':False})
+        session.patch_settings(drawerOverview={'updates':True,'system':False,'media':False})
         for name, body in (('cybex', FAKE), ('systemctl', SYSTEMCTL.replace('REAL', repr(shutil.which('systemctl')))),
                            ('cybexos-session-action', SESSION_ACTION), ('notify-send', NOTIFY_SEND)):
             (base/'bin'/name).write_text(body)
@@ -406,7 +410,8 @@ def main():
             mouse.move(100, 700)
             session.call('popouts','open','control')
             session.wait(lambda:session.state().get('panel')=='control','control center')
-            session.trigger('overviewUpdateReview')
+            session.wait(lambda:session.state().get('notice')=='Review','the update on the Control Center')
+            session.trigger('controlNoticeAction')
             session.wait(lambda:session.state().get('window') and not session.state().get('popout'),
                 'shared review from control center')
             assert not session.calls(), session.calls()
@@ -631,27 +636,24 @@ def main():
             session.wait(lambda:session.records('session.jsonl')==[['reboot']],'restart requested through the session action')
 
             # Control Center offers the same restart as its one primary
-            # action, and asks in the pinned session row before it acts.
+            # action, which opens the session tray; Restart there is held.
             # Counted from here: the window's request above can land twice
             # under this harness, which is not what this part checks.
             time.sleep(2)
             restarts = len(session.records('session.jsonl'))
             session.call('popouts','open','control')
-            session.wait(lambda:session.state().get('panel')=='control' and session.state().get('overviewRestart'),
-                'Overview offers the staged restart')
-            assert not session.state()['overviewReview'], 'a staged restart is the one action'
-            session.trigger('overviewUpdateRestart')
-            session.wait(lambda:session.state().get('sessionQuestion'),'the session row asks first')
-            time.sleep(1)
-            assert len(session.records('session.jsonl'))==restarts, ('asking must not restart', session.records('session.jsonl'))
-            session.trigger('drawerSessionCancel')
-            session.wait(lambda:not session.state().get('sessionQuestion'),'cancelled question')
-            assert session.state()['popout'], 'cancelling keeps the drawer open'
-            session.trigger('overviewUpdateRestart')
-            session.wait(lambda:session.state().get('sessionQuestion'),'the session row asks again')
-            session.trigger('drawerSessionConfirm')
+            session.wait(lambda:session.state().get('panel')=='control' and session.state().get('notice')=='Restart…',
+                'the Control Center offers the staged restart as its one action')
+            session.trigger('controlNoticeAction')
+            session.wait(lambda:(session.state().get('sessionHint') or '').startswith('Hold Restart'),'the session tray says what to do')
+            session.call('update-test','hold','session-reboot','true')
+            session.call('update-test','hold','session-reboot','false')
+            time.sleep(1.2)
+            assert len(session.records('session.jsonl'))==restarts, ('letting go early must not restart', session.records('session.jsonl'))
+            assert session.state()['popout'], 'letting go early keeps the Control Center open'
+            session.call('update-test','hold','session-reboot','true')
             session.wait(lambda:session.records('session.jsonl')[restarts:]==[['reboot']] and not session.state().get('popout'),
-                'confirmed restart through the same session action')
+                'the held restart through the same session action')
 
             # After the restart the signed-in desktop confirms automatically.
             session.status(state='awaiting-login',transaction='a'*32)

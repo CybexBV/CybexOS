@@ -67,7 +67,7 @@ test('accent ink remains readable without changing the chosen fill', () => {
     assert.match(read('Settings/SettingsHint.qml'), /tone === "active" \? Theme\.accentText/);
 });
 
-test('native forms share field chrome and drawer tabs expose keyboard selection', () => {
+test('native forms share field chrome', () => {
     assert.match(read('Settings/SettingsTextRow.qml'), /SettingsField \{/);
     // Plugin install and clone fields are FieldRows: the shared field chrome
     // on a labeled row, ending with their action on the control edge.
@@ -76,13 +76,6 @@ test('native forms share field chrome and drawer tabs expose keyboard selection'
     assert.match(read('Settings/PluginRow.qml'), /FieldRow \{/);
     for (const file of ['PluginsPage', 'PluginRow', 'FieldRow'])
         assert.doesNotMatch(read(`Settings/${file}.qml`), /Controls.TextField/);
-    const tabs = read('Popovers/Drawer/DrawerTabs.qml');
-    assert.match(tabs, /activeFocusOnTab: on/);
-    assert.match(tabs, /Accessible.selected: on/);
-    for (const key of ['Left', 'Right', 'Home', 'End'])
-        assert.match(tabs, new RegExp(`Qt.Key_${key}`));
-    // Every tab keeps its label; the strip wraps rather than hiding one.
-    assert.match(tabs, /layout: DrawerFormat.tabLayout\(/);
 });
 
 test('bar preview workspace pips survive losing their strip during teardown', () => {

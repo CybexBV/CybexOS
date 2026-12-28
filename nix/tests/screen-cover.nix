@@ -199,10 +199,10 @@ in pkgs.testers.runNixOSTest {
             ipc("popouts", "open", "control")
             time.sleep(1.5)
             dump(f"control-before-{mode}")
-            # The Dark mode tile: the first of the four round ones. The
+            # The Dark mode tile: the first of the four switches. The
             # pointer comes from elsewhere, as a hand would bring it.
             move(700, 600, 0.2)
-            click(864, 245)
+            click(862, 462)
             paths = film(f"to-{mode}", 50)
             frames = [light("", path) for path in paths]
             assert wait(lambda: json.loads(ipc("settings", "values"))["themeMode"] == mode, 5), "the tile did not switch"
@@ -317,11 +317,11 @@ in pkgs.testers.runNixOSTest {
         time.sleep(0.5)
         ipc("popouts", "close")
 
-    with subtest("Control Center and Settings turn theirs"):
+    with subtest("the Control Center opens a tray and Settings turns a page"):
         ipc("popouts", "open", "control")
         time.sleep(1.5)
-        click(1013, 160)
-        film("page", 14, 0.03)
+        click(950, 369)
+        film("tray", 14, 0.03)
         time.sleep(1)
         ipc("popouts", "close")
         ipc("settings", "open", "sound")

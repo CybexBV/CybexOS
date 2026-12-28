@@ -557,6 +557,8 @@ Singleton {
     readonly property int fontProminent: typography.title
     readonly property int fontDisplay: typography.display
     readonly property int fontHero: typography.displayLarge
+    // The day of the month where a date is all a tile has to say.
+    readonly property int fontDayNumber: Typography.pixels(fontBaseSize, 3.3)
     // Monospaced faces set wider than they are tall, so a measure that reads
     // comfortably at 1.45 in the proportional faces runs together in JetBrains
     // Mono. Space Grotesk's large x-height and tight default leading want a
@@ -660,6 +662,21 @@ Singleton {
     readonly property int assistantTrackRadius: Math.round(panelRadius * 0.625)
     readonly property int assistantRowRadius: Math.round(panelRadius * 0.5)
     readonly property int assistantPointRadius: Math.round(panelRadius * 0.25)
+    // The Control Center's own family (owner's choice, 2026-12-28): rounder
+    // than the panels beside it, and one tile shape for everything on it.
+    readonly property int controlPanelRadius: Math.round(panelRadius * 1.5)
+    readonly property int controlTileRadius: Math.round(panelRadius * 1.125)
+    readonly property int controlMarkRadius: Math.round(panelRadius * 0.8)
+    readonly property int controlRowRadius: Math.round(panelRadius * 0.7)
+    readonly property int controlGap: scaled(7)
+    // Its tiles: the resting chip in the dark, and white cards in daylight,
+    // where a tint of ink over a pale surface only looks grey.
+    readonly property color controlTile: dark ? chip : Qt.rgba(1, 1, 1, 0.66)
+    readonly property color controlTileHover: dark ? chipHover : Qt.rgba(1, 1, 1, 0.96)
+    // What is cut into the Control Center rather than laid on it: the faders'
+    // empty part and the trays.
+    readonly property color controlWell: dark ? Qt.rgba(3 / 255, 6 / 255, 14 / 255, 0.38)
+        : Qt.rgba(lightInk.r, lightInk.g, lightInk.b, 0.075)
     // Gap between the bar's inner edge and the top of a panel hanging from it.
     readonly property int popGap: 6
 

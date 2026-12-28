@@ -176,13 +176,14 @@ test("the Power tab draws the history from BatteryHistory while it is open", () 
     const power = untranslated(fs.readFileSync(path.join(shellDir, "Popovers/Drawer/DrawerPower.qml"), "utf8"));
     assert.match(power, /visible: root\.emptyKind === "" && BatteryHistory\.available && chart\.hasData/);
     assert.match(power, /Claim \{\s*active: root\.visible && root\.emptyKind === ""\s*onClaimed: BatteryHistory\.acquire\(\)\s*onReleased: BatteryHistory\.release\(\)/);
-    assert.match(power, /text: "BATTERY HISTORY"/);
+    assert.match(power, /text: "Last 24 hours"/);
     assert.match(power, /Accessible\.role: Accessible\.Chart/);
-    // Estimated hours faint, against 100% and 50% lines.
-    assert.match(power, /visible: hourColumn\.modelData\.level >= 0/);
-    assert.match(power, /opacity: hourColumn\.modelData\.measured \? 1 : 0\.32/);
+    // One line, with a gap where nothing was read and faint where it is
+    // estimated, against 100%, 50% and 0%.
+    assert.match(power, /return hour && hour\.level >= 0 \?/);
+    assert.match(power, /const faint = from\.measured && ends\.measured \? 1 : 0\.38;/);
     assert.match(power, /if \(!hour\.measured\)\s*return I18n\.format\("%1: about %2%, asleep or off"/);
-    assert.match(power, /model: \[1, 0\.5\]/);
+    assert.match(power, /model: \[100, 50, 0\]/);
     assert.match(power, /"%1: %2%, used %3%", \[span, level, String\(-change\)\]/);
     const history = fs.readFileSync(path.join(shellDir, "Common/BatteryHistory.qml"), "utf8");
     // The tally runs on laptops from session start; UPower is asked only while the tab is open.

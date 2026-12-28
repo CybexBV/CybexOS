@@ -10,7 +10,7 @@
 #      display-manager.target, or network-online.target, and no other shell
 #      startup dependency is ordered after network-online.target.
 #   4. Once power-profiles-daemon is up, the shell's lazy PowerProfileState
-#      bridge tracks live changes and the Power drawer switches profiles.
+#      bridge tracks live changes and the battery's tray switches profiles.
 #
 # This is VM qualification on Hyprland's software renderer, not physical
 # Wi-Fi or hardware profiling.
@@ -194,13 +194,13 @@ in pkgs.testers.runNixOSTest {
     assert machine.succeed("powerprofilesctl get").strip() == "power-saver"
     retry(lambda _: animations_enabled() is False, timeout_seconds=30)
 
-    # Open the shell's Power drawer and switch back to Balanced via the control.
+    # Open the Control Center with the battery's tray out and switch back to Balanced via the control.
     user("CYBEXOS_IPC_TIMEOUT=15 cybexos-runtime ipc popouts open battery")
     retry(lambda _: has_layer("qs-bar-popout"), timeout_seconds=30)
     time.sleep(0.5)
-    # Tab through Back and Close in the compact header to the Power mode
-    # radio (at Saver), then choose Balanced.
-    for _ in range(3):
+    # Tab through the header (its first line, Lock, Settings and the session)
+    # to the power profiles (at Saver), then choose Balanced.
+    for _ in range(5):
         machine.send_key("tab")
         time.sleep(0.2)
     machine.send_key("right")

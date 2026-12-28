@@ -97,19 +97,22 @@ Singleton {
     readonly property bool hasUrgent: entries.some(e => e.urgency === NotificationUrgency.Critical)
 
     // ---- the drawer collision rule (NotifPolicy.drawerRoute) ---------------
-    // The Control Center tab being presented, "" while no drawer tab is open.
-    readonly property string drawerTab: Popouts.open
-        ? PanelRegistry.drawerTab(Popouts.currentName) : ""
+    // What the Control Center presents, "" while it is closed. Whenever its
+    // notifications are in view it is "notifications", by whatever name it
+    // was opened.
+    readonly property string drawerTab: {
+        const tab = Popouts.open ? PanelRegistry.drawerTab(Popouts.currentName) : "";
+        return tab !== "" && Popouts.notesInView ? "notifications" : tab;
+    }
     readonly property var drawerState: ({
         open: drawerTab !== "",
         tab: drawerTab,
         screen: Popouts.hostScreenName,
         side: PanelRegistry.edgeSide(Popouts.currentName, Popouts.island),
-        tabEnabled: Policy.notificationsTabEnabled(Settings.drawerTabs)
+        tabEnabled: Settings.drawerOverview.notifications === true
     })
-    // Arrivals that went to the drawer instead of a toast and have not been
-    // seen in the Notifications tab, newest first. The tab's count; it
-    // outlives the drawer closing and clears when the tab is shown.
+    // Arrivals that went to the Control Center instead of a toast while a
+    // tray covered its notifications, newest first; cleared once those show.
     property var unreadKeys: []
     readonly property var unread: Policy.presentKeys(entries, unreadKeys)
     // Critical arrivals the drawer covered: a banner under the tabs until
@@ -216,13 +219,14 @@ Singleton {
     }
 
     function setDndMode(mode) {
-        if (["off", "always", "1h", "quiet-boundary"].indexOf(mode) === -1)
+        if (["off", "always", "1h", "evening", "quiet-boundary"].indexOf(mode) === -1)
             mode = "off";
         if (mode === "off") {
             Settings.set("notifDnd", false);
             Settings.set("notifDndUntilMs", 0);
         } else {
             const until = mode === "1h" ? Date.now() + 60 * 60000
+                : mode === "evening" ? Helpers.eveningMs(Date.now())
                 : mode === "quiet-boundary" ? nextQuietBoundaryMs() : 0;
             Settings.set("notifDndUntilMs", until);
             Settings.set("notifDnd", true);

@@ -45,7 +45,8 @@ test("the Sound tab samples the mic meter and releases a muted source", () => {
     assert.match(drawer,
         /Timer \{\s*interval:\s*66\s*repeat:\s*true\s*running:\s*inputPeak\.enabled\s*onTriggered:\s*root\.micPeak = Format\.clamp01\(inputPeak\.peak\)/);
     assert.match(drawer, /if \(!running\)\s*root\.micPeak = 0;/);
-    assert.match(drawer, /width:\s*Math\.round\(parent\.width \* root\.micPeak\)/);
+    assert.match(drawer, /peak:\s*root\.micPeak/);
+    assert.match(read("Popovers/Drawer/ThinSlider.qml"), /width: Math\.round\(parent\.width \* Math\.min\(1, root\.peak\)\)/);
     assert.equal((drawer.match(/inputPeak\.peak/g) ?? []).length, 1,
         "only the sampling timer may read the live peak");
 });
@@ -93,10 +94,8 @@ test("roving keyboard pickers move focus before they commit", () => {
         /onClicked:\s*\{\s*navItem\.forceActiveFocus\(\);\s*Settings\.selectPage\(navItem\.modelData\.id\);/,
         "settings rail clicks");
 
-    const tabs = read("Popovers/Drawer/DrawerTabs.qml");
-    const activate = tabs.slice(tabs.indexOf("function activateTab("));
-    order(activate, "if (target) target.forceActiveFocus();",
-        "Popouts.openPanel(name, Popouts.island);", "drawer tabs");
+    order(read("Popovers/SegmentedChoice.qml"), "segments.itemAt(next).forceActiveFocus();",
+        "root.choose(next);", "a popover's segmented choice");
     const wallpaper = read("Settings/WallpaperGrid.qml");
     order(wallpaper.slice(wallpaper.indexOf("function focusItem(")),
         "item.forceActiveFocus();", "currentIndex = next;", "wallpaper grid");
