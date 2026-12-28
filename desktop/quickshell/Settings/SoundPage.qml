@@ -181,9 +181,10 @@ SettingsPage {
 
     // How full a Bluetooth output is, beside that it is one.
     function outputDetail(node) {
-        if (AudioHelpers.sinkGlyph(node).indexOf("bluetooth") !== 0)
+        const parts = String(node.name || "").split(".");
+        if (parts[0] !== "bluez_output")
             return "";
-        const address = String(node.name || "").split(".")[1] || "";
+        const address = parts[1] || "";
         const device = BluetoothState.devices.find(item => item.address
             && item.address.replace(/:/g, "_").toLowerCase() === address.toLowerCase());
         return device && device.batteryAvailable
@@ -359,6 +360,7 @@ SettingsPage {
             SettingsDisclosure {
                 width: parent.width
                 visible: page.outputInfo !== null || page.inputInfo !== null || page.cards.length > 0
+                glyph: "adjustments-horizontal"
                 text: I18n.tr("Balance, ports and profiles")
 
                 SliderRow {
@@ -420,16 +422,14 @@ SettingsPage {
                     }
                 }
             }
-            ActionRow {
-                width: parent.width
-                label: I18n.tr("Volume Control")
-                hint: I18n.tr("Every port, profile and stream there is")
-
-                SettingsAction {
-                    text: I18n.tr("Open")
-                    enabled: !SystemSettings.externalBusy
-                    onTriggered: SystemSettings.openExternal("sound")
-                }
+            PaneRow {
+                glyph: "volume_up"
+                title: I18n.tr("Volume Control")
+                detail: I18n.tr("Every port, profile and stream there is")
+                endGlyph: "external-link"
+                pressable: true
+                enabled: !SystemSettings.externalBusy
+                onPressed: SystemSettings.openExternal("sound")
             }
         }
     }

@@ -1,5 +1,6 @@
 import QtQuick
 import "../Common"
+import "../Popovers/Drawer"
 
 // "Advanced …": a row under a group's everyday ones that folds open the
 // less-used ones beneath it. The revealed rows keep the page's grid; they
@@ -12,6 +13,9 @@ Column {
 
     default property alias content: body.data
     property string text: "Advanced"
+    // A mark before its name, where the rows around it have one.
+    property string glyph: ""
+    property color tint: "#525c72"
     property bool open: false
     property var keys: []
     // A changed value inside a closed disclosure would otherwise be visible
@@ -70,9 +74,21 @@ Column {
             color: Theme.accent
         }
 
+        ControlMark {
+            id: mark
+            visible: root.glyph !== ""
+            x: Theme.scaled(9.5)
+            anchors.verticalCenter: parent.verticalCenter
+            width: Theme.scaled(26)
+            glyph: root.glyph
+            glyphSize: Theme.scaled(15, Theme.typeScale)
+            tint: root.tint
+            on: true
+        }
+
         Text {
             id: label
-            x: Theme.settingsMarkInset
+            x: mark.visible ? mark.x + mark.width + Theme.scaled(9.5) : Theme.settingsMarkInset
             anchors.verticalCenter: parent.verticalCenter
             width: Math.max(0, chevron.x - x - Theme.controlSpacing)
             text: root.text

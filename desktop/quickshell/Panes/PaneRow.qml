@@ -28,7 +28,7 @@ Rectangle {
     signal pressed()
 
     readonly property bool marked: glyph !== "" || icon !== ""
-    readonly property real textX: marked ? Theme.scaled(9.5 + 26 + 9.5) : Theme.scaled(11)
+    readonly property real textX: marked ? Theme.scaled(9.5) * 2 + Theme.scaled(26) : Theme.scaled(10)
 
     width: parent ? parent.width : implicitWidth
     implicitHeight: Math.max(Theme.scaled(40), words.implicitHeight + Theme.scaled(12))

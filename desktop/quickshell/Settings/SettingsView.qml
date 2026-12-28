@@ -709,7 +709,7 @@ PopoutPanel {
             anchors.fill: navFlick
             target: navFlick
             visible: navFlick.visible && overflow
-            edgeColor: Theme.surfaceStrong
+            edgeColor: Qt.tint(Theme.appSurface, Theme.appRail)
             // Only while it moves: the list is short enough to know.
             thumbColor: navFlick.moving ? Theme.textLow : "transparent"
             fadeSize: Theme.scaled(14)

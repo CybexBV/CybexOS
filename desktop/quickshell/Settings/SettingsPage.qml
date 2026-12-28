@@ -40,7 +40,7 @@ Flickable {
     // The window's margin, where the scrollbar goes. Always reserved: tying it
     // to whether the scrollbar shows loops, because the narrower content
     // re-wraps taller, which flips it.
-    readonly property int scrollGutter: embedded ? 0 : Theme.panelPadding
+    readonly property int scrollGutter: embedded ? 0 : Theme.scaled(11)
     readonly property alias columnWidth: contentRoot.width
     // Below ~560 px of column a page reflows rather than elides: Home moves
     // its update state under the identity, pairs its readings two by two and

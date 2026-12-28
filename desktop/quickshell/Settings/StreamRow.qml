@@ -46,6 +46,19 @@ Item {
         height: Theme.settingsControlHeight
         spacing: Theme.scaled(5)
 
+        SettingsSelect {
+            id: select
+            quiet: true
+            visible: count > 1
+            anchors.verticalCenter: parent.verticalCenter
+            maximumWidth: Theme.scaled(root.hasLevel ? 150 : 230, Theme.typeScale)
+            width: naturalWidth
+            current: root.current
+            accessibleName: root.recording ? I18n.format("%1 listens to", [root.label])
+                : I18n.format("%1 plays on", [root.label])
+            onPicked: value => root.picked(value)
+        }
+
         MuteButton {
             id: mute
             muted: root.muted
@@ -60,7 +73,7 @@ Item {
             visible: root.hasLevel
             readonly property real room: root.narrow ? root.width - controls.x - Theme.settingsEndInset
                 - mute.width - controls.spacing - (select.visible ? select.width + controls.spacing : 0)
-                : root.width * 0.42 - (select.visible ? select.width : 0)
+                : root.width * 0.42
             width: Math.max(Theme.scaled(90), Math.min(Theme.scaled(230, Theme.typeScale), room))
             height: parent.height
             min: 0
@@ -71,18 +84,6 @@ Item {
             readout: String(Math.round(value * 100))
             accessibleName: I18n.format("%1 volume", [root.label])
             onMoved: value => root.moved(value)
-        }
-
-        SettingsSelect {
-            id: select
-            visible: count > 1
-            anchors.verticalCenter: parent.verticalCenter
-            maximumWidth: Theme.scaled(root.hasLevel ? 150 : 230, Theme.typeScale)
-            width: naturalWidth
-            current: root.current
-            accessibleName: root.recording ? I18n.format("%1 listens to", [root.label])
-                : I18n.format("%1 plays on", [root.label])
-            onPicked: value => root.picked(value)
         }
     }
 }

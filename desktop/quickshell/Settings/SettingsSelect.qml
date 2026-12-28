@@ -26,6 +26,9 @@ Controls.ComboBox {
     property int maximumWidth: Theme.scaled(280, Theme.typeScale)
     property int minimumWidth: Theme.scaled(96, Theme.typeScale)
     property string accessibleName: ""
+    // Words with an arrow until the pointer is there: beside the control that
+    // counts.
+    property bool quiet: false
     signal picked(var value)
 
     readonly property real naturalWidth: {
@@ -79,7 +82,7 @@ Controls.ComboBox {
         text: I18n.tr(combo.displayText)
         textFormat: Text.PlainText
         leftPadding: combo.swatchInset
-        color: Theme.textHi
+        color: combo.quiet ? Theme.textMid : Theme.textHi
         font.family: combo.fontFor && combo.currentIndex >= 0
             ? combo.fontFor(combo.model[combo.currentIndex].value) : Theme.fontMenu
         font.pixelSize: Theme.typography.secondary
@@ -104,16 +107,16 @@ Controls.ComboBox {
     }
     background: Rectangle {
         readonly property int ringWidth: Theme.focusWidth(combo.activeFocus)
-        color: Theme.controlTileHover
+        color: !combo.quiet ? Theme.controlTileHover : combo.hovered || combo.popup.visible ? Theme.controlTile : "transparent"
         radius: Theme.concentricRadius(Theme.controlRowRadius, 1)
-        border.width: ringWidth > 0 ? ringWidth : Theme.dark ? 0 : Theme.cardEdgeWidth
+        border.width: ringWidth > 0 ? ringWidth : Theme.dark || combo.quiet ? 0 : Theme.cardEdgeWidth
         border.color: ringWidth > 0 ? Theme.focusRing : Theme.cardEdge
 
         Rectangle {
             anchors.fill: parent
             radius: parent.radius
             color: Theme.textHi
-            opacity: combo.hovered || combo.popup.visible ? Theme.stateHoverOpacity : 0
+            opacity: !combo.quiet && (combo.hovered || combo.popup.visible) ? Theme.stateHoverOpacity : 0
         }
     }
     delegate: Controls.ItemDelegate {
