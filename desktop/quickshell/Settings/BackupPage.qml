@@ -74,7 +74,12 @@ SettingsPage {
         const time = LocalTime.clock(new Date(ms), Settings.clock24);
         return days <= 0 ? I18n.format("today after %1", [time])
             : days === 1 ? I18n.format("tomorrow after %1", [time])
-            : LocalTime.label(ms, page.nowMs, Settings.clock24);
+            : WallClock.moment(ms, page.nowMs, time);
+    }
+
+    function when(stored) {
+        const ms = LocalTime.parse(stored);
+        return isFinite(ms) ? WallClock.moment(ms, page.nowMs, LocalTime.clock(new Date(ms), Settings.clock24)) : "";
     }
 
     function startChoosing() {
@@ -108,7 +113,7 @@ SettingsPage {
     function snapshotChoices() {
         return Backup.snapshots.map(snapshot => ({
             value: snapshot.id,
-            label: LocalTime.fromText(snapshot.time, page.nowMs, Settings.clock24, snapshot.time)
+            label: (page.when(snapshot.time) || snapshot.time)
                 + " · " + BackupHelpers.formatBytes(snapshot.bytes)
         }));
     }
@@ -355,7 +360,7 @@ SettingsPage {
                 label: I18n.tr("Last backup")
                 dotColor: page.dotColor
                 value: Backup.running ? BackupHelpers.progressLabel(Backup.status.progress)
-                    : LocalTime.fromText(Backup.status.lastSuccess, page.nowMs, Settings.clock24, "Never")
+                    : page.when(Backup.status.lastSuccess) || I18n.tr("Never")
                 valueColor: Theme.textHi
                 hint: Backup.error !== "" ? Backup.error
                     : BackupHelpers.statusHint(Backup.status, LocalTime.parse(Backup.status.nextDue),

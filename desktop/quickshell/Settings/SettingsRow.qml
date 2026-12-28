@@ -96,12 +96,14 @@ Item {
     // Where the control starts on a narrow row, under the name.
     readonly property real stackTop: rowPad + Theme.settingsStackOffset
     // Beside the control when there is room to read it there, else under it.
-    readonly property bool hintBeside: !narrow && controlLeft - markInset >= Theme.scaled(210, Theme.typeScale)
+    // On a narrow row only a control that shares the name's line has it beside.
+    readonly property bool hintBeside: narrow ? narrowHeight < Theme.settingsStackOffset + Theme.settingsControlHeight
+        : controlLeft - markInset >= Theme.scaled(210, Theme.typeScale)
     readonly property real wordsHeight: labelText.implicitHeight
         + (hintBeside && hintLine.visible ? hintLine.height : 0)
     // The control line. Controls centre on it rather than on the row, which
     // grows by a hint that goes under it.
-    readonly property real lineHeight: narrow ? narrowHeight + rowPad * 2
+    readonly property real lineHeight: narrow ? Math.max(narrowHeight, hintBeside ? wordsHeight : 0) + rowPad * 2
         : Math.max(Theme.scaled(40), wideHeight, wordsHeight + Theme.scaled(12))
     height: lineHeight + (hintLine.visible && !hintBeside
         ? hintLine.height + (narrow ? Theme.scaled(2) : 0) + Theme.scaled(4) : 0)
@@ -148,7 +150,7 @@ Item {
         id: labelText
         anchors.left: parent.left
         anchors.leftMargin: root.markInset
-        y: root.narrow ? root.rowPad + root.narrowLabelY : (root.lineHeight - root.wordsHeight) / 2
+        y: root.narrow && !root.hintBeside ? root.rowPad + root.narrowLabelY : (root.lineHeight - root.wordsHeight) / 2
         readonly property real room: Math.max(0, root.narrow ? parent.width - root.narrowLabelInset - root.markInset
             : Math.max(root.labelWidth - root.markInset,
                 root.controlLeft - root.markInset - Theme.controlSpacing))
@@ -169,7 +171,8 @@ Item {
         inset: false
         y: root.hintBeside ? labelText.y + labelText.implicitHeight
             : root.lineHeight - (root.narrow ? root.rowPad - Theme.scaled(2) : Theme.scaled(3))
-        width: Math.max(0, (root.hintBeside ? root.controlLeft - Theme.scaled(14) : root.contentRight) - x)
+        width: Math.max(0, root.hintBeside && root.narrow ? labelText.room
+            : (root.hintBeside ? root.controlLeft - Theme.scaled(14) : root.contentRight) - x)
         text: root.unavailable ? root.disabledReason : root.hint
         detail: root.unavailable ? "" : root.hintDetail
         tone: root.unavailable ? "info" : root.hintTone

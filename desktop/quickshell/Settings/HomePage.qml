@@ -122,6 +122,11 @@ SettingsPage {
         return Assistant.connected ? I18n.tr("Ask Cybex") : "";
     }
 
+    function when(stored) {
+        const ms = LocalTime.parse(stored);
+        return isFinite(ms) ? WallClock.moment(ms, nowMs, LocalTime.clock(new Date(ms), Settings.clock24)) : "";
+    }
+
     function show(target, tab, key) {
         if (tab)
             Settings.setTab(target, tab);
@@ -305,7 +310,7 @@ SettingsPage {
                 detail: !Backup.status.valid ? "—"
                     : !Backup.configured ? I18n.tr("Your personal files")
                     : backed && !Backup.running ? I18n.format("%1, to %2", [
-                        LocalTime.fromText(Backup.status.lastSuccess, page.nowMs, Settings.clock24, I18n.tr("Done")),
+                        page.when(Backup.status.lastSuccess) || I18n.tr("Done"),
                         Backup.status.destination.display])
                     : Backup.status.destination.display
                 detailColor: Backup.status.valid && (!Backup.configured || Backup.status.stale) ? Theme.amber : Theme.textMid
@@ -391,7 +396,7 @@ SettingsPage {
                 detail: Doctor.running ? I18n.tr("Checking…")
                     : failed ? I18n.tr("Could not run") + ". " + Doctor.error
                     : Doctor.report === null ? I18n.tr("Not checked yet")
-                    : I18n.format("%1, %2", [LocalTime.fromText(Doctor.report.checkedAt, page.nowMs, Settings.clock24, ""),
+                    : I18n.format("%1, %2", [page.when(Doctor.report.checkedAt),
                         Doctor.attention.length === 0 ? I18n.tr("everything looks good")
                         : Doctor.attention.length === 1 ? I18n.tr("all good but one")
                         : I18n.format("all good but %1", [Doctor.attention.length])])
@@ -414,8 +419,7 @@ SettingsPage {
                         + (ShellHealth.deploymentId !== ""
                             ? ", " + I18n.format("deployment %1 %2", [ShellHealth.deploymentId.slice(0, 10), ShellHealth.deploymentStatus]) : "")
                         + (ShellHealth.deploymentCheckedAt
-                            ? ", " + I18n.format("checked %1", [LocalTime.fromText(ShellHealth.deploymentCheckedAt,
-                                page.nowMs, Settings.clock24, ShellHealth.deploymentCheckedAt)]) : "")
+                            ? ", " + I18n.format("checked %1", [page.when(ShellHealth.deploymentCheckedAt) || ShellHealth.deploymentCheckedAt]) : "")
                     : (ShellHealth.refreshError || I18n.tr("Inactive"))].filter(Boolean).join(". ")
 
                 SettingsAction {

@@ -16,7 +16,7 @@ PopoutPanel {
     availableHeight: 700
     readonly property bool compactNav: availableWidth < Theme.scaled(740, Theme.typeScale)
     readonly property int headerHeight: head.y + head.height + Theme.scaled(1)
-    readonly property int stripHeight: compactNav ? searchBox.height + gutter : 0
+    readonly property int stripHeight: compactNav ? searchBox.y + searchBox.height + Theme.scaled(7) : 0
     readonly property int paneLeft: compactNav ? 0 : navWidth
     readonly property var shortcuts: [
         { id: "appearance", label: I18n.tr("Style") },
