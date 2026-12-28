@@ -10,6 +10,7 @@ session and capture commands are scripts that write down that they ran.
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import importlib.util
 import json
 import os
@@ -589,7 +590,7 @@ def glyphs(session):
     session.screenshot("large-text.png")
 
 
-# Each in a session of its own, so they run side by side.
+# Each in a session of its own, so they run side by side (main).
 PARTS = {part.__name__: part for part in (lighting, faders, trays, switches, notes, states, glyphs)}
 
 
@@ -607,8 +608,10 @@ def main(parts=PARTS, session_type=ControlCenter, script=__file__, about=__doc__
         import shell_fonts
         # Read once for all of them: working out where it is takes as long as a part.
         env = {**os.environ, **({"CYBEXOS_TEST_FONTS_ETC": str(shell_fonts.installed_fonts_etc())} if options.screenshots else {})}
-        running = {part: subprocess.Popen([sys.executable, "-B", script, *sys.argv[1:], "--part", part], env=env) for part in parts}
-        failed = [part for part, process in running.items() if process.wait() != 0]
+        # Six at a time: a compositor draws in shared memory, and fast-test's container has 64 MB of it. One that finds none is gone at once.
+        with ThreadPoolExecutor(6) as several:
+            codes = several.map(lambda part: subprocess.run([sys.executable, "-B", script, *sys.argv[1:], "--part", part], env=env, check=False).returncode, parts)
+            failed = [part for part, code in zip(parts, codes) if code != 0]
         raise SystemExit(f"{name}: failed: {', '.join(failed)}" if failed else 0)
     width, height = map(int, options.size.split("x"))
     with tempfile.TemporaryDirectory(prefix="cxo-", dir="/tmp") as temporary:
@@ -637,6 +640,7 @@ def main(parts=PARTS, session_type=ControlCenter, script=__file__, about=__doc__
             errors = [line for line in session.log().splitlines() if overlay.QML_ERRORS.search(line)]
             assert not errors, "\n".join(errors[:20])
         except BaseException:
+            print((session.base / "sway.log").read_text()[-2000:], file=sys.stderr)
             print(session.log()[-6000:], file=sys.stderr)
             if session.screenshots is not None:
                 session.screenshot(f"failed-{options.part}.png")

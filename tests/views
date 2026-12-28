@@ -1,16 +1,14 @@
 #!/bin/sh
-# Runs tests of what is on screen side by side, two at a time, in the container of one fast-test step:
+# Runs tests of what is on screen one after the other, in the container of one fast-test step:
 #
 #   tests/views control-center today-panel ...
 #
-# Each one has sessions of its own, so they don't meet. What each says comes out whole, once it is done.
+# Each runs its own parts side by side already; two tests at once would need more shared memory for their
+# compositors than the container has. All of them run, also after one failed.
 set -eu
 [ $# -gt 0 ] || { echo "usage: tests/views <test>..." >&2; exit 2; }
-said=$(mktemp -d)
-trap 'rm -rf "$said"' EXIT
-# shellcheck disable=SC2016 # the inner shell expands them
-printf '%s\n' "$@" | SAID=$said xargs -P 2 -I '{}' sh -c '
-  python3 -B "tests/$1.py" >"$SAID/$1" 2>&1 && passed=passed || passed=FAILED
-  cat "$SAID/$1"
-  echo "views: $1 $passed"
-  [ "$passed" = passed ]' sh '{}'
+failed=
+for name in "$@"; do
+  if python3 -B "tests/$name.py"; then echo "views: $name passed"; else echo "views: $name FAILED"; failed="$failed $name"; fi
+done
+[ -z "$failed" ] || { echo "views: failed:$failed" >&2; exit 1; }
