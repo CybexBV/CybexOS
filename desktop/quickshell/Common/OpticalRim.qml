@@ -35,13 +35,17 @@ Item {
             lastPointer = pointerOverride;
     }
 
+    // On the card the rim lies over, not on the rim: Qt gives hover to the
+    // topmost sibling alone, whatever `blocking` says, so a handler up here
+    // left everything on the card without any (tests/qml/tst_optical_rim.qml).
     HoverHandler {
         id: rimHover
+        parent: root.parent
         enabled: root.active && root.trackPointer
         blocking: false
         onPointChanged: {
-            if (hovered)
-                root.lastPointer = point.position;
+            if (hovered && root.parent)
+                root.lastPointer = root.mapFromItem(root.parent, point.position.x, point.position.y);
         }
     }
 
