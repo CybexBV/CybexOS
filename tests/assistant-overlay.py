@@ -286,9 +286,19 @@ class VirtualPointer:
     """
     def __init__(self, env, width, height):
         self.width, self.height = width, height
-        self.socket = socket.socket(socket.AF_UNIX)
-        self.socket.settimeout(5)
-        self.socket.connect(str(Path(env['XDG_RUNTIME_DIR']) / env['WAYLAND_DISPLAY']))
+        # The compositor makes its socket's file a moment before it listens there.
+        until = time.monotonic() + 10
+        while True:
+            self.socket = socket.socket(socket.AF_UNIX)
+            self.socket.settimeout(5)
+            try:
+                self.socket.connect(str(Path(env['XDG_RUNTIME_DIR']) / env['WAYLAND_DISPLAY']))
+                break
+            except ConnectionRefusedError:
+                self.socket.close()
+                if time.monotonic() > until:
+                    raise
+                time.sleep(0.05)
         self.buffer = bytearray()
         self.send(1, 1, 2)  # wl_display.get_registry(new_id=2)
         self.send(1, 0, 3)  # wl_display.sync(callback=3)
