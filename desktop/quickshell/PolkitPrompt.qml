@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import "Common"
 import "Common/PolkitHelpers.js" as PolkitHelpers
+import "Popovers/Drawer"
 import "Settings" as SettingsUi
 
 // Only the active conversation owns an input. The window destroys this view
@@ -237,7 +238,7 @@ FocusScope {
 
     component Block: Rectangle {
         radius: root.blockRadius
-        color: Theme.chip
+        color: Theme.controlTile
     }
 
     component DialogAction: SettingsUi.SettingsAction {
@@ -274,27 +275,27 @@ FocusScope {
                 height: width
                 anchors.verticalCenter: parent.verticalCenter
 
+                ControlMark {
+                    objectName: "polkitMark"
+                    anchors.fill: parent
+                    visible: !root.ask.brand
+                    glyph: root.ask.glyph
+                    glyphSize: Theme.scaled(25)
+                    tint: root.ask.tint
+                    on: true
+                }
                 Rectangle {
                     anchors.fill: parent
-                    radius: root.blockRadius
-                    color: root.ask.brand ? Theme.darkMenuBg : root.ask.warn ? Theme.amberBg : Theme.chip
-                    border.width: root.ask.brand ? 0 : 1
-                    border.color: Theme.stroke
+                    visible: root.ask.brand
+                    radius: Theme.scaled(48 * 0.31)
+                    color: Theme.darkMenuBg
 
                     Image {
                         anchors.centerIn: parent
-                        visible: root.ask.brand
                         width: Math.round(parent.width * 0.8)
                         height: width
                         sourceSize: Qt.size(width * 2, height * 2)
                         source: root.ask.brand ? "assets/cybexos.svg" : ""
-                    }
-                    Sym {
-                        anchors.centerIn: parent
-                        visible: !root.ask.brand
-                        name: root.ask.glyph
-                        size: Theme.scaled(25)
-                        color: root.ask.warn ? Theme.amber : Theme.textMid
                     }
                 }
 
@@ -370,7 +371,7 @@ FocusScope {
                 current: root.flow ? root.flow.identities.indexOf(root.flow.selectedIdentity) : -1
                 enabled: !root.finished
                 background: Block {
-                    color: accountSelect.hovered || accountSelect.popup.visible ? Theme.chipHover : Theme.chip
+                    color: accountSelect.hovered || accountSelect.popup.visible ? Theme.controlTileHover : Theme.controlTile
                     border.width: Theme.focusWidth(accountSelect.activeFocus)
                     border.color: Theme.focusRing
                 }
@@ -509,7 +510,8 @@ FocusScope {
                     ? Qt.ImhHiddenText | Qt.ImhSensitiveData | Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
                     : Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
                 background: Block {
-                    color: root.responseRequired ? Theme.chipHover : Theme.chip
+                    // Cut into the card in the dark, and white in daylight.
+                    color: Theme.dark ? Theme.controlWell : root.responseRequired ? Theme.controlTileHover : Theme.controlTile
                     border.width: 1
                     border.color: response.invalid ? Theme.redText
                         : response.activeFocus ? Theme.accentText : Theme.stroke
