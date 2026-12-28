@@ -27,7 +27,7 @@ var SENDERS = {
     "Colour picker": { glyph: "palette", tint: PageColours.of("workspaces"), says: ["Colour copied"] },
     "Battery": { glyph: "battery_1_bar", tint: PageColours.of("backup"), wide: true, says: [] },
     "Software Update": { glyph: "update", tint: PageColours.of("applications"), icon: true, says: [] },
-    "Cybex OS": { glyph: "settings", tint: PageColours.of("home"), says: [] },
+    "Cybex OS": { glyph: "settings", tint: PageColours.of("home"), says: ["There is no picture to paste", "Copy one first"] },
     "Cybex OS Settings": { glyph: "settings", tint: PageColours.of("home"), says: [] },
     "Session": { glyph: "power_settings_new", tint: PageColours.of("security"), says: [] },
     "Ask Cybex": { glyph: "auto_awesome", tint: PageColours.of("assistant"), says: [] },

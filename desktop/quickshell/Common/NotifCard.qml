@@ -65,7 +65,7 @@ Rectangle {
         return others > 0 ? I18n.format("%1, and %2 more", [text, others]) : text;
     }
     readonly property string body: entry.displayBody === "Content redacted" ? I18n.tr("Content redacted") : entry.displayBody || ""
-    readonly property string code: !entry.restored && groupCount === 1 && (entry.codes || []).length > 0 ? String(entry.codes[0]) : ""
+    readonly property string code: !entry.restored && (entry.codes || []).length > 0 ? String(entry.codes[0]) : ""
     readonly property real progress: entry.progress === true && entry.progressValue >= 0
         ? Math.min(100, entry.progressValue) : -1
     property bool pictureFailed: false

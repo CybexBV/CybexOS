@@ -87,6 +87,7 @@ Column {
 
         required property var modelData
         required property int index
+        readonly property var own: root.entry.webOrigin ? null : Own.of(root.entry.appName)
         readonly property bool copied: modelData.kind === "copy-code" && Notifs.lastCopiedCode === modelData.value
 
         height: Theme.scaled(27)
@@ -94,9 +95,8 @@ Column {
         widest: root.width
         glyphSize: Theme.iconSmall
         quiet: modelData.tone === "quiet"
-        label: copied ? I18n.tr("Copied") : Helpers.singleLine(modelData.text)
-        glyph: copied ? "check" : modelData.glyph
-            || Own.buttonGlyph(root.entry.webOrigin ? null : Own.of(root.entry.appName), modelData.text)
+        label: copied ? I18n.tr("Copied") : Own.says(own, modelData.text) ? I18n.tr(modelData.text) : Helpers.singleLine(modelData.text)
+        glyph: copied ? "check" : modelData.glyph || Own.buttonGlyph(own, modelData.text)
         activeFocusOnTab: root.keyboardEnabled && visible
         Accessible.description: modelData.kind === "link" || modelData.kind === "copy-code" ? modelData.value : ""
 

@@ -14,7 +14,7 @@ WellField {
     readonly property bool typing: input.focus
     readonly property bool ready: text.trim() !== ""
     signal sent(string message)
-    // Escape: whoever holds it takes the focus back.
+    // Sent, or Escape: whoever holds it takes the focus back.
     signal escaped()
 
     function send() {
@@ -25,6 +25,7 @@ WellField {
         const message = text;
         text = "";
         root.sent(message);
+        root.escaped();
     }
 
     implicitHeight: Theme.scaled(33)

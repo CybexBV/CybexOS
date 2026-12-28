@@ -22,7 +22,7 @@ prune_cache
 
 mime="$(wl-paste --list-types | grep -E '^image/' | head -n 1 || true)"
 if [[ -z "$mime" ]]; then
-  notify-send "Clipboard" "No image in clipboard"
+  notify-send --app-name="Cybex OS" "There is no picture to paste" "Copy one first"
   exit 1
 fi
 

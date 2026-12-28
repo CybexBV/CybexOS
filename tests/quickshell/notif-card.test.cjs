@@ -63,7 +63,7 @@ test("a card keeps its size under the pointer; More shows the whole text and eve
 
 test("a verification code is the content, and only the toast shows a picture across the card", () => {
     const card = read(CARD);
-    assert.match(card, /!entry\.restored && groupCount === 1 && \(entry\.codes \|\| \[\]\)\.length > 0/);
+    assert.match(card, /!entry\.restored && \(entry\.codes \|\| \[\]\)\.length > 0/);
     assert.match(card, /visible: text !== "" && \(card\.moreOpen \|\| card\.lines > 0 && card\.code === ""\)/);
     assert.match(card, /property bool pictures: false/);
     assert.match(read(TOASTS), /pictures: true/);
