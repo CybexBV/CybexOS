@@ -19,7 +19,7 @@ test("Shell Health is read-only, bounded, and refreshable", () => {
     assert.doesNotMatch(health, /systemctl[\s\S]{0,40}?(restart|stop|start)/);
     assert.match(helper, /return warnings\[-3:\]/);
     assert.match(helper, /len\(compact\) > 240/);
-    assert.match(page, /title:\s*"About this computer"[\s\S]*?label:\s*"Desktop shell"/);
+    assert.match(page, /text:\s*"This computer"[\s\S]*?title:\s*"Desktop shell"/);
     assert.match(page, /onVisibleChanged:[\s\S]*?ShellHealth\.refresh\(\)/);
     assert.match(page, /text:\s*ShellHealth\.busy \? "Checking" : "Refresh"[\s\S]*?ShellHealth\.refresh\(\)/);
 });

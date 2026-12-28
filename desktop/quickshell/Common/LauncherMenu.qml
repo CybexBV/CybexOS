@@ -87,7 +87,7 @@ Item {
         anchors.bottomMargin: Theme.scaled(8)
         width: Theme.scaled(276)
         height: Math.min(parent.height - Theme.scaled(8), content.implicitHeight)
-        radius: Theme.scaled(10)
+        radius: Theme.controlTileRadius
         color: Theme.menuBg
         border.width: 1
         border.color: Theme.stroke
@@ -123,21 +123,19 @@ Item {
                     text: root.title
                     textFormat: Text.PlainText
                     font.family: Theme.fontMenu
-                    font.pixelSize: Theme.typography.metadata
+                    font.pixelSize: Theme.typography.secondary
                     font.weight: Theme.weightSemibold
-                    color: Theme.textMid
+                    color: Theme.textDim
                     elide: Text.ElideRight
                 }
             }
 
             Rectangle {
-                x: Theme.scaled(8)
-                width: parent.width - Theme.scaled(16)
-                height: Theme.scaled(26)
-                radius: Theme.scaled(6)
-                color: Theme.chip
-                border.width: 1
-                border.color: Theme.stroke
+                x: Theme.scaled(6)
+                width: parent.width - x * 2
+                height: Theme.scaled(28)
+                radius: Theme.controlRowRadius
+                color: Theme.controlWell
 
                 TextInput {
                     id: filter
@@ -182,33 +180,18 @@ Item {
 
                     x: Theme.scaled(5)
                     width: content.width - Theme.scaled(10)
-                    height: line ? Theme.scaled(9) : Theme.scaled(31)
+                    height: line ? Theme.scaled(6) : Theme.scaled(31)
                     Accessible.role: line ? Accessible.Separator : Accessible.MenuItem
                     Accessible.name: line ? "" : root.label(modelData)
                     Accessible.onPressAction: root.choose(root.choices[place])
 
                     Rectangle {
-                        visible: slot.line
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: parent.width
-                        height: 1
-                        color: Theme.hairlineSoft
-                    }
-
-                    Rectangle {
                         visible: !slot.line
                         anchors.fill: parent
-                        radius: Theme.rowRadius
-                        color: !slot.chosen ? "transparent" : slot.modelData.danger ? Theme.redBg : Theme.selectedFill
-
-                        Rectangle {
-                            visible: slot.chosen
-                            anchors.verticalCenter: parent.verticalCenter
-                            width: Theme.selectedEdgeWidth
-                            height: parent.height * 0.55
-                            radius: width / 2
-                            color: slot.modelData.danger ? Theme.redText : Theme.selectedMark
-                        }
+                        radius: Theme.concentricRadius(box.radius, Theme.scaled(5))
+                        color: !slot.chosen ? "transparent" : slot.modelData.danger ? Theme.redBg : Theme.controlTileHover
+                        border.width: slot.chosen ? Theme.chosenEdge : 0
+                        border.color: Theme.chosenInk
 
                         Sym {
                             id: mark

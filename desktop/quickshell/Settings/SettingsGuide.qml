@@ -18,8 +18,8 @@ import "../Common/SettingsGuide.js" as Guide
 // is one key away and a screen reader reads it.
 //
 // The layer lies over the whole Settings view, under its palette and the
-// review sheet; for a row in a widget's dialog it moves to the window's
-// popup overlay, above the dialog.
+// review sheet; for a row in a dialog it moves to the window's popup overlay,
+// above the dialog.
 Item {
     id: root
 
@@ -353,7 +353,7 @@ Item {
                 id: ringRect
                 objectName: "settingsGuideRing"
                 anchors.fill: parent
-                radius: Theme.rowRadius + root.pad
+                radius: Theme.concentricRadius(Theme.controlTileRadius, Theme.scaled(3)) + root.pad
                 color: "transparent"
                 border.width: Theme.focusRingWidth
                 border.color: Theme.accent

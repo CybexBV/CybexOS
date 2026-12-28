@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls as Controls
 import "../Common"
 
 // One widget in the Bar page's editor (2026-09 redesign).
@@ -10,8 +9,7 @@ import "../Common"
 // same Move and Remove actions as the context menu, so right-click is no
 // longer the only way to reach them.
 //
-// A widget that is not on the bar is an outlined chip in the Add widgets
-// tray. Its body adds it to the section it last lived in, dragging it into a
+// A widget that is not on the bar is a chip cut into the Add widgets tile. Its body adds it to the section it last lived in, dragging it into a
 // lane adds it at the drop marker, and ⋯ offers the other sections and its
 // options.
 Rectangle {
@@ -34,6 +32,7 @@ Rectangle {
     signal dragFinished()
     signal dragCanceled()
 
+    readonly property string name: entry.plugin ? entry.name : I18n.tr(entry.name)
     readonly property bool placed: entry.enabled === true
     readonly property string sectionTitle: entry.section === "left" ? I18n.tr("Left")
         : entry.section === "center" ? I18n.tr("Center")
@@ -59,14 +58,15 @@ Rectangle {
     }
 
     height: Theme.settingsControlHeight
-    radius: Theme.chipRadius
-    color: placed ? Theme.chip : "transparent"
-    border.width: activeFocus ? 1 : placed && !Settings.highContrast ? 0 : 1
-    border.color: activeFocus ? Theme.accentText : Theme.hairline
+    radius: Theme.concentricRadius(Theme.controlRowRadius, 1)
+    color: placed ? Theme.controlTileHover : Theme.controlWell
+    readonly property int ringWidth: Theme.focusWidth(activeFocus)
+    border.width: ringWidth > 0 ? ringWidth : Settings.highContrast ? 1 : placed && !Theme.dark ? Theme.cardEdgeWidth : 0
+    border.color: ringWidth > 0 ? Theme.focusRing : Settings.highContrast ? Theme.textMid : Theme.cardEdge
     opacity: dragInProgress ? 0.4 : 1
     activeFocusOnTab: true
     Accessible.role: Accessible.Button
-    Accessible.name: placed ? root.entry.name : I18n.format("Add %1", [root.entry.name])
+    Accessible.name: placed ? root.name : I18n.format("Add %1", [root.name])
     Accessible.description: placed
         ? I18n.format("%1. Opens its options. Alt+arrow keys reorder it; the Menu key moves or removes it.", [status])
         : I18n.format("%1. Adds it to the %2 section, or drag it into place; the Menu key offers another section.",
@@ -123,10 +123,11 @@ Rectangle {
         anchors.verticalCenter: parent.verticalCenter
         width: Math.max(0, Math.min(implicitWidth, moreAction.x - Theme.iconTextSpacing - x
             - (root.placed ? 0 : addGlyph.width + Theme.iconTextSpacing)))
-        text: root.entry.name
+        text: root.name
+        textFormat: Text.PlainText
         font.family: Theme.fontMenu
-        font.pixelSize: Theme.typography.control
-        font.weight: Theme.weightMedium
+        font.pixelSize: Theme.typography.secondary
+        font.weight: Theme.weightSemibold
         color: root.hiddenNow ? Theme.textLow : Theme.textHi
         elide: Text.ElideRight
     }
@@ -180,8 +181,8 @@ Rectangle {
     }
 
     SettingsTooltip {
-        visible: !root.dragInProgress && mouse.containsMouse
-        text: root.placed ? root.entry.name + "\n" + root.status
+        visible: root.actionsEnabled && !root.dragInProgress && mouse.containsMouse
+        text: root.placed ? root.name + "\n" + root.status
             : I18n.format("Add to %1, or drag into a section", [root.sectionTitle]) + "\n" + root.entry.description
     }
 
@@ -195,8 +196,8 @@ Rectangle {
         anchors.verticalCenter: parent.verticalCenter
         width: parent.height - Theme.scaled(4)
         height: width
-        text: root.placed ? I18n.format("Move or remove %1", [root.entry.name])
-            : I18n.format("Choose a section for %1", [root.entry.name])
+        text: root.placed ? I18n.format("Move or remove %1", [root.name])
+            : I18n.format("Choose a section for %1", [root.name])
         tooltip: root.placed ? I18n.tr("Move or remove") : I18n.tr("Choose a section")
         glyph: "more_horiz"
         compact: true
@@ -204,76 +205,53 @@ Rectangle {
         onTriggered: root.openMenu(moreAction)
     }
 
-    Controls.Menu {
+    SettingsMenu {
         id: menu
-        popupType: Controls.Popup.Item
-        focus: true
-        font.family: Theme.fontMenu
-        font.pixelSize: Theme.typography.control
-        palette.window: Theme.popBg
-        palette.base: Theme.popBg
-        palette.text: Theme.textHi
-        palette.windowText: Theme.textHi
-        palette.buttonText: Theme.textHi
-        palette.highlight: Theme.chipHover
-        palette.highlightedText: Theme.textHi
-        Controls.MenuItem {
+        SettingsMenuItem {
             text: I18n.tr("Widget settings…")
             visible: root.placed
-            height: visible ? implicitHeight : 0
             onTriggered: root.activated()
         }
-        Controls.MenuSeparator {
-            visible: root.placed
-            height: visible ? implicitHeight : 0
-        }
-        Controls.MenuItem {
+        SettingsMenuItem {
             text: I18n.tr("Move earlier")
             visible: root.placed
-            height: visible ? implicitHeight : 0
             enabled: root.actionsEnabled && root.canMoveEarlier
             onTriggered: root.keyboardMove(-1)
         }
-        Controls.MenuItem {
+        SettingsMenuItem {
             text: I18n.tr("Move later")
             visible: root.placed
-            height: visible ? implicitHeight : 0
             enabled: root.actionsEnabled && root.canMoveLater
             onTriggered: root.keyboardMove(1)
         }
-        Controls.MenuItem {
+        SettingsMenuItem {
             text: root.placed ? I18n.tr("Move to Left") : I18n.tr("Add to Left")
             visible: !root.placed || root.entry.section !== "left"
-            height: visible ? implicitHeight : 0
             enabled: root.actionsEnabled
             onTriggered: root.moveRequested("left")
         }
-        Controls.MenuItem {
+        SettingsMenuItem {
             text: root.placed ? I18n.tr("Move to Center") : I18n.tr("Add to Center")
             visible: !root.placed || root.entry.section !== "center"
-            height: visible ? implicitHeight : 0
             enabled: root.actionsEnabled
             onTriggered: root.moveRequested("center")
         }
-        Controls.MenuItem {
+        SettingsMenuItem {
             text: root.placed ? I18n.tr("Move to Right") : I18n.tr("Add to Right")
             visible: !root.placed || root.entry.section !== "right"
-            height: visible ? implicitHeight : 0
             enabled: root.actionsEnabled
             onTriggered: root.moveRequested("right")
         }
-        Controls.MenuSeparator {}
-        Controls.MenuItem {
+        SettingsMenuItem {
             text: I18n.tr("Remove from bar")
+            danger: true
             visible: root.placed
-            height: visible ? implicitHeight : 0
             enabled: root.actionsEnabled
             onTriggered: root.removeRequested()
         }
-        Controls.MenuItem {
+        SettingsMenuItem {
             text: I18n.tr("Widget settings…")
             visible: !root.placed
-            height: visible ? implicitHeight : 0
             onTriggered: root.activated()
         }
     }

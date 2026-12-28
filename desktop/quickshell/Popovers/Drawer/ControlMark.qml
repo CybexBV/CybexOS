@@ -11,6 +11,8 @@ Rectangle {
     property color tint: Theme.accent
     property bool on: false
     property bool ringed: false
+    // In a list that reuses its rows: another mark is another thing, not a change.
+    property bool still: false
     readonly property color face: Settings.highContrast ? Theme.textHi : tint
 
     height: width
@@ -20,6 +22,7 @@ Rectangle {
     border.color: on ? "#ffffff" : Theme.focusRing
 
     Behavior on color {
+        enabled: !root.still
         ColorAnimation { duration: Theme.chipFadeDuration }
     }
 
@@ -36,7 +39,8 @@ Rectangle {
     Sym {
         anchors.centerIn: parent
         name: root.glyph
-        blend: true
+        blend: !root.still
+        animateColor: !root.still
         size: root.glyphSize
         color: !root.on ? Theme.textMid : Settings.highContrast ? Theme.background : "#ffffff"
     }

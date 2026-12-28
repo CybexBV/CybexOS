@@ -536,6 +536,8 @@ if power_saver.restore then hl.config(power_saver_config) end
 
 hl.window_rule({ match = { title = [[^Cybex OS Settings$]] }, float = true, center = true })
 hl.window_rule({ match = { title = [[^Software Update$]] }, float = true, center = true })
+-- The shell's own windows are as round as its panels (Theme.appWindowRadius).
+hl.window_rule({ match = { title = [[^(Cybex OS Settings|Cybex OS Software|Software Update)$]] }, rounding = 24 })
 hl.window_rule({ match = { class = [[xdg-desktop-portal-gtk]] }, float = true, dim_around = true })
 -- GNOME Online Accounts' sign-in dialog, opened by Settings
 -- (cybexos-goa-account): small and floating in the top-right corner, so it

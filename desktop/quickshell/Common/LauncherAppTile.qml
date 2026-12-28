@@ -1,43 +1,29 @@
 import QtQuick
 import "Monogram.js" as Monogram
 
-// An app in the launcher: its icon, its name and whether it is open. The top
-// row's are cards, which also name the window's place or the app's keys.
+// An app in the launcher: its icon, its name and whether it is open.
 Item {
     id: root
 
     property var entry: null
     property bool selected: false
-    readonly property bool card: entry !== null && entry.section === "frequent"
     readonly property var running: LauncherProviders.runningOf(entry)
     readonly property string iconUrl: entry ? LauncherProviders.iconSource(entry.icon) : ""
     readonly property var monogram: Monogram.tile(entry ? entry.title : "", Theme.dark)
-    readonly property var keys: card ? LauncherProviders.shortcutKeys(entry) : []
     // Where a window that starts from this tile grows out of.
     readonly property alias icon: picture
-
-    Rectangle {
-        anchors.fill: parent
-        visible: root.card && !root.selected
-        radius: Theme.scaled(9)
-        color: hover.hovered ? Theme.chipHover : Theme.dark ? Theme.tile : Theme.popBg
-        border.width: 1
-        border.color: Theme.hairlineSoft
-    }
-
-    HoverHandler { id: hover }
 
     Column {
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.verticalCenter: parent.verticalCenter
         width: parent.width - Theme.scaled(6)
-        spacing: Theme.scaled(5)
+        spacing: Theme.scaled(6)
 
         Item {
             id: picture
 
             anchors.horizontalCenter: parent.horizontalCenter
-            width: Theme.scaled(33)
+            width: Theme.scaled(36)
             height: width
 
             Image {
@@ -68,7 +54,7 @@ Item {
             }
 
             Rectangle {
-                visible: !root.card && root.running !== null
+                visible: root.running !== null
                 x: parent.width + Theme.scaled(3)
                 width: Theme.scaled(5)
                 height: width
@@ -88,39 +74,8 @@ Item {
             // A long name gets a little smaller before it is cut off.
             fontSizeMode: Text.HorizontalFit
             minimumPixelSize: Theme.typography.metadata - 1
-            color: root.card || root.selected ? Theme.textHi : Theme.textMid
+            color: Theme.textHi
             elide: Text.ElideRight
-        }
-
-        // Kept when it is empty, so the icons in the row stay level.
-        Item {
-            visible: root.card
-            width: parent.width
-            height: Theme.scaled(12)
-
-            Row {
-                anchors.horizontalCenter: parent.horizontalCenter
-                height: parent.height
-                spacing: Theme.scaled(4)
-
-                Rectangle {
-                    visible: root.running !== null
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: Theme.scaled(5)
-                    height: width
-                    radius: width / 2
-                    color: Theme.selectedMark
-                }
-
-                Text {
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: root.running !== null ? I18n.tr("Running") : root.keys.join(" ")
-                    textFormat: Text.PlainText
-                    font.family: Theme.fontNumeric
-                    font.pixelSize: Theme.typography.metadata
-                    color: Theme.textDim
-                }
-            }
         }
     }
 }

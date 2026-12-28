@@ -1,6 +1,8 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import "../Common"
+import "../Common/PageColours.js" as PageColours
+import "../Panes"
 
 // Add an account (2026-11): the account kinds this computer's GNOME Online
 // Accounts offers, in a sheet over Settings like Review changes. Google,
@@ -43,7 +45,7 @@ Item {
     onOpenChanged: {
         if (!open)
             return;
-        list.contentY = 0;
+        sheet.list.contentY = 0;
         SystemSettings.loadAccountProviders();
         Qt.callLater(focusFirst);
     }
@@ -58,10 +60,12 @@ Item {
     // The rows in reading order, then Cancel.
     function stops() {
         const picks = [];
-        for (let i = 0; i < rows.children.length; i++) {
-            const item = rows.children[i];
-            if (item.isPick && item.visible)
-                picks.push(item);
+        for (const rows of [leadingRows, otherRows]) {
+            for (let i = 0; i < rows.count; i++) {
+                const item = rows.itemAt(i);
+                if (item && item.visible)
+                    picks.push(item);
+            }
         }
         return picks.concat([cancelAction]);
     }
@@ -77,8 +81,9 @@ Item {
         all[next].forceActiveFocus();
     }
     function reveal(item) {
-        const top = item.y;
-        const bottom = item.y + item.height;
+        const list = sheet.list;
+        const top = item.mapToItem(list.contentItem, 0, 0).y;
+        const bottom = top + item.height;
         if (top < list.contentY)
             list.contentY = top;
         else if (bottom > list.contentY + list.height)
@@ -108,116 +113,49 @@ Item {
         SystemSettings.addAccount(provider.type, label(provider));
     }
 
-    // Click outside to dismiss: the scrim is not a button, so no hand.
-    Rectangle {
-        anchors.fill: parent
-        color: Theme.scrim
-        MouseArea {
-            anchors.fill: parent
-            cursorShape: Qt.ArrowCursor
-            onClicked: root.hide()
-        }
-    }
-
-    Rectangle {
+    SettingsSheet {
         id: sheet
-        readonly property real pad: Theme.scaled(20)
-        width: Math.min(Theme.scaled(560, Theme.typeScale), root.width - Theme.scaled(32))
-        height: Math.min(heading.height + list.contentHeight + footer.height + pad * 2 + Theme.scaled(28),
-            root.height - Theme.scaled(32))
-        anchors.centerIn: parent
-        radius: Theme.popRadius
-        color: Theme.popBg
-        border.width: 1
-        border.color: Theme.hairline
-        // Swallow clicks so they never reach the scrim's close.
-        MouseArea { anchors.fill: parent }
+        anchors.fill: parent
+        glyph: "account_circle"
+        tint: PageColours.of("accounts")
+        title: I18n.tr("Add an account")
+        detail: I18n.tr("Settings closes while you sign in, and comes back after")
+        onDismissed: root.hide()
 
-        Column {
-            id: heading
-            x: sheet.pad
-            y: sheet.pad
-            width: sheet.width - sheet.pad * 2
-            spacing: Theme.scaled(3)
-            Text {
-                text: I18n.tr("Add an account")
-                font.family: Theme.fontMenu
-                font.pixelSize: Theme.typography.heading
-                font.weight: Theme.weightSemibold
-                color: Theme.textHi
+        SettingsHint {
+            width: parent.width
+            tone: SystemSettings.accountProvidersError !== "" ? "error" : "info"
+            text: SystemSettings.accountProvidersError !== "" ? SystemSettings.accountProvidersError
+                : !SystemSettings.accountProvidersLoaded ? I18n.tr("Loading account kinds…") : ""
+        }
+        SettingsGroup {
+            width: parent.width
+            visible: root.leading.length > 0
+            Repeater {
+                id: leadingRows
+                model: root.leading
+                delegate: PickRow {}
             }
-            Text {
-                width: parent.width
-                wrapMode: Text.Wrap
-                text: I18n.tr("Choose the kind of account. Settings closes while you sign in, in a GNOME Online Accounts window and your browser, and comes back when you are done.")
-                font.family: Theme.fontMenu
-                font.pixelSize: Theme.typography.secondary
-                color: Theme.textFaint
+        }
+        SettingsGroup {
+            width: parent.width
+            visible: root.others.length > 0
+            title: I18n.tr("Other accounts")
+            Repeater {
+                id: otherRows
+                model: root.others
+                delegate: PickRow {}
             }
         }
 
-        Flickable {
-            id: list
-            x: sheet.pad - Theme.scaled(8)
-            y: heading.y + heading.height + Theme.scaled(14)
-            width: sheet.width - (sheet.pad - Theme.scaled(8)) * 2
-            height: Math.max(0, footer.y - y - Theme.scaled(14))
-            contentHeight: rows.implicitHeight
-            clip: true
-            boundsBehavior: Flickable.StopAtBounds
-            interactive: contentHeight > height
-
-            Column {
-                id: rows
-                width: list.width
-                spacing: Theme.scaled(2)
-
-                SettingsHint {
-                    x: Theme.scaled(8)
-                    width: parent.width - Theme.scaled(16)
-                    visible: text !== ""
-                    tone: SystemSettings.accountProvidersError !== "" ? "error" : "info"
-                    text: SystemSettings.accountProvidersError !== "" ? SystemSettings.accountProvidersError
-                        : !SystemSettings.accountProvidersLoaded ? I18n.tr("Loading account kinds…") : ""
-                }
-                Repeater {
-                    model: root.leading
-                    delegate: PickRow {}
-                }
-                Text {
-                    visible: root.others.length > 0
-                    x: Theme.scaled(10)
-                    topPadding: Theme.scaled(10)
-                    bottomPadding: Theme.scaled(4)
-                    text: I18n.tr("Other accounts").toUpperCase()
-                    font.family: Theme.fontMenu
-                    font.pixelSize: Theme.typography.metadata
-                    font.weight: Theme.weightSemibold
-                    font.letterSpacing: 1
-                    color: Theme.textFaint
-                }
-                Repeater {
-                    model: root.others
-                    delegate: PickRow {}
-                }
-            }
-        }
-
-        Row {
-            id: footer
-            anchors.right: parent.right
-            anchors.rightMargin: sheet.pad
-            y: sheet.height - sheet.pad - height
-            spacing: Theme.controlSpacing
-            SettingsAction {
-                id: cancelAction
-                text: I18n.tr("Cancel")
-                onTriggered: root.hide()
-                Keys.onTabPressed: event => { root.step(cancelAction, true); event.accepted = true; }
-                Keys.onBacktabPressed: event => { root.step(cancelAction, false); event.accepted = true; }
-                Keys.onUpPressed: event => { root.step(cancelAction, false); event.accepted = true; }
-                Keys.onDownPressed: event => { root.step(cancelAction, true); event.accepted = true; }
-            }
+        answers: PaneButton {
+            id: cancelAction
+            label: I18n.tr("Cancel")
+            onTriggered: root.hide()
+            Keys.onTabPressed: event => { root.step(cancelAction, true); event.accepted = true; }
+            Keys.onBacktabPressed: event => { root.step(cancelAction, false); event.accepted = true; }
+            Keys.onUpPressed: event => { root.step(cancelAction, false); event.accepted = true; }
+            Keys.onDownPressed: event => { root.step(cancelAction, true); event.accepted = true; }
         }
     }
 
@@ -225,12 +163,10 @@ Item {
     component PickRow: Rectangle {
         id: pick
         required property var modelData
-        readonly property bool isPick: true
-        readonly property bool lit: pickMouse.containsMouse || activeFocus
-        width: rows.width
-        height: Theme.scaled(52)
-        radius: Theme.chipRadius + 1
-        color: pickMouse.containsMouse ? Theme.hoverFill : "transparent"
+        width: parent ? parent.width : 0
+        height: Math.max(Theme.scaled(46), words.implicitHeight + Theme.scaled(14))
+        radius: Theme.concentricRadius(Theme.controlTileRadius, Theme.scaled(3))
+        color: pickMouse.containsMouse ? Theme.controlTileHover : "transparent"
         border.width: Theme.focusWidth(activeFocus)
         border.color: Theme.focusRing
         activeFocusOnTab: true
@@ -257,19 +193,19 @@ Item {
             providerType: pick.modelData.type
         }
         Column {
+            id: words
             anchors.left: logo.right
             anchors.leftMargin: Theme.scaled(12)
             anchors.right: chevron.left
             anchors.rightMargin: Theme.controlSpacing
             anchors.verticalCenter: parent.verticalCenter
-            spacing: 2
             Text {
                 width: parent.width
                 text: root.label(pick.modelData)
                 elide: Text.ElideRight
                 font.family: Theme.fontMenu
                 font.pixelSize: Theme.typography.primary
-                font.weight: Theme.weightMedium
+                font.weight: Theme.weightSemibold
                 color: Theme.textHi
             }
             Text {
@@ -278,8 +214,8 @@ Item {
                 text: root.detail(pick.modelData)
                 elide: Text.ElideRight
                 font.family: Theme.fontMenu
-                font.pixelSize: Theme.typography.metadata
-                color: Theme.textFaint
+                font.pixelSize: Theme.typography.secondary
+                color: Theme.textMid
             }
         }
         Sym {
@@ -288,8 +224,8 @@ Item {
             anchors.rightMargin: Theme.scaled(10)
             anchors.verticalCenter: parent.verticalCenter
             name: "chevron_right"
-            size: Theme.iconSmall
-            color: pick.lit ? Theme.textHi : Theme.textFaint
+            size: Theme.iconMedium
+            color: Theme.textMid
         }
         MouseArea {
             id: pickMouse

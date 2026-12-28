@@ -2,10 +2,12 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import "../Common"
 import "../Common/SettingsHelpers.js" as SettingsHelpers
+import "../Popovers/Drawer"
 
 // A level as an on-screen indicator: the Control Center's fader lying down,
 // with what it is and how much it is written in it. A press puts the level
-// where the pointer is.
+// where the pointer is. In Settings, where it stays (`keyed`), it takes the
+// keyboard too.
 Item {
     id: root
 
@@ -21,6 +23,13 @@ Item {
     property color tint: Theme.accent
     // Muted: the level stays visible, without its colour.
     property bool off: false
+    // How loud it is right now, as a part of what is let through.
+    property real peak: 0
+    property bool keyed: false
+    property real step: 0.05
+    // Its glyph turns it off and on ("Mute output"); "" for one that can't.
+    property string switchName: ""
+    signal switched()
     // Still, for a level that just took another's place.
     property bool eased: true
     signal moved(real value)
@@ -38,6 +47,37 @@ Item {
     Accessible.role: Accessible.Slider
     Accessible.name: name
     Accessible.description: number
+    Accessible.onIncreaseAction: if (keyed) nudge(step)
+    Accessible.onDecreaseAction: if (keyed) nudge(-step)
+    activeFocusOnTab: keyed && enabled && visible
+    opacity: enabled ? 1 : 0.45
+
+    function nudge(by) {
+        const next = Math.max(root.least, Math.min(1, root.value + by));
+        if (next !== root.value)
+            root.moved(next);
+    }
+
+    Keys.onPressed: event => {
+        // Alt+Left is the window's way back.
+        if (!root.keyed || event.modifiers & Qt.AltModifier)
+            return;
+        if (event.key === Qt.Key_Right || event.key === Qt.Key_Up)
+            root.nudge(root.step);
+        else if (event.key === Qt.Key_Left || event.key === Qt.Key_Down)
+            root.nudge(-root.step);
+        else if (event.key === Qt.Key_PageUp)
+            root.nudge(root.step * 4);
+        else if (event.key === Qt.Key_PageDown)
+            root.nudge(-root.step * 4);
+        else if (event.key === Qt.Key_Home)
+            root.nudge(-1);
+        else if (event.key === Qt.Key_End)
+            root.nudge(1);
+        else
+            return;
+        event.accepted = true;
+    }
 
     component Face: Item {
         id: words
@@ -134,9 +174,33 @@ Item {
             }
         }
 
+        Item {
+            visible: root.peak > 0
+            width: Math.round(parent.width * Math.min(1, root.peak))
+            height: parent.height
+            clip: true
+
+            Rectangle {
+                width: root.width
+                height: parent.height
+                radius: Theme.controlMarkRadius
+                color: Qt.rgba(1, 1, 1, 0.3)
+            }
+        }
+
         Face {
             ink: root.ink
         }
+    }
+
+    Rectangle {
+        anchors.fill: parent
+        anchors.margins: -(Theme.focusRingWidth + 1)
+        radius: Theme.controlMarkRadius + Theme.focusRingWidth + 1
+        color: "transparent"
+        visible: root.keyed && border.width > 0
+        border.width: Theme.focusWidth(root.activeFocus)
+        border.color: Theme.focusRing
     }
 
     MouseArea {
@@ -151,8 +215,52 @@ Item {
                 root.moved(next);
         }
 
-        onPressed: mouse => put(mouse)
+        onPressed: mouse => {
+            if (root.keyed)
+                root.forceActiveFocus();
+            put(mouse);
+        }
         onPositionChanged: mouse => put(mouse)
         onWheel: wheel => root.wheeled(wheel.angleDelta.y / 120)
+    }
+
+    Rectangle {
+        id: toggle
+        visible: root.switchName !== ""
+        x: Theme.scaled(5)
+        anchors.verticalCenter: parent.verticalCenter
+        width: Theme.scaled(32)
+        height: width
+        radius: Theme.concentricRadius(Theme.controlMarkRadius, Theme.scaled(5))
+        color: toggleMouse.containsMouse ? Qt.rgba(root.ink.r, root.ink.g, root.ink.b, 0.14) : "transparent"
+        border.width: Theme.focusWidth(activeFocus)
+        border.color: Theme.focusRing
+        activeFocusOnTab: visible && root.enabled
+        Accessible.role: Accessible.CheckBox
+        Accessible.name: root.switchName
+        Accessible.checkable: true
+        Accessible.checked: root.off
+        Accessible.onToggleAction: root.switched()
+        Accessible.onPressAction: root.switched()
+
+        Keys.onPressed: event => {
+            if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space) {
+                root.switched();
+                event.accepted = true;
+            }
+        }
+
+        MouseArea {
+            id: toggleMouse
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: root.switched()
+        }
+
+        ControlTip {
+            text: root.switchName
+            wanted: toggleMouse.containsMouse || (toggle.activeFocus && FocusModality.keyboard)
+        }
     }
 }

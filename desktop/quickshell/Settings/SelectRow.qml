@@ -15,7 +15,7 @@ SettingsRow {
     signal picked(var value)
 
     narrowHeight: Theme.settingsStackOffset + Theme.settingsControlHeight
-    narrowLabelInset: root.undoWidth
+    narrowLabelInset: root.endInset
     controlLeft: select.x
 
     SettingsSelect {
@@ -23,7 +23,7 @@ SettingsRow {
         width: root.narrow ? Math.max(0, root.contentRight - root.markInset)
             : Math.min(naturalWidth, Math.max(0, root.contentRight - root.labelWidth))
         x: root.narrow ? root.markInset : root.contentRight - width
-        y: root.narrow ? Theme.settingsStackOffset : (root.lineHeight - height) / 2
+        y: root.narrow ? root.stackTop : (root.lineHeight - height) / 2
         opacity: root.controlOpacity
         current: root.current
         accessibleName: root.label

@@ -2,12 +2,13 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import "../Common"
 import "../Common/SoftwareHelpers.js" as Helpers
-import "../Popovers" as Popovers
+import "../Panes"
+import "../Popovers"
 
 // One everyday job's picker, over Software: the apps Cybex OS has checked
 // work with it, the others already on this computer, and, before anything
 // happens, what choosing one does. Escape or a click outside closes it.
-Rectangle {
+Item {
     id: root
 
     readonly property string roleId: Software.picker
@@ -111,105 +112,47 @@ Rectangle {
 
     objectName: "softwareDefaultPicker"
     visible: role !== null
-    color: Theme.dark ? Qt.rgba(0, 0, 0, 0.55) : Qt.rgba(0.08, 0.08, 0.14, 0.3)
     focus: visible
     Accessible.role: Accessible.Dialog
     Accessible.name: I18n.format("Choose your %1", [Software.roleWord(roleId, "noun")])
+    // The keyboard goes back to where it was when this opened.
+    property Item before: null
     onVisibleChanged: {
-        if (visible)
+        if (visible) {
+            before = Window.activeFocusItem;
             forceActiveFocus();
+        } else if (before && before.visible) {
+            before.forceActiveFocus();
+        }
     }
     Keys.onEscapePressed: Software.closePicker()
 
     MouseArea {
         anchors.fill: parent
-        cursorShape: Qt.PointingHandCursor
+        hoverEnabled: true
         onClicked: Software.closePicker()
     }
 
-    Rectangle {
+    FloatCard {
         id: sheet
         anchors.horizontalCenter: parent.horizontalCenter
-        y: Theme.scaled(36)
-        width: Math.min(parent.width - Theme.scaled(48), Theme.scaled(680))
-        height: Math.min(parent.height - Theme.scaled(72), header.height + list.contentHeight + footer.height + Theme.scaled(18))
-        radius: Theme.chipRadius + 8
-        color: Theme.surfaceStrong
-        border.width: 1
-        border.color: Theme.hairline
-        clip: true
+        y: Theme.scaled(50)
+        width: Math.min(parent.width - Theme.scaled(20), Theme.scaled(600))
+        height: Math.min(parent.height - y - Theme.scaled(10), header.y + header.height + list.contentHeight + footer.height)
+        radius: Theme.controlPanelRadius
 
-        // Clicks inside the sheet stay in it.
-        MouseArea {
-            anchors.fill: parent
-        }
-
-        Item {
+        PanelHead {
             id: header
-            width: parent.width
-            height: Math.max(badge.height, heading.implicitHeight) + Theme.scaled(32)
-            Rectangle {
-                id: badge
-                x: Theme.scaled(18)
-                y: Theme.scaled(16)
-                width: Theme.scaled(42)
-                height: width
-                radius: Theme.chipRadius + 3
-                color: Theme.accentAlpha(Theme.dark ? 0.16 : 0.13)
-                Sym {
-                    anchors.centerIn: parent
-                    name: Helpers.ROLE_GLYPHS[root.roleId] || "apps"
-                    size: Theme.iconLarge
-                    color: Theme.accentText
-                }
-            }
-            Column {
-                id: heading
-                anchors.left: badge.right
-                anchors.leftMargin: Theme.scaled(14)
-                anchors.right: close.left
-                anchors.rightMargin: Theme.scaled(12)
-                y: Theme.scaled(16)
-                spacing: Theme.scaled(3)
-                Text {
-                    objectName: "softwareDefaultPickerTitle"
-                    width: parent.width
-                    text: I18n.format("Choose your %1", [Software.roleWord(root.roleId, "noun")])
-                    color: Theme.textHi
-                    font.family: Theme.fontMenu
-                    font.pixelSize: Theme.typography.title
-                    font.weight: Theme.weightBold
-                    elide: Text.ElideRight
-                    textFormat: Text.PlainText
-                    Accessible.role: Accessible.Heading
-                    Accessible.name: text
-                }
-                Text {
-                    width: parent.width
-                    text: Software.roleWord(root.roleId, "use")
-                    color: Theme.textMid
-                    font.family: Theme.fontMenu
-                    font.pixelSize: Theme.typography.secondary
-                    wrapMode: Text.Wrap
-                    textFormat: Text.PlainText
-                }
-            }
-            SoftwareButton {
-                id: close
-                anchors.right: parent.right
-                anchors.rightMargin: Theme.scaled(14)
-                y: Theme.scaled(14)
-                quiet: true
-                glyph: "x"
-                accessibleName: I18n.tr("Close")
-                onTriggered: Software.closePicker()
-            }
-            Rectangle {
-                anchors.bottom: parent.bottom
-                width: parent.width
-                height: 1
-                color: Theme.hairlineSoft
-            }
+            objectName: "softwareDefaultPickerHead"
+            x: Theme.scaled(10)
+            y: Theme.scaled(10)
+            width: parent.width - x * 2
+            glyph: Helpers.ROLE_GLYPHS[root.roleId] || "apps"
+            tint: "#3169d7"
+            title: I18n.format("Choose your %1", [Software.roleWord(root.roleId, "noun")])
+            detail: Software.roleWord(root.roleId, "use")
+            lines: 3
+            onClosed: Software.closePicker()
         }
 
         Flickable {
@@ -217,81 +160,60 @@ Rectangle {
             anchors.top: header.bottom
             anchors.bottom: footer.top
             width: parent.width
-            contentHeight: options.implicitHeight + Theme.scaled(18)
+            contentHeight: options.implicitHeight
             clip: true
             boundsBehavior: Flickable.StopAtBounds
 
             Column {
                 id: options
                 x: Theme.scaled(10)
-                y: Theme.scaled(8)
-                width: list.width - Theme.scaled(20)
-                spacing: Theme.scaled(2)
-                Repeater {
-                    model: root.rows
-                    delegate: DefaultOption {
-                        required property var modelData
-                        width: options.width
-                        row: modelData
-                        selected: root.selected === modelData.option.id
-                        current: Helpers.roleDesktops(modelData.option).includes(root.effective)
-                        pick: !!root.roleState.system && Helpers.roleDesktops(modelData.option).includes(root.roleState.system)
-                        channel: selected && root.chosenRow ? root.chosenRow.channel || "" : ""
-                        onChosen: root.pick(modelData.option.id)
-                        onConfirmed: root.confirm()
-                        onChannelPicked: value => {
-                            root.picked = true;
-                            root.channel = value;
+                width: list.width - x * 2
+                PaneGroup {
+                    visible: root.rows.length > 0
+                    Repeater {
+                        model: root.rows
+                        delegate: DefaultOption {
+                            required property var modelData
+                            row: modelData
+                            selected: root.selected === modelData.option.id
+                            current: Helpers.roleDesktops(modelData.option).includes(root.effective)
+                            pick: !!root.roleState.system && Helpers.roleDesktops(modelData.option).includes(root.roleState.system)
+                            channel: selected && root.chosenRow ? root.chosenRow.channel || "" : ""
+                            onChosen: root.pick(modelData.option.id)
+                            onConfirmed: root.confirm()
+                            onChannelPicked: value => {
+                                root.picked = true;
+                                root.channel = value;
+                            }
                         }
                     }
                 }
-                Item {
-                    width: parent.width
-                    height: group.implicitHeight
+                PaneCaption {
                     visible: root.others.length > 0
-                    GroupLabel {
-                        id: group
-                        x: Theme.scaled(12)
-                        width: parent.width - Theme.scaled(24)
-                        text: I18n.tr("Also on this computer")
-                    }
+                    text: I18n.tr("Also on this computer")
                 }
-                Repeater {
-                    model: root.others
-                    delegate: DefaultOption {
-                        required property var modelData
-                        width: options.width
-                        row: ({ other: modelData })
-                        selected: root.selected === "other:" + modelData.value
-                        current: modelData.value === root.effective
-                        pick: modelData.value === root.roleState.system
-                        onChosen: root.pick("other:" + modelData.value)
-                        onConfirmed: root.confirm()
-                    }
-                }
-                Item {
-                    width: parent.width
-                    height: more.implicitHeight + Theme.scaled(16)
-                    Sym {
-                        id: find
-                        x: Theme.scaled(14)
-                        anchors.verticalCenter: more.verticalCenter
-                        name: "search"
-                        size: Theme.iconSmall
-                        color: Theme.textDim
-                    }
-                    Popovers.LinkText {
-                        id: more
-                        anchors.left: find.right
-                        anchors.leftMargin: Theme.scaled(8)
-                        y: Theme.scaled(8)
-                        text: I18n.format("Find another %1 in Software", [Software.roleWord(root.roleId, "noun")])
-                        font.pixelSize: Theme.typography.secondary
-                        onClicked: {
-                            const terms = Software.roleWord(root.roleId, "search");
-                            Software.closePicker();
-                            Software.search(terms);
+                PaneGroup {
+                    visible: root.others.length > 0
+                    Repeater {
+                        model: root.others
+                        delegate: DefaultOption {
+                            required property var modelData
+                            row: ({ other: modelData })
+                            selected: root.selected === "other:" + modelData.value
+                            current: modelData.value === root.effective
+                            pick: modelData.value === root.roleState.system
+                            onChosen: root.pick("other:" + modelData.value)
+                            onConfirmed: root.confirm()
                         }
+                    }
+                }
+                PaneCaption {
+                    text: I18n.tr("Not among these?")
+                    link: I18n.format("Find another %1", [Software.roleWord(root.roleId, "noun")])
+                    onFollowed: {
+                        const terms = Software.roleWord(root.roleId, "search");
+                        Software.closePicker();
+                        Software.search(terms);
                     }
                 }
             }
@@ -301,48 +223,33 @@ Rectangle {
             id: footer
             anchors.bottom: parent.bottom
             width: parent.width
-            height: Math.max(note.implicitHeight, buttons.implicitHeight) + Theme.scaled(28)
-            Rectangle {
-                width: parent.width
-                height: 1
-                color: Theme.hairlineSoft
-            }
+            height: Math.max(note.implicitHeight, use.height) + Theme.scaled(20)
             Text {
                 id: note
                 objectName: "softwareDefaultPickerNote"
-                anchors.left: parent.left
-                anchors.leftMargin: Theme.scaled(18)
-                anchors.right: buttons.left
-                anchors.rightMargin: Theme.scaled(16)
+                x: Theme.scaled(15)
+                width: use.x - x - Theme.scaled(12)
                 anchors.verticalCenter: parent.verticalCenter
                 text: root.message()
-                color: Theme.textMid
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
                 font.family: Theme.fontMenu
                 font.pixelSize: Theme.typography.secondary
-                wrapMode: Text.Wrap
-                textFormat: Text.PlainText
+                color: Theme.textMid
             }
-            Row {
-                id: buttons
+            SoftwareButton {
+                id: use
+                objectName: "softwareDefaultUse"
                 anchors.right: parent.right
-                anchors.rightMargin: Theme.scaled(16)
+                anchors.rightMargin: Theme.scaled(10)
                 anchors.verticalCenter: parent.verticalCenter
-                spacing: Theme.scaled(8)
-                SoftwareButton {
-                    big: true
-                    text: I18n.tr("Cancel")
-                    onTriggered: Software.closePicker()
-                }
-                SoftwareButton {
-                    objectName: "softwareDefaultUse"
-                    big: true
-                    primary: true
-                    enabled: root.selected !== "" && !root.chosenCurrent
-                    text: root.chosenCurrent ? I18n.tr("In use")
-                        : root.selected === "none" ? I18n.tr("Apply")
-                        : root.chosenReady ? I18n.format("Use %1", [root.chosenName]) : I18n.tr("Install and use")
-                    onTriggered: root.confirm()
-                }
+                big: true
+                leads: true
+                enabled: root.selected !== "" && !root.chosenCurrent
+                text: root.chosenCurrent ? I18n.tr("In use")
+                    : root.selected === "none" ? I18n.tr("Apply")
+                    : root.chosenReady ? I18n.format("Use %1", [root.chosenName]) : I18n.tr("Install and use")
+                onTriggered: root.confirm()
             }
         }
     }

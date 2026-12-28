@@ -19,6 +19,11 @@ SettingsPage {
     readonly property bool claudeInstalled: !!(Assistant.agents.claude && Assistant.agents.claude.available)
     readonly property bool codexInstalled: !!(Assistant.agents.codex && Assistant.agents.codex.available)
 
+    summary: !Settings.assistantConfigured ? I18n.tr("Not part of this installation")
+        : !Assistant.connected ? "" : Assistant.setupRequired ? I18n.tr("Sign in to set up Ask Cybex")
+        : Assistant.busy ? I18n.tr("Working on a question")
+        : I18n.format("%1 answers", [AssistantHelpers.AGENT_LABELS[Assistant.agent]])
+
     // ---- the change log ------------------------------------------------------
     property var changes: []
     property bool allChanges: false
@@ -166,7 +171,6 @@ SettingsPage {
 
         SettingsGroup {
             width: parent.width
-            title: I18n.tr("Ask Cybex")
 
             ValueRow {
                 width: parent.width
@@ -175,7 +179,7 @@ SettingsPage {
                     : Assistant.connected && Assistant.setupRequired ? I18n.tr("Sign in to set up Ask Cybex")
                     : Assistant.connected ? (Assistant.busy ? I18n.tr("Working on a question") : I18n.tr("Ready"))
                     : I18n.tr("The assistant service is not running")
-                dotColor: Assistant.connected ? Theme.ok : Theme.textFaint
+                dotColor: Assistant.connected ? Theme.ok : Theme.textDim
 
                 SettingsAction {
                     visible: Settings.assistantConfigured && Assistant.connected
@@ -214,7 +218,7 @@ SettingsPage {
                     : Doctor.attention.length === 0 ? I18n.tr("This computer looks good")
                     : Doctor.attention.length === 1 ? Doctor.sentence(Doctor.attention[0])
                     : I18n.format("%1 things to look at", [Doctor.attention.length])
-                dotColor: Doctor.report === null ? Theme.textFaint : Doctor.attention.length > 0 ? Theme.amber : Theme.ok
+                dotColor: Doctor.report === null ? Theme.textDim : Doctor.attention.length > 0 ? Theme.amber : Theme.ok
                 Component.onCompleted: Doctor.refreshIfStale()
 
                 SettingsAction {
@@ -238,13 +242,9 @@ SettingsPage {
                     { value: "claude", label: AssistantHelpers.AGENT_LABELS.claude },
                     { value: "codex", label: AssistantHelpers.AGENT_LABELS.codex }
                 ]
+                hint: I18n.tr("Automatic follows your cybex agent default, then whichever is installed. Sign-in stays with the agent itself.")
                 caption: Settings.assistantAgent === "auto" && Assistant.connected
                     ? I18n.format("Now %1", [AssistantHelpers.AGENT_LABELS[Assistant.agent]]) : ""
-                captionMono: false
-            }
-            SettingsHint {
-                width: parent.width
-                text: I18n.tr("Automatic follows your cybex agent default, then whichever is installed. Sign-in stays with the agent itself.")
             }
             PickerRow {
                 width: parent.width
@@ -254,13 +254,10 @@ SettingsPage {
                     { value: "always", label: I18n.tr("Always allow") },
                     { value: "ask", label: I18n.tr("Ask first") }
                 ]
-                hint: Settings.assistantApprovalPolicy === "ask"
+                hint: (Settings.assistantApprovalPolicy === "ask"
                     ? I18n.tr("Ask Cybex asks before it runs a command or changes a file.")
-                    : I18n.tr("Ask Cybex goes ahead without asking. What it changes is listed under Changes Ask Cybex made.")
-            }
-            SettingsHint {
-                width: parent.width
-                text: I18n.tr("Installing or removing a Flathub app and closing a window always ask first, whichever you choose.")
+                    : I18n.tr("Ask Cybex goes ahead without asking. What it changes is listed under Changes Ask Cybex made."))
+                    + " " + I18n.tr("Installing or removing a Flathub app and closing a window always ask first, whichever you choose.")
             }
             ValueRow {
                 width: parent.width
@@ -332,10 +329,7 @@ SettingsPage {
                     { value: "forever", label: I18n.tr("Forever") },
                     { value: "session", label: I18n.tr("Don’t save") }
                 ]
-            }
-            SettingsHint {
-                width: parent.width
-                text: Settings.assistantHistory === "session"
+                hint: Settings.assistantHistory === "session"
                     ? I18n.tr("Conversations last until you log out. Nothing is saved on this computer.")
                     : I18n.tr("Conversations are saved in your home folder. Clearing them leaves Claude Code’s and Codex’s own sessions alone.")
             }
@@ -376,10 +370,7 @@ SettingsPage {
                     { value: "always", label: I18n.tr("Always") },
                     { value: "never", label: I18n.tr("Never") }
                 ]
-            }
-            SettingsHint {
-                width: parent.width
-                text: I18n.tr("Questions that take longer than 20 seconds, and every question waiting for your answer.")
+                hint: I18n.tr("Questions that take longer than 20 seconds, and every question waiting for your answer.")
             }
             SwitchRow {
                 width: parent.width

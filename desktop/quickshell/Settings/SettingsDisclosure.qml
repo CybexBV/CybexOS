@@ -1,7 +1,8 @@
 import QtQuick
 import "../Common"
+import "../Popovers/Drawer"
 
-// "Advanced …": a quiet toggle under a group's everyday rows that reveals the
+// "Advanced …": a row under a group's everyday ones that folds open the
 // less-used ones beneath it. The revealed rows keep the page's grid; they
 // only move out of the way until they are asked for.
 //
@@ -11,7 +12,10 @@ Column {
     id: root
 
     default property alias content: body.data
-    property string text: "Advanced"
+    property string text: I18n.tr("Advanced")
+    // A mark before its name, where the rows around it have one.
+    property string glyph: ""
+    property color tint: "#525c72"
     property bool open: false
     property var keys: []
     // A changed value inside a closed disclosure would otherwise be visible
@@ -33,85 +37,88 @@ Column {
             open = true;
     }
 
-    Item {
+    Rectangle {
+        id: toggle
         width: parent.width
-        height: Theme.panelRowHeight
+        height: Math.max(Theme.scaled(40), label.implicitHeight + Theme.scaled(12))
+        radius: Theme.concentricRadius(Theme.controlTileRadius, Theme.scaled(3))
+        color: toggleMouse.containsMouse ? Theme.controlTileHover : "transparent"
+        border.width: Theme.focusWidth(activeFocus)
+        border.color: Theme.focusRing
+        activeFocusOnTab: true
+        Accessible.role: Accessible.Button
+        Accessible.name: root.text
+        Accessible.description: (root.open ? I18n.tr("Expanded") : "Collapsed")
+            + (root.dirty ? ", holds changed settings" : "")
+        Accessible.onPressAction: root.open = !root.open
 
-        Rectangle {
-            visible: root.dirty && !root.open
-            anchors.verticalCenter: parent.verticalCenter
-            width: 6
-            height: 6
-            radius: 3
-            color: Theme.accent
+        Behavior on color {
+            ColorAnimation { duration: Theme.chipFadeDuration }
+        }
+
+        Keys.onPressed: event => {
+            if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter
+                    || event.key === Qt.Key_Space) {
+                root.open = !root.open;
+                event.accepted = true;
+            }
         }
 
         Rectangle {
-            id: toggle
-            x: Theme.settingsMarkInset - Theme.scaled(4)
+            visible: root.dirty && !root.open
+            x: Math.round((Theme.settingsMarkInset - width) / 2)
             anchors.verticalCenter: parent.verticalCenter
-            width: toggleRow.implicitWidth + Theme.scaled(12)
-            height: Theme.chipHeight
-            radius: Theme.chipRadius
-            color: "transparent"
-            border.width: Theme.focusWidth(activeFocus)
-            border.color: Theme.focusRing
-            activeFocusOnTab: true
-            Accessible.role: Accessible.Button
-            Accessible.name: root.text
-            Accessible.description: (root.open ? "Expanded" : "Collapsed")
-                + (root.dirty ? ", holds changed settings" : "")
-            Accessible.onPressAction: root.open = !root.open
-            Keys.onPressed: event => {
-                if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter
-                        || event.key === Qt.Key_Space) {
-                    root.open = !root.open;
-                    event.accepted = true;
-                }
-            }
+            width: Theme.scaled(5)
+            height: width
+            radius: width / 2
+            color: Theme.accent
+        }
 
-            StateLayer {
-                anchors.fill: parent
-                radius: parent.radius
-                hovered: toggleMouse.containsMouse
-                pressed: toggleMouse.pressed
-                focused: toggle.activeFocus
-                tint: Theme.textHi
-            }
+        ControlMark {
+            id: mark
+            visible: root.glyph !== ""
+            x: Theme.scaled(9.5)
+            anchors.verticalCenter: parent.verticalCenter
+            width: Theme.scaled(26)
+            glyph: root.glyph
+            glyphSize: Theme.scaled(15, Theme.typeScale)
+            tint: root.tint
+            on: true
+        }
 
-            Row {
-                id: toggleRow
-                anchors.left: parent.left
-                anchors.leftMargin: Theme.scaled(4)
-                anchors.verticalCenter: parent.verticalCenter
-                spacing: Theme.iconTextSpacing
+        Text {
+            id: label
+            x: mark.visible ? mark.x + mark.width + Theme.scaled(9.5) : Theme.settingsMarkInset
+            anchors.verticalCenter: parent.verticalCenter
+            width: Math.max(0, chevron.x - x - Theme.controlSpacing)
+            text: root.text
+            wrapMode: Text.Wrap
+            font.family: Theme.fontMenu
+            font.pixelSize: Theme.typography.control
+            font.weight: Theme.weightSemibold
+            color: Theme.textHi
+        }
 
-                Sym {
-                    anchors.verticalCenter: parent.verticalCenter
-                    name: "chevron_right"
-                    size: Theme.iconSmall
-                    color: Theme.textFaint
-                    rotation: root.open ? 90 : 0
-                    Behavior on rotation { NumberAnimation { duration: Theme.chipFadeDuration } }
-                }
-                Text {
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: root.text
-                    font.family: Theme.fontMenu
-                    font.pixelSize: Theme.typography.control
-                    color: Theme.textLow
-                }
-            }
+        Sym {
+            id: chevron
+            anchors.right: parent.right
+            anchors.rightMargin: Theme.scaled(10)
+            anchors.verticalCenter: parent.verticalCenter
+            name: "chevron-down"
+            size: Theme.iconMedium
+            color: Theme.textMid
+            rotation: root.open ? 180 : 0
+            Behavior on rotation { NumberAnimation { duration: Theme.chipFadeDuration } }
+        }
 
-            MouseArea {
-                id: toggleMouse
-                anchors.fill: parent
-                hoverEnabled: true
-                cursorShape: Qt.PointingHandCursor
-                onClicked: {
-                    toggle.forceActiveFocus();
-                    root.open = !root.open;
-                }
+        MouseArea {
+            id: toggleMouse
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: {
+                toggle.forceActiveFocus();
+                root.open = !root.open;
             }
         }
     }
@@ -123,7 +130,6 @@ Column {
         Column {
             id: body
             width: root.width
-            spacing: Theme.settingsRowSpacing
         }
     }
 }

@@ -2,7 +2,7 @@ import QtQuick
 import "../Common"
 import "../Common/Format.js" as Format
 
-// The bar pinned to the foot of a page whose changes wait for confirmation
+// The bar that floats at the foot of a page whose changes wait for confirmation
 // (Displays, Network): shell settings apply as they change, these do not, and
 // the bar is where a page says so. It has two states.
 //
@@ -26,43 +26,45 @@ Rectangle {
     // False while something blocks applying; `detail` should then say what,
     // and it is drawn in the warning ink.
     property bool applyEnabled: true
-    property string applyText: "Apply"
-    property string discardText: "Discard"
-    property string keepText: "Keep changes"
-    property string revertText: "Revert now"
+    property string applyText: I18n.tr("Apply")
+    property string discardText: I18n.tr("Discard")
+    property string keepText: I18n.tr("Keep changes")
+    property string revertText: I18n.tr("Revert now")
     signal apply()
     signal discard()
     signal keep()
     signal revert()
 
     readonly property bool shown: trial || pending
-    readonly property real reservedHeight: shown ? height + Theme.settingsContentSpacing : 0
+    readonly property real reservedHeight: shown ? height + anchors.bottomMargin + Theme.settingsContentSpacing : 0
 
-    anchors.left: parent ? parent.left : undefined
-    anchors.right: parent ? parent.right : undefined
+    // On the page's own column (SettingsPage.contentRoot).
+    width: parent ? Math.min(Theme.scaled(760, Theme.typeScale), Math.max(0, parent.width - Theme.panelPadding)) : 0
+    x: parent ? Math.max(0, Math.floor((parent.width - Theme.panelPadding - width) / 2)) : 0
     anchors.bottom: parent ? parent.bottom : undefined
+    anchors.bottomMargin: Theme.scaled(10)
+    radius: Theme.controlTileRadius
     height: Math.max(Theme.scaled(52), copy.implicitHeight + Theme.scaled(18))
     // While the review sheet is open its footer is the one Apply; a pending
     // bar steps back rather than repeat it under the scrim. A trial keeps its
     // countdown in view. The page keeps its inset, so nothing reflows.
     visible: shown && (trial || !SettingsChanges.reviewOpen)
-    color: Theme.popBg
+    color: Theme.menuBg
+    border.width: 1
+    border.color: Theme.cardEdge
     Accessible.role: root.trial ? Accessible.AlertMessage : Accessible.StaticText
     Accessible.name: root.title + ". " + root.detail
 
-    Rectangle {
-        width: parent.width
-        height: 1
-        color: Theme.stroke
-    }
-
-    // The trial's clock, drawn as the line along the bar's top edge. Each
+    // The trial's clock, a line that runs out along the bar's foot. Each
     // tick eases over the shared expand time; under reduced motion the line
     // steps, and the seconds in the copy carry the same count.
     Rectangle {
         visible: root.trial
-        width: parent.width * Format.clamp01(root.remaining)
-        height: 2
+        x: root.radius
+        y: parent.height - height
+        width: (parent.width - x * 2) * Format.clamp01(root.remaining)
+        height: Theme.scaled(3)
+        radius: height / 2
         color: Theme.accent
         Behavior on width { NumberAnimation { duration: Theme.expandDuration } }
     }
@@ -70,7 +72,7 @@ Rectangle {
     Column {
         id: copy
         anchors.left: parent.left
-        anchors.leftMargin: Theme.settingsMarkInset
+        anchors.leftMargin: Theme.scaled(14)
         anchors.right: actions.left
         anchors.rightMargin: Theme.controlSpacing
         anchors.verticalCenter: parent.verticalCenter
@@ -91,7 +93,7 @@ Rectangle {
             text: root.detail
             font.family: Theme.fontMenu
             font.pixelSize: Theme.typography.secondary
-            color: !root.trial && !root.applyEnabled ? Theme.amber : Theme.textFaint
+            color: !root.trial && !root.applyEnabled ? Theme.amber : Theme.textMid
             elide: Text.ElideRight
         }
     }
@@ -112,7 +114,7 @@ Rectangle {
         SettingsAction {
             primary: true
             enabled: root.trial || root.applyEnabled
-            text: root.busy ? "Applying…" : root.trial ? root.keepText : root.applyText
+            text: root.busy ? I18n.tr("Applying…") : root.trial ? root.keepText : root.applyText
             onTriggered: root.trial ? root.keep() : root.apply()
         }
     }

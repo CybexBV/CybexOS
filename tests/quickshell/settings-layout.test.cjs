@@ -18,10 +18,12 @@ test('responsive controls and focus scrolling respect their content bounds', () 
     assert.match(read('Settings/SliderRow.qml'), /Math\.min\(root\.trackWidth,/,
         'a slider keeps a bounded track instead of stretching across the page');
     // A switch keeps its own line beside the label; its description is the
-    // shared hint line underneath, which wraps instead of eliding.
+    // shared quiet line under the name, which wraps instead of eliding, and
+    // makes the row higher.
     assert.match(read('Settings/SwitchRow.qml'), /hint: description/);
     assert.match(read('Settings/SettingsRow.qml'),
-        /height: lineHeight \+ \(hintLine\.visible \? hintLine\.height/);
+        /height: lineHeight \+ \(hintLine\.visible && !hintBeside\s+\? hintLine\.height/);
+    assert.match(read('Settings/SettingsRow.qml'), /Math\.max\(Theme\.scaled\(40\), wideHeight, wordsHeight \+ Theme\.scaled\(12\)\)/);
     assert.match(read('Settings/ResponsiveActionRow.qml'), /Flow \{/);
     assert.match(read('Settings/SettingsPage.qml'), /while \(ancestor && ancestor !== contentRoot/);
     assert.match(read('Settings/SettingsRow.qml'),

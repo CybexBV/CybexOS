@@ -16,21 +16,21 @@ Item {
     property var current
     property bool mono: false
     property bool segmented: true
-    property int pillHeight: Theme.chipInnerHeight
-    property int padH: 11
+    property int pillHeight: Theme.scaled(segmented ? 25 : 22)
+    property int padH: Theme.scaled(10)
     property int spacing: segmented ? Theme.scaled(2) : Theme.panelRowSpacing
     signal picked(var value)
     readonly property bool anySelected: model.some(item => item.value === current)
     // The track's inset around the options, and the track's corner: the
     // options inside take the concentric corner (Theme.concentricRadius).
-    readonly property int inset: segmented ? Theme.scaled(2) : 0
-    readonly property int trackRadius: Theme.chipRadius + inset
+    readonly property int inset: segmented ? Theme.scaled(3) : 0
+    readonly property int trackRadius: Theme.controlRowRadius
     // The width the options want on one line, track included — what a row
     // uses to right-align the control without stretching it.
     readonly property real naturalWidth: {
         let total = 0;
         for (const item of model)
-            total += Math.ceil(metrics.advanceWidth(item.label)) + 1 + padH * 2;
+            total += Math.ceil(metrics.advanceWidth(I18n.tr(item.label))) + 1 + padH * 2;
         return total + Math.max(0, model.length - 1) * spacing + inset * 2;
     }
 
@@ -40,7 +40,7 @@ Item {
     FontMetrics {
         id: metrics
         font.family: root.mono ? Theme.fontMono : Theme.fontMenu
-        font.pixelSize: Theme.typography.control
+        font.pixelSize: Theme.typography.secondary
         font.weight: Theme.weightSemibold
     }
 
@@ -48,9 +48,7 @@ Item {
         anchors.fill: parent
         visible: root.segmented
         radius: root.trackRadius
-        color: Theme.chip
-        border.width: 1
-        border.color: Theme.hairlineSoft
+        color: Theme.controlWell
     }
 
     Flow {
@@ -75,24 +73,15 @@ Item {
 
                 width: Math.min(flow.width, pillText.implicitWidth + root.padH * 2)
                 height: root.pillHeight
-                radius: root.segmented ? Theme.concentricRadius(root.trackRadius, root.inset) : Theme.chipRadius
+                radius: root.segmented ? Theme.concentricRadius(root.trackRadius, root.inset) : Theme.concentricRadius(root.trackRadius, 1)
                 color: !pill.selected ? "transparent"
-                    : root.segmented ? Theme.segmentSelected : Theme.chipHover
+                    : Theme.controlTileHover
                 // Keyboard focus is the shared ring, shown for the keyboard
-                // only; the raised segment keeps its hairline otherwise.
-                border.width: ringShown ? Theme.focusRingWidth : pill.selected && root.segmented ? 1 : 0
-                border.color: ringShown ? Theme.focusRing : Theme.hairline
+                // only; by day the raised segment is white and has an edge.
+                border.width: ringShown ? Theme.focusRingWidth : pill.selected ? Theme.chosenEdge : 0
+                border.color: ringShown ? Theme.focusRing : Theme.chosenInk
                 activeFocusOnTab: pill.selected || (!root.anySelected && index === 0)
 
-                Rectangle {
-                    visible: pill.selected && root.segmented && Theme.glassActive
-                    anchors.fill: parent
-                    radius: parent.radius
-                    gradient: Gradient {
-                        GradientStop { position: 0.0; color: Theme.cardSheenTop }
-                        GradientStop { position: 0.6; color: "transparent" }
-                    }
-                }
                 Accessible.role: Accessible.RadioButton
                 Accessible.name: pill.modelData.label
                 Accessible.checked: pill.selected
@@ -135,7 +124,7 @@ Item {
                     radius: parent.radius
                     hovered: pillMouse.containsMouse
                     pressed: pillMouse.pressed
-                    tint: pill.selected ? Theme.accent : Theme.textHi
+                    tint: Theme.textHi
                     pressPoint: Qt.point(pillMouse.mouseX, pillMouse.mouseY)
                 }
 
@@ -147,9 +136,9 @@ Item {
                     elide: Text.ElideRight
                     text: I18n.tr(pill.modelData.label)
                     font.family: root.mono ? Theme.fontMono : Theme.fontMenu
-                    font.pixelSize: Theme.typography.control
-                    font.weight: pill.selected && root.segmented ? Theme.weightSemibold : Theme.weightMedium
-                    color: pill.selected ? Theme.textHi : Theme.textLow
+                    font.pixelSize: Theme.typography.secondary
+                    font.weight: Theme.weightSemibold
+                    color: pill.selected ? Theme.textHi : Theme.textMid
                 }
 
                 MouseArea {

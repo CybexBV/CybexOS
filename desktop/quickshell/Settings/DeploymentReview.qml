@@ -9,7 +9,8 @@ SettingsGroup {
     SettingsHint { width: parent.width; text: Updates.runPhaseLabel }
     SettingsHint { width: parent.width; visible: Updates.deployment.error !== undefined && Updates.deployment.error !== ""; text: Updates.deployment.error || ""; tone: "error" }
     Text {
-        width: parent.width; visible: Updates.ready
+        x: Theme.settingsMarkInset
+        width: parent.width - x * 2; visible: Updates.ready
         text: Updates.deployment.changes || ""
         textFormat: Text.PlainText
         color: Theme.textMid; font.family: Theme.fontMono; font.pixelSize: Theme.typography.secondary

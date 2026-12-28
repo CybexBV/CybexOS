@@ -5,7 +5,9 @@ import Quickshell
 import Quickshell.Wayland
 import "../Common"
 import "../Common/KeybindEditor.js" as Editor
+import "../Common/PageColours.js" as PageColours
 import "../Common/ShortcutEditor.js" as Helpers
+import "../Panes"
 
 // The shortcut recorder: a modal card over its host window. While it
 // listens, a ShortcutInhibitor asks the compositor to pass bound keys
@@ -28,9 +30,7 @@ import "../Common/ShortcutEditor.js" as Helpers
 //
 // The scrim and the card are drawn over the whole window — in Settings its
 // header, tabs and rail as well as the page — while the recorder itself
-// stays where its host put it, so hosts and tests find it there. The buttons
-// stay pinned under the card's scrolling body, so a short window cannot push
-// Cancel out of view.
+// stays where its host put it, so hosts and tests find it there.
 //
 // Closing the card returns focus to the item that had it when start() ran (the
 // Edit button, the map key, or the window's own focus holder), or to
@@ -94,7 +94,8 @@ FocusScope {
     function stop() { listening = false; }
     // Scrolls a part of the card into view when the card has to scroll.
     function reveal(item) {
-        if (!item || !cardScroll.interactive || !within(item, body))
+        const cardScroll = sheet.list;
+        if (!item || !cardScroll.interactive || !within(item, cardScroll.contentItem))
             return;
         const top = item.mapToItem(cardScroll.contentItem, 0, 0).y;
         const limit = cardScroll.contentHeight - cardScroll.height;
@@ -108,7 +109,7 @@ FocusScope {
     function hide() {
         // The card has no tab binding; the scope itself would hand focus
         // straight back to the focused button.
-        card.forceActiveFocus();
+        sheet.card.forceActiveFocus();
         listening = false;
         shown = false;
         restoreFocus();
@@ -282,245 +283,186 @@ FocusScope {
                 event.accepted = true;
         }
 
-        Rectangle {
+        // Its answers sit under what scrolls, so a short window cannot push
+        // Cancel out of view. Clicking beside the card cancels, like Escape.
+        SettingsSheet {
+            id: sheet
             anchors.fill: parent
-            color: Theme.scrim
-            // Clicking outside the card cancels, like Escape.
-            MouseArea {
-                anchors.fill: parent
-                acceptedButtons: Qt.AllButtons
-                cursorShape: Qt.ArrowCursor
-                onClicked: root.cancel()
-            }
-        }
-
-        Rectangle {
-            id: card
-            anchors.centerIn: parent
-            width: Math.min(Theme.scaled(480, Theme.typeScale), layer.width - Theme.panelPadding * 2)
-            height: Math.min(Theme.panelPadding * 2 + body.implicitHeight + Theme.settingsContentSpacing + footer.height,
-                layer.height - Theme.scaled(16))
-            radius: Theme.popRadius
-            color: Theme.surfaceMenu
-            border.width: 1
-            border.color: Theme.popBorder
-            Accessible.role: Accessible.Dialog
+            sheetWidth: Theme.scaled(480, Theme.typeScale)
+            glyph: "keyboard"
+            tint: PageColours.of("keyboard")
+            title: root.actionId === "" ? I18n.tr("Record a shortcut") : I18n.actionLabel(root.actionLabel)
+            detail: root.actionId === "" ? "" : I18n.tr("Change shortcut")
+            closeName: ""
             Accessible.name: I18n.format("Change shortcut for %1", [I18n.actionLabel(root.actionLabel)])
+            onDismissed: root.cancel()
 
-            MouseArea { anchors.fill: parent }
+            Row {
+                x: Theme.scaled(5)
+                visible: root.currentKeys.length > 0
+                spacing: Theme.controlSpacing
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: I18n.tr("Now")
+                    font.family: Theme.fontMenu
+                    font.pixelSize: Theme.typography.secondary
+                    color: Theme.textMid
+                }
+                ShortcutKeycaps { keys: root.currentKeys; lockedKeys: root.lockedKeys }
+            }
+            Text {
+                x: Theme.scaled(5)
+                width: parent.width - x * 2
+                visible: root.lockedKeys.length > 0
+                wrapMode: Text.Wrap
+                text: I18n.format("%1 always stays as well: a protected shortcut keeps its default keys.",
+                    [root.lockedKeys.map(key => Editor.display(key).join(" + ")).join(", ")])
+                font.family: Theme.fontMenu
+                font.pixelSize: Theme.typography.secondary
+                color: Theme.textMid
+            }
 
-            // A window shorter than the card (Settings at its minimum size)
-            // scrolls the body rather than cutting off its title; the buttons
-            // stay below it.
-            Flickable {
-                id: cardScroll
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.top: parent.top
-                anchors.bottom: footer.top
-                anchors.bottomMargin: Theme.settingsContentSpacing
-                clip: true
-                contentWidth: width
-                contentHeight: body.implicitHeight + Theme.panelPadding
-                interactive: contentHeight > height
-                boundsBehavior: Flickable.StopAtBounds
+            // The capture surface: it holds focus while listening and
+            // shows the combination as it is pressed.
+            Rectangle {
+                id: capture
+                objectName: "shortcutCapture"
+                width: parent.width
+                height: Theme.settingsControlHeight * 2 + Theme.scaled(24)
+                radius: Theme.controlTileRadius
+                color: Theme.controlWell
+                border.width: root.listening ? Theme.selectedBorderWidth : Math.max(Theme.focusWidth(activeFocus), Settings.highContrast ? 1 : 0)
+                border.color: root.listening ? Theme.selectedMark : Theme.focusWidth(activeFocus) > 0 ? Theme.focusRing : Theme.textMid
+                activeFocusOnTab: root.shown
+                Accessible.role: Accessible.EditableText
+                Accessible.name: I18n.tr("Shortcut keys")
+                Accessible.description: root.listening ? I18n.tr("Press the new keys. Escape cancels, Backspace clears.") : root.status
+
+                Keys.onPressed: event => {
+                    event.accepted = true;
+                    if (event.isAutoRepeat)
+                        return;
+                    const command = Helpers.recorderCommand(event, root.complete);
+                    if (command === "cancel") {
+                        root.cancel();
+                    } else if (command === "clear") {
+                        root.listen();
+                    } else if (command === "accept") {
+                        // Enter here never takes a key from another
+                        // shortcut: that needs the button.
+                        if (root.verdict.kind !== "replace")
+                            root.accept();
+                    } else if (!root.listening) {
+                        // A finished or paused recording starts over
+                        // on a new key, so the press is not lost.
+                        if (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) {
+                            event.accepted = false;
+                            return;
+                        }
+                        root.listen();
+                        root.record(event);
+                    } else {
+                        root.record(event);
+                    }
+                }
+                Keys.onReleased: event => {
+                    event.accepted = true;
+                    if (root.listening && !event.isAutoRepeat)
+                        root.combo = Helpers.releaseCombo(event, root.combo);
+                }
+
                 Column {
-                    id: body
-                    x: Theme.panelPadding
-                    y: Theme.panelPadding
-                    width: cardScroll.width - Theme.panelPadding * 2
-                    spacing: Theme.settingsContentSpacing
+                    anchors.centerIn: parent
+                    width: parent.width - Theme.controlSpacing * 2
+                    spacing: Theme.iconTextSpacing
 
+                    ShortcutKeycaps {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        visible: root.combo !== ""
+                        large: true
+                        caps: root.combo === "" ? [] : [Helpers.liveCaps(root.combo)]
+                    }
+                    // A lone modifier has no keycap form yet: draw its names.
                     Text {
                         width: parent.width
-                        text: root.actionId === "" ? I18n.tr("Record a shortcut")
-                            : I18n.format("Change shortcut for %1", [I18n.actionLabel(root.actionLabel)])
+                        visible: root.combo === ""
+                        horizontalAlignment: Text.AlignHCenter
                         wrapMode: Text.Wrap
+                        text: root.listening ? I18n.tr("Press the new keys…") : I18n.tr("Press a key to record again")
                         font.family: Theme.fontMenu
                         font.pixelSize: Theme.typography.title
-                        font.weight: Theme.weightSemibold
-                        color: Theme.textHi
+                        color: Theme.textMid
                     }
-                    Row {
-                        visible: root.currentKeys.length > 0
-                        spacing: Theme.controlSpacing
-                        Text {
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: I18n.tr("Now")
-                            font.family: Theme.fontMenu
-                            font.pixelSize: Theme.typography.secondary
-                            color: Theme.textFaint
-                        }
-                        ShortcutKeycaps { keys: root.currentKeys; lockedKeys: root.lockedKeys }
-                    }
-                    Text {
-                        width: parent.width
-                        visible: root.lockedKeys.length > 0
-                        wrapMode: Text.Wrap
-                        text: I18n.format("%1 always stays as well: a protected shortcut keeps its default keys.",
-                            [root.lockedKeys.map(key => Editor.display(key).join(" + ")).join(", ")])
-                        font.family: Theme.fontMenu
-                        font.pixelSize: Theme.typography.secondary
-                        color: Theme.textFaint
-                    }
+                }
 
-                    // The capture surface: it holds focus while listening and
-                    // shows the combination as it is pressed.
-                    Rectangle {
-                        id: capture
-                        objectName: "shortcutCapture"
-                        width: parent.width
-                        height: Theme.settingsControlHeight * 2 + Theme.scaled(24)
-                        radius: Theme.chipRadius
-                        color: Theme.cardFill
-                        border.width: activeFocus || root.listening ? 2 : 1
-                        border.color: root.listening ? Theme.accentText : Theme.stroke
-                        activeFocusOnTab: root.shown
-                        Accessible.role: Accessible.EditableText
-                        Accessible.name: I18n.tr("Shortcut keys")
-                        Accessible.description: root.listening ? I18n.tr("Press the new keys. Escape cancels, Backspace clears.") : root.status
-
-                        Keys.onPressed: event => {
-                            event.accepted = true;
-                            if (event.isAutoRepeat)
-                                return;
-                            const command = Helpers.recorderCommand(event, root.complete);
-                            if (command === "cancel") {
-                                root.cancel();
-                            } else if (command === "clear") {
-                                root.listen();
-                            } else if (command === "accept") {
-                                // Enter here never takes a key from another
-                                // shortcut: that needs the button.
-                                if (root.verdict.kind !== "replace")
-                                    root.accept();
-                            } else if (!root.listening) {
-                                // A finished or paused recording starts over
-                                // on a new key, so the press is not lost.
-                                if (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) {
-                                    event.accepted = false;
-                                    return;
-                                }
-                                root.listen();
-                                root.record(event);
-                            } else {
-                                root.record(event);
-                            }
-                        }
-                        Keys.onReleased: event => {
-                            event.accepted = true;
-                            if (root.listening && !event.isAutoRepeat)
-                                root.combo = Helpers.releaseCombo(event, root.combo);
-                        }
-
-                        Column {
-                            anchors.centerIn: parent
-                            width: parent.width - Theme.controlSpacing * 2
-                            spacing: Theme.iconTextSpacing
-
-                            ShortcutKeycaps {
-                                anchors.horizontalCenter: parent.horizontalCenter
-                                visible: root.combo !== ""
-                                large: true
-                                caps: root.combo === "" ? [] : [Helpers.liveCaps(root.combo)]
-                            }
-                            // A lone modifier has no keycap form yet: draw its names.
-                            Text {
-                                width: parent.width
-                                visible: root.combo === ""
-                                horizontalAlignment: Text.AlignHCenter
-                                wrapMode: Text.Wrap
-                                text: root.listening ? I18n.tr("Press the new keys…") : I18n.tr("Press a key to record again")
-                                font.family: Theme.fontMenu
-                                font.pixelSize: Theme.typography.title
-                                color: root.listening ? Theme.textMid : Theme.textFaint
-                            }
-                        }
-
-                        MouseArea {
-                            anchors.fill: parent
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: {
-                                capture.forceActiveFocus();
-                                if (!root.listening && !root.complete)
-                                    root.listen();
-                            }
-                        }
-                    }
-
-                    SettingsHint {
-                        id: statusHint
-                        width: parent.width
-                        inset: false
-                        maximumLines: 5
-                        text: root.status !== "" ? root.status
-                            : root.listening && root.inhibiting ? I18n.tr("Desktop shortcuts are paused while you record.")
-                            : root.listening ? I18n.tr("Some keys may still reach the desktop while you record.") : ""
-                        tone: root.status !== "" ? root.statusTone : "info"
-                    }
-
-                    PillRow {
-                        visible: root.allowAdd
-                        width: Math.min(parent.width, naturalWidth)
-                        model: [{ value: "replace", label: root.lockedKeys.length ? I18n.tr("Replace added keys") : I18n.tr("Replace current keys") },
-                            { value: "add", label: I18n.tr("Add as another key") }]
-                        current: root.mode
-                        onPicked: value => root.mode = value
-                    }
-
-                    Text {
-                        width: parent.width
-                        wrapMode: Text.Wrap
-                        text: I18n.tr("Escape cancels · Backspace clears")
-                        font.family: Theme.fontMenu
-                        font.pixelSize: Theme.typography.metadata
-                        color: Theme.textFaint
+                MouseArea {
+                    anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: {
+                        capture.forceActiveFocus();
+                        if (!root.listening && !root.complete)
+                            root.listen();
                     }
                 }
             }
 
-            // Edge fades and a thumb show that the body scrolls above the
-            // pinned buttons.
-            ScrollChrome {
-                anchors.fill: cardScroll
-                target: cardScroll
-                edgeColor: card.color
+            SettingsHint {
+                id: statusHint
+                x: Theme.scaled(5)
+                width: parent.width
+                inset: false
+                maximumLines: 5
+                text: root.status !== "" ? root.status
+                    : root.listening && root.inhibiting ? I18n.tr("Desktop shortcuts are paused while you record.")
+                    : root.listening ? I18n.tr("Some keys may still reach the desktop while you record.") : ""
+                tone: root.status !== "" ? root.statusTone : "info"
+            }
+
+            PillRow {
+                visible: root.allowAdd
+                width: Math.min(parent.width, naturalWidth)
+                model: [{ value: "replace", label: root.lockedKeys.length ? I18n.tr("Replace added keys") : I18n.tr("Replace current keys") },
+                    { value: "add", label: I18n.tr("Add as another key") }]
+                current: root.mode
+                onPicked: value => root.mode = value
+            }
+
+            Text {
+                x: Theme.scaled(5)
+                width: parent.width - x * 2
+                wrapMode: Text.Wrap
+                text: I18n.tr("Escape cancels · Backspace clears")
+                font.family: Theme.fontMenu
+                font.pixelSize: Theme.typography.secondary
+                color: Theme.textMid
             }
 
             // One primary at a time: the answer that takes nothing from
             // another shortcut, or Record again while the key is taken,
             // blocked or the recording paused.
-            Row {
-                id: footer
-                anchors.right: parent.right
-                anchors.rightMargin: Theme.panelPadding
-                anchors.bottom: parent.bottom
-                anchors.bottomMargin: Theme.panelPadding
-                spacing: Theme.controlSpacing
-
-                SettingsAction {
-                    text: I18n.tr("Cancel")
+            answers: [
+                PaneButton {
+                    label: I18n.tr("Cancel")
                     onTriggered: root.cancel()
-                }
-                SettingsAction {
+                },
+                PaneButton {
                     id: againButton
                     visible: root.complete || root.paused
                     primary: !useButton.visible || root.verdict.kind === "replace"
-                    text: I18n.tr("Record again")
+                    label: I18n.tr("Record again")
                     glyph: "refresh"
                     onTriggered: root.listen()
-                }
-                SettingsAction {
+                },
+                PaneButton {
                     id: useButton
                     objectName: "shortcutUse"
                     primary: root.verdict.kind !== "replace"
-                    secondary: root.verdict.kind === "replace"
                     visible: root.complete && root.verdict.kind !== "blocked"
-                    text: root.verdict.kind === "replace" ? I18n.tr("Use it instead")
+                    label: root.verdict.kind === "replace" ? I18n.tr("Use it instead")
                         : root.verdict.kind === "maybe" ? I18n.tr("Use anyway") : I18n.tr("Use shortcut")
                     onTriggered: root.accept()
                 }
-            }
+            ]
         }
     }
 

@@ -3,6 +3,7 @@ import QtQuick
 import Quickshell
 import "../Common"
 import "../Common/ShortcutEditor.js" as Helpers
+import "../Popovers"
 
 // Settings → Keyboard → Shortcuts. Every row is a Keybindings action, in the
 // Super+K sheet's group order: search by name or keys, filter what changed,
@@ -50,6 +51,11 @@ SettingsPage {
     // (with the parser's detail beneath).
     readonly property string message: Keybindings.error !== "" && Keybindings.error !== Keybindings.preferencesError
         ? Keybindings.error : page.problem
+    summary: !Keybindings.loaded ? ""
+        : page.counts.conflicts > 0 ? (page.counts.conflicts === 1 ? I18n.tr("1 shortcut shares a key") : I18n.format("%1 shortcuts share a key", [page.counts.conflicts]))
+        : page.counts.changed === 0 ? I18n.format("%1 shortcuts, as they came", [Keybindings.actions.length])
+        : page.counts.changed === 1 ? I18n.format("%1 shortcuts, 1 changed", [Keybindings.actions.length])
+        : I18n.format("%1 shortcuts, %2 changed", [Keybindings.actions.length, page.counts.changed])
     bottomInset: applyBar.reservedHeight
 
     Claim {
@@ -186,9 +192,8 @@ SettingsPage {
         // The toolbar: the view and Add, then search and filters.
         Column {
             id: toolbar
-            x: Theme.settingsMarkInset
-            width: parent.width - Theme.settingsMarkInset - Theme.chipHeight
-            spacing: Theme.controlSpacing
+            width: parent.width
+            spacing: Theme.controlGap
 
             Item {
                 width: parent.width
@@ -225,21 +230,22 @@ SettingsPage {
                 id: findLine
                 visible: page.view === "list"
                 width: parent.width
-                spacing: Theme.controlSpacing
+                spacing: Theme.controlGap
                 readonly property real besideWidth: filterPicker.naturalWidth
                     + (countText.visible ? countText.implicitWidth + spacing : 0) + spacing
                 readonly property bool oneLine: width - besideWidth >= Theme.scaled(240, Theme.typeScale)
 
-                SettingsField {
+                WellField {
                     id: searchField
-                    objectName: "shortcutsSearch"
                     width: findLine.oneLine ? findLine.width - findLine.besideWidth : findLine.width
-                    font.family: Theme.fontMenu
+                    height: filterPicker.height
+                    glyph: "search"
                     text: page.query
-                    placeholderText: I18n.tr("Search by action or keys, such as Super+B")
-                    inputMethodHints: Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
-                    Accessible.name: I18n.tr("Search shortcuts")
-                    onTextEdited: page.query = text
+                    placeholder: I18n.tr("Search by action or keys, such as Super+B")
+                    accessibleName: I18n.tr("Search shortcuts")
+                    input.objectName: "shortcutsSearch"
+                    input.inputMethodHints: Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
+                    onEdited: page.query = text
                 }
                 PillRow {
                     id: filterPicker
@@ -258,7 +264,7 @@ SettingsPage {
                     text: I18n.format("%1 shown", [page.counts[page.filter]])
                     font.family: Theme.fontMenu
                     font.pixelSize: Theme.typography.secondary
-                    color: Theme.textFaint
+                    color: Theme.textMid
                 }
             }
         }
@@ -285,7 +291,8 @@ SettingsPage {
             ShortcutKeyboardMap {
                 objectName: "settingsShortcutMap"
                 x: Theme.settingsMarkInset
-                width: parent.width - Theme.settingsMarkInset
+                width: parent.width - x * 2
+                bottomPadding: Theme.scaled(8)
                 onEditRequested: id => page.edit(id)
                 onAddRequested: (combo, type) => page.add(combo, type)
             }
@@ -322,7 +329,7 @@ SettingsPage {
                         id: shortcut
                         required property var modelData
                         entry: modelData
-                        width: group.width
+                        width: parent ? parent.width : 0
                         current: page.currentId === modelData.id
                             || (page.order.indexOf(page.currentId) < 0 && page.order[0] === modelData.id)
                         onFocused: page.currentId = modelData.id
@@ -367,42 +374,44 @@ SettingsPage {
     // search jump lands on whichever shows.
     component ResetRows: Column {
         property string searchAnchor: visible ? "shortcuts-reset" : ""
-        spacing: Theme.settingsRowSpacing
 
-        ValueRow {
+        SettingsGroup {
             width: parent.width
-            label: I18n.tr("All shortcuts")
-            hint: page.readOnly ? I18n.tr("Replace the unreadable keybindings.json with the defaults.")
-                : I18n.tr("Return every shortcut to its default and remove your own.")
-            visible: !page.confirmingReset
+            ValueRow {
+                width: parent.width
+                label: I18n.tr("All shortcuts")
+                hint: page.readOnly ? I18n.tr("Replace the unreadable keybindings.json with the defaults.")
+                    : I18n.tr("Return every shortcut to its default and remove your own.")
+                visible: !page.confirmingReset
 
-            SettingsAction {
-                text: I18n.tr("Reset all…")
-                glyph: "undo"
-                enabled: Keybindings.loaded && (page.anyChanged || page.readOnly) && !page.recovering
-                onTriggered: page.confirmingReset = true
-            }
-        }
-        ValueRow {
-            width: parent.width
-            visible: page.confirmingReset
-            label: I18n.tr("Reset all shortcuts?")
-            hint: page.readOnly
-                ? I18n.tr("When you apply, keybindings.json is replaced with the defaults. The broken file is kept beside it as keybindings.json.invalid-<time>, so nothing is lost. Your user.lua is not touched.")
-                : I18n.tr("Every change and custom shortcut goes when you apply. Your user.lua is not touched.")
-            hintTone: "warning"
-
-            SettingsAction {
-                text: I18n.tr("Reset all")
-                danger: true
-                onTriggered: {
-                    Keybindings.resetAll();
-                    page.confirmingReset = false;
+                SettingsAction {
+                    text: I18n.tr("Reset all…")
+                    glyph: "undo"
+                    enabled: Keybindings.loaded && (page.anyChanged || page.readOnly) && !page.recovering
+                    onTriggered: page.confirmingReset = true
                 }
             }
-            SettingsAction {
-                text: I18n.tr("Cancel")
-                onTriggered: page.confirmingReset = false
+            ValueRow {
+                width: parent.width
+                visible: page.confirmingReset
+                label: I18n.tr("Reset all shortcuts?")
+                hint: page.readOnly
+                    ? I18n.tr("When you apply, keybindings.json is replaced with the defaults. The broken file is kept beside it as keybindings.json.invalid-<time>, so nothing is lost. Your user.lua is not touched.")
+                    : I18n.tr("Every change and custom shortcut goes when you apply. Your user.lua is not touched.")
+                hintTone: "warning"
+
+                SettingsAction {
+                    text: I18n.tr("Reset all")
+                    danger: true
+                    onTriggered: {
+                        Keybindings.resetAll();
+                        page.confirmingReset = false;
+                    }
+                }
+                SettingsAction {
+                    text: I18n.tr("Cancel")
+                    onTriggered: page.confirmingReset = false
+                }
             }
         }
     }

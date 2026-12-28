@@ -10,13 +10,12 @@ AppWindow {
 
     title: "Cybex OS Software" // i18n: untranslated (compositor identity)
     open: Software.open
-    color: Theme.appSurface
     // The window opens on the focused output; size it for that one.
     readonly property var output: Screens.focused
-    implicitWidth: Math.min(Theme.scaled(1100, Theme.contentScale),
-        output ? output.width - Theme.panelPadding * 2 : 1100)
-    implicitHeight: Math.min(Theme.scaled(740),
-        output ? output.height - Theme.barHeight - Theme.panelPadding * 2 : 740)
+    implicitWidth: Math.min(Theme.scaled(800, Theme.contentScale),
+        output ? output.width - Theme.panelPadding * 2 : 800)
+    implicitHeight: Math.min(Theme.scaled(690),
+        output ? output.height - Theme.barHeight - Theme.panelPadding * 2 : 690)
     minimumSize: Qt.size(760, 520)
     onClosed: Software.close()
 
@@ -69,15 +68,6 @@ AppWindow {
             const loaded = item as Item;
             if (loaded) loaded.focus = true;
         }
-    }
-
-    OpticalRim {
-        anchors.fill: parent
-        z: 50
-        radius: Theme.surfaceRadius
-        trackPointer: false
-        rimStrength: 0.75
-        grainStrength: 0.5
     }
 
     // Pointer vs keyboard modality for focus rings (Common/FocusModality).

@@ -29,9 +29,9 @@ Controls.ToolTip {
     }
 
     background: Rectangle {
-        radius: Theme.chipRadius
-        color: Theme.popBg
+        radius: Theme.concentricRadius(Theme.controlRowRadius, 1)
+        color: Theme.menuBg
         border.width: 1
-        border.color: Theme.stroke
+        border.color: Theme.cardEdge
     }
 }

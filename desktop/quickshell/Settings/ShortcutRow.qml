@@ -78,14 +78,12 @@ ValueRow {
     // and the ring belongs to the whole row.
     property Rectangle focusRing: Rectangle {
         parent: root
-        x: -Theme.scaled(4)
-        width: root.width + Theme.scaled(8)
+        width: root.width
         height: root.height
-        visible: root.activeFocus
         color: "transparent"
-        radius: Theme.rowRadius
-        border.width: 1
-        border.color: Theme.accentText
+        radius: Theme.concentricRadius(Theme.controlTileRadius, Theme.scaled(3))
+        border.width: Theme.focusWidth(root.activeFocus)
+        border.color: Theme.focusRing
     }
 
     ShortcutKeycaps {

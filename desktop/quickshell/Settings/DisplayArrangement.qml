@@ -30,7 +30,7 @@ Item {
     readonly property var layout: Displays.rects(drafts)
     readonly property var aside: drafts.filter(draft => !(draft.enabled && draft.mirror === ""))
     readonly property real asideHeight: aside.length > 0
-        ? Theme.chipHeight + Theme.settingsContentSpacing : 0
+        ? Theme.chipHeight + Theme.scaled(14) : 0
     // The part of the canvas the layout is drawn in, above the chips.
     readonly property real stageHeight: Math.max(1, height - asideHeight)
     readonly property real minX: layout.length ? Math.min(...layout.map(rect => rect.x)) : 0
@@ -76,8 +76,9 @@ Item {
 
     Rectangle {
         anchors.fill: parent
-        radius: Theme.chipRadius
-        color: Theme.cardFill
+        anchors.margins: Theme.scaled(4)
+        radius: Theme.concentricRadius(Theme.controlTileRadius, Theme.scaled(7))
+        color: Theme.controlWell
     }
 
     Text {
@@ -87,7 +88,7 @@ Item {
         text: I18n.tr("No display is showing its own picture")
         font.family: Theme.fontMenu
         font.pixelSize: Theme.typography.secondary
-        color: Theme.textFaint
+        color: Theme.textMid
     }
 
     Repeater {
@@ -115,10 +116,10 @@ Item {
             z: dragging ? 2 : current ? 1 : 0
             width: Math.max(8, rect.width * root.factor - 2)
             height: Math.max(8, rect.height * root.factor - 2)
-            radius: Math.min(6, width / 6)
-            color: current ? Theme.accentAlpha(0.22) : dragMouse.containsMouse ? Theme.chipHover : Theme.chip
-            border.width: current ? 2 : 1
-            border.color: current ? Theme.accentText : Theme.stroke
+            radius: Math.min(Theme.controlRowRadius, width / 6)
+            color: dragMouse.containsMouse || current ? Theme.controlTileHover : Theme.controlTile
+            border.width: current ? Theme.selectedBorderWidth : Settings.highContrast ? 1 : Theme.dark ? 0 : Theme.cardEdgeWidth
+            border.color: current ? Theme.selectedMark : Settings.highContrast ? Theme.textMid : Theme.cardEdge
             opacity: root.enabled ? 1 : 0.6
             activeFocusOnTab: root.enabled
             Accessible.role: Accessible.RadioButton
@@ -139,15 +140,6 @@ Item {
                 border.color: Theme.focusRing
             }
 
-            Sym {
-                visible: tile.current && tile.width > Theme.scaled(64) && tile.height > Theme.scaled(40)
-                x: tile.width - width - Theme.scaled(5)
-                y: Theme.scaled(5)
-                name: "check"
-                size: Theme.iconSmall
-                color: Theme.accentText
-            }
-
             Column {
                 anchors.centerIn: parent
                 width: parent.width - 8
@@ -160,7 +152,7 @@ Item {
                     font.family: Theme.fontMenu
                     font.pixelSize: Theme.typography.control
                     font.weight: Theme.weightSemibold
-                    color: tile.current ? Theme.textHi : Theme.textMid
+                    color: Theme.textHi
                     elide: Text.ElideRight
                 }
                 Text {
@@ -168,9 +160,10 @@ Item {
                     visible: tile.height > Theme.scaled(44)
                     horizontalAlignment: Text.AlignHCenter
                     text: Displays.sizeLabel(tile.rect.width, tile.rect.height)
-                    font.family: Theme.fontMono
-                    font.pixelSize: Theme.typography.metadata
-                    color: Theme.textFaint
+                    font.family: Theme.fontMenu
+                    font.features: Theme.tabularNumberFeatures
+                    font.pixelSize: Theme.typography.secondary
+                    color: Theme.textMid
                     elide: Text.ElideRight
                 }
                 Text {
@@ -179,8 +172,8 @@ Item {
                     horizontalAlignment: Text.AlignHCenter
                     text: I18n.format("Mirrored on %1", [tile.mirrors.map(item => item.name).join(", ")])
                     font.family: Theme.fontMenu
-                    font.pixelSize: Theme.typography.metadata
-                    color: Theme.textFaint
+                    font.pixelSize: Theme.typography.secondary
+                    color: Theme.textMid
                     elide: Text.ElideRight
                 }
             }
@@ -252,10 +245,10 @@ Item {
                     Math.max(Theme.chipHeight, (root.width - root.pad) / Math.max(1, root.aside.length)
                         - Theme.controlSpacing))
                 height: Theme.chipHeight
-                radius: Theme.chipRadius
-                color: current ? Theme.accentAlpha(0.22) : chipMouse.containsMouse ? Theme.chipHover : "transparent"
-                border.width: current ? 2 : 1
-                border.color: current ? Theme.accentText : Theme.stroke
+                radius: Theme.concentricRadius(Theme.controlRowRadius, 1)
+                color: chipMouse.containsMouse || current ? Theme.controlTileHover : Theme.controlTile
+                border.width: current ? Theme.selectedBorderWidth : Settings.highContrast ? 1 : Theme.dark ? 0 : Theme.cardEdgeWidth
+                border.color: current ? Theme.selectedMark : Settings.highContrast ? Theme.textMid : Theme.cardEdge
                 opacity: root.enabled ? 1 : 0.6
                 activeFocusOnTab: root.enabled
                 Accessible.role: Accessible.RadioButton
@@ -281,7 +274,7 @@ Item {
                     text: (chip.draft.name || chip.modelData) + " · " + chip.status
                     font.family: Theme.fontMenu
                     font.pixelSize: Theme.typography.secondary
-                    color: chip.current ? Theme.textHi : Theme.textLow
+                    color: Theme.textHi
                     elide: Text.ElideRight
                 }
 

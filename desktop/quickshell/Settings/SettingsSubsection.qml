@@ -10,19 +10,19 @@ Item {
     // Rows already reserve the modified-state gutter; rich content opts in.
     property bool insetContent: false
     property int spacing: Theme.settingsRowSpacing
-    implicitHeight: Theme.settingsSubsectionSpacing + heading.height
-        + Theme.settingsContentSpacing + contentColumn.implicitHeight
+    implicitHeight: contentColumn.y + contentColumn.implicitHeight
 
     SectionHeader {
         id: heading
-        y: Theme.settingsSubsectionSpacing
-        width: parent.width
+        // Its name stands where the rows' names do.
+        x: Theme.settingsMarkInset - Theme.scaled(5)
+        width: parent.width - x
         label: root.title
     }
     Column {
         id: contentColumn
         x: root.insetContent ? Theme.settingsMarkInset : 0
-        y: heading.y + heading.height + Theme.settingsContentSpacing
+        y: heading.height
         width: Math.max(0, parent.width - x)
         spacing: root.spacing
     }

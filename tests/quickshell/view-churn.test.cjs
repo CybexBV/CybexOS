@@ -90,10 +90,10 @@ test("roving keyboard pickers move focus before they commit", () => {
     const view = read("Settings/SettingsView.qml");
     const select = view.slice(view.indexOf("function selectVisible("),
         view.indexOf("function selectOffset("));
-    order(select, "item.forceActiveFocus();", "Settings.selectPage(navItems[clamped].id);",
+    order(select, "item.forceActiveFocus();", "root.selectPage(navItems[clamped].id);",
         "settings rail keys");
     assert.match(view,
-        /onClicked:\s*\{\s*navItem\.forceActiveFocus\(\);\s*Settings\.selectPage\(navItem\.modelData\.id\);/,
+        /onClicked:\s*\{\s*navItem\.forceActiveFocus\(\);\s*root\.selectPage\(navItem\.modelData\.id\);/,
         "settings rail clicks");
 
     order(read("Popovers/SegmentedChoice.qml"), "segments.itemAt(next).forceActiveFocus();",

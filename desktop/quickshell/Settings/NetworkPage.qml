@@ -41,8 +41,16 @@ SettingsPage {
         if (!draft)
             return "";
         if (draft.ipv4.method === "disabled" && draft.ipv6.method === "disabled")
-            return "Enable at least one IP version";
+            return I18n.tr("Enable at least one IP version");
         return ipv4.problem || ipv6.problem;
+    }
+    summary: {
+        if (WifiState.connected)
+            return WifiState.name + ", " + (WifiState.signal >= 65 ? I18n.tr("strong signal")
+                : WifiState.signal >= 35 ? I18n.tr("good signal") : I18n.tr("weak signal"));
+        if (!NetworkStatus.known)
+            return "";
+        return NetworkStatus.online ? I18n.tr("Over a cable") : I18n.tr("Not connected to a network");
     }
     readonly property var emptyIp: ({method: "auto", addresses: "", gateway: "", dns: "", autoDns: true})
 
@@ -248,7 +256,7 @@ SettingsPage {
                     glyph: wireless ? "wifi" : "lan"
                     label: profile.name
                     detail: wireless ? I18n.tr("Wi-Fi") : I18n.tr("Ethernet")
-                    meta: profile.active ? "Connected" : ""
+                    meta: profile.active ? I18n.tr("Connected") : ""
                     opens: true
                     checked: page.draft !== null && page.draft.uuid === connection.modelData
                     // Another connection would drop the edits made here.
@@ -270,9 +278,9 @@ SettingsPage {
             SettingsHint {
                 width: parent.width
                 text: !page.service.loaded ? ""
-                    : page.devices.length === 0 ? "No physical network adapters"
-                    : (page.devices.length === 1 ? "Adapter: " : "Adapters: ")
-                        + page.devices.map(device => device.name).join(", ")
+                    : page.devices.length === 0 ? I18n.tr("No physical network adapters")
+                    : I18n.format(page.devices.length === 1 ? I18n.tr("Adapter: %1") : I18n.tr("Adapters: %1"),
+                        [page.devices.map(device => device.name).join(", ")])
             }
             ActionRow {
                 width: parent.width
@@ -314,7 +322,7 @@ SettingsPage {
             SettingsHint {
                 width: parent.width
                 text: page.draft && !page.draft.supported
-                    ? "This connection uses IP settings only the advanced connection editor can change." : ""
+                    ? I18n.tr("This connection uses IP settings only the advanced connection editor can change.") : ""
             }
             SwitchRow {
                 width: parent.width

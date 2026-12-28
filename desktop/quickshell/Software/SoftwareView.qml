@@ -11,6 +11,10 @@ FocusScope {
     objectName: "softwareView"
     readonly property string view: Software.view
     readonly property var page: Software.page
+    readonly property bool pending: !Software.loaded
+        && (!Software.previewed || Software.loadError !== "" || view === "installed")
+    // What the floating bar covers of a page, so its last lines can come out.
+    readonly property real tail: bar.shown ? bar.height + Theme.scaled(8) : 0
 
     function focusInitial() { header.field.forceActiveFocus(); }
 
@@ -42,20 +46,10 @@ FocusScope {
         z: 2
     }
 
-    // Sees every press after the control under it has taken it, so a click
-    // anywhere else folds the search back over the tabs (HeaderBar).
-    PointHandler {
-        enabled: header.searchCovering
-        onActiveChanged: {
-            if (active)
-                header.pressedAt(point.scenePosition);
-        }
-    }
-
     Item {
         id: content
         anchors.top: header.bottom
-        anchors.bottom: bar.visible ? bar.top : parent.bottom
+        anchors.bottom: parent.bottom
         width: parent.width
 
         // The tab roots, kept for their scroll positions. Installed and
@@ -63,31 +57,32 @@ FocusScope {
         // Software builds only Explore.
         ExplorePage {
             anchors.fill: parent
-            visible: root.view === "explore"
+            visible: root.view === "explore" && !root.pending
+            tail: root.tail
         }
         Loader {
             id: installedTab
             property bool kept: false
             anchors.fill: parent
-            visible: root.view === "installed"
+            visible: root.view === "installed" && !root.pending
             active: visible || kept
             onLoaded: kept = true
-            sourceComponent: InstalledPage {}
+            sourceComponent: InstalledPage { tail: root.tail }
         }
         Loader {
             id: updatesTab
             property bool kept: false
             anchors.fill: parent
-            visible: root.view === "updates"
+            visible: root.view === "updates" && !root.pending
             active: visible || kept
             onLoaded: kept = true
-            sourceComponent: UpdatesPage {}
+            sourceComponent: UpdatesPage { tail: root.tail }
         }
         Loader {
             id: pageLoader
             anchors.fill: parent
             active: root.view === "search" || root.page !== null
-            visible: active
+            visible: active && !root.pending
             // One instance per page entry; a new entry starts at the top. A
             // category's subcategory is not a new entry: its page filters
             // the apps it already shows (CategoryPage).
@@ -121,23 +116,26 @@ FocusScope {
         }
         Component {
             id: searchPage
-            SearchPage {}
+            SearchPage { tail: root.tail }
         }
         Component {
             id: appPage
             AppPage {
+                tail: root.tail
                 app: Software.appsById[(pageLoader.entry || {}).id] || ({})
             }
         }
         Component {
             id: flathubPage
             FlathubPage {
+                tail: root.tail
                 appId: (pageLoader.entry || {}).id || ""
             }
         }
         Component {
             id: categoryPage
             CategoryPage {
+                tail: root.tail
                 entry: pageLoader.entry || ({ kind: "category", id: "", sub: "" })
             }
         }
@@ -145,72 +143,42 @@ FocusScope {
         // First load, and a catalogue that could not be read. The catalogue
         // that ships with the system fills Explore and search meanwhile
         // (Software.previewed); what is installed waits for the real one.
-        Rectangle {
-            anchors.fill: parent
-            visible: !Software.loaded && (!Software.previewed || Software.loadError !== "" || root.view === "installed")
-            color: Theme.panelSurface
-            Column {
-                anchors.centerIn: parent
-                width: Math.min(parent.width - Theme.scaled(48), Theme.scaled(460))
-                spacing: Theme.scaled(10)
-                Spinner {
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    visible: Software.loadError === ""
-                    size: Theme.iconHero
-                    color: Theme.textDim
-                }
-                Sym {
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    visible: Software.loadError !== ""
-                    name: "alert-triangle"
-                    size: Theme.iconHero
-                    color: Theme.amber
-                }
-                Text {
-                    width: parent.width
-                    text: Software.loadError !== "" ? I18n.tr("Software couldn't load its catalogue")
-                        : I18n.tr("Loading apps…")
-                    color: Theme.textHi
-                    font.family: Theme.fontMenu
-                    font.pixelSize: Theme.typography.title
-                    font.weight: Theme.weightSemibold
-                    horizontalAlignment: Text.AlignHCenter
-                    textFormat: Text.PlainText
-                }
-                Text {
-                    width: parent.width
-                    visible: Software.loadError !== ""
-                    text: Software.loadError
-                    color: Theme.textMid
-                    font.family: Theme.fontMenu
-                    font.pixelSize: Theme.typography.secondary
-                    horizontalAlignment: Text.AlignHCenter
-                    wrapMode: Text.Wrap
-                    textFormat: Text.PlainText
-                }
-                SoftwareButton {
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    visible: Software.loadError !== ""
-                    big: true
-                    text: I18n.tr("Try Again")
-                    onTriggered: Software.refresh()
-                }
+        Column {
+            visible: root.pending
+            x: Theme.scaled(10)
+            width: parent.width - x * 2
+            BusyLine {
+                visible: Software.loadError === ""
+                text: I18n.tr("Loading apps…")
+            }
+            Notice {
+                visible: Software.loadError !== ""
+                glyph: "alert-triangle"
+                tint: "#b86b12"
+                title: I18n.tr("Software couldn't load its catalogue")
+                text: Software.loadError
+                action: I18n.tr("Try again")
+                actionPrimary: true
+                onTriggered: Software.refresh()
             }
         }
     }
 
-    // A switched job, with Undo, just above the install list.
+    // A switched job, with Undo, just above what you added.
     DefaultsToast {
         anchors.horizontalCenter: parent.horizontalCenter
-        anchors.bottom: bar.visible ? bar.top : parent.bottom
-        anchors.bottomMargin: Theme.scaled(16)
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: Theme.scaled(10) + root.tail
+        room: parent.width - Theme.scaled(20)
         z: 3
     }
 
     QueueBar {
         id: bar
+        x: Theme.scaled(10)
         anchors.bottom: parent.bottom
-        width: parent.width
+        anchors.bottomMargin: Theme.scaled(10)
+        width: parent.width - x * 2
         z: 2
     }
 

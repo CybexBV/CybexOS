@@ -21,7 +21,11 @@ Flickable {
     default property alias content: contentRoot.data
     property alias overlay: overlayLayer.data
     property int spacing: Theme.settingsGroupSpacing
-    property int maxContentWidth: Theme.scaled(640, Theme.typeScale)
+    // Up to the window it opens in; in a wider one the column stays in the
+    // middle, with its controls near their labels.
+    property int maxContentWidth: Theme.scaled(760, Theme.typeScale)
+    // What the page says on the window's first line ("Headphones, 46").
+    property string summary: ""
     property real topInset: 0
     property real bottomInset: 0
     property bool pageReset: false
@@ -33,9 +37,10 @@ Flickable {
     property string resetText: I18n.format("Reset %1 to defaults", [I18n.tr(Settings.pageInfo(resetSection).label)])
     readonly property bool resetShown: pageReset && Settings.revision >= 0
         && Settings.sectionDirty(resetSection)
-    // Always reserved: tying the gutter to whether the scrollbar shows loops,
-    // because the narrower content re-wraps taller, which flips it.
-    readonly property int scrollGutter: embedded ? 0 : 8
+    // The window's margin, where the scrollbar goes. Always reserved: tying it
+    // to whether the scrollbar shows loops, because the narrower content
+    // re-wraps taller, which flips it.
+    readonly property int scrollGutter: embedded ? 0 : Theme.scaled(11)
     readonly property alias columnWidth: contentRoot.width
     // Below ~560 px of column a page reflows rather than elides: Home moves
     // its update state under the identity, pairs its readings two by two and
@@ -44,7 +49,7 @@ Flickable {
     readonly property bool compact: columnWidth < compactWidth
 
     contentWidth: width
-    contentHeight: contentRoot.height
+    contentHeight: contentRoot.height + (embedded ? 0 : Theme.panelPadding)
         + (resetShown ? Theme.settingsGroupSpacing + resetFooter.height : 0)
     topMargin: topInset
     bottomMargin: bottomInset
@@ -180,7 +185,6 @@ Flickable {
 
         SettingsAction {
             anchors.right: parent.right
-            anchors.rightMargin: Theme.chipHeight
             text: root.resetText
             glyph: "undo"
             onTriggered: Settings.resetSection(root.resetSection)

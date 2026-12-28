@@ -225,10 +225,10 @@ test("Software Update gates the NixOS-only choices on the base's capabilities", 
     assert.match(updates, /"Updates paused while today's Arch snapshot is checked"/);
     assert.match(updates, /"Restart to finish installing the update\."/);
     assert.match(updates, /function selectSource\([^)]*\) \{\s*if \(runActive \|\| !separateSources \|\|/);
-    const view = untranslated(read("SoftwareUpdate/UpdateView.qml"));
+    const view = untranslated(read("SoftwareUpdate/UpdateStatus.qml"));
     assert.match(view, /case "held":/);
-    assert.match(view, /"Restart to finish installing the update"/);
-    for (const file of ["SoftwareUpdate/UpdateView.qml", "SoftwareUpdate/TechnicalDetails.qml"])
+    assert.match(view, /restartToInstall && deployment\.state === "awaiting-boot"\s*\? "Restart to finish installing the update\."/);
+    for (const file of ["SoftwareUpdate/StatusPage.qml", "SoftwareUpdate/TechnicalDetails.qml"])
         assert.match(read(file), /separateSources/, file);
 });
 
@@ -246,11 +246,11 @@ test("an Arch app page routes Flathub installs directly and explains availabilit
     assert.match(page, /AppAction \{\s*id: primaryAction\s*objectName: "softwareAppPrimary"\s*visible: primaryAction\.mode !== "none" && !root\.flathubDirect/);
     assert.match(page, /FlathubAction \{\s*id: flathubAction\s*objectName: "softwareAppFlathubInstall"\s*visible: root\.flathubDirect && flathubAction\.mode !== "none"\s*(?:\/\/[^\n]*\s*)*entry: root\.flathubDirect \? primaryAction\.flathubEntry : null/);
     assert.match(page, /onTriggered: Software\.toggleRemove\(root\.app\.attribute\)/, "Remove asks by attribute; Software stages the package");
-    assert.match(page, /code: root\.archFlathub \? Helpers\.flathubOf\(root\.app\)\s*: \(OsBase\.arch \? root\.app\.archPackage : ""\) \|\| root\.app\.attribute/);
+    assert.match(untranslated(page), /label: "Package", value: root\.archFlathub \? Helpers\.flathubOf\(root\.app\)\s*: \(OsBase\.arch \? root\.app\.archPackage : ""\) \|\| root\.app\.attribute/);
     const words = untranslated(page);
     assert.match(words, /if \(archFlathub\)\s*return "From Flathub, an app store for Linux\./);
     // Updates: a Flathub app updates in Software's Updates tab; a system app with Software Update.
-    assert.match(words, /label: "Updates"\s*(?:\/\/[^\n]*\s*)?value: root\.archFlathub \|\| root\.viaFlathub \? "In Software's Updates tab"\s*: "With Software Update"/);
+    assert.match(words, /label: "Updates", value: root\.archFlathub \|\| root\.viaFlathub \? "Here, under Updates"\s*: "With the system"/);
     assert.match(words, /"Flathub isn't available on this computer\."\s*: flathubAction\.mode === "unfree" \? "Proprietary apps are turned off on this computer\."\s*: flathubAction\.mode === "unsupported" \? "Flathub doesn't offer this app for this computer\."\s*: "On Arch Linux, this app comes from Flathub\."/);
 });
 
@@ -294,7 +294,7 @@ test("an Arch app page's Flathub action judges the app by its licence and build,
     assert.equal(pageAction(Object.assign({}, free, { unavailable: "unfree" }), true).mode, "unfree");
     // The reason under it says why, in words the Flathub page already uses.
     const words = untranslated(page);
-    assert.match(words, /color: root\.blocked && !root\.viaFlathub && !\(root\.flathubDirect && Software\.flathubOn\s*&& !\["unfree", "unsupported"\]\.includes\(flathubAction\.mode\)\)/);
+    assert.match(words, /readonly property bool warned: root\.blocked && !root\.viaFlathub && !\(root\.flathubDirect && Software\.flathubOn\s*&& !\["unfree", "unsupported"\]\.includes\(flathubAction\.mode\)\)/);
     const flathubPage = untranslated(read("Software/FlathubPage.qml"));
     for (const reason of ["Proprietary apps are turned off on this computer.", "Flathub doesn't offer this app for this computer."])
         assert.ok(flathubPage.includes(`"${reason}"`), reason);

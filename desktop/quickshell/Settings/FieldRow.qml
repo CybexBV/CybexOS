@@ -19,7 +19,7 @@ SettingsRow {
 
     readonly property real actionsWidth: actionRow.implicitWidth
     readonly property real actionsLeft: contentRight - actionsWidth
-    readonly property real controlTop: narrow ? Theme.settingsStackOffset : 0
+    readonly property real controlTop: narrow ? stackTop : 0
     readonly property real controlHeight: narrow ? Theme.settingsControlHeight : lineHeight
 
     function focusField() {
@@ -29,7 +29,7 @@ SettingsRow {
     dirty: false
     resetKeys: []
     narrowHeight: Theme.settingsStackOffset + Theme.settingsControlHeight
-    narrowLabelInset: undoWidth
+    narrowLabelInset: endInset
     controlLeft: input.x
 
     SettingsField {

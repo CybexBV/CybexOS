@@ -2,10 +2,11 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import "../Common"
 
-// The views of a page that holds more than one (2026-10 redesign: Keyboard,
-// Backup & storage). Underlined tabs switch what the page shows; a segmented
-// control only ever changes a value, so the two never look alike. Left and
-// Right move between tabs, as the rail's arrows move between pages.
+// The views of a page that holds more than one (Keyboard, Backup & storage):
+// the segments Software and the launcher change their views with, as wide as
+// their names. A choice in a row looks the same but stands in that row, after
+// its label. Left and Right move between tabs, as the rail's arrows move
+// between pages.
 Item {
     id: root
 
@@ -15,7 +16,7 @@ Item {
     // The pointer came to a tab, or left it.
     signal pointed(string id, bool inside)
 
-    implicitHeight: Theme.scaled(34)
+    implicitHeight: Theme.scaled(31)
     Accessible.role: Accessible.PageTabList
 
     function step(delta) {
@@ -32,10 +33,10 @@ Item {
     }
 
     Rectangle {
-        anchors.bottom: parent.bottom
-        width: parent.width
-        height: 1
-        color: Theme.hairlineSoft
+        width: Math.min(root.width, tabRow.width + tabRow.x * 2)
+        height: root.height
+        radius: Theme.controlRowRadius
+        color: Theme.controlWell
     }
 
     Flickable {
@@ -76,20 +77,26 @@ Item {
         parent: strip.contentItem
         x: Theme.scaled(3)
         height: parent.height
-        spacing: Theme.scaled(16)
+        spacing: Theme.scaled(3)
 
         Repeater {
             id: tabRepeater
             model: root.tabs
 
-            delegate: Item {
+            delegate: Rectangle {
                 id: tab
                 required property var modelData
                 required property int index
                 readonly property bool selected: modelData.id === root.current
 
-                width: label.implicitWidth + 2
-                height: tabRow.height
+                y: Theme.scaled(3)
+                width: label.implicitWidth + Theme.scaled(20)
+                height: tabRow.height - y * 2
+                radius: Theme.concentricRadius(Theme.controlRowRadius, Theme.scaled(3))
+                color: selected ? Theme.controlTileHover : "transparent"
+                readonly property int ringWidth: Theme.focusWidth(activeFocus)
+                border.width: ringWidth > 0 ? ringWidth : selected ? Theme.chosenEdge : 0
+                border.color: ringWidth > 0 ? Theme.focusRing : Theme.chosenInk
                 activeFocusOnTab: selected
                 Accessible.role: Accessible.PageTab
                 Accessible.name: tab.modelData.label
@@ -114,21 +121,12 @@ Item {
 
                 Text {
                     id: label
-                    anchors.verticalCenter: parent.verticalCenter
-                    anchors.verticalCenterOffset: -1
+                    anchors.centerIn: parent
                     text: tab.modelData.label
                     font.family: Theme.fontMenu
-                    font.pixelSize: Theme.typography.navigation
-                    font.weight: tab.selected ? Theme.weightSemibold : Theme.weightMedium
-                    color: tab.selected ? Theme.accentText : tabMouse.containsMouse ? Theme.textHi : Theme.textLow
-                }
-                Rectangle {
-                    visible: tab.selected || tab.activeFocus
-                    anchors.bottom: parent.bottom
-                    width: parent.width
-                    height: 2
-                    radius: 1
-                    color: tab.selected ? Theme.accent : Theme.accentText
+                    font.pixelSize: Theme.typography.secondary
+                    font.weight: Theme.weightSemibold
+                    color: tab.selected || tabMouse.containsMouse ? Theme.textHi : Theme.textMid
                 }
                 MouseArea {
                     id: tabMouse

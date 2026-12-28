@@ -1,6 +1,5 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Shapes
 import "../Common"
 import "../Common/ShortcutEditor.js" as Helpers
 
@@ -10,8 +9,8 @@ import "../Common/ShortcutEditor.js" as Helpers
 // (Welcome/KioskKeyMap.qml).
 //
 // One meaning in both maps (2026-11 council review, where Settings lit its
-// free keys and the guide its bound ones): a key in use is lit and names its
-// action; a free key is plain, with a dashed outline; a protected key carries
+// free keys and the guide its bound ones): a key in use is raised and names its
+// action; a free key is cut in and has only its letter; a protected key carries
 // a lock and a key held twice an amber edge and a warning mark. Colour is
 // never the only cue. An action name that does not fit on its key whole
 // shows its group's icon instead of an elided word; the key's tip, its
@@ -49,28 +48,6 @@ Column {
         function keyAt(column: int): Item { return keys ? keys.itemAt(column) : null; }
     }
 
-    // A free key's outline: dashed, so it reads apart from a lit key
-    // without relying on colour.
-    component DashedOutline: Shape {
-        id: outline
-        property color stroke: Theme.textFaint
-        property real cornerRadius: Theme.scaled(6)
-        ShapePath {
-            strokeColor: outline.stroke
-            strokeWidth: 1
-            strokeStyle: ShapePath.DashLine
-            dashPattern: [3, 3]
-            fillColor: "transparent"
-            PathRectangle {
-                x: 0.5
-                y: 0.5
-                width: Math.max(0, outline.width - 1)
-                height: Math.max(0, outline.height - 1)
-                radius: outline.cornerRadius
-            }
-        }
-    }
-
     // One legend entry: a small key drawn the way the map draws that state,
     // and its name. The guide's map uses the same words.
     component Legend: Row {
@@ -82,25 +59,19 @@ Column {
         readonly property string mark: kind === "shared" ? "warning" : kind === "protected" ? "lock" : ""
         spacing: Theme.iconTextSpacing
         Rectangle {
-            id: swatch
             anchors.verticalCenter: parent.verticalCenter
             width: Theme.iconSmall + Theme.scaled(6)
             height: width
-            radius: Theme.scaled(3)
-            color: legend.kind === "free" ? "transparent" : Theme.accentAlpha(0.16)
-            border.width: legend.kind === "free" ? 0 : 1
-            border.color: legend.kind === "shared" ? Theme.amber : Theme.accentAlpha(0.55)
-            DashedOutline {
-                anchors.fill: parent
-                visible: legend.kind === "free"
-                cornerRadius: swatch.radius
-            }
+            radius: Theme.scaled(5)
+            color: legend.kind === "free" ? Theme.controlWell : Theme.controlTileHover
+            border.width: legend.kind === "shared" || Settings.highContrast ? 1 : Theme.dark || legend.kind === "free" ? 0 : Theme.cardEdgeWidth
+            border.color: legend.kind === "shared" ? Theme.amber : Settings.highContrast ? Theme.textMid : Theme.cardEdge
             Sym {
                 anchors.centerIn: parent
                 visible: legend.mark !== ""
                 name: legend.mark
                 size: Theme.iconSmall - Theme.scaled(2)
-                color: legend.kind === "shared" ? Theme.amber : Theme.textFaint
+                color: legend.kind === "shared" ? Theme.amber : Theme.textMid
             }
             Text {
                 anchors.centerIn: parent
@@ -117,7 +88,7 @@ Column {
             text: legend.text
             font.family: Theme.fontMenu
             font.pixelSize: Theme.typography.metadata
-            color: Theme.textFaint
+            color: Theme.textMid
         }
     }
 
@@ -192,15 +163,13 @@ Column {
                             : modelData.reservedBy ? modelData.reservedBy.group : ""
                         width: root.unit
                         height: root.keyHeight
-                        radius: Theme.scaled(6)
-                        color: lit ? Theme.accentAlpha(chosen ? 0.28 : 0.16)
-                            : chosen ? Theme.chipHover : "transparent"
-                        // A free key's edge is the dashed outline below until it
-                        // is chosen; a chosen key takes a 2 px edge in its ink.
-                        border.width: chosen ? 2 : lit ? 1 : 0
-                        border.color: modelData.shared ? Theme.amber
-                            : lit ? (chosen ? Theme.accentText : Theme.accentAlpha(0.55))
-                            : Theme.textMid
+                        radius: Theme.controlRowRadius
+                        color: lit || chosen ? Theme.controlTileHover : Theme.controlWell
+                        // The chosen key wears the ring of any chosen tile.
+                        border.width: chosen ? Theme.selectedBorderWidth : modelData.shared || Settings.highContrast ? 1
+                            : lit && !Theme.dark ? Theme.cardEdgeWidth : 0
+                        border.color: chosen ? Theme.selectedMark : modelData.shared ? Theme.amber
+                            : Settings.highContrast ? Theme.textMid : Theme.cardEdge
                         activeFocusOnTab: current
                         Accessible.role: Accessible.Button
                         Accessible.name: I18n.format("Super+%1: %2", [modelData.key, root.describe(modelData)])
@@ -222,19 +191,13 @@ Column {
                             }
                         }
 
-                        DashedOutline {
-                            anchors.fill: parent
-                            visible: !keyCap.lit && !keyCap.chosen
-                            cornerRadius: keyCap.radius
-                        }
-
                         StateLayer {
                             id: keyState
                             anchors.fill: parent
                             radius: parent.radius
                             hovered: keyMouse.containsMouse
                             pressed: keyMouse.pressed
-                            tint: keyCap.lit ? Theme.accent : Theme.textHi
+                            tint: Theme.textHi
                             pressPoint: Qt.point(keyMouse.mouseX, keyMouse.mouseY)
                         }
 
@@ -248,13 +211,13 @@ Column {
                         }
 
                         Text {
-                            x: Theme.scaled(6)
-                            y: Theme.scaled(4)
+                            x: Theme.scaled(7)
+                            y: Theme.scaled(5)
                             text: keyCap.modelData.key
-                            font.family: Theme.fontMono
+                            font.family: Theme.fontMenu
                             font.pixelSize: Theme.typography.control
-                            font.weight: Theme.weightBold
-                            color: keyCap.lit ? Theme.accentText : Theme.textFaint
+                            font.weight: Theme.weightSemibold
+                            color: keyCap.lit ? Theme.textHi : Theme.textDim
                         }
                         // Protected before held twice: a lock says more about
                         // what you can do with the key.
@@ -265,7 +228,7 @@ Column {
                             y: Theme.scaled(5)
                             name: keyCap.modelData.protected ? "lock" : "warning"
                             size: Theme.iconSmall
-                            color: keyCap.modelData.protected ? Theme.textFaint : Theme.amber
+                            color: keyCap.modelData.protected ? Theme.textMid : Theme.amber
                         }
                         // Two lines at word boundaries. A name that does not
                         // fit whole (a word wider than the key, a third line)
@@ -295,7 +258,7 @@ Column {
                             font.family: Theme.fontMenu
                             font.pixelSize: Theme.typography.metadata
                             font.italic: keyCap.user
-                            color: keyCap.modelData.reservedBy || keyCap.user ? Theme.textFaint : Theme.textMid
+                            color: keyCap.modelData.reservedBy || keyCap.user ? Theme.textMid : Theme.textMid
                         }
                         Sym {
                             visible: keyCap.lit && keyLabel.truncated
@@ -336,7 +299,7 @@ Column {
     // The legend, in the guide's words: only the states the map shows.
     Flow {
         width: parent.width
-        spacing: Theme.panelSectionSpacing
+        spacing: Theme.scaled(14)
 
         Legend { kind: "used"; text: I18n.tr("In use") }
         Legend { kind: "free"; text: I18n.tr("Free") }
@@ -365,17 +328,15 @@ Column {
         objectName: "shortcutMapDetail"
         width: parent.width
         height: Math.max(detailBody.implicitHeight, Theme.settingsControlHeight * 2 + Theme.iconTextSpacing)
-            + Theme.controlSpacing * 2
-        radius: Theme.chipRadius
-        color: Theme.cardFill
-        border.width: 1
-        border.color: Theme.hairlineSoft
+            + Theme.scaled(20)
+        radius: Theme.controlRowRadius
+        color: Theme.controlWell
 
         Column {
             id: detailBody
-            x: Theme.controlSpacing
-            y: Theme.controlSpacing
-            width: parent.width - Theme.controlSpacing * 2
+            x: Theme.scaled(11)
+            y: Theme.scaled(10)
+            width: parent.width - x * 2
             spacing: Theme.iconTextSpacing
 
             Text {
@@ -385,7 +346,7 @@ Column {
                 text: I18n.tr("Choose a key to see what it does.")
                 font.family: Theme.fontMenu
                 font.pixelSize: Theme.typography.control
-                color: Theme.textFaint
+                color: Theme.textMid
             }
             Row {
                 visible: root.selectedKey !== null
@@ -404,7 +365,7 @@ Column {
                         : root.describe(root.selectedKey)
                     font.family: Theme.fontMenu
                     font.pixelSize: Theme.typography.control
-                    font.weight: Theme.weightMedium
+                    font.weight: Theme.weightSemibold
                     color: Theme.textHi
                 }
             }
@@ -424,7 +385,7 @@ Column {
                     : I18n.tr(Helpers.groupName(root.selectedKey.owner.group))
                 font.family: Theme.fontMenu
                 font.pixelSize: Theme.typography.secondary
-                color: Theme.textFaint
+                color: Theme.textMid
             }
             Flow {
                 width: parent.width

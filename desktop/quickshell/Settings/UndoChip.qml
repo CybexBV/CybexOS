@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls as Controls
 import "../Common"
 
 // Small undo affordance beside a section header or row; the caller shows it
@@ -47,8 +46,10 @@ Item {
     Accessible.role: Accessible.Button
     Accessible.name: I18n.tr("Reset to default")
     Accessible.onPressAction: root.trigger()
-    Controls.ToolTip.visible: mouse.containsMouse
-    Controls.ToolTip.text: I18n.tr("Reset to default")
+    SettingsTooltip {
+        visible: mouse.containsMouse
+        text: I18n.tr("Reset to default")
+    }
 
     Keys.onPressed: event => {
         if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter
@@ -59,9 +60,8 @@ Item {
 
     Rectangle {
         anchors.fill: parent
-        radius: Theme.chipRadius
-        color: mouse.pressed ? Theme.hoverFillStrong
-            : mouse.containsMouse || root.activeFocus ? Theme.hoverFill : "transparent"
+        radius: Theme.concentricRadius(Theme.controlRowRadius, 1)
+        color: mouse.containsMouse || root.activeFocus ? Theme.controlTileHover : "transparent"
         border.width: Theme.focusWidth(root.activeFocus)
         border.color: Theme.focusRing
     }

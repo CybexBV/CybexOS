@@ -3,7 +3,6 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import "../Common"
-import "../Common/WallpaperNames.js" as WallpaperNames
 
 // Public embedding API is documented in docs/wallpapers.md. No SettingsPage
 // ancestor is needed; the parent supplies width and height and handles Escape.
@@ -15,7 +14,11 @@ Item {
     property bool showSources: true
     property bool automaticOnlineLoad: false
     property bool applyOnSelect: false
-    property real previewWidth: compact ? 180 : 200
+    property real previewWidth: Theme.scaled(compact ? 180 : 200)
+    // How wide the space between the pictures and the preview is.
+    readonly property int gutter: Theme.scaled(11)
+    // Room for the search and its filters, a row of pictures and the button.
+    readonly property real leastHeight: Theme.scaled(width < Theme.scaled(560, Theme.typeScale) ? 360 : 300)
     readonly property var selected: tab === "online" ? OnlineWallpapers.selected : localSelection
     property var localSelection: null
     signal applied(string fileName)
@@ -26,7 +29,7 @@ Item {
 
     function localItems(paths) {
         return paths.map(path => ({ path: path, fileName: Wallpaper.basename(path),
-            label: WallpaperNames.label(Wallpaper.basename(path)),
+            label: Wallpaper.nameOf(Wallpaper.basename(path)),
             width: 0, height: 0, size: 0, colors: [] }));
     }
     function chooseLocal(item) {
@@ -59,25 +62,25 @@ Item {
     onTabChanged: { localSelection = null; Qt.callLater(selectInitial); }
     Component.onCompleted: selectInitial()
 
-    PillRow {
+    SettingsTabs {
         id: tabs
         visible: root.showSources
         height: visible ? implicitHeight : 0
         width: parent.width
-        model: [
-            { value: "online", label: I18n.tr("Wallhaven") },
-            { value: "library", label: I18n.tr("My pictures") }
+        tabs: [
+            { id: "online", label: I18n.tr("Wallhaven") },
+            { id: "library", label: I18n.tr("My pictures") }
         ]
         current: root.tab
-        onPicked: value => root.tab = value
+        onPicked: id => root.tab = id
     }
     Item {
         id: listing
         anchors.top: tabs.bottom
-        anchors.topMargin: tabs.visible ? 12 : 0
+        anchors.topMargin: tabs.visible ? Theme.controlGap : 0
         anchors.left: parent.left
         anchors.right: preview.left
-        anchors.rightMargin: 16
+        anchors.rightMargin: root.gutter
         anchors.bottom: parent.bottom
         WallpaperGrid {
             anchors.fill: parent

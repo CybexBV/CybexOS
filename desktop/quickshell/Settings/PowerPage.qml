@@ -15,7 +15,12 @@ SettingsPage {
     // A user-owned hypridle.conf replaces the rendered idle configuration,
     // so these rows would change nothing while it exists.
     readonly property string idleOverrideReason: SysInfo.idleUserConfig
-        ? "Set in your hypridle.conf" : ""
+        ? I18n.tr("Set in your hypridle.conf") : ""
+
+    summary: SysInfo.idleInhibited ? I18n.tr("Staying awake")
+        : SysInfo.idleUserConfig ? ""
+        : Settings.idleLockMins > 0 ? (Settings.idleLockMins === 1 ? I18n.tr("Locks after 1 minute") : I18n.format("Locks after %1 minutes", [Settings.idleLockMins]))
+        : I18n.tr("Doesn't lock by itself")
 
     function idleChoices(values) {
         return values.map(mins => ({
@@ -72,14 +77,14 @@ SettingsPage {
                 settingKey: "idleSuspendBatteryOnly"
                 description: I18n.tr("Waits while plugged in; suspends once unplugged")
                 disabledReason: page.idleOverrideReason !== "" ? page.idleOverrideReason
-                    : Settings.idleSuspendMins === 0 ? "Suspend is set to Never" : ""
+                    : Settings.idleSuspendMins === 0 ? I18n.tr("Suspend is set to Never") : ""
             }
             SettingsHint {
                 width: parent.width
                 text: SysInfo.idleUserConfig
                     ? "~/.config/cybexos/hypr/hypridle.conf replaces these timeouts. Remove it to use them."
                     : SysInfo.idleTimeoutsError !== "" ? SysInfo.idleTimeoutsError
-                    : "Counted from the last keyboard or pointer input. Stay awake pauses them."
+                    : I18n.tr("Counted from the last keyboard or pointer input. Stay awake pauses them.")
                 tone: SysInfo.idleUserConfig ? "warning"
                     : SysInfo.idleTimeoutsError !== "" ? "error" : "info"
             }

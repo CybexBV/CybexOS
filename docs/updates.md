@@ -314,42 +314,60 @@ finishing after the restart, and a problem page. Worker state wins over
 discovery, so a prepared or restarting update is shown even when a source
 cannot be checked.
 
-The window's header names it (**Software Update**) and ends with the same
-small Close that Settings draws; What's New adds **Back** on its left. Close
-does what Escape does and never interrupts an update, so no page repeats it
-as a **Close** button. Every page lays its content in one centred column of
-at most 560 px, a short status page resting a little above the middle; the
-window keeps its size, and the ready page's action bar keeps to the same
-column. Times such as
-**Last checked today at 07:03** follow the clock's 12/24-hour setting, as the
+The window is drawn from the panels' pieces ([shell-states.md](shell-states.md#popovers);
+[before and after](measurements/update-launcher-2026-12-28/README.md)):
+
+- **The first line says where things stand**, not the app's name: "An update is
+  waiting", "Cybex OS 1.0.96 is ready". Its mark carries the state's colour
+  (blue for something new or going on, green for good, amber where it is your
+  turn, red for a failure), with one still glyph (`UpdatesHelpers.statusIcon`).
+  **Check again** stands beside **Close** on the up-to-date and ready pages.
+- **Tiles under it** say what there is to know, and **the answers stand at its
+  foot**, the next step in the accent. **Later** and Close do what Escape does
+  and never interrupt an update.
+- **It is only as large as what it says**, up to what fits on the screen; then
+  the middle scrolls while the first line and the foot stay.
+  While it resizes, `SoftwareUpdateWindow` gives its smallest and largest size
+  as the same one, so Hyprland resizes the floating window around its middle, in
+  one movement. Only then: Hyprland doesn't tile a window of a fixed size.
+  `nix/tests/update-window.py` (in the `window-motion` check) samples that. A
+  window that was tiled or resized by hand keeps that size.
+- **Nothing opens elsewhere** except a log: the parts in the background,
+  earlier updates and what comes along fold open in place.
+
+The words come from `SoftwareUpdate/UpdateStatus.qml`. Times such as
+**checked today at 07:03** follow the clock's 12/24-hour setting, as the
 menubar does. Release notes are prose: at most 72 characters a line, at
 `Theme.proseLineHeight`, in the interface font.
 
-Each status page says what is happening in its heading: checking,
-preparing, installing, restoring, finishing after the restart, waiting for
-the person, up to date, or failed. While the page measures how far it is (a
-download whose size is known, or the firmware's percent), a progress bar
-fills; otherwise it shows none. The page's primary button carries its
-tone: amber after a warning or failure, when the next step is the person's.
+A line fills while the page measures how far it is (a download whose size is
+known, or the firmware's percent). Where nobody can tell, a piece of it goes by
+instead, and stands still under Reduce motion.
 
 Preparation downloads and builds a candidate without activating it. The ready
-page then lists what people recognise first:
+page then says what people recognise first:
 
-- **Important changes**: Cybex OS, the NixOS build (shown by date within one
+- **What you'll notice**: the first three changes in the release's own notes,
+  when the update brings a new Cybex OS version. A note's first sentence is its
+  name (`UpdatesHelpers.notices`); the closing line about testing is left out,
+  and **All of it** opens the whole notes. Packages alone have no notes, so the
+  part is left out then.
+
+- **Also new**: the apps, with their own name and icon (installed packages with
+  a visible `.desktop` entry), then the NixOS build (shown by date within one
   release), the Linux kernel, Mesa or NVIDIA graphics drivers, device firmware
   files and Hyprland, from old version to new. Each installed system declares
   these exact versions in `/etc/cybexos/components.json`; nothing is inferred
   from store path names. A system built before the manifest lists no
   components, and the review still works.
-- **Apps**: installed packages with a visible `.desktop` entry, by their own
-  name and icon.
-- Release notes of a new Cybex OS version. One update installs the
-  channel's newest release, so it also brings every release this machine
-  skipped; their notes come along (see [combined updates](#combined-updates)).
-- A count of the remaining background components. Opening it shows programs
+- **The parts in the background**, counted. They fold open into programs
   without a window, the net size change, the exact `nix store diff-closures`
-  output, the build log, update history, the source choice and **Discard
-  Prepared Update**.
+  output, the build log, update history, the source choice and **Discard this
+  update**.
+
+One update installs the channel's newest release, so it also brings every
+release this machine skipped; their notes come along (see
+[combined updates](#combined-updates)).
 
 Same-version rebuilds are not shown as changes, and no store paths, hashes,
 transaction IDs or tokens appear outside the technical details. The worker
@@ -357,16 +375,17 @@ publishes this grouping as `highlights` in `cybex update status`, and the
 review token covers it with the package changes and closure diff. Nixpkgs does
 not label security fixes, so the app does not claim them.
 
-The ready page's heading names the Cybex OS version that installs when the
-update brings one (**Cybex OS 1.0.26 is ready to install**). Its action bar
-says the current version is kept, then offers **Install update**, the page's
-one primary action, with **Later** beside it; **Check again** is a quiet
-action on the far side. While preparing, the page names the current activity
-and counts packages in plain words ("3 of 9 packages ready"), with the build log
-behind **Details**. Installing shows its own steps (authorize, install and
-check, restart to finish) and what it is doing now.
+The ready page's first line names the Cybex OS version that installs when the
+update brings one (**Cybex OS 1.0.26 is ready**). Its foot says the current
+version is kept, then offers **Later** and **Install**. While preparing, the
+page shows three numbered steps (download, check that it fits, show what
+changes) with the live numbers ("112 of 340 MB, 3 of 9 packages"), the activity
+when something is being built, the time so far, and the build log behind
+**Details**. Preparing can't be stopped, so it offers no Stop. Installing shows
+its own steps (you allow it, install and check, restart to finish) and what it
+is doing now.
 
-**Install update** asks for authorization and is offered only after the
+**Install** asks for authorization and is offered only after the
 candidate passes its checks. A new personal configuration edit invalidates the
 preview and requires preparation again. Finished failures (failed, interrupted
 or rolled back) can be dismissed; dismissal, like discarding a preview,
@@ -376,8 +395,8 @@ dismissed.
 ### What's new after an update
 
 When a confirmed update, kept by the person or by automatic confirmation,
-moved Cybex OS to a new version, the up-to-date page reads **You're on Cybex OS
-VERSION**, and **What's new** opens a page in the same
+moved Cybex OS to a new version, the up-to-date page has a **What's new** row,
+which opens a page in the same
 window with that release's notes and its important changes (component
 versions, old to new).
 **Back** or Escape returns. Notes render as Markdown without images or raw
@@ -416,7 +435,7 @@ page offers preparation and app installs. **Settings → Bar & Control Center �
 Updates** offers all three. `cybex update status` reports them as `automatic`,
 with this account's own choice for Claude Code and Codex as `tools`.
 
-**Install app updates automatically** works while background
+**Update apps by itself** (in Settings: **Install app updates automatically**) works while background
 preparation is on. Only upgrades of pinned apps qualify whose makers vouch for
 the download with a signature or a published checksum. Files, Omasnap and
 Omawrite always wait for a click; when both kinds are available, the others
@@ -488,9 +507,9 @@ Update shows its progress (one request runs at a time). When it does not
 finish, the status returns to the prepared update with a `replacement` record
 (`scope`, `version`, `state` `failed` or `waiting`, `error`, `notPrebuilt`,
 `requestId`), the request still fails with its error, and the review's
-**Cybex OS VERSION is available** card says why and that the update below can
-be installed now. Its **Prepare again** is a secondary button: the heading
-names the prepared version and **Install update** stays the one primary. Background preparation tries the same newer set again after
+**Cybex OS VERSION is out as well** tile says why and that the update below can
+be installed now. Its **Get that one ready** is a secondary button: the heading
+names the prepared version and **Install** stays the one primary. Background preparation tries the same newer set again after
 a day, or straight away when the set changes. A worker killed mid-way is
 reported as interrupted, as any preparation is; prepare again.
 
@@ -510,7 +529,7 @@ exactly these two units without a password. Manual installation, rollback
 and policy changes require authorization.
 
 The same steps asked by hand ask no password either, so Software Update asks
-once per update: to install it. **Prepare update** (`cybex update stage
+once per update: to install it. **Get it ready** (`cybex update stage
 upstream|cybexos|both|apps|firmware`), **Keep this version** (`cybex update
 confirm`) and discarding a preview or dismissing a finished failure (`cybex
 update discard ID`) run a helper of their own, `cybexos-update-routine`. It
@@ -561,7 +580,7 @@ hour; a check you ask for asks again
 Device firmware is included in the regular **Software Update** flow. Checks
 you ask for refresh fwupd's signed metadata, while cached checks reuse its
 cached metadata; a firmware-only update uses the same
-**Prepare update → Install update** actions when the OS sources are current.
+**Get it ready → Install** actions when the OS sources are current.
 The ready page lists each device and its old/new firmware versions. Preparation
 never flashes hardware. The reviewed device releases are bound to the review
 token, and installation rejects changed versions instead of silently adding
@@ -706,9 +725,9 @@ do. Software Update, Settings and the Control Center read as up to date, with
 one quiet line saying plainly that a newer update is waiting for NixOS to
 finish building its packages and what happens next (it is prepared
 automatically, or can be once they are ready), and no indicator, package
-names or "Prepare again" card appear. The hold is kept
+names or "is out as well" tile appear. The hold is kept
 after a restart. A different Nixpkgs revision, Cybex OS release or available
-firmware is offered as usual. **Waiting for NixOS packages**, with the
+firmware is offered as usual. **Waiting for NixOS**, with the
 package names, remains only for a hold that also has a Cybex OS release
 waiting, which preparing the release alone normally resolves. Unknown
 candidate identities never suppress an indicator.

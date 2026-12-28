@@ -1,79 +1,89 @@
 import QtQuick
 import "../Common"
+import "../Panes"
 
-// [application][mute][level][device][undo gutter]: one application's
-// playback or recording on a single line — whether it is muted, how loud it
-// is, and where it goes. The level appears once the page has found the
-// stream's PipeWire node (`audio`); routing and mute work without it. The
-// values belong to PipeWire, so the row never wears the modified mark.
-SettingsRow {
+// One application's playback or recording: its icon and name, how loud it is
+// and, where there is more than one place for it, where it goes. The level
+// appears once the page has found the stream's PipeWire node (`audio`);
+// routing and mute work without it. On a narrow page the controls go under
+// the name.
+Item {
     id: root
 
+    property string label: ""
+    property string icon: ""
     property alias model: select.model
     property var current
     property bool muted: false
     property bool recording: false
     // The stream's PwNodeAudio, or null.
     property var audio: null
-    property int trackWidth: Theme.scaled(160, Theme.typeScale)
+    property color tint: Theme.accent
     signal picked(var value)
     signal muteToggled()
     signal moved(real value)
 
     readonly property bool hasLevel: audio !== null
+    readonly property bool narrow: width < Theme.settingsNarrowWidth
 
-    dirty: false
-    resetKeys: []
-    hint: recording ? I18n.tr("Recording") : I18n.tr("Playback")
-    narrowHeight: Theme.settingsStackOffset + Theme.settingsControlHeight
-    narrowLabelInset: root.undoWidth
-    controlLeft: mute.x
+    width: parent ? parent.width : 0
+    implicitHeight: words.height + (narrow ? controls.height + Theme.scaled(8) : 0)
+    height: implicitHeight
 
-    MuteButton {
-        id: mute
-        x: root.narrow ? root.markInset
-            : (root.hasLevel ? level.x : select.x) - Theme.controlSpacing - width
-        y: root.narrow ? Theme.settingsStackOffset : (root.lineHeight - height) / 2
-        opacity: root.controlOpacity
-        muted: root.muted
-        glyph: root.recording ? "mic" : "volume_up"
-        mutedGlyph: root.recording ? "mic_off" : "volume_off"
-        channelName: root.label
-        onToggled: root.muteToggled()
+    PaneRow {
+        id: words
+        width: root.narrow ? root.width : controls.x - Theme.controlSpacing
+        icon: root.icon
+        glyph: root.icon === "" ? (root.recording ? "mic" : "music_note") : ""
+        title: root.label
+        detail: root.recording ? I18n.tr("Uses the microphone") : ""
     }
 
-    HSlider {
-        id: level
-        visible: root.hasLevel
-        x: root.narrow ? mute.x + mute.width + Theme.controlSpacing
-            : select.x - Theme.controlSpacing - width
-        y: root.narrow ? Theme.settingsStackOffset : (root.lineHeight - height) / 2
-        width: !root.hasLevel ? 0 : Math.max(0, root.narrow
-            ? select.x - Theme.controlSpacing - x
-            : Math.min(root.trackWidth, select.x - Theme.controlSpacing
-                - root.labelWidth - mute.width - Theme.controlSpacing))
+    Row {
+        id: controls
+        x: root.narrow ? words.textX : root.width - width - Theme.settingsEndInset
+        y: root.narrow ? words.height : Math.round((root.height - height) / 2)
         height: Theme.settingsControlHeight
-        min: 0
-        max: 1
-        step: 0.01
-        value: root.audio ? Math.min(1, root.audio.volume) : 0
-        accessibleName: I18n.format("%1 volume", [root.label])
-        onMoved: value => root.moved(value)
-    }
+        spacing: Theme.scaled(5)
 
-    SettingsSelect {
-        id: select
-        // A level on the line leaves the device name less room.
-        maximumWidth: Theme.scaled(root.hasLevel ? 180 : 280, Theme.typeScale)
-        readonly property real room: root.contentRight - mute.width - Theme.controlSpacing
-            - (root.narrow ? root.markInset : root.labelWidth)
-            - (root.hasLevel ? Theme.scaled(60) + Theme.controlSpacing : 0)
-        width: Math.min(naturalWidth, Math.max(0, room))
-        x: root.contentRight - width
-        y: root.narrow ? Theme.settingsStackOffset : (root.lineHeight - height) / 2
-        opacity: root.controlOpacity
-        current: root.current
-        accessibleName: root.label + (root.recording ? " records from" : " plays on")
-        onPicked: value => root.picked(value)
+        SettingsSelect {
+            id: select
+            quiet: true
+            visible: count > 1
+            anchors.verticalCenter: parent.verticalCenter
+            maximumWidth: Theme.scaled(root.hasLevel ? 150 : 230, Theme.typeScale)
+            width: naturalWidth
+            current: root.current
+            accessibleName: root.recording ? I18n.format("%1 listens to", [root.label])
+                : I18n.format("%1 plays on", [root.label])
+            onPicked: value => root.picked(value)
+        }
+
+        MuteButton {
+            id: mute
+            muted: root.muted
+            glyph: root.recording ? "mic" : "volume_up"
+            mutedGlyph: root.recording ? "mic_off" : "volume_off"
+            channelName: root.label
+            onToggled: root.muteToggled()
+        }
+
+        HSlider {
+            id: level
+            visible: root.hasLevel
+            readonly property real room: root.narrow ? root.width - controls.x - Theme.settingsEndInset
+                - mute.width - controls.spacing - (select.visible ? select.width + controls.spacing : 0)
+                : root.width * 0.42
+            width: Math.max(Theme.scaled(90), Math.min(Theme.scaled(230, Theme.typeScale), room))
+            height: parent.height
+            min: 0
+            max: 1
+            step: 0.01
+            value: root.audio ? Math.min(1, root.audio.volume) : 0
+            fill: root.muted ? Theme.chipHover : root.tint
+            readout: String(Math.round(value * 100))
+            accessibleName: I18n.format("%1 volume", [root.label])
+            onMoved: value => root.moved(value)
+        }
     }
 }

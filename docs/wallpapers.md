@@ -21,7 +21,8 @@ My pictures lists supported JPEG, PNG and WebP files in the configured folder
 (default `~/Pictures/Wallpapers`); it does not scan unrelated picture directories.
 Labels preserve file casing and read dashes and underscores as spaces. In
 Settings, **Rotation and folder** reveals the shuffle schedule and folder
-chooser. **Shuffle now** changes the current image immediately.
+chooser. **Shuffle now** changes the current image immediately. In a window too
+short for the pictures and these rows, the page scrolls.
 
 ## Wallhaven
 

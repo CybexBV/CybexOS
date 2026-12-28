@@ -110,22 +110,6 @@ function similar(apps, app, count) {
     return close.concat(rest).slice(0, count || 4);
 }
 
-function profileApps(profile, byId) {
-    return ((profile || {}).apps || []).map(id => (byId || {})[id]).filter(app => !!app);
-}
-
-// Apps a collection's "Install all" would add, and their known download.
-function collection(profile, byId) {
-    const apps = profileApps(profile, byId);
-    const missing = apps.filter(app => !app.installed && !app.unavailable);
-    return {
-        apps: apps,
-        missing: missing,
-        downloadBytes: missing.reduce((sum, app) => sum + (Number(app.downloadBytes) || 0), 0),
-        vendor: missing.some(app => !app.free)
-    };
-}
-
 function terms(query) {
     return String(query || "").toLocaleLowerCase().split(/\s+/).filter(term => term !== "");
 }
@@ -727,11 +711,6 @@ function luminance(value) {
     return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2];
 }
 
-// Whether text over this colour should be dark (light backgrounds).
-function darkInk(value) {
-    return luminance(value) > 0.32;
-}
-
 function mix(a, b, amount) {
     const from = parseHex(a) || [0, 0, 0];
     const to = parseHex(b) || [0, 0, 0];
@@ -740,16 +719,23 @@ function mix(a, b, amount) {
     return hex(from.map((part, i) => part + (to[i] - part) * t));
 }
 
-// An app's brand colour for the theme, else its category's, else neutral.
-function brand(app, category, dark) {
-    const value = (app || {}).brand || {};
-    const own = dark ? value.dark || value.light : value.light || value.dark;
-    if (parseHex(own))
-        return own;
-    const tint = (category || {}).color;
-    if (parseHex(tint))
-        return dark ? mix(tint, "#0f1219", 0.72) : mix(tint, "#ffffff", 0.78);
-    return dark ? "#1e2432" : "#f4f6fa";
+// Each category's mark, in the colours of Settings' pages (PageColours.js):
+// white reads on all of them. One the catalogue adds later stays grey.
+var CATEGORY_COLOURS = { create: "#d84b27", work: "#286dd7", develop: "#7851bd", play: "#16864b", media: "#d33953",
+    chat: "#0d8185", learn: "#b86b12", utilities: "#67788e" };
+
+function categoryColour(category) {
+    return CATEGORY_COLOURS[(category || {}).id] || "#525c72";
+}
+
+// What an app stands on when it is worth a look: its own colour, else its
+// category's, as dark as white copy at 80% needs (5.5:1 for white itself).
+function cover(app, category) {
+    const own = ((app || {}).brand || {}).dark || ((app || {}).brand || {}).light;
+    let colour = mix(parseHex(own) ? own : categoryColour(category), "#000000", 0.14);
+    while (1.05 / (luminance(colour) + 0.05) < 5.5)
+        colour = mix(colour, "#000000", 0.08);
+    return colour;
 }
 
 // Description paragraphs; a leading "• " marks a list item.
@@ -767,6 +753,12 @@ function license(value) {
         return "";
     const first = text.split(/\s+(?:and|AND|or|OR)\s+/)[0].replace(/^\(/, "");
     return first.length > 24 ? first.slice(0, 23) + "…" : first;
+}
+
+// A category's name inside a line: "The GIMP team, photo", but still "3D".
+function inline(name) {
+    const text = String(name || "");
+    return /^.[^a-z]/.test(text) && text.length > 1 && text[1] !== " " ? text : text.slice(0, 1).toLocaleLowerCase() + text.slice(1);
 }
 
 function host(url) {
@@ -802,10 +794,10 @@ function entryIds(ids) {
 }
 
 if (typeof module !== "undefined") module.exports = {
-    list, index, packageKey, archFlathub, flathubOf, deliveries, queueKey, byPopularity, popular, inCategory, featured, editorsChoice, similar, profileApps, collection,
+    list, index, packageKey, archFlathub, flathubOf, deliveries, queueKey, byPopularity, popular, inCategory, featured, editorsChoice, similar,
     terms, searchApps, morePackages, installedGroups, selectedPackage, queued, toggle, withAll, installs, removals, prune,
     change, queueState, verdict, PREPARING, FINISHED, FAILED, owns, phase, blocked, changed, progress, failureKind, appUpdates,
-    size, parseHex, luminance, darkInk, mix, brand, paragraphs, license, host, screenshots, GLYPH_FALLBACKS, glyph,
+    size, parseHex, luminance, mix, CATEGORY_COLOURS, categoryColour, cover, paragraphs, license, inline, host, screenshots, GLYPH_FALLBACKS, glyph,
     columns, entryIds, FLATHUB_ID, flathubId, flathubMedia, flathubHits, flatpak, flathubTask, flathubRunning,
     flathubMode, flathubInstalledRows, PERMISSIONS, permissions, ROLE_GLYPHS, roleDesktops, roleOption, roleChoices,
     roleOptionFor, setupWait, roleAttributes, channelOf, channelOption, channelRow, otherApps, roleCard, roleChanged, perks

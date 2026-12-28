@@ -154,7 +154,6 @@ test("Backup & storage is a System page with three tabs that search reaches", ()
 
 test("the Backups tab is personal files only, with setup inline", () => {
     const page = read("Settings/BackupPage.qml");
-    assert.ok(page.indexOf('title: "Backups"') > 0);
     assert.doesNotMatch(page, /RecoveryGroup \{/, "recovery points have their own tab now");
     for (const step of ["Step 1 of 3", "Step 2 of 3", "Step 3 of 3"])
         assert.ok(page.includes(step), step);

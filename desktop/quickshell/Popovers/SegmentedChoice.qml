@@ -12,8 +12,9 @@ import "Drawer/DrawerFormat.js" as DrawerFormat
 Rectangle {
     id: root
 
-    // [{ value, label, glyph?, spoken? }]: `spoken` is its whole name, where
-    // the label is short to fit.
+    // [{ value, label, glyph?, spoken?, count?, dot? }]: `spoken` is its whole
+    // name, where the label is short to fit; `count` is how many wait there,
+    // and `dot` says something does when nobody knows how many.
     property var model: []
     // What the segments are called for a test to find: this and their value.
     property string segmentName: ""
@@ -22,6 +23,15 @@ Rectangle {
     // Its segments as wide as their labels instead of sharing its width.
     property bool natural: false
     property real segmentHeight: Theme.scaled(29)
+    // On a window's own surface it is cut in, as a field beside it is.
+    property color trough: Theme.chip
+    property real labelPadding: Theme.scaled(14)
+    // Choosing the chosen one again is a choice too: back to where a tab
+    // starts.
+    property bool repeats: false
+    // The pages under a field that keeps the keyboard (the launcher): a press
+    // chooses one and takes no focus, and Tab passes them by.
+    property bool pages: false
     signal chosen(var value)
 
     readonly property real inset: Theme.scaled(3)
@@ -43,15 +53,15 @@ Rectangle {
 
     function choose(index) {
         const entry = model[index];
-        if (entry !== undefined && entry.value !== current)
+        if (entry !== undefined && (repeats || entry.value !== current))
             root.chosen(entry.value);
     }
 
     width: natural ? naturalWidth : parent ? parent.width : 0
     height: row.implicitHeight + inset * 2
     radius: Theme.controlRowRadius
-    color: Theme.chip
-    Accessible.role: Accessible.Grouping
+    color: trough
+    Accessible.role: pages ? Accessible.PageTabList : Accessible.Grouping
     Accessible.name: accessibleName
 
     Grid {
@@ -72,7 +82,7 @@ Rectangle {
                 required property var modelData
                 required property int index
                 readonly property bool on: root.current === modelData.value
-                readonly property real naturalWidth: content.implicitWidth + Theme.scaled(14)
+                readonly property real naturalWidth: content.implicitWidth + root.labelPadding
 
                 objectName: root.segmentName === "" ? "" : root.segmentName + modelData.value
                 width: root.natural ? naturalWidth
@@ -81,11 +91,13 @@ Rectangle {
                 height: Math.max(root.segmentHeight, content.implicitHeight + Theme.scaled(8))
                 radius: Theme.concentricRadius(root.radius, root.inset)
                 color: on ? Theme.segmentSelected : "transparent"
-                activeFocusOnTab: on || (!root.anyChosen && index === 0)
-                border.width: Theme.focusWidth(activeFocus)
-                border.color: Theme.focusRing
-                Accessible.role: Accessible.RadioButton
+                activeFocusOnTab: !root.pages && (on || (!root.anyChosen && index === 0))
+                readonly property int ringWidth: Theme.focusWidth(activeFocus)
+                border.width: ringWidth > 0 ? ringWidth : on && Settings.highContrast ? Theme.chosenEdge : 0
+                border.color: ringWidth > 0 ? Theme.focusRing : Theme.chosenInk
+                Accessible.role: root.pages ? Accessible.PageTab : Accessible.RadioButton
                 Accessible.checked: on
+                Accessible.selected: on
                 Accessible.name: modelData.spoken || modelData.label
                 Accessible.onPressAction: root.choose(index)
 
@@ -137,6 +149,35 @@ Rectangle {
                         color: segment.on ? Theme.textHi : Theme.textMid
                         Accessible.ignored: true
                     }
+
+                    Rectangle {
+                        visible: segment.modelData.dot === true
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: Theme.scaled(6)
+                        height: width
+                        radius: width / 2
+                        color: Theme.accent
+                    }
+
+                    Rectangle {
+                        visible: (segment.modelData.count || 0) > 0
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: Math.max(height, countText.implicitWidth + Theme.scaled(10))
+                        height: Theme.scaled(16)
+                        radius: height / 2
+                        color: Theme.accent
+
+                        Text {
+                            id: countText
+                            anchors.centerIn: parent
+                            text: segment.modelData.count || ""
+                            font.family: Theme.fontMenu
+                            font.pixelSize: Theme.typography.metadata
+                            font.weight: Theme.weightSemibold
+                            color: Theme.textOnAccent
+                            Accessible.ignored: true
+                        }
+                    }
                 }
 
                 MouseArea {
@@ -145,7 +186,8 @@ Rectangle {
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
                     onClicked: {
-                        segment.forceActiveFocus();
+                        if (!root.pages)
+                            segment.forceActiveFocus();
                         root.choose(segment.index);
                     }
                 }

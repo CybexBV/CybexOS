@@ -30,7 +30,7 @@ SettingsRow {
     controlLeft: fieldLeft
 
     hint: hexColor && !inputValid && input.activeFocus
-        ? "Enter a six-digit hex colour, such as #9ecbeb" : ""
+        ? I18n.tr("Enter a six-digit hex colour, such as #9ecbeb") : ""
     hintTone: hexColor && !inputValid ? "error" : "info"
 
     onValueChanged: {
@@ -41,7 +41,7 @@ SettingsRow {
     Rectangle {
         visible: root.hexColor
         x: root.fieldLeft
-        y: (root.narrow ? Theme.settingsStackOffset : (root.lineHeight - Theme.settingsControlHeight) / 2) + 4
+        y: (root.narrow ? root.stackTop : (root.lineHeight - Theme.settingsControlHeight) / 2) + 4
         width: root.swatchSize
         height: root.swatchSize
         radius: Theme.scaled(4)
@@ -55,11 +55,11 @@ SettingsRow {
     SettingsField {
         id: input
         x: root.fieldLeft + (root.hexColor ? root.swatchSize + Theme.controlSpacing : 0)
-        y: root.narrow ? Theme.settingsStackOffset : (root.lineHeight - height) / 2
+        y: root.narrow ? root.stackTop : (root.lineHeight - height) / 2
         width: Math.max(0, root.contentRight - x - Theme.settingsRowSpacing)
         height: Theme.settingsControlHeight
         opacity: root.controlOpacity
-        font.family: root.numeric || root.hexColor ? Theme.fontMono : Theme.fontMenu
+        font.family: root.hexColor ? Theme.fontMono : Theme.fontMenu
         placeholderText: root.placeholder
         echoMode: root.secret ? TextInput.Password : TextInput.Normal
         passwordCharacter: "•"
