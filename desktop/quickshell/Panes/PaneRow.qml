@@ -13,6 +13,8 @@ Rectangle {
     property color tint: "#525c72"
     // An app's own icon, instead of a mark.
     property string icon: ""
+    // Or something else as large, in the same place (Software/AppIcon).
+    property Component lead: null
     property string title: ""
     property string detail: ""
     property color detailColor: Theme.textMid
@@ -25,7 +27,7 @@ Rectangle {
     default property alias extras: end.data
     signal pressed()
 
-    readonly property bool marked: glyph !== "" || icon !== ""
+    readonly property bool marked: glyph !== "" || icon !== "" || lead !== null
     readonly property real textX: marked ? Theme.scaled(9.5 + 26 + 9.5) : Theme.scaled(11)
 
     width: parent ? parent.width : implicitWidth
@@ -90,6 +92,13 @@ Rectangle {
         fillMode: Image.PreserveAspectFit
         asynchronous: true
         smooth: true
+    }
+
+    Loader {
+        x: Theme.scaled(9.5)
+        anchors.verticalCenter: parent.verticalCenter
+        active: root.lead !== null
+        sourceComponent: root.lead
     }
 
     Column {

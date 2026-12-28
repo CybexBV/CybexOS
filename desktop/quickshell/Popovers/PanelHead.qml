@@ -13,6 +13,8 @@ Item {
     property color tint: Theme.accent
     property string title: ""
     property string detail: ""
+    // As many lines as its name and what it says may each take.
+    property int lines: 1
     // "" where it can't be closed from here.
     property string closeName: I18n.tr("Close")
     property alias closeButton: close
@@ -50,9 +52,12 @@ Item {
         spacing: Theme.scaled(1)
 
         Text {
+            objectName: "panelTitle"
             width: parent.width
             text: root.title
             textFormat: Text.PlainText
+            wrapMode: root.lines > 1 ? Text.Wrap : Text.NoWrap
+            maximumLineCount: root.lines
             elide: Text.ElideRight
             font.family: Theme.fontMenu
             font.pixelSize: Theme.typography.heading
@@ -68,6 +73,8 @@ Item {
             visible: text !== ""
             text: root.detail
             textFormat: Text.PlainText
+            wrapMode: root.lines > 1 ? Text.Wrap : Text.NoWrap
+            maximumLineCount: root.lines
             elide: Text.ElideRight
             font.family: Theme.fontMenu
             font.pixelSize: Theme.typography.secondary
