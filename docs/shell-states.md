@@ -88,7 +88,8 @@ A status pill (dot and label) sits beside its action.
 ## Popovers
 
 The Control Center, Today, Notes and Music are one family (owner's design,
-2026-12-28), described one by one below. What they share:
+2026-12-28), described one by one below; Music has a page of its own
+([media-player.md](media-player.md)). What they share:
 
 - **Tiles on one surface:** the panel takes `Theme.controlPanelRadius`, every
   tile `controlTileRadius` and `controlTile`, and what is cut into the panel

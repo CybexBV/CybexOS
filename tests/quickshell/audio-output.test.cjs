@@ -204,6 +204,16 @@ test("snapshots tolerate empty, transient, and large node lists", () => {
     assert.equal(H.outputDevices(many, many[17], false, null)[0], many[17]);
 });
 
+test("a Bluetooth output is found by its address, however PipeWire writes it", () => {
+    const phones = { address: "88:C9:E8:11:22:33", battery: 0.74 }, mouse = { address: "D4:0A:00:00:00:01" };
+    const devices = [mouse, phones];
+    assert.equal(H.bluetoothDevice({ name: "bluez_output.88_C9_E8_11_22_33.1", properties: {} }, devices), phones);
+    assert.equal(H.bluetoothDevice({ name: "headphones", properties: { "api.bluez5.address": "88:c9:e8:11:22:33" } }, devices), phones);
+    assert.equal(H.bluetoothDevice({ name: "alsa_output.pci-0000_c4_00.6.analog-stereo", properties: {} }, devices), null);
+    assert.equal(H.bluetoothDevice({ name: "bluez_output.88_C9_E8_11_22_33.1", properties: {} }, [{ address: "" }]), null);
+    assert.equal(H.bluetoothDevice(null, devices), null);
+});
+
 test("global mute state only counts channels that exist", () => {
     assert.equal(H.anyAudible(false, false, false, false), false);
     assert.equal(H.anyAudible(true, false, false, false), true);
@@ -226,7 +236,11 @@ test("the Sound tab routes outputs, meters the microphone, and shares the blocke
     assert.match(sound, /value:\s*Audio\.sourceLevel\s*peak:\s*root\.micPeak\s*enabled:\s*!Audio\.sourceMuted/);
     assert.doesNotMatch(sound, /Qt\.rgba\(1, 1, 1, 0\.10\)/,
         "microphone peak track must use a theme-aware hairline");
-    assert.match(sound, /accessibleName:\s*I18n\.format\("Switch output to %1", \[label\]\)\s*onPressed:\s*Audio\.setDefaultSink\(modelData\)/);
+    const outputs = untranslated(fs.readFileSync(path.join(shellDir, "Popovers/Drawer/OutputList.qml"), "utf8"));
+    assert.match(outputs, /accessibleName:\s*I18n\.format\("Switch output to %1", \[label\]\)\s*onPressed:\s*Audio\.setDefaultSink\(modelData\)/);
+    // One list of outputs, in both places that offer it.
+    assert.match(sound, /OutputList \{\}/);
+    assert.match(fs.readFileSync(path.join(shellDir, "Popovers/MediaPopover.qml"), "utf8"), /OutputList \{\}/);
     assert.match(sound, /streamAudio\.volume = v;/);
     assert.match(blockMeter, /Format\.clamp01\(stepped\)/,
         "the shared blocked control clamps interaction to 100%");

@@ -25,13 +25,15 @@ test("drawer Bluetooth rows survive discovery churn", () => {
     assert.doesNotMatch(drawer, /section\.modelData\.devices/);
 });
 
-test("drawer Sound rows survive streams coming and going", () => {
-    const drawer = read("Popovers/Drawer/DrawerSound.qml");
-
-    assert.match(drawer, /model:\s*ScriptModel \{\s*values:\s*root\.visibleSinks\s*\}/);
-    assert.match(drawer, /model:\s*ScriptModel \{\s*values:\s*root\.readyStreams\s*\}/);
-    assert.doesNotMatch(drawer, /model:\s*root\.(?:visibleSinks|readyStreams)\b/,
-        "a fresh node array as the model rebuilds every row, a dragged slider included");
+test("outputs, streams and players keep their rows while others come and go", () => {
+    for (const [file, values] of [["Popovers/Drawer/OutputList.qml", "root\\.visibleSinks"],
+        ["Popovers/Drawer/DrawerSound.qml", "root\\.readyStreams"],
+        ["Popovers/MediaPopover.qml", "root\\.player !== null \\? Media\\.others : \\[\\]"]]) {
+        const source = read(file);
+        assert.match(source, new RegExp(`model:\\s*ScriptModel \\{\\s*values:\\s*${values}\\s*\\}`), file);
+        assert.doesNotMatch(source, /model:\s*(?:root|Media)\.\w+/,
+            `${file}: a fresh array as the model rebuilds every row, a dragged slider included`);
+    }
 });
 
 test("the Sound tab samples the mic meter and releases a muted source", () => {
