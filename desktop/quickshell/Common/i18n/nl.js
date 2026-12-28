@@ -727,7 +727,7 @@ var MESSAGES = {
     "Choose a backup folder": "Back-upmap kiezen",
     "Choose a key to see what it does.": "Kies een toets om te zien wat die doet.",
     "Choose a picture to use with your current theme.": "Kies een afbeelding voor je huidige thema.",
-    "Choose a scene to set the wallpaper, colours, glass bar, system icons and compact Control Center.": "Kies een landschap voor de achtergrond, kleuren, glazen balk, systeempictogrammen en het compacte bedieningspaneel.",
+    "Choose a scene to set the wallpaper, colours, glass bar and system icons.": "Kies een landschap voor de achtergrond, kleuren, glazen balk en systeempictogrammen.",
     "Choose a section": "Kies een sectie",
     "Choose a section for %1": "Kies een sectie voor %1",
     "Choose a title provider in Notes settings.": "Kies een titelaanbieder in de instellingen van Notities.",

@@ -29,7 +29,7 @@ Column {
         hintTone: Themes.error ? "error" : "info"
         hint: Themes.error || (gallery.wallpaperOnly
             ? I18n.tr("Choose a picture to use with your current theme.")
-            : I18n.tr("Choose a scene to set the wallpaper, colours, glass bar, system icons and compact Control Center."))
+            : I18n.tr("Choose a scene to set the wallpaper, colours, glass bar and system icons."))
     }
 
     Flow {
