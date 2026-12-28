@@ -47,8 +47,8 @@ PopoutPanel {
     readonly property bool stepsBack: compactNav ? canGoBack : inDetail || (Settings.page === "bar" && moduleSubPageActive)
     readonly property SettingsPage shownPage: front.place === place ? front.item as SettingsPage : null
     // The bar's page (ModulesPage) is no SettingsPage, but says something too.
-    readonly property ModulesPage barPage: front.place === place ? front.item as ModulesPage : null
-    readonly property string pageSummary: shownPage ? shownPage.summary : barPage ? barPage.summary : ""
+    readonly property ModulesPage widgetsPage: front.place === place ? front.item as ModulesPage : null
+    readonly property string pageSummary: shownPage ? shownPage.summary : widgetsPage ? widgetsPage.summary : ""
     readonly property bool systemServicePage: currentPage.system === true
     readonly property string persistenceStatus: Settings.loadError
         ? (Settings.loadErrorText !== "" ? I18n.format("%1 Retry is available.", [Settings.loadErrorText])

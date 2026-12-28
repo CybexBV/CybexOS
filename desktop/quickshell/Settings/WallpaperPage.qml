@@ -1,7 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import "../Common"
-import "../Common/WallpaperNames.js" as WallpaperNames
 
 // Finding a picture, over what is on the desktop now and how it changes. The
 // two fill the window; in one too short for them the page scrolls.
@@ -11,7 +10,7 @@ SettingsPage {
 
     readonly property string dirLabel: Settings.wallDir
     // Said on the window's first line.
-    summary: (Settings.wall !== "" ? WallpaperNames.label(Settings.wall, false) : I18n.tr("Cybex OS default"))
+    summary: Wallpaper.nameOf(Settings.wall)
         + (Settings.shuffle === "Off" ? "" : Settings.shuffle === "15m" ? I18n.tr(", a new one every 15 minutes")
             : Settings.shuffle === "1h" ? I18n.tr(", a new one every hour") : I18n.tr(", a new one every day"))
     readonly property string currentPage: {
@@ -52,7 +51,7 @@ SettingsPage {
                 // Where search and Show in Settings land for the wallpaper itself.
                 searchAnchor: "wall"
                 // The readable name, then the file itself.
-                hint: Settings.wall !== "" ? WallpaperNames.label(Settings.wall, false) + " · " + Settings.wall : I18n.tr("Cybex OS default")
+                hint: Settings.wall === "" ? Wallpaper.nameOf("") : Wallpaper.nameOf(Settings.wall) + " · " + Settings.wall
                 dirty: false
                 resetKeys: []
                 controlLeft: currentActions.x

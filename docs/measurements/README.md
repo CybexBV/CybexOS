@@ -67,3 +67,6 @@ not the current tree: files they name may have moved or been removed since.
 | 2026-12-03 | [NixOS 26.11 move: nothing gets older — 2026-12-03](nixos-26.11-move-2026-12-03.md) |
 | 2026-12-26 | [Saved desktops in Settings and Overview](saved-desktops-2026-12-26.md) |
 | 2026-12-27 | [Settings and Appearance in three window sizes](settings-2026-12-27/README.md) |
+| 2026-12-28 | [Settings in the new style](settings-2026-12-28/README.md), and [what is on its other pages](settings-parts-2026-12-28/README.md) |
+| 2026-12-28 | [Software in the new style](software-2026-12-28/README.md) |
+| 2026-12-28 | [Software Update and the launcher in the new style](update-launcher-2026-12-28/README.md) |

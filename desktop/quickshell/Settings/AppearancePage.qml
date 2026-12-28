@@ -5,7 +5,6 @@ import "../Common" as Common
 import "../Common/SettingsHelpers.js" as SettingsHelpers
 import "../Common/ThemeHelpers.js" as ThemeHelpers
 import "../Common/PointerHelpers.js" as PointerHelpers
-import "../Common/WallpaperNames.js" as WallpaperNames
 import "../Common/PageColours.js" as PageColours
 import "../Panes"
 
@@ -466,10 +465,7 @@ SettingsPage {
                 tint: PageColours.of("wallpaper")
                 label: I18n.tr("Wallpaper")
                 destination: "wallpaper"
-                value: Settings.wall === "" ? I18n.tr("Cybex OS default")
-                    : Settings.wall === "theme-alpine-lake.jpg" ? I18n.tr("Alpine lake")
-                    : Settings.wall === "theme-alpine-aurora.jpg" ? I18n.tr("Aurora")
-                    : WallpaperNames.label(Settings.wall)
+                value: Wallpaper.nameOf(Settings.wall)
                 onActivated: Settings.page = "wallpaper"
             }
             Destination {
