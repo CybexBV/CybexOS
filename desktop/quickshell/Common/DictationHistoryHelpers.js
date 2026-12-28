@@ -31,22 +31,25 @@ function weekWords(entries, now) {
     }, 0);
 }
 
-function matches(entry, needle) {
-    return String(entry.text || "").toLowerCase().indexOf(needle) !== -1
-        || String(entry.app || "").toLowerCase().indexOf(needle) !== -1;
+// What a search looks through, in the order of the entries: made once for all
+// the letters that are typed.
+function searched(entries) {
+    return entries.map(function(entry) {
+        return (String(entry.text || "") + "\n" + String(entry.app || "")).toLowerCase();
+    });
 }
 
 // What to list, newest first: a suggestion, then each day with its
 // dictations, and what can be done with all of them. A search leaves the
 // dictations alone. Rows hold what they are called by, not what they say:
-// the list keeps a row as long as its key stays.
-function rows(entries, query, suggested) {
+// the list keeps a row as long as its key stays. `texts` is `searched`.
+function rows(entries, texts, query, suggested) {
     var needle = String(query || "").trim().toLowerCase();
     var found = [];
     var day = -1;
     for (var i = 0; i < entries.length; i++) {
         var entry = entries[i];
-        if (needle !== "" && !matches(entry, needle))
+        if (needle !== "" && String(texts[i]).indexOf(needle) === -1)
             continue;
         var start = dayStart((entry.time || 0) * 1000);
         if (start !== day) {
@@ -72,4 +75,4 @@ function nextEntry(list, from, step) {
 }
 
 if (typeof module !== "undefined" && module.exports)
-    module.exports = { untyped: untyped, dayOf: dayOf, weekWords: weekWords, rows: rows, nextEntry: nextEntry };
+    module.exports = { untyped: untyped, dayOf: dayOf, weekWords: weekWords, searched: searched, rows: rows, nextEntry: nextEntry };

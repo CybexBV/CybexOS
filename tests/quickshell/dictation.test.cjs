@@ -369,14 +369,15 @@ test("the history lists its dictations by day, with what is asked once around th
         { id: "b", time: at(28, 9), text: "Released tonight", app: "Slack", words: 2, status: "held" },
         { id: "a", time: at(27, 23), text: "Best small speakers", app: "Firefox", words: 3 }];
     const kinds = rows => rows.map(row => row.id || row.kind).join(" ");
-    assert.equal(kinds(H.rows(entries, "", true)), "suggestion day c b day a all");
+    const list = (query, suggested, from = entries) => H.rows(from, H.searched(from), query, suggested);
+    assert.equal(kinds(H.rows(entries, [], "", true)), "suggestion day c b day a all");
     // A search is about the words and the app, and nothing else is in the way.
-    assert.equal(kinds(H.rows(entries, " INVOICE", true)), "day c");
-    assert.equal(kinds(H.rows(entries, "firefox", false)), "day a");
-    assert.equal(kinds(H.rows(entries, "nothing", true)), "");
-    assert.equal(kinds(H.rows([], "", true)), "");
+    assert.equal(kinds(list(" INVOICE", true)), "day c");
+    assert.equal(kinds(list("firefox", false)), "day a");
+    assert.equal(kinds(list("nothing", true)), "");
+    assert.equal(kinds(list("", true, [])), "");
     // The list keeps its rows by key, so no two are the same.
-    const rows = H.rows(entries, "", true);
+    const rows = H.rows(entries, [], "", true);
     assert.equal(new Set(rows.map(row => row.key)).size, rows.length);
     // The arrows skip what is no dictation.
     assert.deepEqual([[-1, 1], [2, 1], [3, 1], [5, 1], [2, -1], [rows.length, -1]].map(([from, step]) => H.nextEntry(rows, from, step)), [2, 3, 5, -1, -1, 5]);

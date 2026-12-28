@@ -2040,6 +2040,7 @@ var MESSAGES = {
     "Not ready yet": "Nog niet klaar",
     "Not recognised. Touch the reader again.": "Niet herkend. Raak de lezer nog eens aan.",
     "Not running": "Niet actief",
+    "Not saved": "Niet bewaard",
     "Not saved, except words that could not be typed": "Niet bewaard, behalve woorden die niet getypt konden worden",
     "Not set up": "Niet ingesteld",
     "Not typed": "Niet getypt",

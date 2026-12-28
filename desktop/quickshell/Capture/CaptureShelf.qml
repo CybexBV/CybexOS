@@ -50,6 +50,8 @@ Column {
         topPadding: Theme.scaled(11)
         bottomPadding: Theme.scaled(5.4)
         text: I18n.tr("Lately")
+        lineHeightMode: Text.FixedHeight
+        lineHeight: Theme.scaled(17.2)
         font.family: Theme.fontMenu
         font.pixelSize: Theme.typography.secondary
         font.weight: Theme.weightSemibold

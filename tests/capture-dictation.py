@@ -131,6 +131,7 @@ def dictation(identifier, days, clock, app, app_class, text, status="typed", **m
             "words": len(text.split()), "tidy": "off", "status": status, "audio": False, **more}
 
 
+MANY = 2000
 HELD = "The new build works here, I'll release it tonight."
 LONG = " ".join(["This one went on for a while, because I was thinking out loud."] * 12)
 KEPT = [dictation("invoice", 0, (0, 2), "Thunderbird", "thunderbird", "The invoice is right, but could you deliver on Friday?"),
@@ -169,7 +170,9 @@ if sys.argv[1:3] == ["trash", "--"]:
             os.utime(path, (time.time() - 60 * (number + 1),) * 2)
         self.file = self.home / ".local/state/cybexos/dictation/history.json"
         self.file.parent.mkdir(parents=True)
-        self.file.write_text(json.dumps({"version": 1, "entries": KEPT}))
+        entries = KEPT if sys.argv[sys.argv.index("--part") + 1] != "many" else [
+            dictation(f"n{number}", 1 + number // 80, (23 - number % 80 // 4, 59 - number % 4), "Notes", "", f"This is number {number}.") for number in range(MANY)]
+        self.file.write_text(json.dumps({"version": 1, "entries": entries}))
         (self.file.parent / "learned.json").write_text(json.dumps({"counts": {"cyber\0Cybex": 2}}))
         self.where = ""
 
@@ -440,7 +443,24 @@ def reading(session):
     session.until("the offer to go", offer=False)
 
 
-PARTS = {part.__name__: part for part in (capturing, lately, recording, dictations, reading)}
+def many(session):
+    # Two thousand of them: only those in view are made, and all are in reach.
+    session.show("history")
+    drawn = json.loads(session.ask("desk", "drawn").splitlines()[-1])
+    assert drawn[0] == "n0" and len(drawn) < 40, drawn
+    session.press("-k", "End")
+    session.focused(f"dictation-n{MANY - 1}")
+    session.click("dictationsClear")
+    session.press("-k", "Escape")
+    session.press("-k", "Home")
+    session.focused("dictation-n0")
+    session.press(f"number {MANY - 7}")
+    session.drawn(f"n{MANY - 7}")
+    session.press("-k", "Return")
+    session.focused(f"dictation-n{MANY - 7}")
+
+
+PARTS = {part.__name__: part for part in (capturing, lately, recording, dictations, reading, many)}
 
 if __name__ == "__main__":
     control_center.main(PARTS, Desk, __file__, __doc__)

@@ -73,7 +73,8 @@ def make_still(path: str, mtime: float) -> None:
     if not name or _made(path, mtime):
         return
     os.makedirs(os.path.dirname(name), mode=0o700, exist_ok=True)
-    part = f"{name}.{os.getpid()}.part.jpg"
+    # Not by its name yet: a run that is cut short leaves this behind.
+    part = os.path.join(os.path.dirname(name), f".{os.getpid()}.jpg")
     try:
         said = subprocess.run(["ffmpeg", "-nostdin", "-y", "-i", path, "-frames:v", "1", "-vf", "scale=320:-2", part],
                               capture_output=True, text=True, errors="replace", timeout=10, check=True).stderr

@@ -99,7 +99,13 @@ PanelWindow {
         return byId;
     }
     // Nothing is listed for a panel nobody sees.
-    readonly property var rows: visible ? History.rows(Dictation.historyEntries, searching ? search.text : "", suggestion !== null) : []
+    readonly property var texts: visible && searching ? History.searched(Dictation.historyEntries) : []
+    readonly property var rows: visible ? History.rows(Dictation.historyEntries, texts, searching ? search.text : "", suggestion !== null) : []
+    // The row the keyboard goes to: the first one, until it has been somewhere.
+    readonly property int atRow: {
+        const kept = at === "" ? -1 : rowOf(at);
+        return kept >= 0 ? kept : History.nextEntry(rows, -1, 1);
+    }
     readonly property int weekWords: visible ? History.weekWords(Dictation.historyEntries.filter(entry => entry.id !== Dictation.discarded), now) : 0
     readonly property string kept: {
         switch (Settings.modOpts.indicators.dictationHistory) {
@@ -346,7 +352,7 @@ PanelWindow {
                     title: I18n.tr("Dictations")
                     detail: root.weekWords === 1 ? I18n.tr("1 word this week")
                         : root.weekWords > 0 ? I18n.format("%1 words this week", [root.weekWords.toLocaleString(I18n.dateLocale, "f", 0)])
-                        : root.kept
+                        : Settings.modOpts.indicators.dictationHistory === "session" ? I18n.tr("Not saved") : root.kept
                     named: !root.searching
                     onClosed: Dictation.closeHistory()
 
@@ -457,6 +463,8 @@ PanelWindow {
                                     topPadding: Theme.scaled(4.5)
                                     bottomPadding: Theme.scaled(5.4)
                                     text: root.dayLabel(row.modelData.time || 0)
+                                    lineHeightMode: Text.FixedHeight
+                                    lineHeight: Theme.scaled(17.2)
                                     elide: Text.ElideRight
                                     font.family: Theme.fontMenu
                                     font.pixelSize: Theme.typography.secondary
@@ -515,9 +523,7 @@ PanelWindow {
                                     unfolded: root.unfolded[entryId] === true
                                     justCopied: root.copied === entryId && entryId !== ""
                                     rereading: Dictation.rereading === entryId && entryId !== ""
-                                    // The first one, until the keyboard has been somewhere.
-                                    current: root.at !== "" && root.rowOf(root.at) >= 0 ? root.at === entryId
-                                        : History.nextEntry(root.rows, -1, 1) === row.index
+                                    current: root.atRow === row.index
                                     onTyped: Dictation.typeEntry(entryId)
                                     onCopied: {
                                         Dictation.copyEntry(entryId);

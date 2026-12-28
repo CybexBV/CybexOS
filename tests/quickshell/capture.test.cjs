@@ -102,7 +102,7 @@ test("the newest captures come first, and a film brings its still and its length
     assert.equal(f.run().items[2].seconds, 42);
     f.run("--films");
     assert.equal(fs.readFileSync(f.at("runs"), "utf8").trim().split("\n").length, 3, "only the broken one is tried again");
-    assert.deepEqual(fs.readdirSync(f.at("run/cybexos/films")).filter(name => name.includes("part")), []);
+    assert.equal(fs.readdirSync(f.at("run/cybexos/films")).length, 1, "nothing half made is left");
 });
 
 test("software encoding is known from what screen-record says", t => {
