@@ -111,6 +111,15 @@ function dataKeys() {
     // The password box's titles, buttons and touch cues (PolkitPrompt.qml).
     for (const text of load("PolkitHelpers.js").texts())
         add(text);
+    // What became of a password change (PasswordPage.qml).
+    for (const text of load("PasswordHelpers.js").texts())
+        add(text);
+    // How well a Wi-Fi comes in (NetworkOverlayState.qml).
+    for (const signal of [90, 60, 40, 10])
+        add(load("NetworkHelpers.js").signalWords("", signal));
+    // The names the shortcut sheet and Settings give the groups.
+    for (const face of Object.values(load("KeybindHelpers.js").GROUP_FACES))
+        add(face.name);
     // Tailscale.qml translates the helper's fixed error sentences.
     const tailscale = load("TailscaleHelpers.js");
     for (const [code, message, privileged] of [[126, "", true], [1, "connection refused", false],

@@ -52,7 +52,7 @@ test("glass switches every shell surface through semantic fills", () => {
         "LauncherWindow.qml": "panelSurface",
         "NotificationToasts.qml": "panelSurface",
         "OsdWindow.qml": "panelSurface",
-        "ShortcutsOverlay.qml": "panelSurface",
+        "Dialogs/DialogWindow.qml": "panelSurface",
         "DockWindow.qml": "panelSurface",
         "OverviewView.qml": "panelSurface",
         "Popovers/PopoutPanel.qml": "popoutSurface",
@@ -164,7 +164,7 @@ test("the named Hyprland blur rule persists and applies without remapping surfac
     assert.match(look,
         /quickshell_blur_rule = hl\.layer_rule\(\{[\s\S]*?enabled = persisted_glass_enabled\(\)/);
     assert.match(look,
-        /namespace = \[\[\^qs-\(bar\|bar-popout\|launcher\|notifications\|osd\|shortcuts\|dock\|assistant\|switcher\|capture-studio\|dictation-offer\|dictation-history\|network-overlay\|polkit\)\$\]\]/);
+        /namespace = \[\[\^qs-\(bar\|bar-popout\|launcher\|notifications\|osd\|shortcuts\|dock\|assistant\|switcher\|capture-studio\|dictation-offer\|dictation-history\|network-overlay\|password\|polkit\)\$\]\]/);
     assert.match(look,
         /name = "quickshell-no-animation"[\s\S]{0,400}?polkit\|recovery/);
     assert.match(settings,
@@ -177,6 +177,7 @@ test("the named Hyprland blur rule persists and applies without remapping surfac
 
     for (const file of ["Bar/Bar.qml", "Bar/BarPopoutWindow.qml", "LauncherWindow.qml",
         "NotificationToasts.qml", "OsdWindow.qml", "ShortcutsOverlay.qml",
+        "Dialogs/DialogWindow.qml", "PasswordWindow.qml",
         "DockWindow.qml", "OverviewWindow.qml", "DictationOrb.qml",
         "DictationOffer.qml", "DictationHistory.qml", "NetworkOverlayWindow.qml",
         "PolkitWindow.qml"])

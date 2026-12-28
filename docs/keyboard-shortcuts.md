@@ -3,29 +3,35 @@
 Press `Super+K` to open the shortcut sheet. The Control Center can have a
 **Shortcuts** tile for it (**Edit**, at its foot). It lists the keybindings Hyprland actually has, read with
 `hyprctl binds -j` each time the sheet opens. There is no separate list to
-fall out of date. A failed read says "Couldn't read your shortcuts right
+fall out of date. The keyboard is in its search line as it opens: type what you
+want to do ("film", "copy"), a group or keys ("super q") and only those
+shortcuts stay. The arrows, Page Up and Page Down move the list meanwhile, and
+Escape empties the line before it closes the sheet. A failed read says "Couldn't read your shortcuts right
 now.", with the command's reason (such as `hyprctl exited with status 1`) in a
 smaller line under it and **Try again** below.
 
 A binding appears in the sheet when it has a description. Descriptions use
 the form `Group: Label`, for example `Apps: Terminal`. Cybex OS's own groups
 are Shell, Apps, Web apps, Development, Windows, Workspaces, Clipboard,
-Capture and Dictation, in that order. New groups follow them, and a
+Capture and Dictation, in that order. The sheet and Settings call the first
+**Cybex OS** and the clipboard's **Copy and paste**
+(`KeybindHelpers.GROUP_FACES`, with each group's icon and colour); a
+description keeps the short word. New groups follow them, and a
 description without a group is listed under Other. Several bindings with the
 same description show as alternatives, and numbered bindings such as
 `Switch to workspace 1` to `10` are shown as one row.
 
-`Super+I` (**Shell: Assistant**) opens Ask Cybex, the Cybex OS Assistant: tap
+`Super+I` (**Ask Cybex**) opens Ask Cybex, the Cybex OS Assistant: tap
 it to type a question, or hold it, speak, and release to send. While a
 question runs, a tap opens the panel with its progress and a field to ask
-something else meanwhile. `Super+Shift+I` (**Shell: Ask the assistant about
-the selection**) opens the panel with the selected text attached. See
+something else meanwhile. `Super+Shift+I` (**Ask about the
+selected text**) opens the panel with the selected text attached. See
 [Cybex OS Assistant](assistant.md).
 
-`Alt+Space`, `F9` or `Super+Ctrl+X` (**Dictation: Start or stop dictation**)
+`Alt+Space`, `F9` or `Super+Ctrl+X` (**Dictation: Start or stop**)
 dictates into the focused window: an orb listens, and your words are typed when
-you press it again or press `Escape`. `Alt+Shift+Space` (**Dictation: Type the
-last dictation again**) types the last one into the window you are in now. See
+you press it again or press `Escape`. `Alt+Shift+Space` (**Dictation: Type
+the last one again**) types the last one into the window you are in now. See
 [Dictation](dictation.md).
 
 `Super+Tab` (**Windows: Overview**) opens the window overview: every
@@ -37,12 +43,13 @@ The volume, brightness and media keys are described as `Hardware keys` so
 `hyprctl binds` still explains them, but the sheet leaves that group out: the
 keys are labelled on the keyboard itself.
 
-The sheet uses up to three columns, as many as its width allows, and keeps the
-groups in reading order: down the first column, then the next. The split puts
+The sheet is a card with two columns, and three on a wide screen when two would
+scroll for long, and keeps the groups in reading order: down the first column,
+then the next. The split puts
 whole groups in each column so the columns end at about the same height. A row
 whose keys do not fit beside its label puts them on the lines below it.
 
-**Edit shortcuts** in the sheet's header closes it and opens **Settings →
+The pencil at the top of the sheet closes it and opens **Settings →
 Keyboard shortcuts**. A small filled dot after a label marks a shortcut you
 changed in Settings or added there; a ring marks one that
 `~/.config/cybexos/hypr/user.lua` sets or changes.

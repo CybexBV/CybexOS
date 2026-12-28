@@ -16,6 +16,7 @@ DictationHistory DictationHistory.qml
 ShortcutsOverlay ShortcutsOverlay.qml
 AppWindow AppWindow.qml
 SettingsWindow SettingsWindow.qml
+PasswordWindow PasswordWindow.qml
 PolkitPrompt PolkitPrompt.qml
 PolkitWindow PolkitWindow.qml
 OverviewWindow OverviewWindow.qml

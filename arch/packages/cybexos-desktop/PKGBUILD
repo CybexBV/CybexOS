@@ -38,7 +38,7 @@ depends=(
   'upower' 'power-profiles-daemon' 'gnome-keyring' 'kitty' 'libxkbcommon'
   'xkeyboard-config' 'pciutils' 'xsettingsd' 'xorg-xrdb' 'xorg-xsetroot' 'swaybg'
   # The standard apps (nix/modules/applications.nix).
-  'omawrite' 'folio' 'oh-my-posh' 'voxtype-cybexos' 'codex' 'cybexos-password'
+  'omawrite' 'folio' 'oh-my-posh' 'voxtype-cybexos' 'codex'
   'cybexos-lid-guard' 'cybexos-micmute-led' 'wlr-randr' 'pavucontrol'
   'network-manager-applet' 'fish' 'firefox' 'pinta' 'evince' 'file-roller'
   'system-config-printer' 'libqalculate' 'v4l-utils' 'ffmpegthumbnailer' 'orca'

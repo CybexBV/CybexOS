@@ -273,7 +273,7 @@ test("launcher IPC opens a requested tab, and Super+Ctrl+V opens Clipboard", () 
         "opening an open launcher switches tabs instead of closing it");
     assert.match(view, /function onTargetRequested\(\) \{\s*search\.text = "";\s*root\.selectTab\(Launcher\.openRequest\.tab\);/);
     assert.match(bindings,
-        /mainMod \.\. " \+ CTRL \+ V", hl\.dsp\.global\("quickshell:clipboardHistory"\),\s*\{ description = "Clipboard: Clipboard history" \}/);
+        /mainMod \.\. " \+ CTRL \+ V", hl\.dsp\.global\("quickshell:clipboardHistory"\),\s*\{ description = "Clipboard: What you copied before" \}/);
 });
 
 test("argument mode turns the field into a prompt that Escape backs out of", () => {

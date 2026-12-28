@@ -236,8 +236,28 @@ administrator (before and after:
   place until it hands over to the password.
 - **What went wrong** is said under the field: a wrong password (the box also
   shakes, not under Reduce motion), or Caps Lock, read from the letters typed.
-- Its corners are the assistant's rounder family (`assistantBlockRadius`)
-  and its buttons are `flat`, as in the approved mockup.
+- It has the panels' corners (`controlPanelRadius`), a mark in the colour of
+  what is asked (`PolkitHelpers.TINTS`, amber for a program nobody described)
+  and a field cut into the card, white in daylight. Its buttons are `flat`.
+
+## Changing your password
+
+`Dialogs/PasswordPage.qml` in `PasswordWindow.qml`, from **Settings →
+Security** or `cybexos-password` in a terminal. It asks for the password you
+have now and the new one, which has to be 8 characters or more, and changes the
+one you sign in with and the one that opens the disk together.
+
+- **The work is a worker's:** `cybexos-password-worker` (`lifecycle/cybexos/password.py`),
+  started through pkexec, so polkit asks for permission first. Both passwords go
+  to its stdin as one JSON object, once, and the lines are emptied as they are
+  sent. They are never in an argument, the environment, a log or a file, and
+  the shell's IPC can only open the dialog.
+- **It keeps the keyboard** and stays when something else is clicked, and it can't be
+  closed while the worker is busy. It makes way for the password box and comes
+  back after it.
+- **Every answer has plain words** (`Common/PasswordHelpers.js`). A new message
+  in the worker needs an entry there; `password-change.test.cjs` compares the
+  two.
 
 ## Control Center
 

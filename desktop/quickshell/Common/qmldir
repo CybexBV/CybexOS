@@ -44,6 +44,8 @@ singleton Audio Audio.qml
 singleton NetworkStatus NetworkStatus.qml
 singleton NetworkDetails NetworkDetails.qml
 singleton NetworkOverlayState NetworkOverlayState.qml
+singleton NetworkSpeed NetworkSpeed.qml
+singleton PasswordChange PasswordChange.qml
 singleton WifiState WifiState.qml
 singleton EthernetState EthernetState.qml
 singleton BluetoothState BluetoothState.qml

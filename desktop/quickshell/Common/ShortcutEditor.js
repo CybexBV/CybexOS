@@ -417,11 +417,12 @@ function workspaceNumber(label) {
 // not fit on it whole (two lines at word boundaries): its group's, as the
 // Settings rail draws that subject. The full name stays in the key's tip,
 // its accessible name and the detail under the map.
-var GROUP_GLYPHS = { "Shell": "tune", "Apps": "apps", "Web apps": "web", "Web": "world",
-    "Development": "code", "Windows": "window", "Workspaces": "view_quilt", "Clipboard": "content_paste",
-    "Capture": "photo_camera", "Dictation": "mic" };
 function groupGlyph(group) {
-    return GROUP_GLYPHS[group] || "keyboard";
+    return KeybindHelpers.groupFace(group).glyph;
+}
+// What the sheet calls it too: "Shell" is "Cybex OS" to people.
+function groupName(group) {
+    return KeybindHelpers.groupFace(group).name;
 }
 
 // Super+K sheet markers: "Group: Label" → "changed" or "user", for rows the
@@ -445,6 +446,6 @@ var exported = { FILTERS: FILTERS, WEBAPPS: WEBAPPS, RUN_TYPES: RUN_TYPES, DEFAU
     recorderCommand: recorderCommand, keyboardMap: keyboardMap, mapMove: mapMove, runTarget: runTarget,
     runValue: runValue, labelError: labelError, appChoices: appChoices, webappChoices: webappChoices,
     sheetMarks: sheetMarks, liveCaps: liveCaps, releaseCombo: releaseCombo,
-    workspaceNumber: workspaceNumber, GROUP_GLYPHS: GROUP_GLYPHS, groupGlyph: groupGlyph };
+    workspaceNumber: workspaceNumber, groupGlyph: groupGlyph, groupName: groupName };
 if (typeof module !== "undefined" && module.exports)
     module.exports = exported;
