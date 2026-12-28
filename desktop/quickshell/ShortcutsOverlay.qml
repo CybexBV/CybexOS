@@ -26,6 +26,7 @@ DialogWindow {
         Math.min(root.room, root.outputHeight * 0.78) - Theme.scaled(43) - Theme.scaled(38) - Theme.scaled(14))
 
     layerName: "qs-shortcuts"
+    name: I18n.tr("Shortcuts")
     screen: Session.screen ?? Screens.focused
     open: Session.keysOpen
     cardWidth: Theme.scaled(root.columns > 2 ? 948 : 634)

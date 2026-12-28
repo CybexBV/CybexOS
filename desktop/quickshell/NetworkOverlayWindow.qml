@@ -11,6 +11,7 @@ DialogWindow {
     readonly property var pages: ({ qr: "WifiShare.qml", speed: "SpeedTest.qml", tailscale: "TailscaleSetup.qml" })
 
     layerName: "qs-network-overlay"
+    name: shownPage ? shownPage.title : ""
     screen: NetworkOverlayState.screen ?? Screens.focused
     open: NetworkOverlayState.open
     readonly property DialogPage shownPage: page.item as DialogPage

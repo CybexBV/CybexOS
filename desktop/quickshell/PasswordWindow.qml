@@ -13,6 +13,7 @@ DialogWindow {
     readonly property PasswordPage form: page.item as PasswordPage
 
     layerName: "qs-password"
+    name: I18n.tr("Change your password")
     screen: PasswordChange.screen ?? Screens.focused
     open: PasswordChange.open
     firm: true

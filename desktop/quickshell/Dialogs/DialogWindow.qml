@@ -18,6 +18,8 @@ PanelWindow {
     id: root
 
     property bool open: false
+    // What a screen reader calls it.
+    property string name: ""
     // What the compositor knows its layer by: blur and no animation of its own
     // (desktop/hypr/looknfeel.lua).
     required property string layerName
@@ -159,6 +161,12 @@ PanelWindow {
                     width: Math.max(1, Math.min(root.cardWidth, root.outputWidth - Theme.scaled(16)))
                     height: Math.min(root.room, root.contentHeight) + root.padding * 2
                     clip: resizing.running
+                    radius: Theme.controlPanelRadius
+                    color: Theme.panelSurface
+                    border.width: Math.max(1, Theme.surfaceBorderWidth)
+                    border.color: Theme.surfaceBorderWidth > 0 ? Theme.surfaceBorderColor : Theme.stroke
+                    Accessible.role: Accessible.Dialog
+                    Accessible.name: root.name
 
                     Behavior on height {
                         enabled: root.shown && motion.mover.opacity > 0.99
@@ -169,11 +177,6 @@ PanelWindow {
                             easing.bezierCurve: Theme.easeOutCurve
                         }
                     }
-                    radius: Theme.controlPanelRadius
-                    color: Theme.panelSurface
-                    border.width: Math.max(1, Theme.surfaceBorderWidth)
-                    border.color: Theme.surfaceBorderWidth > 0 ? Theme.surfaceBorderColor : Theme.stroke
-                    Accessible.role: Accessible.Dialog
 
                     Flickable {
                         id: scroll
@@ -193,7 +196,11 @@ PanelWindow {
                         }
                     }
 
-                    ScrollChrome { anchors.fill: scroll; target: scroll }
+                    ScrollChrome {
+                        anchors.fill: scroll
+                        target: scroll
+                        visible: overflow && !resizing.running
+                    }
 
                     OpticalRim {
                         anchors.fill: parent
