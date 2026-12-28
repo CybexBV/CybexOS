@@ -218,8 +218,9 @@ again closes it. Its controls follow the desktop's colours. While choosing:
 Each screenshot is saved in `~/Pictures/Screenshots` and copied to the
 clipboard. A preview stays in the corner of the screen for a few seconds:
 drag it into an app to attach the image, or hover it to copy it again, pin it
-on top of your windows or edit it. `Shift+Print` shows a notification instead;
-click it to edit the screenshot.
+on top of your windows or edit it. `Shift+Print` shows a message with the
+picture instead: **Edit** (or a click) opens the editor, **Show** its folder,
+and the bin throws it away, with **Undo** to bring it back.
 
 The editor keeps every arrow, shape, text and highlight movable after you
 draw it. It also redacts, crops, cuts a band out of an image, reads text
@@ -237,7 +238,10 @@ scrolls it for you until the page stops moving. Click **Done** or press
 A webcam recording shows a round camera preview in a corner of the recorded
 area, and the recording includes it. Drag the preview to move it to another
 corner. It closes when the recording stops. Without a camera the recording
-goes ahead without it, and a notification says so.
+goes ahead without it, and a message says so.
+
+When a recording stops, a message shows a still of it, with **Play**, **Show**
+and the bin. Recordings are kept in `~/Videos/Screen Recordings`.
 
 Recordings use the graphics card's video encoder when its driver offers H.264
 encoding: VA-API on Intel and AMD, and NVENC on NVIDIA with the proprietary
@@ -247,8 +251,9 @@ yourself, NVIDIA systems record with it instead. Run `screen-record --encoder`
 to see what the next recording will use. Recordings have no sound.
 
 The text shortcut decodes a QR code or barcode first and copies its content;
-the notification says whether it was a link or Wi-Fi details. Links are never
-opened. Without a code, the text in the region is recognised and copied.
+the message says whether it was a link or Wi-Fi details. Links are never
+opened. Without a code, the text in the region is recognised and copied, and
+the message shows its first line.
 
 The colour picker copies the colour's hex value, such as `#1E1E2E`, and shows
 it in a notification. `Escape` cancels.

@@ -168,6 +168,35 @@ charge and how much it changed.
 `tests/nixos/test_battery_history.py` the helper against a stand-in `busctl`.
 Neither reads a real battery.
 
+## The battery is nearly empty
+
+`Common/BatteryWarning.qml` warns twice, at UPower's own levels
+(`/etc/UPower/UPower.conf`; 20% and 5% unless changed):
+
+- **Low:** an ordinary message with how long there is left. It leaves by
+  itself, and Focus holds it back like any other.
+- **Critical:** one that stays until it is dismissed, also over Focus, quiet
+  hours and a full-screen window. It says how long there is and what happens
+  after that, and keeps both true while it is up.
+
+Both offer **Save power** (the power-saver profile; not when it is on already,
+or when there are no profiles) and **Fine for now**. Each is said once until
+the battery has charged past the low level. The charger takes the message
+away; unplugging a battery that is still nearly empty brings the critical one
+back.
+
+What happens at the end is UPower's answer (`GetCriticalAction`), not an
+assumption. The time counts down to that moment (2% by default), not to 0%,
+so it is shorter than the Control Center's. **On an ordinary Cybex OS
+installation the computer turns off.** NixOS asks UPower for `HybridSleep`,
+which writes memory to a swap disk; Cybex OS has compressed swap in memory
+(zram) only, so UPower falls back to turning off. With swap on a disk large
+enough to hibernate, the message says that the computer goes to sleep.
+
+`tests/quickshell/battery-warning.test.cjs` covers the levels and the words,
+and `tests/notifications.py` the messages, with a stand-in battery. No real
+battery was run empty.
+
 ## Log out, restart and shut down
 
 The Control Center, Software Update and Super+Shift+M all end the session
