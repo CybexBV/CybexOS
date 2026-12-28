@@ -111,8 +111,15 @@ class Indicators(menubar_panels.Panels):
         return json.loads(self.ask("osdtest", "volume"))
 
     def at_bar(self, name):
+        """Where it is on the menubar, once the menubar has made room for it."""
+        last = [None]
+
         def there():
-            return json.loads(self.ask("bartest", "item", name).splitlines()[-1])
+            now = json.loads(self.ask("bartest", "item", name).splitlines()[-1])
+            same = now and now == last[0]
+            last[0] = now
+            time.sleep(0.15)
+            return same and now
         return self.wait(there, f"{name} on the menubar", timeout=10)
 
     def press_at(self, item, x=0.5, y=0.5, button=0x110):

@@ -175,6 +175,8 @@ if sys.argv[1:3] == ["trash", "--"]:
         self.file.write_text(json.dumps({"version": 1, "entries": entries}))
         (self.file.parent / "learned.json").write_text(json.dumps({"counts": {"cyber\0Cybex": 2}}))
         self.where = ""
+        if sys.argv[sys.argv.index("--part") + 1] == "early":
+            self.patch(entry, ("        _warmComponents = compiled;\n", "        _warmComponents = compiled;\n        CaptureStudio.show();\n"))
 
     def look(self):
         # Asked for by the rig to know that the shell runs.
@@ -273,6 +275,12 @@ if sys.argv[1:3] == ["trash", "--"]:
             (state / f"{name}.tmp").write_text(f"{value}\n")
             (state / f"{name}.tmp").rename(state / name)
         self.until("the recording", recording=True)
+
+
+def early(session):
+    """Asked for while the shell still compiles that window in the background, right after signing in."""
+    session.where = "capture"
+    session.says("captureHead", "detail", "Kept in Pictures › Screenshots")
 
 
 def capturing(session):
@@ -460,7 +468,7 @@ def many(session):
     session.focused(f"dictation-n{MANY - 7}")
 
 
-PARTS = {part.__name__: part for part in (capturing, lately, recording, dictations, reading, many)}
+PARTS = {part.__name__: part for part in (early, capturing, lately, recording, dictations, reading, many)}
 
 if __name__ == "__main__":
     control_center.main(PARTS, Desk, __file__, __doc__)
