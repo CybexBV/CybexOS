@@ -30,8 +30,8 @@ usage:
   dictation.py history list|clear|delete ID|edit ID TEXT|type ID|copy ID
                        |play ID|retranscribe ID|forget HEARD WRITE
       The saved dictations ($XDG_STATE_HOME/cybexos/dictation). `list` prints
-      the entries, the correction suggestions learned from edits and the
-      week's word count as one JSON object.
+      the entries and the correction suggestions learned from edits as one
+      JSON object.
 
 Models come from pinned Hugging Face revisions and each file is renamed into
 place only once its length and SHA-256 match, so Voxtype never loads a
@@ -866,7 +866,6 @@ def copy_text(text: str) -> bool:
 RETENTION = {"month": 30 * 86400, "forever": None, "session": 0}
 HISTORY_MAX = 5000
 SUGGEST_AFTER = 2
-WEEK = 7 * 86400
 
 
 def history_dir() -> Path:
@@ -993,9 +992,7 @@ def history_list(retention: str = "month", now: float | None = None) -> dict:
     entries = prune(stored, retention, now)
     if len(entries) != len(stored):
         save_entries(entries)
-    week = sum(int(entry.get("words", 0)) for entry in entries
-               if now - float(entry.get("time", 0)) < WEEK and entry.get("status") not in UNTYPED)
-    return {"entries": entries, "suggestions": suggestions(), "weekWords": week}
+    return {"entries": entries, "suggestions": suggestions()}
 
 
 # ---- corrections learned from edits ---------------------------------------------

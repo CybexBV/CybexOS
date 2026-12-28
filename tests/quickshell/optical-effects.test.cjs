@@ -128,10 +128,11 @@ test("every GPU ShaderEffect is gated on opticalEffects, GPU availability and ac
 
 });
 
-test("optical enhancements stay wired to all nine target surfaces", () => {
+test("optical enhancements stay wired to every target surface", () => {
     for (const rel of ["Bar/PopoutHost.qml", "Popovers/Surface.qml", "LauncherWindow.qml",
         "Assistant/AssistantPanel.qml", "PolkitWindow.qml", "OsdWindow.qml",
-        "DockWindow.qml", "DictationOrb.qml", "NotificationToasts.qml", "OverviewView.qml"])
+        "DockWindow.qml", "DictationOrb.qml", "DictationOffer.qml", "DictationHistory.qml", "CaptureStudioWindow.qml",
+        "NotificationToasts.qml", "OverviewView.qml"])
         assert.match(read(rel), /OpticalRim\s*\{/, `${rel} attaches OpticalRim`);
 
     assert.match(read("Popovers/BlockMeter.qml"), /property bool backlit:\s*false/);

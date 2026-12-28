@@ -802,7 +802,7 @@ ShellRoot {
 
     LazyLoader {
         id: captureStudioLoader
-        readonly property bool wanted: CaptureStudio.open
+        readonly property bool wanted: CaptureStudio.open || CaptureStudio.leaving
         readonly property string target: "CaptureStudioWindow.qml"
         active: false
         function sync() {

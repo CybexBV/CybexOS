@@ -110,8 +110,12 @@ Singleton {
     property bool historyOpen: false
     property var historyEntries: []
     property var suggestions: []
-    property int weekWords: 0
     property bool historyLoaded: false
+    // Deleted, but Undo can still bring it back: it goes for good with the
+    // next one, or when the history closes.
+    property string discarded: ""
+    // Being transcribed again.
+    readonly property string rereading: historyProc.running && historyProc.action === "retranscribe" ? historyProc.entry : ""
     // Suggestions the person has not answered and has no correction for yet.
     readonly property var openSuggestions: suggestions.filter(item =>
         !(options.dictationCorrections || []).some(rule =>
@@ -393,6 +397,7 @@ Singleton {
     }
 
     function declineSuggestion(item) {
+        suggestions = suggestions.filter(other => other !== item);
         historyCommand(["forget", item.heard, item.write]);
     }
 
@@ -407,6 +412,7 @@ Singleton {
 
     function closeHistory() {
         historyOpen = false;
+        letGo();
     }
 
     function toggleHistory() {
@@ -433,6 +439,7 @@ Singleton {
         const next = historyQueue[0];
         historyQueue = historyQueue.slice(1);
         historyProc.action = next[0];
+        historyProc.entry = next[1] || "";
         historyProc.command = ["python3", root.script, "history"].concat(next)
             .concat(["--retention", options.dictationHistory]);
         historyProc.running = true;
@@ -449,11 +456,31 @@ Singleton {
     }
 
     function deleteEntry(id) {
+        if (discarded !== id)
+            letGo();
+        discarded = id;
+    }
+
+    function undoDelete() {
+        discarded = "";
+    }
+
+    function letGo() {
+        const id = discarded;
+        if (id === "")
+            return;
+        discarded = "";
+        historyEntries = historyEntries.filter(entry => entry.id !== id);
         historyCommand(["delete", id]);
     }
 
     function editEntry(id, text) {
-        historyCommand(["edit", id, text]);
+        const words = String(text || "").trim();
+        if (words === "")
+            return;
+        historyEntries = historyEntries.map(entry => entry.id !== id ? entry
+            : Object.assign({}, entry, {text: words, words: words.split(/\s+/).length}));
+        historyCommand(["edit", id, words]);
     }
 
     function playEntry(id) {
@@ -465,6 +492,8 @@ Singleton {
     }
 
     function clearHistory() {
+        discarded = "";
+        historyEntries = [];
         historyCommand(["clear"]);
     }
 
@@ -491,6 +520,10 @@ Singleton {
     Component.onCompleted: {
         refreshStatus();
         syncEscape();
+    }
+    Component.onDestruction: {
+        if (discarded !== "")
+            Quickshell.execDetached(["python3", script, "history", "delete", discarded]);
     }
 
     // ---- Escape (DictationEscape.js) ---------------------------------------------------
@@ -747,6 +780,7 @@ Singleton {
     Process {
         id: historyProc
         property string action: ""
+        property string entry: ""
         stdout: StdioCollector {
             onStreamFinished: {
                 let result = {};
@@ -758,7 +792,6 @@ Singleton {
                 if (historyProc.action === "list") {
                     root.historyEntries = result.entries || [];
                     root.suggestions = result.suggestions || [];
-                    root.weekWords = result.weekWords || 0;
                     root.historyLoaded = true;
                 } else if (result.suggestions) {
                     root.suggestions = result.suggestions;

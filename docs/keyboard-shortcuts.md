@@ -197,6 +197,20 @@ never reach the history) or made while a password manager's window had focus.
 | `` Super+Ctrl+Shift+` `` | Start or stop a screen recording with the webcam |
 | `Super+Shift+O` | Copy the text, or the QR code or barcode, in a region |
 | `Super+Print`, `Super+Shift+C` | Pick a colour |
+| `Super+Ctrl+Print` | Open **Capture**, with all of these in one window |
+
+**Capture** (`CaptureStudioWindow.qml`, `Capture/`) shows each way to capture
+with the keys it has now; a click or `Enter` starts it once the window is gone.
+The arrows move between them. Under **Lately** are your five newest screenshots
+and recordings: a click opens one in the editor or the player, and under the
+pointer or the keyboard each can be copied, opened or moved to the bin
+(`Delete`). The folder button opens `~/Pictures/Screenshots`.
+
+While something is recorded, Capture says what, for how long, and that it has
+no sound, and **Stop** ends it; the film then appears under Lately. The moving
+bars show how much moves on the screen, measured from the recorder's own
+processor time (`CaptureHelpers.pictureLevel`): a still screen is a row of
+dots. Where filming falls to the processor, the two film tiles say so.
 
 Screenshots are taken by [Omasnap](https://github.com/omacom/omasnap), the
 screenshot tool Omarchy uses. It opens on the focused screen and captures it
