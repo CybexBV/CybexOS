@@ -289,6 +289,7 @@ def stacks(session):
 
 def battery(session):
     """The battery warns twice, tells the truth while it is up, and passes Focus."""
+    session.ask("toasts", "set", "notifHistoryPersist", "true")
     session.ask("toasts", "battery", 24, "false")
     time.sleep(0.5)
     assert session.look()["toasts"] == 0
@@ -306,8 +307,14 @@ def battery(session):
     session.screenshot("battery.png")
     session.ask("toasts", "battery", 4, "false")
     session.says("4% left", without=("5% left",))
+    # The history on disk is for later, when this is no longer true.
+    session.send("--app-name=Slack", "Kept", "This one is.")
+    history = lambda: "".join(path.read_text() for path in (session.home / ".local/state").rglob("history.json"))  # noqa: E731
+    session.wait(lambda: "Kept" in history(), "the history to be written")
+    assert "% left" not in history(), history()
     session.click("Save power")
-    session.until("the power saver, and no message", profile=0, toasts=0, count=0)
+    session.until("the power saver, and no message", profile=0, urgent=0, count=1)
+    session.clear()
     session.ask("toasts", "battery", 3, "false")
     time.sleep(0.6)
     assert session.look()["toasts"] == 0, "it was said already"

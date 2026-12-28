@@ -1086,7 +1086,9 @@ Singleton {
             root.historyPending = true;
             root.historyDirty = false;
             const request = root.historyRequest("write");
-            request.entries = root.entries.map(entry => Smart.persistable(entry));
+            // A message with buttons of the shell's own is about this moment:
+            // tomorrow "4% left" would be untrue.
+            request.entries = root.entries.filter(entry => !(entry.offers || []).length).map(entry => Smart.persistable(entry));
             historyProcess.write(JSON.stringify(request) + "\n");
         }
     }
