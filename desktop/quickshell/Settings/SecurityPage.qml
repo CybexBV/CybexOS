@@ -151,7 +151,7 @@ SettingsPage {
             SettingsAction {
                 text: I18n.tr("Change password")
                 glyph: "lock"
-                onTriggered: { Settings.closePanel(); AppEnvironment.run(["cybexos-password"]); }
+                onTriggered: PasswordChange.show(null)
             }
         }
 

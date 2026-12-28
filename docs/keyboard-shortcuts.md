@@ -3,29 +3,35 @@
 Press `Super+K` to open the shortcut sheet. The Control Center can have a
 **Shortcuts** tile for it (**Edit**, at its foot). It lists the keybindings Hyprland actually has, read with
 `hyprctl binds -j` each time the sheet opens. There is no separate list to
-fall out of date. A failed read says "Couldn't read your shortcuts right
+fall out of date. The keyboard is in its search line as it opens: type what you
+want to do ("film", "copy"), a group or keys ("super q") and only those
+shortcuts stay. The arrows, Page Up and Page Down move the list meanwhile, and
+Escape empties the line before it closes the sheet. A failed read says "Couldn't read your shortcuts right
 now.", with the command's reason (such as `hyprctl exited with status 1`) in a
 smaller line under it and **Try again** below.
 
 A binding appears in the sheet when it has a description. Descriptions use
 the form `Group: Label`, for example `Apps: Terminal`. Cybex OS's own groups
 are Shell, Apps, Web apps, Development, Windows, Workspaces, Clipboard,
-Capture and Dictation, in that order. New groups follow them, and a
+Capture and Dictation, in that order. The sheet and Settings call the first
+**Cybex OS** and the clipboard's **Copy and paste**
+(`KeybindHelpers.GROUP_FACES`, with each group's icon and colour); a
+description keeps the short word. New groups follow them, and a
 description without a group is listed under Other. Several bindings with the
 same description show as alternatives, and numbered bindings such as
 `Switch to workspace 1` to `10` are shown as one row.
 
-`Super+I` (**Shell: Assistant**) opens Ask Cybex, the Cybex OS Assistant: tap
+`Super+I` (**Ask Cybex**) opens Ask Cybex, the Cybex OS Assistant: tap
 it to type a question, or hold it, speak, and release to send. While a
 question runs, a tap opens the panel with its progress and a field to ask
-something else meanwhile. `Super+Shift+I` (**Shell: Ask the assistant about
-the selection**) opens the panel with the selected text attached. See
+something else meanwhile. `Super+Shift+I` (**Ask about the
+selected text**) opens the panel with the selected text attached. See
 [Cybex OS Assistant](assistant.md).
 
-`Alt+Space`, `F9` or `Super+Ctrl+X` (**Dictation: Start or stop dictation**)
+`Alt+Space`, `F9` or `Super+Ctrl+X` (**Dictation: Start or stop**)
 dictates into the focused window: an orb listens, and your words are typed when
-you press it again or press `Escape`. `Alt+Shift+Space` (**Dictation: Type the
-last dictation again**) types the last one into the window you are in now. See
+you press it again or press `Escape`. `Alt+Shift+Space` (**Dictation: Type
+the last one again**) types the last one into the window you are in now. See
 [Dictation](dictation.md).
 
 `Super+Tab` (**Windows: Overview**) opens the window overview: every
@@ -37,12 +43,13 @@ The volume, brightness and media keys are described as `Hardware keys` so
 `hyprctl binds` still explains them, but the sheet leaves that group out: the
 keys are labelled on the keyboard itself.
 
-The sheet uses up to three columns, as many as its width allows, and keeps the
-groups in reading order: down the first column, then the next. The split puts
+The sheet is a card with two columns, and three on a wide screen when two would
+scroll for long, and keeps the groups in reading order: down the first column,
+then the next. The split puts
 whole groups in each column so the columns end at about the same height. A row
 whose keys do not fit beside its label puts them on the lines below it.
 
-**Edit shortcuts** in the sheet's header closes it and opens **Settings →
+The pencil at the top of the sheet closes it and opens **Settings →
 Keyboard shortcuts**. A small filled dot after a label marks a shortcut you
 changed in Settings or added there; a ring marks one that
 `~/.config/cybexos/hypr/user.lua` sets or changes.
@@ -197,6 +204,20 @@ never reach the history) or made while a password manager's window had focus.
 | `` Super+Ctrl+Shift+` `` | Start or stop a screen recording with the webcam |
 | `Super+Shift+O` | Copy the text, or the QR code or barcode, in a region |
 | `Super+Print`, `Super+Shift+C` | Pick a colour |
+| `Super+Ctrl+Print` | Open **Capture**, with all of these in one window |
+
+**Capture** (`CaptureStudioWindow.qml`, `Capture/`) shows each way to capture
+with the keys it has now; a click or `Enter` starts it once the window is gone.
+The arrows move between them. Under **Lately** are your five newest screenshots
+and recordings: a click opens one in the editor or the player, and under the
+pointer or the keyboard each can be copied, opened or moved to the bin
+(`Delete`). The folder button opens `~/Pictures/Screenshots`.
+
+While something is recorded, Capture says what, for how long, and that it has
+no sound, and **Stop** ends it; the film then appears under Lately. The moving
+bars show how much moves on the screen, measured from the recorder's own
+processor time (`CaptureHelpers.pictureLevel`): a still screen is a row of
+dots. Where filming falls to the processor, the two film tiles say so.
 
 Screenshots are taken by [Omasnap](https://github.com/omacom/omasnap), the
 screenshot tool Omarchy uses. It opens on the focused screen and captures it
@@ -218,8 +239,9 @@ again closes it. Its controls follow the desktop's colours. While choosing:
 Each screenshot is saved in `~/Pictures/Screenshots` and copied to the
 clipboard. A preview stays in the corner of the screen for a few seconds:
 drag it into an app to attach the image, or hover it to copy it again, pin it
-on top of your windows or edit it. `Shift+Print` shows a notification instead;
-click it to edit the screenshot.
+on top of your windows or edit it. `Shift+Print` shows a message with the
+picture instead: **Edit** (or a click) opens the editor, **Show** its folder,
+and the bin throws it away, with **Undo** to bring it back.
 
 The editor keeps every arrow, shape, text and highlight movable after you
 draw it. It also redacts, crops, cuts a band out of an image, reads text
@@ -237,7 +259,10 @@ scrolls it for you until the page stops moving. Click **Done** or press
 A webcam recording shows a round camera preview in a corner of the recorded
 area, and the recording includes it. Drag the preview to move it to another
 corner. It closes when the recording stops. Without a camera the recording
-goes ahead without it, and a notification says so.
+goes ahead without it, and a message says so.
+
+When a recording stops, a message shows a still of it, with **Play**, **Show**
+and the bin. Recordings are kept in `~/Videos/Screen Recordings`.
 
 Recordings use the graphics card's video encoder when its driver offers H.264
 encoding: VA-API on Intel and AMD, and NVENC on NVIDIA with the proprietary
@@ -247,8 +272,9 @@ yourself, NVIDIA systems record with it instead. Run `screen-record --encoder`
 to see what the next recording will use. Recordings have no sound.
 
 The text shortcut decodes a QR code or barcode first and copies its content;
-the notification says whether it was a link or Wi-Fi details. Links are never
-opened. Without a code, the text in the region is recognised and copied.
+the message says whether it was a link or Wi-Fi details. Links are never
+opened. Without a code, the text in the region is recognised and copied, and
+the message shows its first line.
 
 The colour picker copies the colour's hex value, such as `#1E1E2E`, and shows
 it in a notification. `Escape` cancels.

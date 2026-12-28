@@ -2,21 +2,25 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Effects
 import Quickshell
+import Quickshell.Hyprland
 import Quickshell.Services.Notifications
 import Quickshell.Wayland
 import "Common"
-import "Common/Format.js" as Format
+import "Popovers"
 import "Common/NotifHolds.js" as Holds
 import "Common/NotifPolicy.js" as NotifPolicy
 import "Welcome" as Guide
 
 // One source-grouped, bounded popup surface per output. Decks stay on the
-// display chosen on arrival. Hover or explicit expansion pauses all members;
-// critical cards wait for dismissal. Popups never take keyboard focus;
-// keyboard interaction is available in the drawer's Notifications tab
-// (Super+N). Notifications the group bounds kept off the stack are counted
-// on a "+n more" chip that opens that tab, and while the drawer is open over
-// this corner new arrivals go to it instead (NotifPolicy.drawerRoute).
+// display chosen on arrival. Several messages from one app are one card: the
+// newest with two edges behind it, and the older ones as rows inside it once
+// it is asked to show them. The pointer on it, or having it open, pauses all
+// of them; critical ones wait for dismissal. Popups never take keyboard focus,
+// except while a reply is being typed in one; keyboard interaction is
+// available in the drawer's Notifications tab (Super+N). Notifications the
+// group bounds kept off the stack are counted on a "+n more" that opens that
+// tab, and while the drawer is open over this corner new arrivals go to it
+// instead (NotifPolicy.drawerRoute).
 //
 // A toast is a separate floating surface over whatever window is under it,
 // so it always draws an edge: the person's panel border when one is set,
@@ -115,31 +119,17 @@ Scope {
                 height: root.outputHeight,
                 atTop: root.onTop
             }, root.listPad + root.shadowRoom, Theme.scaled(NotifPolicy.ASSISTANT_MIN_ROOM))
-            // Density scales the card's inner padding and content gap.
+            // Density scales the card's inner padding.
             readonly property int padV: Theme.scaled(Settings.notifDensity === "compact" ? 8
-                : Settings.notifDensity === "roomy" ? 15 : 11)
-            readonly property int padH: Theme.scaled(Settings.notifDensity === "compact" ? 10
                 : Settings.notifDensity === "roomy" ? 16 : 12)
+            readonly property int padH: Theme.scaled(Settings.notifDensity === "compact" ? 10
+                : Settings.notifDensity === "roomy" ? 17 : 12)
 
-            // Toast and history messages use the shared notification role. The
-            // body follows the Body preview setting (NotifHelpers.bodyLineLimit
-            // gives a line back to the card's buttons); × takes the time's
-            // place while the pointer is on the card.
-            readonly property var cardStyle: ({
-                face: Theme.fontMenu,
-                header: Theme.typography.notification,
-                body: Theme.typography.notification,
-                bodyColor: Theme.icon,
-                bodyLines: Settings.notifBodyLines,
-                bodyLeading: 1.15,
-                stampFace: Theme.fontMono,
-                stampSize: Theme.fontMicro,
-                target: Theme.scaled(24),
-                closeAlways: false,
-                close: Theme.scaled(16, Theme.typeScale),
-                closeColor: Theme.textLow,
-                pill: Theme.fontTiny
-            })
+            // The glass every card, and the edge of what is behind it, is made
+            // of: white in daylight, where the shell's grey reads as disabled.
+            readonly property color glass: Theme.dark ? Theme.panelSurface : Theme.surfaceStrong
+            readonly property int edgeWidth: Math.max(1, Theme.surfaceBorderWidth)
+            readonly property color edge: Theme.surfaceBorderWidth > 0 ? Theme.surfaceBorderColor : Theme.stroke
 
             // Keep the layer mapped through the final card's remove transition.
             visible: root.screenGroups.length > 0 || reservedListHeight > 0
@@ -177,9 +167,11 @@ Scope {
             property real reservedListHeight: 0
             // Never below zero: before the screen attaches the band has no
             // height yet (outputHeight 0) while its inset already counts.
-            implicitHeight: headroom + Math.max(0, Math.min(reservedListHeight + listPad * 2 + shadowRoom,
+            // Rounded up: a surface has whole pixels, and a list that is a
+            // fraction too long for it would cut its last card's edge.
+            implicitHeight: headroom + Math.ceil(Math.max(0, Math.min(reservedListHeight + listPad * 2 + shadowRoom,
                 root.screen ? root.screen.height - Theme.barHeight - 32 : 800,
-                band.end - band.start + listPad * 2 + shadowRoom))
+                band.end - band.start + listPad * 2 + shadowRoom)))
             exclusionMode: ExclusionMode.Ignore
             color: "transparent"
 
@@ -187,8 +179,36 @@ Scope {
             WlrLayershell.namespace: "qs-notifications"
             // OnDemand can take focus on hover (including a popup appearing
             // beneath the pointer) with Hyprland's focus-follows-mouse policy.
-            // Mouse actions still work without giving this surface the keyboard.
-            WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
+            // Mouse actions still work without giving this surface the keyboard:
+            // only a click in a reply's field asks for it, and then as the
+            // launcher does (LauncherWindow.qml): Exclusive takes it, and once
+            // the window has it the grab lets a click elsewhere end it.
+            WlrLayershell.keyboardFocus: root.typist === null ? WlrKeyboardFocus.None
+                : grab.active ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.Exclusive
+
+            // The field a reply is being typed in.
+            property NotifReply typist: null
+            readonly property bool keyboardActive: root.contentItem.Window.active
+            property bool grabReady: false
+            onTypistChanged: grabReady = typist !== null && keyboardActive
+            onKeyboardActiveChanged: if (keyboardActive && typist !== null) grabReady = true
+
+            function type(field, typing) {
+                if (typing)
+                    typist = field;
+                else if (typist === field)
+                    typist = null;
+            }
+
+            HyprlandFocusGrab {
+                id: grab
+                active: root.typist !== null && root.grabReady
+                windows: [root]
+                onCleared: {
+                    if (root.typist)
+                        root.typist.escaped();
+                }
+            }
 
             mask: Region {
                 item: toastList.contentItem
@@ -259,11 +279,21 @@ Scope {
                 anchors.rightMargin: root.edgeMargin
                 width: root.cardWidth
                 height: Math.min(root.reservedListHeight, root.height - root.headroom - root.listPad * 2 - root.shadowRoom)
-                spacing: 8
+                spacing: Theme.scaled(11)
                 interactive: contentHeight > height
                 // Only a stack taller than the screen scrolls and needs its
                 // edges cut; otherwise the cards' shadows spill past the list.
                 clip: interactive
+
+                // A card that changes size while the others are still moving
+                // aside for it leaves them where they were headed. Once they
+                // are there, the smallest change of size lays them out again.
+                property bool nudged: false
+                Timer {
+                    id: settle
+                    interval: Theme.expandDuration + Theme.quick * 2
+                    onTriggered: toastList.nudged = !toastList.nudged
+                }
 
                 onContentHeightChanged: root.syncListHeight()
                 Component.onCompleted: root.syncListHeight()
@@ -372,13 +402,12 @@ Scope {
                             anchors.right: root.onLeft ? undefined : parent.right
                             anchors.left: root.onLeft ? parent.left : undefined
                             y: root.onTop ? toastList.spacing : 0
-                            width: chipLabel.implicitWidth + Theme.controlSpacing * 3
-                            height: Theme.chipHeight
-                            radius: Theme.chipRadius
-                            color: chipMouse.containsMouse ? Theme.surfaceMenu : Theme.panelSurface
-                            // The same edge as the cards it counts.
-                            border.width: Math.max(1, Theme.surfaceBorderWidth)
-                            border.color: Theme.surfaceBorderWidth > 0 ? Theme.surfaceBorderColor : Theme.stroke
+                            width: chipLabel.implicitWidth + Theme.scaled(26)
+                            height: Theme.inlineActionHeight
+                            radius: height / 2
+                            color: root.glass
+                            border.width: root.edgeWidth
+                            border.color: root.edge
                             Accessible.role: Accessible.Button
                             Accessible.name: I18n.format("%1 more notifications", [root.overflowCount])
                             Accessible.onPressAction: chip.open()
@@ -393,8 +422,8 @@ Scope {
                                 text: I18n.format("+%1 more", [root.overflowCount])
                                 textFormat: Text.PlainText
                                 font.family: Theme.fontMenu
-                                font.pixelSize: Theme.typography.metadata
-                                font.weight: Theme.weightMedium
+                                font.pixelSize: Theme.typography.secondary
+                                font.weight: Theme.weightSemibold
                                 font.features: Theme.tabularNumberFeatures
                                 color: chipMouse.containsMouse ? Theme.textHi : Theme.textMid
                             }
@@ -402,12 +431,16 @@ Scope {
                             MouseArea {
                                 id: chipMouse
                                 anchors.fill: parent
-                                // A 32 px target around the 28 px chip.
-                                anchors.topMargin: Math.min(0, (chip.height - Theme.inlineActionHeight) / 2)
-                                anchors.bottomMargin: Math.min(0, (chip.height - Theme.inlineActionHeight) / 2)
                                 hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: chip.open()
+                            }
+
+                            OpticalRim {
+                                anchors.fill: parent
+                                radius: chip.radius
+                                rimStrength: 0.8
+                                grainStrength: 0.6
                             }
                         }
                     }
@@ -415,13 +448,13 @@ Scope {
 
                 // ScriptModel diffs by entry identity, so removing one toast reuses
                 // the surviving delegates instead of recreating them — a plain array
-                // model would reset every card's countdown (and hover state) whenever
+                // model would reset every card's time (and hover state) whenever
                 // a sibling expired.
                 model: ScriptModel {
                     values: root.groupKeys
                 }
 
-                delegate: Column {
+                delegate: Item {
                     id: deck
                     required property var modelData
                     readonly property var liveGroup: root.screenGroups.find(item => item.key === modelData) ?? null
@@ -435,82 +468,53 @@ Scope {
                     property bool kept: false
                     // Which way it goes when it doesn't: 1 to the right.
                     property int push: root.onLeft ? -1 : 1
-                    property bool expandedByUser: false
+                    // Its older messages are out.
+                    property bool opened: false
+                    readonly property var items: NotifPolicy.leadFirst(group.items, NotificationUrgency.Critical)
+                    readonly property var lead: items.length > 0 ? items[0] : null
+                    readonly property var older: items.slice(1)
+                    onOlderChanged: if (!leaving && older.length === 0) opened = false
                     property bool focusedWithin: false
                     // Focus can transfer between two controls while a model
                     // rebuild destroys another card. Coalesce owner claims so
-                    // neither transfer collapses the deck nor teardown writes
+                    // neither transfer lets the deck go nor teardown writes
                     // a reactive counter inside the screenGroups binding.
                     readonly property var focusHolds: Holds.create(callback => Qt.callLater(callback),
                         groups => { deck.focusedWithin = !!groups.focus; })
-                    readonly property bool expanded: expandedByUser || deckHover.hovered || focusedWithin
+                    // Nothing leaves and nothing joins while somebody is at it.
+                    readonly property bool held: opened || deckHover.hovered || focusedWithin || card.moreOpen
+                    readonly property int edges: opened ? 0 : Math.min(2, older.length)
                     width: ListView.view.width
-                    spacing: 4
-                    onExpandedChanged: Notifs.holdGroup(modelData, expanded, deck)
-                    Component.onCompleted: Notifs.holdGroup(modelData, expanded, deck)
+                    height: card.height + edges * Theme.scaled(6) + (toastList.nudged ? 0.01 : 0)
+                    onHeldChanged: Notifs.holdGroup(modelData, held, deck)
+                    Component.onCompleted: Notifs.holdGroup(modelData, held, deck)
                     Component.onDestruction: {
                         focusHolds.dispose();
                         Notifs.holdGroup(modelData, false, deck);
                     }
                     HoverHandler { id: deckHover }
-                    Keys.onEscapePressed: { expandedByUser = false; }
 
-                    Flow {
-                        width: parent.width
-                        spacing: 4
-                        NotifButton {
-                            id: expandGroup
-                            floating: true
-                            visible: deck.group.items.length > 1
-                            text: (deck.expandedByUser ? I18n.tr("Collapse group") : I18n.tr("Expand group"))
-                                + " · " + deck.group.items.length
-                            Accessible.description: deck.group.app
-                            onActiveFocusChanged: deck.focusHolds.set(expandGroup, "focus", activeFocus)
-                            Component.onDestruction: deck.focusHolds.set(expandGroup, "focus", false)
-                            onTriggered: deck.expandedByUser = !deck.expandedByUser
-                        }
-                        NotifButton {
-                            id: dismissGroup
-                            floating: true
-                            visible: deck.group.items.length > 1
-                            text: I18n.tr("Dismiss group")
-                            Accessible.description: deck.group.app
-                            onActiveFocusChanged: deck.focusHolds.set(dismissGroup, "focus", activeFocus)
-                            Component.onDestruction: deck.focusHolds.set(dismissGroup, "focus", false)
-                            onTriggered: Notifs.dismissPopupGroup(deck.modelData)
-                        }
-                    }
-
+                    // Each message has its own time, whether or not it is in
+                    // view. NumberAnimation.pause preserves what is left of it;
+                    // stopping and restarting a sequential animation can
+                    // accidentally expire a card after hover.
                     Repeater {
                         model: ScriptModel { values: deck.group.items }
                         delegate: Item {
                             id: slot
                             required property var modelData
-                            required property int index
-                            readonly property bool stacked: index === 0
-                                && deck.group.items.length > 1 && !deck.expanded
-                            readonly property int stackDepth: stacked
-                                ? Math.min(2, deck.group.items.length - 1) : 0
-                            visible: index === 0 || deck.expanded
-                            width: deck.width
-                            implicitHeight: visible ? card.height + stackDepth * Theme.scaled(6) : 0
                             readonly property bool critical: modelData.urgency === NotificationUrgency.Critical
                             readonly property int total: Notifs.timeoutFor(modelData)
-                            readonly property bool showProgress: Settings.notifProgress && !critical
-                            property int remaining: Notifs.timeoutFor(modelData)
+                            property int remaining: total
 
-                            // NumberAnimation.pause preserves the remaining duration; stopping
-                            // and restarting a sequential animation can accidentally expire a
-                            // card after hover. Each live slot owns exactly one countdown.
                             NumberAnimation {
-                                id: life
                                 target: slot
                                 property: "remaining"
                                 from: slot.total
                                 to: 0
                                 duration: slot.total
                                 running: !slot.critical && !deck.leaving
-                                paused: !slot.critical && deck.expanded && !deck.leaving
+                                paused: !slot.critical && deck.held && !deck.leaving
                                 onFinished: {
                                     if (deck.leaving)
                                         return;
@@ -518,186 +522,215 @@ Scope {
                                     Notifs.hideToast(slot.modelData, true);
                                 }
                             }
+                        }
+                    }
 
-                            // Tactile depth peek cards underneath a collapsed group's lead toast.
+                    // The edges of the cards behind it. Only what sticks out:
+                    // the card itself is glass.
+                    Repeater {
+                        model: deck.edges
+                        delegate: Item {
+                            id: behind
+                            required property int index
+                            readonly property int inset: Theme.scaled(11) * (index + 1)
+                            x: inset
+                            // From the last whole pixel of the card, or what is
+                            // behind both shows as a line between them.
+                            y: Math.floor(card.height) - 1 + index * height
+                            width: card.width - inset * 2
+                            height: Theme.scaled(6)
+                            opacity: index === 0 ? 1 : 0.65
+                            clip: true
+
                             Rectangle {
-                                visible: slot.stackDepth >= 2
-                                x: Theme.scaled(16)
-                                y: Theme.scaled(12)
-                                width: Math.max(0, card.width - Theme.scaled(32))
-                                height: card.height
-                                radius: card.radius
-                                color: Theme.panelSurface
-                                opacity: 0.45
-                                border.width: Math.max(1, Theme.surfaceBorderWidth)
-                                border.color: Theme.surfaceBorderWidth > 0
-                                    ? Theme.surfaceBorderColor : Theme.stroke
-                            }
-
-                            Rectangle {
-                                visible: slot.stackDepth >= 1
-                                x: Theme.scaled(8)
-                                y: Theme.scaled(6)
-                                width: Math.max(0, card.width - Theme.scaled(16))
-                                height: card.height
-                                radius: card.radius
-                                color: Theme.panelSurface
-                                opacity: 0.72
-                                border.width: Math.max(1, Theme.surfaceBorderWidth)
-                                border.color: Theme.surfaceBorderWidth > 0
-                                    ? Theme.surfaceBorderColor : Theme.stroke
-                            }
-
-                            // Under the card, so a toast reads as floating over a
-                            // dark window. Glass off only: with glass on the
-                            // compositor blurs the whole layer, and a shadow in
-                            // its margin reads as a haze band instead
-                            // (desktop/hypr/looknfeel.lua).
-                            RectangularShadow {
-                                visible: !Theme.glassActive
-                                anchors.fill: card
-                                radius: card.radius
-                                blur: Theme.scaled(14)
-                                spread: 0
-                                offset.y: Theme.scaled(3)
-                                color: Theme.shadowColor
-                            }
-
-                            NotifCard {
-                                id: card
-                                property real swipeX: 0
-                                entry: slot.modelData
-                                style: root.cardStyle
-                                nowMs: root.now
-                                padH: root.padH
-                                padV: root.padV
-                                showIcon: Settings.notifIcons
-                                iconExtent: Theme.scaled(34)
-                                iconSize: Theme.scaled(24, Theme.typeScale)
-                                framedIcon: true
-                                expandTextOnHover: true
-                                keyboardEnabled: false
-                                onHoldsFocusChanged: deck.focusHolds.set(card, "focus", holdsFocus)
-                                Component.onDestruction: deck.focusHolds.set(card, "focus", false)
-                                x: swipeX
+                                y: parent.height - height
                                 width: parent.width
-                                height: contentHeight
-                                radius: Theme.panelRadius
-                                clip: true
-                                opacity: Math.max(0.25, 1 - Math.abs(swipeX) / Math.max(1, width * 0.7))
-                                readonly property color baseSurface: hovered ? Theme.surfaceMenu : Theme.panelSurface
-                                color: slot.critical ? Qt.tint(baseSurface, Theme.redBgSoft) : baseSurface
-                                border.width: Math.max(1, Theme.surfaceBorderWidth)
-                                border.color: slot.critical ? Theme.redBorder
-                                    : Theme.surfaceBorderWidth > 0 ? Theme.surfaceBorderColor : Theme.stroke
-                                onActivated: Notifs.activate(slot.modelData)
-                                onCloseRequested: Notifs.dismiss(slot.modelData)
+                                height: Theme.scaled(27)
+                                radius: Theme.controlTileRadius
+                                color: root.glass
+                                border.width: root.edgeWidth
+                                border.color: root.edge
+                            }
+                        }
+                    }
 
-                                Behavior on swipeX {
-                                    enabled: !swipeDrag.active && !Theme.reducedMotion
-                                    NumberAnimation {
-                                        duration: Theme.popoutFadeInDuration
-                                        easing.type: Easing.OutCubic
+                    // Under the card, so a toast reads as floating over a
+                    // dark window. Glass off only: with glass on the
+                    // compositor blurs the whole layer, and a shadow in
+                    // its margin reads as a haze band instead
+                    // (desktop/hypr/looknfeel.lua).
+                    RectangularShadow {
+                        visible: !Theme.glassActive
+                        anchors.fill: card
+                        radius: card.radius
+                        blur: Theme.scaled(14)
+                        spread: 0
+                        offset.y: Theme.scaled(3)
+                        color: Theme.shadowColor
+                    }
+
+                    NotifCard {
+                        id: card
+                        property real swipeX: 0
+                        // What it was, for as long as it takes to go.
+                        entry: deck.lead || ({})
+                        nowMs: root.now
+                        padH: root.padH
+                        padV: root.padV
+                        bodyLines: Settings.notifBodyLines
+                        showIcon: Settings.notifIcons
+                        pictures: true
+                        others: deck.older.length
+                        folded: others > 0 && !deck.opened
+                        rest: stackRest
+                        onHoldsFocusChanged: deck.focusHolds.set(card, "focus", holdsFocus)
+                        onTypingChanged: root.type(replyField, typing)
+                        Component.onDestruction: deck.focusHolds.set(card, "focus", false)
+                        x: swipeX
+                        width: parent.width
+                        height: contentHeight
+                        onHeightChanged: settle.restart()
+                        radius: Theme.controlCardRadius
+                        opacity: Math.max(0.25, 1 - Math.abs(swipeX) / Math.max(1, width * 0.7))
+                        color: root.glass
+                        border.width: Math.max(1, Theme.surfaceBorderWidth)
+                        border.color: root.edge
+                        onActivated: {
+                            if (folded)
+                                deck.opened = true;
+                            else
+                                Notifs.activate(deck.lead);
+                        }
+                        onCloseRequested: {
+                            if (folded)
+                                Notifs.dismissPopupGroup(deck.modelData);
+                            else
+                                Notifs.dismiss(deck.lead);
+                        }
+
+                        Behavior on swipeX {
+                            enabled: !swipeDrag.active && !Theme.reducedMotion
+                            NumberAnimation {
+                                duration: Theme.popoutFadeInDuration
+                                easing.type: Easing.OutCubic
+                            }
+                        }
+
+                        DragHandler {
+                            id: swipeDrag
+                            target: null
+                            yAxis.enabled: false
+                            dragThreshold: Theme.scaled(10)
+                            onTranslationChanged: {
+                                if (active)
+                                    card.swipeX = translation.x;
+                            }
+                            onActiveChanged: {
+                                if (!active) {
+                                    if (Math.abs(card.swipeX) >= card.width * 0.32) {
+                                        deck.kept = false;
+                                        deck.push = card.swipeX < 0 ? -1 : 1;
+                                        card.closeRequested();
+                                    } else {
+                                        card.swipeX = 0;
                                     }
                                 }
+                            }
+                        }
 
-                                DragHandler {
-                                    id: swipeDrag
-                                    target: null
-                                    yAxis.enabled: false
-                                    dragThreshold: Theme.scaled(10)
-                                    onTranslationChanged: {
-                                        if (active)
-                                            card.swipeX = translation.x;
-                                    }
-                                    onActiveChanged: {
-                                        if (!active) {
-                                            if (Math.abs(card.swipeX) >= card.width * 0.32) {
-                                                deck.kept = false;
-                                                deck.push = card.swipeX < 0 ? -1 : 1;
-                                                Notifs.dismiss(slot.modelData);
-                                            } else {
-                                                card.swipeX = 0;
+                        // The older messages, and what can be done with all
+                        // of them.
+                        Component {
+                            id: stackRest
+
+                            Column {
+                                topPadding: Theme.scaled(10)
+                                spacing: Theme.scaled(10)
+
+                                Rectangle {
+                                    visible: deck.opened
+                                    width: parent.width
+                                    height: rows.height + Theme.scaled(8)
+                                    radius: Theme.controlMarkRadius + Theme.scaled(3)
+                                    color: Theme.controlTile
+                                    border.width: Theme.cardEdgeWidth
+                                    border.color: Theme.cardEdge
+
+                                    Column {
+                                        id: rows
+                                        x: Theme.scaled(11)
+                                        y: Theme.scaled(4)
+                                        width: parent.width - x * 2
+
+                                        Repeater {
+                                            model: ScriptModel { values: deck.opened ? deck.older : [] }
+                                            delegate: Item {
+                                                id: row
+                                                required property var modelData
+                                                required property int index
+                                                width: rows.width
+                                                height: message.height
+
+                                                Rectangle {
+                                                    visible: row.index > 0
+                                                    width: parent.width
+                                                    height: 1
+                                                    color: Theme.hairline
+                                                }
+
+                                                NotifCard {
+                                                    id: message
+                                                    width: parent.width
+                                                    color: "transparent"
+                                                    entry: row.modelData
+                                                    nested: true
+                                                    nowMs: root.now
+                                                    bodyLines: Settings.notifBodyLines
+                                                    padH: 0
+                                                    padV: Theme.scaled(7)
+                                                    onHoldsFocusChanged: deck.focusHolds.set(message, "focus", holdsFocus)
+                                                    onTypingChanged: root.type(replyField, typing)
+                                                    Component.onDestruction: deck.focusHolds.set(message, "focus", false)
+                                                    onActivated: Notifs.activate(row.modelData)
+                                                    onCloseRequested: Notifs.dismiss(row.modelData)
+                                                }
                                             }
                                         }
                                     }
                                 }
 
-                                Rectangle {
-                                    visible: slot.showProgress
-                                    anchors.left: parent.left
-                                    anchors.right: parent.right
-                                    anchors.bottom: parent.bottom
-                                    anchors.leftMargin: card.padH
-                                    anchors.rightMargin: card.padH
-                                    anchors.bottomMargin: card.padV / 2
-                                    height: 2
-                                    radius: 1
-                                    color: Theme.activeFill
-                                    Rectangle {
-                                        height: parent.height
-                                        width: slot.total > 0 ? parent.width * Format.clamp01(slot.remaining / slot.total) : 0
-                                        radius: 1
-                                        color: Theme.accent
-                                    }
-                                }
+                                Row {
+                                    x: card.indent
+                                    spacing: Theme.scaled(5)
 
-                                // Subtle overhead glass skylight wash inside floating toast cards.
-                                Rectangle {
-                                    visible: Theme.glassActive
-                                    anchors.fill: parent
-                                    radius: parent.radius
-                                    gradient: Gradient {
-                                        GradientStop { position: 0.0; color: Theme.cardSheenTop }
-                                        GradientStop { position: 0.48; color: "transparent" }
-                                    }
-                                }
-
-                                // One-shot chamfered frosted arrival sheen sweep when a new
-                                // toast arrives while Theme.opticalEffects is enabled (0 fps after).
-                                Rectangle {
-                                    id: arrivalSheen
-                                    z: 40
-                                    y: -card.height * 0.35
-                                    width: Math.max(Theme.scaled(84), card.width * 0.36)
-                                    height: card.height * 1.7
-                                    rotation: 16
-                                    visible: arrivalSheenAnim.running
-                                    gradient: Gradient {
-                                        orientation: Gradient.Horizontal
-                                        GradientStop { position: 0.0; color: "transparent" }
-                                        GradientStop {
-                                            position: 0.5
-                                            color: Theme.dark ? Qt.rgba(0.68, 0.90, 1.0, 0.16) : Qt.rgba(1, 1, 1, 0.48)
-                                        }
-                                        GradientStop { position: 1.0; color: "transparent" }
+                                    PanelButton {
+                                        height: Theme.scaled(27)
+                                        radius: Theme.controlRowRadius
+                                        activeFocusOnTab: false
+                                        label: deck.opened ? I18n.tr("Show one") : I18n.format("Show all %1", [deck.items.length])
+                                        accessibleName: label
+                                        onTriggered: deck.opened = !deck.opened
                                     }
 
-                                    NumberAnimation {
-                                        id: arrivalSheenAnim
-                                        target: arrivalSheen
-                                        property: "x"
-                                        from: -arrivalSheen.width
-                                        to: card.width + arrivalSheen.width * 0.3
-                                        duration: Theme.slow
-                                        easing.type: Easing.OutCubic
-                                        running: false
+                                    PanelButton {
+                                        height: Theme.scaled(27)
+                                        radius: Theme.controlRowRadius
+                                        activeFocusOnTab: false
+                                        quiet: true
+                                        label: I18n.tr("Clear")
+                                        accessibleName: label
+                                        onTriggered: Notifs.dismissPopupGroup(deck.modelData)
                                     }
-
-                                    Component.onCompleted: {
-                                        if (Theme.opticalEffects)
-                                            arrivalSheenAnim.start();
-                                    }
-                                }
-
-                                OpticalRim {
-                                    anchors.fill: parent
-                                    z: 50
-                                    radius: card.radius
-                                    rimStrength: 0.8
-                                    grainStrength: 0.6
                                 }
                             }
+                        }
+
+                        OpticalRim {
+                            anchors.fill: parent
+                            z: 50
+                            radius: card.radius
+                            rimStrength: 0.8
+                            grainStrength: 0.6
                         }
                     }
                 }

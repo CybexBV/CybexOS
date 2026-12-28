@@ -9,9 +9,8 @@ import "../../Common/NotifPolicy.js" as NotifPolicy
 
 // All the notifications, on the Control Center (ControlNotes draws the two
 // newest and the line above): the recent hour's cards, then an EARLIER block
-// for the rest, newest first. Cards reuse the shared NotifCard anatomy the
-// toasts draw, app on each card's meta line; its expand and dismiss buttons
-// are drawn at 24 px and answer to a 32 px target (NotifCard's hitInset). An
+// for the rest, newest first. Cards are the ones the toasts draw (NotifCard),
+// on the Control Center's own tiles, with a picture as small as an icon. An
 // arrival while they are showing lands at the top, briefly lit; one that came
 // while a tray covered them was shown above it instead (DrawerArrival,
 // NotifPolicy.drawerRoute). Dismissing a card from the keyboard hands focus
@@ -160,22 +159,6 @@ Column {
         if (visible && !root.Window.window)
             Qt.callLater(() => { deferredReady = true; });
     }
-
-    readonly property var cardStyle: ({
-        face: Theme.fontMenu,
-        header: Theme.typography.notification,
-        body: Theme.typography.notification,
-        bodyColor: Theme.textMid,
-        bodyLines: 3,
-        bodyLeading: 1.25,
-        stampFace: Theme.fontNumeric,
-        stampSize: Theme.fontCaption,
-        target: Theme.scaled(24),
-        closeAlways: true,
-        close: Theme.iconMedium,
-        closeColor: Theme.textMid,
-        pill: Theme.fontCaption
-    })
 
     // The cards on show, top to bottom: folded cards are not among them.
     function shownCards() {
@@ -367,16 +350,9 @@ Column {
                 id: cardItem
 
                 entry: row.modelData
-                style: root.cardStyle
                 nowMs: root.nowMs
                 groupCount: row.folded ? row.fold.count : 1
-                allowTextExpansion: true
                 keyboardEnabled: true
-                showIcon: true
-                framedIcon: true
-                iconWell: row.older ? Theme.chip : Theme.chipHover
-                iconExtent: Theme.scaled(32)
-                iconSize: Theme.scaled(22, Theme.typeScale)
                 width: rowCard.width
                 radius: Theme.controlTileRadius
                 opacity: row.older ? 0.75 : 1

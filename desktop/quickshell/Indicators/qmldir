@@ -1,0 +1,5 @@
+# Sibling-type resolution inside Indicators/: every *.qml type here must be
+# listed, qmldir.test.cjs enforces it.
+IndicatorChoice IndicatorChoice.qml
+IndicatorFader IndicatorFader.qml
+IndicatorWord IndicatorWord.qml

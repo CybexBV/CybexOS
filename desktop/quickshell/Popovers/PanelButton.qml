@@ -20,15 +20,21 @@ Rectangle {
     property string accessibleName: label
     // Its glyph after the words: what opens something under it.
     property bool glyphLast: false
+    // A dialog's buttons are a size up (Dialogs/DialogButton.qml).
+    property real sidePadding: Theme.scaled(quiet ? 15 : 20)
+    property int textSize: Theme.typography.secondary
+    property real glyphSize: label === "" ? Theme.iconMedium : Theme.iconSmall
+    // The widest it gets, for words that aren't ours; 0 for as wide as they are.
+    property real widest: 0
     readonly property bool filled: primary || chosen
     readonly property color ink: filled ? Theme.textOnAccent : danger ? Theme.redText
         : choice || quiet && !mouse.containsMouse ? Theme.textMid : Theme.textHi
     signal triggered()
 
-    implicitWidth: label === "" ? height : content.implicitWidth + Theme.scaled(quiet ? 15 : 20)
+    implicitWidth: label === "" ? height : content.implicitWidth + sidePadding
     width: implicitWidth
     height: Theme.scaled(25)
-    radius: Theme.concentricRadius(Theme.controlRowRadius, Theme.scaled(3))
+    radius: Theme.concentricRadius(Theme.controlRowRadius, 1)
     color: filled ? Theme.accent : quiet ? (mouse.containsMouse ? Theme.controlTile : "transparent")
         : mouse.containsMouse || !choice ? Theme.controlTileHover : Theme.controlTile
     opacity: enabled ? 1 : 0.45
@@ -74,16 +80,19 @@ Rectangle {
             visible: root.glyph !== ""
             anchors.verticalCenter: parent.verticalCenter
             name: root.glyph
-            size: root.label === "" ? Theme.iconMedium : Theme.iconSmall
+            size: root.glyphSize
             color: root.ink
         }
 
         Text {
             anchors.verticalCenter: parent.verticalCenter
             visible: root.label !== ""
+            width: root.widest > 0 ? Math.min(implicitWidth, root.widest - root.sidePadding - x) : implicitWidth
             text: root.label
+            textFormat: Text.PlainText
+            elide: Text.ElideRight
             font.family: Theme.fontMenu
-            font.pixelSize: Theme.typography.secondary
+            font.pixelSize: root.textSize
             font.weight: Theme.weightSemibold
             color: root.ink
             Accessible.ignored: true

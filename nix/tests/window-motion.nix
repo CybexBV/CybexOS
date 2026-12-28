@@ -349,10 +349,11 @@ in pkgs.testers.runNixOSTest (session.over {
         grows("dock-restored", spot)
         assert box("wm-flown") == plain, (box("wm-flown"), plain)
 
-        # Files is pinned: two icons and the line before the first window's.
+        # Files is pinned: two icons before the first window's, and the line
+        # between the pinned ones and the others, 17 pixels with its room.
         first_icon, next_icon = icon("wm-first"), icon("wm-second")
         pitch = next_icon[0] - first_icon[0]
-        files = [first_icon[0] - pitch * 2.22, *first_icon[1:]]
+        files = [first_icon[0] - pitch * 2 - 17, *first_icon[1:]]
         move(*middle(files), 1)
         lua('wm.follow("folio", "dock-started", 1600)')
         click()

@@ -4,6 +4,10 @@
 # across a restart. A test-only Polkit rule answers the administrator prompt
 # for the primary user; ISO qualification types the password into the
 # desktop's own agent instead (scripts/qualify-installations).
+#
+# Then changing the password, on the same terms: the command the shell's dialog
+# runs (Common/PasswordHelpers.js), with both passwords on its stdin, reaches
+# the worker the Polkit action names, and the real login password changes.
 { pkgs, module }:
 pkgs.testers.runNixOSTest {
   name = "cybexos-passwordless-sudo";
@@ -23,7 +27,7 @@ pkgs.testers.runNixOSTest {
     virtualisation = { memorySize = 4096; cores = 4; qemu.options = [ "-no-user-config" ]; };
     security.polkit.extraConfig = ''
       polkit.addRule(function (action, subject) {
-        if (action.id == "org.cybexos.passwordless-sudo" && subject.user == "tester")
+        if ((action.id == "org.cybexos.passwordless-sudo" || action.id == "org.cybexos.password") && subject.user == "tester")
           return polkit.Result.YES;
       });
     '';
@@ -79,5 +83,36 @@ pkgs.testers.runNixOSTest {
     assert disabled["success"] and not disabled["enabled"], disabled
     assert not passwordless()
     machine.succeed("test ! -e /var/lib/cybexos/passwordless-sudo/rule")
+
+    # ---- changing the password ----
+    helpers = machine.succeed("cybexos-runtime path quickshell").strip() + "/Common/PasswordHelpers.js"
+
+    def node(call):
+        code = f"const P = require({json.dumps(helpers)}); process.stdout.write(JSON.stringify({call}))"
+        return json.loads(machine.succeed("${pkgs.nodejs}/bin/node -e " + shlex.quote(code)))
+
+    def change(user, current, new):
+        """What the dialog runs and says, as that user."""
+        machine.succeed("cat > /tmp/request <<'EOF'\n" + node(f"P.request({json.dumps(current)}, {json.dumps(new)})") + "\nEOF")
+        status, said = machine.execute(f"runuser -u {user} -- {shlex.join(node('P.command("nixos")'))} < /tmp/request 2>/dev/null")
+        return node(f"P.outcome({json.dumps(said)}, {status})")
+
+    def signs_in(password):
+        return machine.execute(f"printf '%s\n' {shlex.quote(password)} | runuser -u tester -- sudo -k -S true")[0] == 0
+
+    worker = machine.succeed("realpath /run/current-system/sw/bin/cybexos-password-worker").strip()
+    machine.succeed(f"pkaction --action-id org.cybexos.password --verbose | grep -F 'org.freedesktop.policykit.exec.path -> {worker}'")
+    machine.succeed("""echo '{"username": "tester", "sharedPassword": true, "encrypted": false}' > /var/lib/cybexos/installation.json""")
+    old, new = "qualification-only", "harbour lights é 😀"
+    refused = change("other", old, new)
+    assert not refused["done"] and refused["text"] == "It wasn't allowed, so nothing was changed.", refused
+    wrong = change("tester", "not this one", new)
+    assert wrong["text"] == "The first one isn't the password you have now. Nothing was changed.", wrong
+    assert signs_in(old) and not signs_in(new)
+    changed = change("tester", old, new)
+    # No keyring runs in this session, which the worker says after the change.
+    assert changed["done"] or changed["text"].startswith("You have the new password now."), changed
+    assert signs_in(new) and not signs_in(old)
+    machine.fail("journalctl | grep -F 'harbour lights'")
   '';
 }

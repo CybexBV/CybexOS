@@ -67,7 +67,7 @@ test("launcher commands run detached, with the text passed as an argument", () =
     // AppEnvironment.run is Quickshell.execDetached with the session's
     // variables (app-environment.test.cjs).
     assert.match(launcher, /AppEnvironment\.run\(\["sh", "-c",[\s\S]*?'sh -c "\$1"[\s\S]*?"sh", command\]\)/);
-    assert.match(launcher, /notify-send "Launcher command failed"/);
+    assert.match(launcher, /notify-send --app-name="Cybex OS" "Launcher command failed"/);
 });
 
 test("the cards of notes are kept while one is edited, and edits are debounced", () => {

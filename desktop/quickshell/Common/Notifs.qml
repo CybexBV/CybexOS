@@ -8,6 +8,7 @@ import "NotifPolicy.js" as Policy
 import "NotifSmart.js" as Smart
 import "NotifHelpers.js" as Helpers
 import "NotifHolds.js" as Holds
+import "NotifOwn.js" as Own
 import "SettingsHelpers.js" as SettingsHelpers
 import "Format.js" as Format
 import "AssistantHelpers.js" as AssistantHelpers
@@ -329,8 +330,8 @@ Singleton {
     onToastsSuppressedChanged: {
         if (!toastsSuppressed)
             return;
-        const visible = toasts.slice();
-        toasts = [];
+        const visible = toasts.filter(entry => !entry.through);
+        toasts = toasts.filter(entry => entry.through);
         for (const entry of visible) {
             if (entry.live && entry.notif)
                 entry.notif.expire();
@@ -401,6 +402,29 @@ Singleton {
                 Qt.openUrlExternally(url);
             return;
         }
+        if (action.kind === "offer") {
+            const offer = (current.offers || []).find(item => item.id === action.id);
+            if (!offer)
+                return;
+            if (offer.run)
+                offer.run();
+            dismiss(current);
+            return;
+        }
+        if (action.kind === "open-file" && current.file) {
+            AppEnvironment.openDefault(current.file);
+            dismiss(current);
+            return;
+        }
+        if (action.kind === "show-file" && current.file) {
+            AppEnvironment.showInFiles(current.file);
+            hideToast(current, false);
+            return;
+        }
+        if (action.kind === "bin-file" || action.kind === "undo-bin") {
+            moveFile(current, action.kind === "bin-file");
+            return;
+        }
         if (action.kind === "snooze") {
             snoozeSource(current.sourceKey, current.webSourceIdentity
                 ? current.webSourceIdentity.replace(/^unqualified:/, "") : current.displayAppName, action.minutes);
@@ -440,14 +464,66 @@ Singleton {
     }
 
     function defaultAction(entry) {
-        return entry && entry.live ? Helpers.defaultAction(entry.actions) : null;
+        return entry && entry.live && !entry.binned ? Helpers.defaultAction(entry.actions) : null;
+    }
+
+    // ---- the file a message is about (NotifSmart.subject) ------------------
+    // What can be done with it, besides what its sender offers. A sender with
+    // a click of its own already opens it.
+    function fileActions(entry) {
+        if (entry.binned)
+            return entry.binned.place ? [{ kind: "undo-bin", text: I18n.tr("Undo"), glyph: "undo" }] : [];
+        if (!entry.file || entry.restored)
+            return [];
+        const film = !Smart.isPicture(entry.file);
+        return (defaultAction(entry) ? [] : [{ kind: "open-file", text: film ? I18n.tr("Play") : I18n.tr("Open"),
+            glyph: film ? "play_arrow" : "image" }]).concat([
+            { kind: "show-file", text: I18n.tr("Show"), glyph: "folder" },
+            { kind: "bin-file", text: I18n.tr("Move to the bin"), glyph: "delete" }]);
+    }
+
+    // One at a time: the card says what happened once it has.
+    function moveFile(entry, away) {
+        const path = away ? entry.file : entry.binned ? entry.binned.path : "";
+        if (path === "" || fileMove.running)
+            return;
+        fileMove.key = entry.key;
+        fileMove.before = away ? { file: entry.file, picture: entry.picture, image: entry.image, appIcon: entry.appIcon,
+            displaySummary: entry.displaySummary, displayBody: entry.displayBody, binned: null } : entry.binned.before;
+        fileMove.path = path;
+        fileMove.away = away;
+        fileMove.command = ["python3", "-B", Quickshell.shellDir + "/scripts/file-bin.py"]
+            .concat(away ? ["put", path] : ["back", entry.binned.place, path]);
+        fileMove.running = true;
+    }
+
+    CommandRequest {
+        id: fileMove
+        property string key: ""
+        property string path: ""
+        property bool away: true
+        property var before: ({})
+        timeoutMs: 40000
+        onCompleted: (code, body, error) => {
+            let place = "";
+            try { place = JSON.parse(body).trashed; } catch (_) {}
+            if (code !== 0)
+                root.updateEntry(key, { displaySummary: away ? I18n.tr("It couldn't be moved to the bin") : I18n.tr("It couldn't be put back"),
+                    displayBody: path.split("/").pop() });
+            else
+                root.updateEntry(key, !away ? before : { file: "", picture: "", image: "", appIcon: "", displaySummary: I18n.tr("In the bin"),
+                    displayBody: path.split("/").pop(), binned: { place: place, path: path, before: before } });
+        }
     }
 
     function secondaryActions(entry) {
         if (!entry)
             return [];
         // Every sender action: the card shows two and keeps the rest under More.
-        let result = entry.live ? Helpers.senderActions(entry.actions) : [];
+        // Nothing its sender offers is possible with what is in the bin.
+        let result = (entry.live && !entry.binned ? Helpers.senderActions(entry.actions) : [])
+            .concat((entry.offers || []).map(offer => ({ kind: "offer", id: offer.id, text: offer.text, tone: offer.tone })),
+                fileActions(entry));
         // Something went wrong: Ask Cybex can explain it (docs/assistant.md).
         // (A singleton the notification tests do not load.)
         if (typeof Assistant !== "undefined" && Assistant.canAsk && !AssistantHelpers.ownNotification(entry.appName)
@@ -455,8 +531,9 @@ Singleton {
                 entry.body, entry.urgency === NotificationUrgency.Critical))
             result.unshift({ kind: "ask-cybex", text: I18n.tr("Ask Cybex") });
         if (!entry.restored) {
-            for (const code of (entry.codes || []).slice(0, 2))
-                result.push({ kind: "copy-code", text: I18n.tr("Copy verification code"), value: code });
+            for (const [index, code] of (entry.codes || []).slice(0, 2).entries())
+                result.push({ kind: "copy-code", text: index === 0 ? I18n.tr("Copy")
+                    : I18n.format("Copy %1", [Helpers.spacedCode(code)]), glyph: "content_copy", value: code });
             for (const link of (entry.links || []).slice(0, 2))
                 result.push({ kind: "link", text: I18n.tr("Open link") + " · " + link.split("/")[2], value: link });
         }
@@ -484,7 +561,11 @@ Singleton {
         return !!entry && !entry.webOrigin && entry.appName === "Software Update";
     }
 
-    function primaryAction(entry) {
+    // So do a code's Copy and what one of the shell's own messages is for.
+    function primaryAction(entry, items) {
+        const own = (items || []).find(item => item.kind === "copy-code" || item.kind === "offer" && item.tone === "primary");
+        if (own)
+            return own;
         if (!updateNotice(entry) || !entry.live)
             return null;
         const action = Helpers.defaultAction(entry.actions);
@@ -514,7 +595,10 @@ Singleton {
             key: `n-${arrived}-${++localSerial}`,
             notif: notif ?? null, live: !!notif, arrived: arrived,
             lastArrived: arrived, occurrences: 1, revision: 0,
-            actions: notif ? notif.actions : []
+            actions: notif ? notif.actions : [],
+            // The shell's own: buttons that run in it ({ id, text, tone, run }),
+            // and whether nothing may keep it off the screen.
+            offers: source.offers || [], through: source.through === true, binned: null
         }, describe(source));
         const old = Policy.duplicate(entries, row, arrived, Settings.notifDedupeSeconds);
         let entry = row;
@@ -534,7 +618,7 @@ Singleton {
                 hideToast(item, true);
             }
         }
-        const muted = Policy.quietReason(dnd, quietActive, snoozes, entry.sourceKey, arrived);
+        const muted = entry.through ? "" : Policy.quietReason(dnd, quietActive, snoozes, entry.sourceKey, arrived);
         if (!muted)
             rings++;
         const existing = toasts.some(item => item.key === entry.key);
@@ -548,12 +632,13 @@ Singleton {
             burstEvents = gate.events;
             const sourceDeck = toasts.find(item => item.sourceKey === entry.sourceKey);
             const display = Policy.targetScreen(sourceDeck ? sourceDeck.screenName
-                : (Screens.focused ? Screens.focused.name : ""), Quickshell.screens, fullscreenOutputs, Settings.notifFullscreen);
+                : (Screens.focused ? Screens.focused.name : ""), Quickshell.screens, fullscreenOutputs,
+                entry.through ? "show" : Settings.notifFullscreen);
             if (!display)
                 return entry;
             const route = Policy.drawerRoute(drawerState, display, Settings.notifPosition,
                 entry.urgency === NotificationUrgency.Critical);
-            if (!gate.allowed || groupHoldQueue.isHeld(entry.sourceKey)) {
+            if (!entry.through && (!gate.allowed || groupHoldQueue.isHeld(entry.sourceKey))) {
                 if (route === "toast")
                     noteOverflow([{ key: entry.key, screenName: display }]);
                 return entry;
@@ -634,14 +719,20 @@ Singleton {
         const appIcon = Helpers.textValue(source.appIcon).slice(0, 1024);
         const rawProgress = typeof hints.value === "number" ? hints.value
             : typeof hints["x-kde-progress"] === "number" ? hints["x-kde-progress"] : -1;
+        // One of the shell's own tools: its fixed sentences are translated here.
+        const own = presentation.webOrigin ? null : Own.of(appName);
+        const said = text => Own.says(own, text) ? I18n.tr(text) : text;
+        const about = presentation.webOrigin ? { file: "", picture: "" }
+            : Smart.subject(image, appIcon, Helpers.textValue(hints["x-cybexos-file"]), Quickshell.env("HOME"));
         const row = {
             appName: appName, appIcon: appIcon,
             desktopEntry: desktopEntry, image: image,
             imageFingerprint: fingerprintImage(image), appIconFingerprint: fingerprintImage(appIcon),
             summary: summary, body: body,
-            displayAppName: presentation.displayAppName,
-            displaySummary: presentation.displaySummary,
-            displayBody: presentation.displayBody,
+            displayAppName: own ? I18n.tr(appName) : presentation.displayAppName,
+            displaySummary: said(presentation.displaySummary),
+            displayBody: said(presentation.displayBody),
+            file: about.file, picture: about.picture,
             webOrigin: presentation.webOrigin,
             webSourceIdentity: presentation.webSourceIdentity,
             brandIcon: requestedBrand || derivedBrand,
@@ -698,8 +789,20 @@ Singleton {
             summary: options.summary ?? "",
             body: options.body ?? "",
             urgency: options.urgency,
-            expireTimeout: options.expireTimeout
+            expireTimeout: options.expireTimeout,
+            offers: options.offers,
+            through: options.through
         }, null).key;
+    }
+
+    // One of the shell's own messages that is still there says something newer.
+    function revise(key, request) {
+        const current = entries.find(item => item.key === key);
+        if (!current || current.summary === request.summary && current.body === request.body
+                && current.offers.length === request.offers.length)
+            return;
+        updateEntry(key, { summary: request.summary, displaySummary: request.summary,
+            body: request.body, displayBody: request.body, offers: request.offers });
     }
 
     readonly property NotificationServer server: NotificationServer {
@@ -709,7 +812,7 @@ Singleton {
         actionsSupported: true
         imageSupported: true
         inlineReplySupported: true
-        extraHints: ["x-kde-origin-name", "value", "x-kde-progress"]
+        extraHints: ["x-kde-origin-name", "value", "x-kde-progress", "x-cybexos-file"]
 
         onNotification: notif => {
             notif.tracked = true;
@@ -841,7 +944,7 @@ Singleton {
             const present = names.indexOf(entry.screenName) >= 0;
             const name = Policy.targetScreen(present ? entry.screenName
                 : (Screens.focused ? Screens.focused.name : ""),
-                Quickshell.screens, fullscreenOutputs, Settings.notifFullscreen);
+                Quickshell.screens, fullscreenOutputs, entry.through ? "show" : Settings.notifFullscreen);
             if (name)
                 remaining.push(entry.screenName === name ? entry : Object.assign({}, entry, { screenName: name }));
         }
@@ -983,7 +1086,9 @@ Singleton {
             root.historyPending = true;
             root.historyDirty = false;
             const request = root.historyRequest("write");
-            request.entries = root.entries.map(entry => Smart.persistable(entry));
+            // A message with buttons of the shell's own is about this moment:
+            // tomorrow "4% left" would be untrue.
+            request.entries = root.entries.filter(entry => !(entry.offers || []).length).map(entry => Smart.persistable(entry));
             historyProcess.write(JSON.stringify(request) + "\n");
         }
     }

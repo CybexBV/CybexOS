@@ -181,10 +181,9 @@ SettingsPage {
                 font.pixelSize: Theme.typography.metadata
                 color: choice.statusColor
             }
-            BlockMeter {
+            ProgressLine {
                 visible: choice.progress >= 0
                 width: parent.width
-                height: Theme.scaled(6)
                 value: Math.max(0, choice.progress) / 100
                 accessibleName: I18n.tr("Download progress")
             }

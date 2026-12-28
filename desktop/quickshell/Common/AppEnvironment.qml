@@ -38,6 +38,15 @@ Singleton {
         run(["sh", "-c", 'gio open -- "$1" || exec xdg-open "$1"', "open", target]);
     }
 
+    // The file manager marks the file; one that can't opens its folder.
+    function showInFiles(path) {
+        const url = "file://" + encodeURI(path).replace(/\?/g, "%3F").replace(/#/g, "%23").replace(/'/g, "%27");
+        run(["sh", "-c",
+            'gdbus call --session --dest org.freedesktop.FileManager1 --object-path /org/freedesktop/FileManager1'
+            + ' --method org.freedesktop.FileManager1.ShowItems "[\'$1\']" "" >/dev/null 2>&1 || gio open -- "$2"',
+            "show", url, path.replace(/\/$/, "").split("/").slice(0, -1).join("/") || "/"]);
+    }
+
     CommandRequest {
         id: request
         command: ["systemctl", "--user", "show-environment"]

@@ -1,19 +1,21 @@
 #!/usr/bin/env python3
-"""Scan newest screenshots and screen recordings on demand for Capture Studio.
+"""What Capture asks about: the newest captures, and how films are made.
 
-Prints one JSON object: ``items`` (the newest captures), ``encoder`` (the line
-``screen-record --encoder`` prints) and ``screenshotsDir``.
+    recent-captures.py            {"items": [...]}: the newest screenshots and
+                                  screen recordings
+    recent-captures.py --films    the same, after making the stills of films
+                                  that have none yet
+    recent-captures.py --encoder  {"software": bool}: whether filming falls to
+                                  the processor, as no graphics card can do it
 
-    recent-captures.py               items and encoder
-    recent-captures.py --no-encoder  items only; ``encoder`` is ""
-    recent-captures.py --encoder-only
-                                     encoder only; ``items`` is []
+A film's still and its length come from one run of ffmpeg, which takes a tenth
+of a second or more, so Capture asks for the list first and for the films
+after it. Stills are kept in ``$XDG_RUNTIME_DIR/cybexos/films`` until you log
+out, with the length in their names.
 
 The encoder probe runs vainfo/ffmpeg and takes hundreds of milliseconds, so its
 answer is kept in ``$XDG_RUNTIME_DIR/cybexos/encoder-probe.json`` for the boot,
 keyed by the boot ID and the identity of screen-record and the tools it asks.
-Capture Studio scans with ``--no-encoder`` and asks for the encoder separately,
-so the shelf never waits for the probe.
 """
 from __future__ import annotations
 
@@ -27,6 +29,8 @@ VIDEO_EXTS = frozenset({".mp4", ".mkv", ".webm"})
 # The tools screen-record's encoder choice depends on (besides render nodes,
 # which only change across boots).
 PROBE_TOOLS = ("gpu-screen-recorder", "vainfo", "ffmpeg")
+# One more than Capture shows: the film being made is not one of them.
+SHOWN = 6
 
 
 def _home() -> str:
@@ -39,7 +43,50 @@ def _file_uri(path: str) -> str:
     return "file://" + quote_from_bytes(os.fsencode(path))
 
 
-def recent_items(limit: int = 5) -> list[dict[str, object]]:
+def _runtime(name: str) -> str:
+    runtime = os.environ.get("XDG_RUNTIME_DIR", "")
+    if not runtime or not os.path.isdir(runtime):
+        return ""
+    return os.path.join(runtime, "cybexos", name)
+
+
+def _still(path: str, mtime: float) -> str:
+    """The start of its still's name: another film in its place gets another."""
+    import hashlib
+    folder = _runtime("films")
+    return folder and os.path.join(folder, hashlib.sha256(f"{path}\0{mtime}".encode("utf-8", "surrogateescape")).hexdigest()[:24])
+
+
+def _made(path: str, mtime: float) -> dict[str, object]:
+    import glob
+    found = glob.glob(glob.escape(_still(path, mtime)) + ".*.jpg") if _still(path, mtime) else []
+    if not found:
+        return {}
+    return {"still": _file_uri(found[0]), "seconds": int(found[0].rsplit(".", 2)[1])}
+
+
+def make_still(path: str, mtime: float) -> None:
+    """Its first picture and its length. A film ffmpeg can't read gets none."""
+    import re
+    import subprocess
+    name = _still(path, mtime)
+    if not name or _made(path, mtime):
+        return
+    os.makedirs(os.path.dirname(name), mode=0o700, exist_ok=True)
+    # Not by its name yet: a run that is cut short leaves this behind.
+    part = os.path.join(os.path.dirname(name), f".{os.getpid()}.jpg")
+    try:
+        said = subprocess.run(["ffmpeg", "-nostdin", "-y", "-i", path, "-frames:v", "1", "-vf", "scale=320:-2", part],
+                              capture_output=True, text=True, errors="replace", timeout=10, check=True).stderr
+        hours, minutes, seconds = re.search(r"Duration: (\d+):(\d+):([\d.]+)", said).groups()
+        length = int(hours) * 3600 + int(minutes) * 60 + round(float(seconds))
+        os.replace(part, f"{name}.{length}.jpg")
+    except (OSError, subprocess.SubprocessError, AttributeError):
+        if os.path.exists(part):
+            os.unlink(part)
+
+
+def recent_items(limit: int = SHOWN, films: bool = False) -> list[dict[str, object]]:
     home = _home()
     roots = (
         (os.path.join(home, "Pictures/Screenshots"), IMAGE_EXTS, "image"),
@@ -66,12 +113,15 @@ def recent_items(limit: int = 5) -> list[dict[str, object]]:
                 candidates.append((mtime, entry.path, name, kind))
     items: list[dict[str, object]] = []
     for mtime, path, name, kind in heapq.nlargest(limit, candidates, key=lambda c: c[0]):
+        if kind == "video" and films:
+            make_still(path, mtime)
         items.append({
             "path": path,
             "url": _file_uri(os.path.realpath(path)),
             "name": name,
             "kind": kind,
             "mtime": int(mtime),
+            **(_made(path, mtime) if kind == "video" else {}),
         })
     return items
 
@@ -99,13 +149,6 @@ def _boot_id() -> str:
         return ""
 
 
-def _cache_path() -> str:
-    runtime = os.environ.get("XDG_RUNTIME_DIR", "")
-    if not runtime or not os.path.isdir(runtime):
-        return ""
-    return os.path.join(runtime, "cybexos", "encoder-probe.json")
-
-
 def _probe(binary: str) -> str:
     import subprocess
     try:
@@ -120,6 +163,7 @@ def _probe(binary: str) -> str:
 
 
 def encoder_label() -> str:
+    """The line ``screen-record --encoder`` prints."""
     binary = _which("screen-record")
     if not binary:
         return ""
@@ -128,7 +172,7 @@ def encoder_label() -> str:
         "binary": _identity(binary),
         "tools": [_identity(_which(tool)) for tool in PROBE_TOOLS],
     }
-    cache = _cache_path()
+    cache = _runtime("encoder-probe.json")
     if cache and not os.path.islink(cache):
         try:
             with open(cache, encoding="utf-8") as handle:
@@ -160,13 +204,10 @@ def encoder_label() -> str:
 
 
 def main(argv: list[str]) -> int:
-    want_items = "--encoder-only" not in argv
-    want_encoder = "--no-encoder" not in argv
-    print(json.dumps({
-        "items": recent_items(5) if want_items else [],
-        "encoder": encoder_label() if want_encoder else "",
-        "screenshotsDir": os.path.join(_home(), "Pictures/Screenshots"),
-    }))
+    if "--encoder" in argv:
+        print(json.dumps({"software": encoder_label().endswith(" software")}))
+    else:
+        print(json.dumps({"items": recent_items(films="--films" in argv)}))
     return 0
 
 

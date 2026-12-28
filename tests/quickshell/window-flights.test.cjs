@@ -12,11 +12,11 @@ const { shellDir, load } = require("./shell.cjs");
 const D = load("DockHelpers.js"), W = load("WindowCommands.js");
 const read = relative => fs.readFileSync(path.join(shellDir, relative), "utf8");
 const measures = { padding: 6, itemGap: 2, itemSize: 48, separatorSize: 9, iconSize: 36, dockHeight: 60, offset: 8,
-    lift: 2, hidden: false };
+    hidden: false };
 
 test("icons are counted from the middle of the dock's lower edge", () => {
     assert.deepEqual(D.iconPlaces(["app:a", "app:b", "app:c"], measures),
-        { "app:a": { x: -50, y: -40 }, "app:b": { x: 0, y: -40 }, "app:c": { x: 50, y: -40 } });
+        { "app:a": { x: -50, y: -38 }, "app:b": { x: 0, y: -38 }, "app:c": { x: 50, y: -38 } });
     // The line between the pinned apps and the others takes room, not a place.
     const split = D.iconPlaces(["app:a", "|", "app:b"], measures);
     assert.deepEqual(Object.keys(split), ["app:a", "app:b"]);

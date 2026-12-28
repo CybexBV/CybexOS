@@ -20,7 +20,8 @@ done
 # MPRIS services in an isolated stage so unrelated Common singletons (Hyprland,
 # Quickshell.Io) are not loaded by qmltestrunner.
 media_stage=$(mktemp -d "${TMPDIR:-/tmp}/cybexos-media-qml.XXXXXX") || exit 1
-trap 'rm -rf -- "$media_stage"' EXIT
+alone_stage=$(mktemp -d "${TMPDIR:-/tmp}/cybexos-alone-qml.XXXXXX") || exit 1
+trap 'rm -rf -- "$media_stage" "$alone_stage"' EXIT
 mkdir -p -- "$media_stage/Common"
 cp -- desktop/quickshell/Common/Media.qml \
   desktop/quickshell/Common/AudioHelpers.js \
@@ -33,4 +34,11 @@ for stub in Dock DesktopWorkspaces Icons; do
 done
 cp -- tests/qml/media/tst_media_streams.qml "$media_stage/"
 "$runner" -import "$PWD/tests/qml/media/stubs" -input "$media_stage/tst_media_streams.qml" || status=1
+
+# Common/KeyboardClaim.qml needs only Qt Quick, but its folder's qmldir names
+# types that qmltestrunner can't load: a folder with it alone.
+mkdir -p -- "$alone_stage/Common"
+cp -- desktop/quickshell/Common/KeyboardClaim.qml "$alone_stage/Common/"
+cp -- tests/qml/alone/tst_keyboard_claim.qml "$alone_stage/"
+"$runner" -input "$alone_stage/tst_keyboard_claim.qml" || status=1
 exit "$status"

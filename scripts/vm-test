@@ -41,7 +41,11 @@ COVERS = {
     'hyprland-pointer': ('assets/scripts/cybexos-apps', 'nix/packages/folio.nix', 'nix/packages/omawrite.nix',
                          'nix/modules/applications.nix', 'desktop/hypr/**',
                          'desktop/quickshell/AssistantWindow.qml', 'desktop/quickshell/Common/Assistant.qml',
+                         'desktop/quickshell/Common/Osd.qml',
                          'desktop/quickshell/shell.qml'),
+    # Omasnap's messages through its adapter, and a reply field taking
+    # Hyprland's keyboard and giving it back.
+    'screenshots': ('nix/packages/omasnap-notify.sh', 'assets/scripts/screenshot', 'desktop/quickshell/NotificationToasts.qml'),
     # Chrome's extension policy and the browsers' native links to 1Password.
     'browser-1password': ('nix/modules/applications.nix',),
     # Ardia's link with the real 1Password, its Polkit question and keyring,
@@ -87,14 +91,18 @@ COVERS = {
                          'tests/qml/settings-audit-ipc.fragment'),
     # What may cover the whole screen, and that it goes again: the shell's
     # cover, hypridle's calls to it and the session's end. Then the overview
-    # under three fingers on a touchpad.
+    # under three fingers on a touchpad, and the window that gets the keyboard
+    # from the switcher and the dock's menu, with real pictures of windows.
     'screen-cover': ('desktop/quickshell/Common/ScreenCover.qml', 'desktop/quickshell/ScreenCoverWindow.qml',
                      'desktop/hypr/hypridle.conf', 'desktop/quickshell/scripts/hypridle-config.py',
                      'desktop/bin/cybexos-session-action',
-                     'desktop/quickshell/Common/Overview.qml', 'desktop/quickshell/OverviewWindow.qml'),
-    # How windows move: springs, from and to their icon, and in the hand.
+                     'desktop/quickshell/Common/Overview.qml', 'desktop/quickshell/OverviewWindow.qml',
+                     'desktop/quickshell/WindowSwitcherWindow.qml', 'desktop/quickshell/Common/WindowSwitcher.qml',
+                     'desktop/quickshell/Windows/DockMenuWindow.qml', 'desktop/quickshell/Windows/WindowPicture.qml'),
+    # How windows move: springs, from and to their icon, and in the hand. The
+    # dock's icons are where it tells Hyprland they are.
     'window-motion': ('desktop/hypr/window_flight.lua', 'desktop/hypr/titlebars-native-057.patch',
-                      'nix/packages/titlebars.nix'),
+                      'nix/packages/titlebars.nix', 'desktop/quickshell/DockWindow.qml'),
     # How tiles move: the focus, carried tiles, gaps, neighbours that push,
     # group tabs, minimized windows in the bar, and fingers on the row.
     'tiling-motion': ('desktop/hypr/tile_marks.lua', 'desktop/hypr/tile_moves.lua', 'desktop/hypr/window_flight.lua',
@@ -109,8 +117,10 @@ COVERS = {
     'installer-disk': ('installer/cybexos-install',),
     # The lid policy's module and its guard's package, with real logind.
     'lid-guard': ('nix/modules/power.nix', 'nix/packages/lid-guard.nix'),
-    # The sudo rule directory, its Polkit action and real sudo.
-    'passwordless-sudo': ('nix/modules/sudo.nix',),
+    # The sudo rule directory, its Polkit action and real sudo; then changing
+    # the password as the shell's dialog does, through pkexec and the worker.
+    'passwordless-sudo': ('nix/modules/sudo.nix', 'nix/modules/security.nix', 'lifecycle/cybexos/password.py',
+                          'lifecycle/bin/cybexos-password-worker', 'desktop/quickshell/Common/PasswordHelpers.js'),
     # The lock screen's look and scaling, and kitty's fish prompt: its theme,
     # the Cybex OS mark's font and where the mark sits in its segment.
     'lock-terminal': ('assets/EDM115-newline2.omp.json', 'desktop/defaults/fish-config.fish',

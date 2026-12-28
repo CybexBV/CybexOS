@@ -3,74 +3,116 @@ import QtQuick.Effects
 import Quickshell
 import Quickshell.Wayland
 import "Common"
-import "Popovers"
-import "Common/Format.js" as Format
+import "Indicators"
+import "Popovers/Drawer"
 
-// Volume / brightness OSD (design t3, shape 3a): a bottom-center pill —
-// icon · blocked meter · mono % — on the overlay layer, no focus steal.
-// The meter is the shared BlockMeter and fills block-by-block; mute goes
-// red; the scroll wheel on the pill adjusts the value directly.
+// The on-screen indicator (owner's design, 2026-12-28): what a key just did,
+// at the middle of the screen's edge, on the overlay layer and without taking
+// the keyboard. A level is the Control Center's fader lying down, which the
+// pointer can drag and its wheel can step; everything else is said in words.
 PanelWindow {
     id: root
 
-    // Stay mapped through the fade-out; unmap once the pill is gone.
+    // Stay mapped through the fade-out; unmap once it is gone.
     visible: Osd.active || pill.opacity > 0.001
     screen: Screens.focused
-    // Placement follows Cybex OS Settings; when pill and bar share an edge the
-    // margin clears the bar zone instead of hugging the screen edge.
+    // Placement follows Cybex OS Settings. The compositor keeps it clear of
+    // what takes room at that edge: the menubar, or the dock.
     readonly property bool atTop: Settings.osd === "top"
-    readonly property int barClearance: Theme.barTopMargin + Theme.barHeight + 12
-    readonly property bool sharesBarScreen: Screens.hasBar(root.screen)
+    readonly property real gap: Theme.scaled(20)
+    // Room for the drop shadow and for the way it leaves.
+    readonly property int pad: Theme.scaled(28)
     anchors {
         top: atTop
         bottom: !atTop
     }
-    // PanelWindow.margins is a Quickshell group qmllint cannot resolve.
-    // qmllint disable unqualified
-    margins {
-        top: atTop && Settings.position === "top" && sharesBarScreen ? barClearance : 12
-        bottom: !atTop && Settings.position === "bottom" && sharesBarScreen ? barClearance : 12
-    }
-    // qmllint enable unqualified
-    // Breathing room around the pill for the drop shadow and exit slide.
-    readonly property int pad: 48
-    implicitWidth: pill.implicitWidth + pad * 2
-    implicitHeight: pill.implicitHeight + pad * 2
-    exclusionMode: ExclusionMode.Ignore
+    // One size for everything it shows, so that it can change its width
+    // without the compositor laying the layer out again.
+    readonly property real most: Math.min(Theme.scaled(420), (screen ? screen.width : 1280) - pad * 2)
+    implicitWidth: most + pad * 2
+    implicitHeight: pill.height + pad + gap
+    exclusionMode: ExclusionMode.Normal
+    exclusiveZone: 0
     color: "transparent"
 
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.namespace: "qs-osd"
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
 
-    // Pointer input only over the pill; everything else falls through.
+    // Only a level is there to be touched; everything else falls through.
     mask: Region {
-        item: pill
+        x: pill.x
+        y: pill.y
+        width: Osd.level && Osd.active ? pill.width : 0
+        height: Osd.level && Osd.active ? pill.height : 0
     }
 
-    readonly property var audio: Osd.sink && Osd.sink.audio ? Osd.sink.audio : null
-    readonly property bool volumeKind: Osd.kind === "volume"
-    readonly property bool playerKind: Osd.kind === "player"
-    readonly property bool muted: (volumeKind && audio !== null && audio.muted)
-        || (playerKind && Media.muted)
-    readonly property real value: volumeKind
-        ? (audio ? audio.volume : 0)
-        : playerKind ? Media.volume
+    readonly property bool muted: Osd.kind === "volume" ? Audio.muted
+        : Osd.kind === "player" && Media.muted
+    readonly property real value: Osd.kind === "volume" ? Audio.level
+        : Osd.kind === "player" ? Media.volume
+        : Osd.kind === "keyboard" ? Math.max(0, KeyboardLight.level)
         : Math.max(0, SysInfo.brightness) / 100
+    readonly property bool unread: Osd.kind === "brightness" ? SysInfo.brightness < 0
+        : Osd.kind === "keyboard" && KeyboardLight.level < 0
+    readonly property bool warm: SysInfo.nightLightEffective
 
-    // Smooth the level, then snap the meter to whole blocks below so the
-    // fill advances block-by-block rather than sliding.
-    property real shown: value
+    readonly property string levelName: Osd.kind === "volume" ? (muted ? I18n.tr("Muted") : I18n.tr(Audio.outputName))
+        : Osd.kind === "player" ? Media.nameFor(Media.player)
+        : Osd.kind === "keyboard" ? I18n.tr("Keyboard light")
+        : warm ? I18n.tr("Night light") : I18n.tr("Brightness")
+    readonly property string levelGlyph: Osd.kind === "volume"
+        ? (muted ? "volume_off" : value === 0 ? "volume_mute" : value < 0.5 ? "volume_down" : "volume_up")
+        : Osd.kind === "keyboard" ? "keyboard" : warm ? "bedtime" : "light_mode"
+    // Volume takes the colour of the cover that is playing, brightness that of
+    // the lamp behind the screen, as warm as Night light makes it.
+    readonly property color levelTint: Osd.kind === "brightness" ? (warm ? "#ffb765" : "#ffe9b8")
+        : Osd.kind === "keyboard" ? "#cfdcff"
+        : Osd.kind === "player" || Media.playing ? Media.coverColour(cover.known ? cover.colour : Theme.accent)
+        : Theme.accent
 
-    // The level has to keep up with a held key.
-    Behavior on shown {
-        NumberAnimation {
-            duration: Theme.reducedMotion ? 0 : Theme.brief
-            easing.type: Easing.OutCubic
+    function put(level) {
+        if (Osd.kind === "volume") {
+            Audio.setMuted(false);
+            Audio.setVolume(level);
+        } else if (Osd.kind === "player") {
+            Media.setVolume(level);
+        } else if (Osd.kind === "keyboard") {
+            KeyboardLight.set(level);
+        } else {
+            SysInfo.setBrightness(level * 100);
+        }
+        Osd.present(Osd.kind);
+    }
+
+    function step(steps) {
+        if (Osd.kind === "player") {
+            Media.stepVolume(steps * 0.05);
+            Osd.showPlayer();
+        } else if (Osd.kind === "volume") {
+            Osd.pushVolume(steps > 0 ? 1 : -1);
+            Audio.stepVolume(steps * 0.05);
+        } else if (Osd.kind === "keyboard") {
+            KeyboardLight.step(steps);
+        } else if (SysInfo.brightness < 0) {
+            // Nothing has read the display yet (brightness is -1
+            // until something asks), and a step from there would
+            // land near zero. Ask now; the next notch acts on it.
+            SysInfo.refreshBrightness();
+            Osd.show("brightness");
+        } else {
+            SysInfo.setBrightness(SysInfo.brightness + steps * 5);
+            Osd.show("brightness");
         }
     }
 
-    // At the end of the volume range the pill gives 3 px in the direction
+    // The menubar's own cover has usually told this already (Media).
+    CoverColour {
+        id: cover
+        source: Osd.active && Media.player && Media.playing && !Media.coverKnown ? Media.player.trackArtUrl || "" : ""
+    }
+
+    // At the end of its range the indicator gives 3 px in the direction
     // pushed and settles, once per key press.
     property real give: 0
 
@@ -94,9 +136,36 @@ PanelWindow {
         }
     }
 
+    // What it shows changes in place; only a fresh one starts where it is.
+    property bool settled: false
+    Connections {
+        target: Osd
+
+        function onActiveChanged() {
+            if (!Osd.active)
+                root.settled = false;
+        }
+
+        function onKindChanged() {
+            fader.eased = false;
+            Qt.callLater(() => fader.eased = true);
+        }
+    }
+
+    // Reduced motion keeps it where it rests, so a fade-out never starts with
+    // a jump.
+    property real slide: Osd.active || Theme.reducedMotion ? 0 : Theme.scaled(atTop ? -12 : 12)
+    Behavior on slide {
+        NumberAnimation {
+            duration: Osd.active ? Theme.launcherOpenDuration : Theme.launcherCloseDuration
+            easing.type: Easing.BezierSpline
+            easing.bezierCurve: Osd.active ? Theme.launcherEnterCurve : Theme.launcherExitCurve
+        }
+    }
+
     RectangularShadow {
         visible: !Theme.glassActive
-        transform: Translate { x: root.give }
+        transform: Translate { x: root.give; y: root.slide }
         x: pill.x
         y: pill.y
         width: pill.width
@@ -112,174 +181,100 @@ PanelWindow {
     Rectangle {
         id: pill
 
-        x: root.pad
-        // A transform, so the input region stays where it is.
-        transform: Translate { x: root.give }
-        // Reduced motion keeps the pill where it rests, so a fade-out never
-        // starts with a jump.
-        y: root.pad + (Osd.active || Theme.reducedMotion ? 0 : root.atTop ? -16 : 16)
+        readonly property int inset: Theme.scaled(6)
+        readonly property Item content: Osd.level ? fader : Osd.kind === "layout" ? choice : word
+        readonly property real wanted: content.implicitWidth + inset * 2
+
+        x: Math.round((root.width - width) / 2)
+        y: root.atTop ? root.gap : root.pad
+        // Transforms, so the input region stays where it is.
+        transform: Translate { x: root.give; y: root.slide }
+        width: Math.min(root.most, wanted)
+        height: content.implicitHeight + inset * 2
         opacity: Osd.active ? 1 : 0
-        implicitWidth: row.implicitWidth + Theme.scaled(10) + Theme.panelPadding
-        implicitHeight: Math.max(Theme.controlHeight, row.implicitHeight + Theme.scaled(18))
-        radius: height / 2
+        radius: Theme.controlMarkRadius + inset
         color: Theme.panelSurface
         border.width: Math.max(1, Theme.surfaceBorderWidth)
-        border.color: root.muted ? Theme.redBorder
-            : Theme.surfaceBorderWidth > 0 ? Theme.surfaceBorderColor : Theme.popBorder
+        border.color: Theme.surfaceBorderWidth > 0 ? Theme.surfaceBorderColor : Theme.popBorder
 
-        // The OSD answers a key press, so it keeps the launcher's brisk
-        // timing rather than a panel's (2026-11-24 review): a quick fade
-        // and a short decelerating slide from the edge it sits against, with
-        // no overshoot to wait for.
+        // It answers a key press, so it keeps the launcher's brisk timing
+        // rather than a panel's (2026-11-24 review): a quick fade and a short
+        // decelerating slide from the edge it sits against, with no overshoot
+        // to wait for.
         Behavior on opacity {
             NumberAnimation {
                 duration: Osd.active ? Theme.launcherFadeInDuration : Theme.popoutFadeOutDuration
                 easing.type: Easing.OutCubic
+                onRunningChanged: if (!running) root.settled = Osd.active
             }
         }
 
-        Behavior on y {
+        Behavior on width {
+            enabled: root.settled
             NumberAnimation {
-                duration: Osd.active ? Theme.launcherOpenDuration : Theme.launcherCloseDuration
-                easing.type: Easing.BezierSpline
-                easing.bezierCurve: Osd.active ? Theme.launcherEnterCurve : Theme.launcherExitCurve
+                duration: Theme.surfaceDuration
+                easing.type: Easing.OutCubic
             }
         }
 
-        // Delicate top glass skylight catch inside the floating OSD capsule.
-        Rectangle {
-            visible: Theme.glassActive
+        Item {
             anchors.fill: parent
-            radius: parent.radius
-            gradient: Gradient {
-                GradientStop { position: 0.0; color: Theme.cardSheenTop }
-                GradientStop { position: 0.55; color: "transparent" }
+            anchors.margins: pill.inset
+            clip: pill.width < pill.wanted
+
+            IndicatorFader {
+                id: fader
+                objectName: "osdFader"
+                visible: Osd.level
+                width: implicitWidth
+                height: parent.height
+                value: root.value
+                least: Osd.kind === "brightness" ? 0.01 : 0
+                name: root.levelName
+                glyph: root.levelGlyph
+                blend: Osd.kind === "volume"
+                player: Osd.kind === "player" ? Media.player : null
+                number: root.muted ? "" : root.unread ? "–" : String(Math.round(root.value * 100))
+                tint: root.levelTint
+                off: root.muted
+                onMoved: value => root.put(value)
+                onWheeled: steps => root.step(steps)
+                onHeldChanged: Osd.held = held
+            }
+
+            IndicatorWord {
+                id: word
+                objectName: "osdWord"
+                visible: !Osd.level && Osd.kind !== "layout"
+                width: implicitWidth
+                height: parent.height
+                most: root.most - pill.inset * 2
+                player: Osd.kind === "track" ? Osd.track : null
+                on: Osd.kind === "caps" ? Osd.capsOn : !Audio.sourceMuted
+                tint: Osd.kind === "caps" ? "#30a46c" : "#e5484d"
+                letter: Osd.kind !== "caps" ? "" : Osd.capsOn ? "A" : "a"
+                glyph: Audio.sourceMuted ? "mic_off" : "mic"
+                title: Osd.kind === "track" ? (Osd.track ? Osd.track.trackTitle : "")
+                    : Osd.kind === "caps" ? (Osd.capsOn ? I18n.tr("Caps Lock on") : I18n.tr("Caps Lock off"))
+                    : Audio.sourceMuted ? I18n.tr("Microphone off") : I18n.tr("Microphone on")
+                detail: Osd.kind === "track" ? (Osd.track ? Osd.track.trackArtist : "")
+                    : Osd.kind === "caps" ? ""
+                    : Audio.sourceMuted ? I18n.tr("Nobody can hear you")
+                    : Osd.listener !== "" ? I18n.format("%1 can hear you", [Osd.listener]) : I18n.tr("No app is listening")
+            }
+
+            IndicatorChoice {
+                id: choice
+                objectName: "osdChoice"
+                visible: Osd.kind === "layout"
+                width: implicitWidth
+                height: parent.height
+                most: root.most - pill.inset * 2
+                eased: root.settled
+                model: Osd.layoutChoices.map(entry => ({ label: I18n.tr(entry.label), on: entry.on }))
             }
         }
 
-        Row {
-            id: row
-            x: Theme.scaled(10)
-            anchors.verticalCenter: parent.verticalCenter
-            spacing: Theme.scaled(10)
-
-            Rectangle {
-                anchors.verticalCenter: parent.verticalCenter
-                width: Theme.scaled(30)
-                height: Theme.scaled(30)
-                radius: width / 2
-                color: root.muted ? Theme.redBgSoft
-                    : Theme.accentAlpha(Theme.dark ? 0.16 : 0.12)
-                border.width: Theme.glassActive ? 1 : 0
-                border.color: root.muted ? Theme.redBorder
-                    : Theme.accentAlpha(Theme.dark ? 0.34 : 0.24)
-
-                Sym {
-                    anchors.centerIn: parent
-                    width: Theme.iconMedium
-                    horizontalAlignment: Text.AlignHCenter
-                    name: root.playerKind ? (root.muted ? "volume_off" : "music_note")
-                        : root.volumeKind
-                        ? (root.muted || root.value === 0 ? "volume_off" : root.value < 0.5 ? "volume_down" : "volume_up")
-                        : "light_mode"
-                    size: Theme.iconMedium
-                    color: root.muted ? Theme.redText : Theme.accentText
-                    // From the volume to the brightness is another display,
-                    // not a change of this one.
-                    blend: root.volumeKind || root.playerKind
-                }
-            }
-
-            // Whose volume this is: the output's is unnamed, a player's is not.
-            Text {
-                visible: root.playerKind
-                anchors.verticalCenter: parent.verticalCenter
-                width: Math.min(implicitWidth, Theme.scaled(140))
-                text: Media.player ? Media.player.identity : ""
-                elide: Text.ElideRight
-                font.family: Theme.fontMenu
-                font.pixelSize: Theme.typography.primary
-                font.weight: Theme.weightSemibold
-                color: Theme.textMid
-            }
-
-            BlockMeter {
-                anchors.verticalCenter: parent.verticalCenter
-                width: Theme.scaled(180)
-                height: Theme.scaled(16)
-                pillMode: true
-                backlit: Theme.opticalEffects && !root.muted
-                fillColor: root.muted ? Qt.rgba(232 / 255, 131 / 255, 122 / 255, 0.45) : Theme.accent
-                value: root.shown
-            }
-
-            Item {
-                anchors.verticalCenter: parent.verticalCenter
-                width: Math.max(Theme.scaled(48), pct.implicitWidth + unit.implicitWidth, muteLabel.implicitWidth)
-                height: Math.max(pct.implicitHeight, muteLabel.implicitHeight)
-
-                RollingText {
-                    id: pct
-                    visible: !root.muted
-                    anchors.right: unit.left
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: root.volumeKind || root.playerKind
-                        ? String(Math.round(root.value * 100))
-                        : (SysInfo.brightness >= 0 ? String(SysInfo.brightness) : "--")
-                    font.family: Theme.fontMono
-                    font.pixelSize: Theme.typography.osd
-                    font.weight: Theme.weightSemibold
-                    color: Theme.textHi
-                }
-
-                Text {
-                    id: unit
-                    visible: !root.muted
-                    anchors.right: parent.right
-                    anchors.baseline: pct.baseline
-                    text: "%"
-                    font.family: Theme.fontMono
-                    font.pixelSize: Theme.typography.osd
-                    color: Theme.textLow
-                }
-
-                Text {
-                    id: muteLabel
-                    visible: root.muted
-                    anchors.right: parent.right
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: I18n.tr("MUTE")
-                    font.family: Theme.fontMono
-                    font.pixelSize: Theme.typography.osd
-                    font.weight: Theme.weightSemibold
-                    color: Theme.redText
-                }
-            }
-        }
-
-        MouseArea {
-            anchors.fill: parent
-            onWheel: wheel => {
-                const steps = wheel.angleDelta.y / 120;
-                if (root.playerKind) {
-                    Media.stepVolume(steps * 0.05);
-                    Osd.showPlayer();
-                } else if (root.volumeKind) {
-                    Osd.pushVolume(steps > 0 ? 1 : -1);
-                    if (root.audio)
-                        root.audio.volume = Format.clamp01(root.audio.volume + steps * 0.05);
-                } else if (SysInfo.brightness < 0) {
-                    // Nothing has read the display yet (brightness is -1
-                    // until something asks), and a step from there would
-                    // land near zero. Ask now; the next notch acts on it.
-                    SysInfo.refreshBrightness();
-                    Osd.show("brightness");
-                } else {
-                    SysInfo.setBrightness(SysInfo.brightness + steps * 5);
-                    Osd.show("brightness");
-                }
-            }
-        }
         OpticalRim {
             anchors.fill: parent
             z: 50

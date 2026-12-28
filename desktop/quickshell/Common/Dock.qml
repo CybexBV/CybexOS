@@ -150,16 +150,7 @@ Singleton {
     }
 
     function menuActions(key) {
-        const app = appByKey[key];
-        const actions = DockHelpers.menuActions(app, pins);
-        if (DesktopWorkspaces.ready && app && app.windows.length > 0) {
-            const hidden = app.windows.some(address => DesktopWorkspaces.isMinimized(address));
-            if (hidden)
-                actions.unshift({ id: "restore", label: I18n.tr("Restore window"), glyph: "open_in_full" });
-            else if (app.windows.some(address => DesktopWorkspaces.canMinimize(address)))
-                actions.unshift({ id: "minimize", label: I18n.tr("Minimize"), glyph: "remove" });
-        }
-        return actions;
+        return DockHelpers.menuActions(appByKey[key], pins);
     }
 
     function runAction(key, action) {
@@ -169,21 +160,17 @@ Singleton {
             togglePin(key);
         else if (action === "close")
             closeApp(key);
-        else if (action === "minimize" || action === "restore") {
-            const app = appByKey[key];
-            if (!app)
-                return;
-            const address = action === "restore"
-                ? app.windows.find(address => DesktopWorkspaces.isMinimized(address))
-                : app.windows.indexOf(activeAddress) !== -1 && DesktopWorkspaces.canMinimize(activeAddress) ? activeAddress
-                    : app.windows.find(address => DesktopWorkspaces.canMinimize(address));
-            if (isLive(address)) {
-                if (action === "restore")
-                    DesktopWorkspaces.activate(address);
-                else
-                    DesktopWorkspaces.minimize(address);
-            }
-        }
+    }
+
+    // To that window, from wherever it is: another workspace, or minimized.
+    function goTo(address) {
+        if (isLive(address))
+            DesktopWorkspaces.activate(address);
+    }
+
+    function minimize(address) {
+        if (isLive(address) && DesktopWorkspaces.canMinimize(address) && !DesktopWorkspaces.isMinimized(address))
+            DesktopWorkspaces.minimize(address);
     }
 
     function isLive(address) {

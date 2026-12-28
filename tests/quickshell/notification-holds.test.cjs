@@ -60,11 +60,11 @@ test('queued publication is cancelled on component destruction and hostile sourc
 
 test('production decks use owner claims for teardown/focus and retain paused countdowns',()=>{
     const source=fs.readFileSync(path.join(shellDir,'NotificationToasts.qml'),'utf8');
-    assert.match(source,/onExpandedChanged:\s*Notifs\.holdGroup\(modelData, expanded, deck\)/);
+    assert.match(source,/onHeldChanged:\s*Notifs\.holdGroup\(modelData, held, deck\)/);
     assert.match(source,/focusHolds\.dispose\(\);\s*Notifs\.holdGroup\(modelData, false, deck\)/);
     assert.match(source,/onHoldsFocusChanged:\s*deck\.focusHolds\.set\(card, "focus", holdsFocus\)/);
     assert.doesNotMatch(source,/focusedSlots|focusedWithin\s*=\s*activeFocus/);
-    assert.match(source,/paused:\s*!slot\.critical && deck\.expanded/);
+    assert.match(source,/paused:\s*!slot\.critical && deck\.held/);
 });
 
 test('production screen selection follows the assigned output without reading the live window screen',()=>{

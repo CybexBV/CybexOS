@@ -310,7 +310,7 @@ SettingsPage {
                 id: group
                 required property var modelData
                 width: parent.width
-                title: I18n.tr(modelData.title)
+                title: I18n.tr(Helpers.groupName(modelData.title))
 
                 Repeater {
                     model: ScriptModel {

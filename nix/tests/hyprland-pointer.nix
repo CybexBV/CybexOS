@@ -23,6 +23,11 @@
 # On that probe window, the light round a new window that the titlebars plugin
 # draws (desktop/hypr/window_light.lua): it plays, and moves nothing.
 #
+# The keys that switch something without a sign of their own (Osd.qml): Caps
+# Lock still does its work in that window and the indicator says so, on and
+# off, also with Shift held; another keyboard layout is named, and Hyprland
+# reading its configuration again is not news.
+#
 # Shaking the pointer (desktop/hypr/pointer_shake.lua) makes it large, crisp
 # and with its tip where the pointer points, also on a turned display at 125%,
 # and then normal again. An ordinary fast move, a held button, Reduce motion
@@ -504,6 +509,43 @@ in pkgs.testers.runNixOSTest {
     user("hyprctl -i 0 eval 'cybexos_optical_effects(false)'")
     assert window_light() == "false"
     user("hyprctl -i 0 eval 'cybexos_optical_effects(true)'")
+
+    # ---- the on-screen indicators ------------------------------------------------
+    def osd():
+        return json.loads(user("cybexos-runtime ipc osd status"))
+
+    def typed(key):
+        mark = len(probe_log())
+        machine.send_key(key)
+        assert wait(lambda: len(probe_log()) > mark, 3), probe_log()
+        return probe_log()[mark:].strip()
+
+    # Cybex OS makes it the Compose key (input.lua); somebody wants it back.
+    user("hyprctl -i 0 eval 'hl.config({ input = { kb_options = \"\" } })'")
+    time.sleep(1)
+    assert typed("z") == "b'z'", probe_log()
+    machine.send_key("caps_lock")
+    assert wait(lambda: osd()["kind"] == "caps" and osd()["caps"], 6), osd()
+    machine.screenshot("indicator-caps-lock")
+    assert typed("z") == "b'Z'", "the key still does its work: " + probe_log()
+    machine.send_key("shift-caps_lock")
+    assert wait(lambda: not osd()["caps"], 6), osd()
+    assert typed("z") == "b'z'", probe_log()
+    assert wait(lambda: not osd()["shown"], 10), osd()
+    # The second layout, as Settings or a shortcut switches to it. What comes
+    # with it, a layout for every keyboard as the option is read, says nothing.
+    user("hyprctl -i 0 eval 'hl.config({ input = { kb_layout = \"us,nl\", kb_variant = \",\" } })'")
+    time.sleep(3)
+    assert osd()["kind"] == "caps" and not osd()["shown"], osd()
+    user("hyprctl -i 0 switchxkblayout current next")
+    assert wait(lambda: osd()["kind"] == "layout", 8), osd()
+    machine.screenshot("indicator-layout")
+    assert osd()["layouts"] == [{"label": "English (US)", "on": False}, {"label": "Dutch", "on": True}], osd()
+    user("hyprctl -i 0 switchxkblayout current 0")
+    assert wait(lambda: osd()["layouts"][0]["on"], 8), osd()
+    user("hyprctl -i 0 eval 'hl.config({ input = { kb_layout = \"us\", kb_variant = \"\", kb_options = \"compose:caps,lv3:ralt_switch\" } })'")
+    assert wait(lambda: not osd()["shown"], 10), osd()
+    machine.log("indicators: passed")
 
     # ---- shake to find the pointer ------------------------------------------------
     # Beside the probe, on the wallpaper, where the pointer is an arrow.

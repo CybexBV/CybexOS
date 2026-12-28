@@ -101,6 +101,13 @@ ShellRoot {
         check(mover.opacity === 0 && mover.y === -10 && grower.scale === 0.9 && !motion.present, "it goes whole: "
             + [mover.opacity, mover.y, grower.scale]);
         motion.open();
+        yield 40;
+        motion.gone = 0;
+        motion.close();
+        check(motion.gone === 0, "closed before it was in, it is still there while it goes");
+        yield 400;
+        check(motion.gone === 1, "and goes once");
+        motion.open();
         motion.close();
         motion.open();
         check(grower.scale > 0.5, "nor does one coming in: " + grower.scale);
@@ -167,6 +174,8 @@ ShellRoot {
 
             Common.SurfaceMotion {
                 id: motion
+                property int gone: 0
+                onPresentChanged: if (!present) gone++
                 mover: mover
                 grower: grower
                 travel: -10

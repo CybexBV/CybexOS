@@ -45,13 +45,20 @@ test('defaults preserve the baseline with the reviewed dictation changes, includ
         // Shell shortcuts route through Hyprland in-process GlobalShortcuts so
         // they skip the cybexos-runtime -> shell-recovery -> qs IPC chain.
         // The volume keys also tell the shell they were pressed, as an event
-        // on Hyprland's socket, for the end of the range (2026-12-22).
+        // on Hyprland's socket, for the end of the range (2026-12-22), and so
+        // do the media keys and Caps Lock, for the on-screen indicators; the
+        // keyboard's light got its keys (2026-12-28).
         // Super+Shift+arrow swaps tiles. A window moved to a workspace now
         // takes you along; Super+Shift+Alt+number sends it alone. Super+arrow
         // goes through tile_marks.lua, which shows where the focus went
         // (2026-12-22).
         const announced = {'Hardware keys: Volume up': 'cybexos-volume-up',
-            'Hardware keys: Volume down': 'cybexos-volume-down'};
+            'Hardware keys: Volume down': 'cybexos-volume-down',
+            'Hardware keys: Play or pause': 'cybexos-media-key', 'Hardware keys: Next track': 'cybexos-media-key',
+            'Hardware keys: Previous track': 'cybexos-media-key'};
+        const lamp = (keys, verb, label, repeating) => ({keys,
+            dispatcher: {name: 'exec_cmd', args: ['brightness-control keyboard ' + verb]},
+            options: {...(repeating ? {repeating: true} : {}), locked: true, description: 'Hardware keys: ' + label}});
         const renamed = {'Shell: Control Panel': 'Shell: Control Center'};
         const globalShortcuts = {
             'Clipboard: Clipboard history': 'quickshell:clipboardHistory',
@@ -59,6 +66,47 @@ test('defaults preserve the baseline with the reviewed dictation changes, includ
             'Shell: Notifications': 'quickshell:notificationsToggle',
             'Shell: Control Center': 'quickshell:controlPanelToggle',
             'Shell: Keyboard shortcuts': 'quickshell:shortcutsToggle',
+        };
+        // Plainer words, as the shortcuts sheet shows them (2026-12-28).
+        const plain = {
+            'Shell: Launcher': 'Shell: Open anything',
+            'Shell: Assistant': 'Shell: Ask Cybex',
+            'Shell: Ask the assistant about the selection': 'Shell: Ask about the selected text',
+            'Shell: Cybex OS Settings': 'Shell: Settings',
+            'Shell: Lock screen': 'Shell: Lock',
+            'Windows: Close window': 'Windows: Close',
+            'Windows: Toggle floating': 'Windows: Float',
+            'Windows: Toggle split': 'Windows: Turn the split',
+            'Windows: Toggle transparency': 'Windows: See through',
+            'Windows: Switch window': 'Windows: Switch to another',
+            'Windows: Previous window': 'Windows: Switch back',
+            'Windows: Move focus': 'Windows: Go to the one beside it',
+            'Windows: Swap with the tile next to it': 'Windows: Swap with the one beside it',
+            'Windows: Minimize window': 'Windows: Put away',
+            'Windows: Restore minimized window': 'Windows: Bring back',
+            'Windows: Move window to display': 'Windows: To another screen',
+            'Windows: Toggle window group': 'Windows: Stack with tabs',
+            'Windows: Move window out of group': 'Windows: Take out of the stack',
+            'Windows: Previous or next window in group': 'Windows: Previous or next tab',
+            'Windows: Adjust zoom': 'Windows: Zoom more or less',
+            'Windows: Move window': 'Windows: Move',
+            'Windows: Resize window': 'Windows: Resize',
+            'Workspaces: Next workspace': 'Workspaces: Next',
+            'Workspaces: Previous workspace': 'Workspaces: Previous',
+            'Workspaces: Cycle workspace layout': 'Workspaces: Next layout',
+            'Clipboard: Save copied image to a file': 'Clipboard: Save a copied picture',
+            'Clipboard: Clipboard history': 'Clipboard: What you copied before',
+            'Capture: Screenshot a region or window': 'Capture: Part or window',
+            'Capture: Screenshot the whole screen': 'Capture: Whole screen',
+            'Capture: Scrolling screenshot': 'Capture: A long page',
+            'Capture: Start or stop screen recording': 'Capture: Film the screen',
+            'Capture: Record with webcam': 'Capture: Film with you in it',
+            'Capture: Copy text or QR code from a region': 'Capture: Text or QR',
+            'Capture: Pick a colour': 'Capture: A colour',
+            'Dictation: Start or stop dictation': 'Dictation: Start or stop',
+            'Dictation: Show dictation history': 'Dictation: What you dictated',
+            'Dictation: Type the last dictation again': 'Dictation: Type the last one again',
+            'Development: Docker (lazydocker)': 'Development: Docker',
         };
         const removed = new Set(['Development: Nix development shell', 'Development: Arch container shell',
             'Development: Debian container shell', 'Apps: Portal']);
@@ -111,7 +159,7 @@ test('defaults preserve the baseline with the reviewed dictation changes, includ
                     ...row,
                     keys: 'SUPER + CTRL + Print',
                     dispatcher: {name: 'global', args: ['quickshell:captureStudioToggle']},
-                    options: {description: 'Capture: Capture Studio'}
+                    options: {description: 'Capture: Open Capture'}
                 }];
             }
             if (row.options.description === 'Dictation: Dictate in Dutch') return [];
@@ -151,7 +199,14 @@ test('defaults preserve the baseline with the reviewed dictation changes, includ
             if (!app || row.dispatcher.name !== 'exec_cmd') return row;
             const [command, ...rest] = row.dispatcher.args;
             return {...row, dispatcher: {...row.dispatcher, args: ['cybexos-launch ' + command, ...rest]}};
-        });
+        }).flatMap(row => row.options.description !== 'Hardware keys: Mute audio' ? [row]
+            : [lamp('XF86KbdBrightnessUp', 'up', 'Keyboard light up', true),
+                lamp('XF86KbdBrightnessDown', 'down', 'Keyboard light down', true),
+                lamp('XF86KbdLightOnOff', 'cycle', 'Keyboard light'),
+                {keys: 'Caps_Lock', dispatcher: {name: 'event', args: ['cybexos-caps-lock']},
+                    options: {release: true, non_consuming: true, ignore_mods: true, description: 'Hardware keys: Caps Lock'}},
+                row])
+            .map(row => ({...row, options: {...row.options, description: plain[row.options.description] || row.options.description}}));
         const current = run(`require('bindings')\nrequire('keybinding_preferences')\nprint(json.encode(registered()))`, features);
         assert.deepEqual(current.output[0], expected, features);
         assert.equal(current.state.error, null);
@@ -265,7 +320,7 @@ test('a protected remap to a keysym that does not exist still leaves the reserve
     const lock = state.actions.find(row => row.id === 'shell.lock');
     assert.deepEqual(lock.keys, ['SUPER + Lcok', 'SUPER + L']);
     assert.equal(lock.changed, true);
-    const bound = output[0].filter(row => row.options.description === 'Shell: Lock screen').map(row => row.keys);
+    const bound = output[0].filter(row => row.options.description === 'Shell: Lock').map(row => row.keys);
     assert.deepEqual(bound, ['SUPER + Lcok', 'SUPER + L']);
     assert.ok(state.actions.find(row => row.id === 'shell.exit').keys.length === 2);
 });

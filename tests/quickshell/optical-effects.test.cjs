@@ -20,7 +20,7 @@ function read(relative) {
 const EXPECTED_SHADERS = [
     "bar_sheen",
     "biometric_halo",
-    "dock_caustic",
+    "rounded_picture",
     "specular_rim",
     "voice_orb",
     "wallpaper_morph",
@@ -96,7 +96,6 @@ test("every GPU ShaderEffect is gated on opticalEffects, GPU availability and ac
         "Common/OpticalRim.qml",
         "Common/WallpaperMorph.qml",
         "Popovers/Today/SkyTile.qml",
-        "DockWindow.qml",
         "Common/VoiceOrb.qml",
         "PolkitPrompt.qml"
     ];
@@ -128,17 +127,14 @@ test("every GPU ShaderEffect is gated on opticalEffects, GPU availability and ac
 
 });
 
-test("optical enhancements stay wired to all nine target surfaces", () => {
+test("optical enhancements stay wired to every target surface", () => {
     for (const rel of ["Bar/PopoutHost.qml", "Popovers/Surface.qml", "LauncherWindow.qml",
         "Assistant/AssistantPanel.qml", "PolkitWindow.qml", "OsdWindow.qml",
-        "DockWindow.qml", "DictationOrb.qml", "NotificationToasts.qml", "OverviewView.qml"])
+        "DockWindow.qml", "DictationOrb.qml", "DictationOffer.qml", "DictationHistory.qml", "CaptureStudioWindow.qml",
+        "NotificationToasts.qml", "OverviewView.qml"])
         assert.match(read(rel), /OpticalRim\s*\{/, `${rel} attaches OpticalRim`);
 
-    assert.match(read("OsdWindow.qml"), /backlit:\s*Theme\.opticalEffects && !root\.muted/);
-    assert.match(read("Popovers/BlockMeter.qml"), /property bool backlit:\s*false/);
     assert.match(read("LauncherView.qml"), /id:\s*glassLens/);
-    assert.match(read("NotificationToasts.qml"), /id:\s*arrivalSheen/);
-    assert.match(read("OverviewView.qml"), /readonly property bool opticalActive:/);
 });
 
 test("the rim watches the pointer from its card, so what lies under it still lights up", () => {

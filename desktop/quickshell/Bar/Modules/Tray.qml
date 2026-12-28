@@ -1,7 +1,5 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Effects
-import Quickshell
 import Quickshell.Services.SystemTray
 import ".."
 import "../../Common"
@@ -43,6 +41,7 @@ BarModule {
 
             Item {
                 id: chevron
+                objectName: "trayChevron"
 
                 width: 24
                 height: 24
@@ -92,10 +91,9 @@ BarModule {
 
                 BarTooltip {
                     check: chevronHover.check
-                    text: root.expanded ? "Hide tray"
-                        : SystemTray.items.values.length
-                            + (SystemTray.items.values.length === 1
-                                ? " tray icon" : " tray icons")
+                    text: root.expanded ? I18n.tr("Hide the apps in the tray")
+                        : SystemTray.items.values.length === 1 ? I18n.tr("1 app in the tray")
+                        : I18n.format("%1 apps in the tray", [SystemTray.items.values.length])
                     y: 32
                     x: (24 - width) / 2
                 }
@@ -105,7 +103,8 @@ BarModule {
                 anchors.verticalCenter: parent.verticalCenter
                 width: root.expanded ? icons.implicitWidth : 0
                 height: 26
-                clip: true
+                // Only while it opens or closes: an icon's name hangs below it.
+                clip: width !== icons.implicitWidth
                 opacity: root.expanded ? 1 : 0
                 // Hidden once collapsed so the icons behind the zero-width
                 // clip stop answering the bar-wide hover check.
@@ -137,6 +136,7 @@ BarModule {
 
                         delegate: Rectangle {
                             id: trayItem
+                            objectName: "tray-" + modelData.id
 
                             required property SystemTrayItem modelData
 
@@ -157,6 +157,14 @@ BarModule {
                                 pressPoint: Qt.point(itemMouse.mouseX, itemMouse.mouseY)
                             }
 
+                            // Its menu is out.
+                            Rectangle {
+                                anchors.fill: parent
+                                visible: TrayMenu.open && TrayMenu.item === trayItem.modelData
+                                radius: parent.radius
+                                color: Theme.barChipHover
+                            }
+
                             Behavior on scale {
                                 NumberAnimation {
                                     duration: Theme.pressDuration
@@ -174,28 +182,6 @@ BarModule {
                                 fillMode: Image.PreserveAspectFit
                                 source: trayItem.modelData.icon
                                 smooth: true
-                                // The tint animates here rather than inside
-                                // the effect so the offscreen layer can exist
-                                // only while it is non-zero, as in BrandIcon.
-                                property real tintAmount: itemHover.over ? 1 : 0
-                                Behavior on tintAmount {
-                                    NumberAnimation { duration: Theme.chipFadeDuration }
-                                }
-                                layer.enabled: tintAmount > 0.001
-                                layer.effect: MultiEffect {
-                                    colorization: trayIcon.tintAmount
-                                    colorizationColor: Theme.barTextHi
-                                }
-                            }
-
-                            QsMenuAnchor {
-                                id: itemMenu
-                                // DBusMenuHandle derives from QsMenuHandle in Quickshell's C++ layer without qmltypes inheritance.
-                                // qmllint disable incompatible-type
-                                menu: trayItem.modelData.menu
-                                // qmllint enable incompatible-type
-                                anchor.item: trayItem
-                                anchor.rect.y: trayItem.height + 8
                             }
 
                             MouseArea {
@@ -211,7 +197,7 @@ BarModule {
                                     if (mouse.button === Qt.RightButton
                                             || trayItem.modelData.onlyMenu) {
                                         if (trayItem.modelData.hasMenu)
-                                            itemMenu.open();
+                                            TrayMenu.toggle(trayItem.modelData, root.host, root.isle, trayItem);
                                         return;
                                     }
                                     if (mouse.button === Qt.MiddleButton) {
@@ -231,13 +217,7 @@ BarModule {
 
                             BarTooltip {
                                 check: itemHover.check
-                                // Every icon names itself: an item with no
-                                // tooltip or title falls back to its id.
-                                text: trayItem.modelData.tooltipTitle !== ""
-                                    ? trayItem.modelData.tooltipTitle
-                                    : trayItem.modelData.title !== ""
-                                    ? trayItem.modelData.title
-                                    : trayItem.modelData.id
+                                text: TrayMenu.nameOf(trayItem.modelData)
                                 y: trayItem.height + 11
                                 x: (trayItem.width - width) / 2
                             }

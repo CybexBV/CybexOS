@@ -137,7 +137,7 @@ test("fire deletes only after successful notification delivery", () => {
     ok(run(f, ["fire", delivered]));
     assert.deepEqual(list(f), []);
     const argv = fs.readFileSync(f.env.MOCK_NOTIFY_LOG).toString().split("\0").filter(Boolean);
-    assert.deepEqual(argv.slice(-2), ["Reminder", message]);
+    assert.deepEqual(argv.slice(-2), ["--", message], "what to do is the message itself");
 
     const retained = ok(run(f, ["add", "5", "Retry me"]));
     const failed = run(f, ["fire", retained], { MOCK_NOTIFY_FAIL: "1" });

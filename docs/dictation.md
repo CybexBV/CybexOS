@@ -35,7 +35,8 @@ words are understood, the light gathers into one soft glow that slowly breathes.
 It turns gold while they are polished, opens in green once they are typed and
 turns red when something went wrong. The line beside it names the window while
 you speak, and afterwards appears only for polishing, a problem or **Copy
-original**.
+original**. Its words are always plain; a small mark in front of them has the
+orb's colour when they need you, went wrong or are done.
 
 Drag it to keep it anywhere on the screen; the place is kept as a part of the
 screen's size, so it fits another screen too. **Orb position** in Settings puts
@@ -78,8 +79,8 @@ has typed its words, a card appears at the bottom of the screen:
   Choosing a second language makes Whisper decide, each time, which of your
   two languages you are speaking. One key covers both.
 
-**Not now** keeps the built-in model. The card appears once; everything on it
-is also in **Settings → Assistant → Dictation**. It never takes the keyboard
+**Not now** keeps the built-in model. While the model downloads the card can be
+closed: the download goes on. The card appears once; everything on it is also in **Settings → Assistant → Dictation**. It never takes the keyboard
 until you click it, so it cannot catch words meant for your window.
 
 ## Settings
@@ -127,11 +128,11 @@ indicator's module options (`modOpts.indicators.dictation*` in `shell.json`).
   - **Corrections**: *When I say* → *Write*. Whole words, in any case, for
     every model: they are applied to the live words and to the
     typed text. Up to 200.
-  - A suggestion appears when you have made the same fix to two dictations
-    in the history (**Correct**, the pencil): *You changed "voxtipe" to
-    "Voxtype" 2 times. Always write it that way?* **Add** makes it a
-    correction; **No** stops suggesting it. Only edits made in the history
-    count; other apps' text is never read.
+  - A suggestion appears, here and in the history, when you have made the same
+    fix to two dictations in the history (**Change**, the pencil): *You changed
+    "voxtipe" to "Voxtype" 2 times. Always write it that way?* **Add** (**Yes**
+    in the history) makes it a correction; **No** stops suggesting it. Only
+    edits made in the history count; other apps' text is never read.
 - **Tidy up**: **Off** (the words as heard), **Basic** or **Polish**
   (default); see [Tidy-up](#tidy-up). **Polish with** chooses Claude Code
   or Codex. **Leave terminals and code editors alone** (on) types exactly
@@ -188,10 +189,20 @@ whether it was typed or copied. Nothing leaves this computer.
 
 The history opens from the menubar's dictation action (middle click),
 **Super+Ctrl+Shift+X**, Settings and the orb. It lists the dictations by
-day, newest first, with a search field. Each one can be typed again into the
-window underneath (the panel closes first), copied, corrected, deleted, and,
-with a recording, played (`pw-play`) or transcribed again with the current
-speech model (`voxtype transcribe`). Escape or a click elsewhere closes it.
+day, newest first, each with its app, its time and its words, and says how many
+words you typed this way since Monday (of those it still has). *Not typed*
+marks the ones no window has. Under the pointer or the keyboard each one can be
+typed into the window underneath (the panel closes first), copied, changed in
+place, deleted, and, with a recording, played (`pw-play`) or transcribed again
+with the current speech model (`voxtype transcribe`). A long one shows its first
+five lines; a click shows the rest. A deleted one leaves **Undo** in its place
+until you delete another or close the panel. **Clear** is under the last one.
+
+The search button, Ctrl+F or just typing searches the words and the apps. The
+arrows, Home and End move through the list, Tab goes to what a dictation
+offers, Delete deletes it and Ctrl+C copies it. Escape takes back one step at a
+time, then closes the panel, as a click elsewhere does. The panel is
+`DictationHistory.qml` with `Dictations/`.
 
 Words that were held, or could not be typed (no virtual keyboard and no
 clipboard), are kept even with Don't save, until you type them again or delete
@@ -388,6 +399,8 @@ Parakeet section before the engine), corrections, tidy-up, the Polish
 commands and their limits, delivery to code windows, holding and typing again,
 the history's
 retention, edits and suggestions, recordings and the clipboard fallback.
+`tests/capture-dictation.py` drives the history and the first-use card with
+clicks and keys in a headless Sway.
 Polish against a real Claude Code and Codex account was tried by hand.
 None of it qualifies a physical microphone, a GPU, or recognition quality on
 real voices.

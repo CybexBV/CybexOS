@@ -1327,10 +1327,9 @@ def parse_qr_matrix(output: str) -> list[str]:
 
 
 def qr_action(request: dict[str, Any]) -> dict[str, Any]:
-    # The shell only sends the profile UUID for its normal share flow. Resolve
-    # the stored secret and generate the matrix in this one bounded process so
-    # the password never has to make a stdout round-trip through QML. Explicit
-    # password requests remain supported for fixture and standalone callers.
+    # The shell only sends the profile's UUID: the stored secret is resolved
+    # and turned into the matrix in this one bounded process. Explicit password
+    # requests remain supported for fixture and standalone callers.
     details: dict[str, Any] = {}
     if request.get("uuid") and "password" not in request:
         details = password_action({"uuid": request.get("uuid")})
@@ -1346,8 +1345,8 @@ def qr_action(request: dict[str, Any]) -> dict[str, Any]:
     )
     # The payload is stdin, never argv.  stdout is transformed into a matrix;
     # neither the payload nor password is included in the JSON response
-    # unless the caller asks to `reveal` it: the hotspot's join card shows
-    # the password beside the code for devices that cannot scan.
+    # unless the caller asks to `reveal` it: the shell's dialog has the
+    # password under the code, hidden, for devices that cannot scan.
     result = run(["qrencode", "-t", "ASCII", "-m", "2", "-o", "-"],
                  input_text=payload, seconds=timeout("NETWORK_TOOL_QR_TIMEOUT", 5),
                  code="qr_failed", label="QR generation", secret=True)

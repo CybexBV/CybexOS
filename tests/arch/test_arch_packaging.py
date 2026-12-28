@@ -192,13 +192,11 @@ class PackageRecipes(unittest.TestCase):
                 found.setdefault(recipe.name, []).append(line)
                 with self.subTest(recipe=recipe.name, line=line.strip()):
                     self.assertRegex(line, isolated)
-        for name in ('cybexos-lifecycle', 'cybexos-assistant', 'cybexos-password', 'cybexos-lid-guard',
+        for name in ('cybexos-lifecycle', 'cybexos-assistant', 'cybexos-lid-guard',
                      'cybexos-encryption-check'):
             self.assertIn(name, found, f'{name} writes no python3 wrapper the check can see')
         text = (PACKAGES / 'cybexos-assistant/PKGBUILD').read_text()
         self.assertIn('exec /usr/bin/python3 -s -m cybexos_assistant "$@"', text)
-        self.assertIn('exec /usr/bin/python3 -s /usr/lib/cybexos/cybexos-password.py "$@"',
-                      (PACKAGES / 'cybexos-password/PKGBUILD').read_text())
         self.assertIn("sed -i '1s|^#!.*$|#!/usr/bin/python3 -s|'", (PACKAGES / 'cybexos-lid-guard/PKGBUILD').read_text())
         for path in python_files():
             if 'tests' in path.relative_to(ARCH).parts:

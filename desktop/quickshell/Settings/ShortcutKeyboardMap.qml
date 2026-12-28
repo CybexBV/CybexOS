@@ -421,7 +421,7 @@ Column {
                     : root.selectedKey.owner.source === "user" ? I18n.tr("Hand-written in ~/.config/cybexos/hypr/user.lua. Change it there.")
                     : root.selectedKey.shared ? root.selectedKey.owners.map(owner => root.label(owner)).join(", ")
                     : !root.selectedKey.owner.editable ? I18n.tr("This shortcut cannot be changed here.")
-                    : I18n.actionLabel(root.selectedKey.owner.group)
+                    : I18n.tr(Helpers.groupName(root.selectedKey.owner.group))
                 font.family: Theme.fontMenu
                 font.pixelSize: Theme.typography.secondary
                 color: Theme.textFaint

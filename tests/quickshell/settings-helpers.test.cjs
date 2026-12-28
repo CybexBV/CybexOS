@@ -76,7 +76,6 @@ test("defaults carry the design values", () => {
     assert.equal(d.notifPosition, "top-right");
     assert.equal(d.notifDensity, "default");
     assert.equal(d.notifIcons, true);
-    assert.equal(d.notifProgress, true);
     assert.equal(d.notifBodyLines, 2);
     assert.equal(d.dock, false, "the dock is optional and starts off");
     assert.equal(d.dockAutoHide, false);
@@ -890,6 +889,8 @@ test("assistant preferences are validated and the retired character's state is d
         assistantX: 812, assistantY: 64, assistantWorkspace: 3, assistantAllWorkspaces: true };
     // The Control Center's two old layouts went the same way.
     Object.assign(character, { drawerTabs: [{ id: "sound", on: false }], compactControls: false });
+    // And the line that counted down a message's time.
+    character.notifProgress = false;
     assert.deepEqual(Object.keys(character).filter(key => key !== "v").sort(), H.RETIRED_KEYS.slice().sort());
     const kept = H.merge(character);
     for (const key of H.RETIRED_KEYS) {

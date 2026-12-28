@@ -21,6 +21,7 @@ from typing import Any
 
 IFACE_RE = re.compile(r"^[A-Za-z0-9_.:@+-]{1,64}$")
 FAST_TOKEN = "YXNkZmFzZGxmbnNkYWZoYXNkZmhrYWxm"
+MEASURED_SECONDS = 1.0
 workers: set[subprocess.Popen[bytes]] = set()
 # Reentrant: the SIGTERM/SIGINT handler runs on the main thread between
 # bytecodes and stops workers through this lock, which the main thread may
@@ -66,7 +67,9 @@ def phase_seconds() -> float:
 
 
 def sample_interval() -> float:
-    return env_float("NETWORK_SPEEDTEST_SAMPLE_INTERVAL", 1.0, 0.05, 2.0)
+    # Four readings a second, for the line the overlay draws. What a phase
+    # measured comes from whole seconds (MEASURED_SECONDS).
+    return env_float("NETWORK_SPEEDTEST_SAMPLE_INTERVAL", 0.25, 0.05, 2.0)
 
 
 def parallelism() -> int:
@@ -164,6 +167,39 @@ def fetch_targets(interface: str) -> list[str]:
     if not targets:
         raise SpeedError("Fast.com did not provide a speed-test endpoint")
     return targets[:count]
+
+
+def answer_time(interface: str, url: str) -> float | None:
+    """How long the test's own server takes to answer, in milliseconds: the
+    quickest of three new connections. None when it can't be told; the speed
+    is still worth measuring."""
+    times: list[float] = []
+    for _ in range(3):
+        try:
+            worker = subprocess.Popen(
+                curl_prefix(interface, 2) + ["--head", "--output", "/dev/null",
+                                             "--write-out", "%{time_namelookup} %{time_connect}", url],
+                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                env={**os.environ, "LC_ALL": "C"}, start_new_session=True,
+            )
+        except FileNotFoundError:
+            return None
+        register(worker)
+        try:
+            stdout, _ = worker.communicate(timeout=3)
+            looked_up, connected = (float(part) for part in stdout.split())
+        except (subprocess.TimeoutExpired, ValueError):
+            break
+        finally:
+            if worker.poll() is None:
+                os.killpg(worker.pid, signal.SIGKILL)
+                worker.communicate()
+            unregister(worker)
+        if cancel_event.is_set():
+            raise Canceled("Canceled")
+        if connected > looked_up:
+            times.append((connected - looked_up) * 1000)
+    return min(times) if times else None
 
 
 def counter_path(interface: str, direction: str) -> Path:
@@ -289,26 +325,33 @@ def run_phase(interface: str, direction: str, urls: list[str], upload_path: str)
     emit("phase", phase=direction, durationSeconds=duration, parallel=count)
     for thread in threads:
         thread.start()
-    previous_counter = read_counter(interface, direction)
-    previous_time = time.monotonic()
-    deadline = previous_time + duration
+    first = (time.monotonic(), read_counter(interface, direction))
+    deadline = first[0] + duration
+    # Every reading of the last second: the speed now is over all of it, as a
+    # quarter of a second alone jumps about.
+    recent = [first]
+    measured_from = first
     samples: list[float] = []
+    readings = 0
     expected_samples = max(1, math.ceil(duration / interval))
+
+    def speed(earlier: tuple[float, int], later: tuple[float, int]) -> float:
+        elapsed, delta = later[0] - earlier[0], later[1] - earlier[1]
+        return 0.0 if delta < 0 or elapsed <= 0 else delta * 8 / elapsed / 1_000_000
+
     try:
-        while previous_time < deadline:
-            wait_for = min(interval, max(0.0, deadline - previous_time))
-            if cancel_event.wait(wait_for):
+        while recent[-1][0] < deadline:
+            if cancel_event.wait(min(interval, max(0.0, deadline - recent[-1][0]))):
                 raise Canceled("Canceled")
-            current_time = time.monotonic()
-            current_counter = read_counter(interface, direction)
-            elapsed = current_time - previous_time
-            delta = current_counter - previous_counter
-            mbps = 0.0 if delta < 0 or elapsed <= 0 else delta * 8 / elapsed / 1_000_000
-            samples.append(mbps)
-            emit("sample", phase=direction, mbps=round(mbps, 2),
-                 sample=len(samples), samples=expected_samples)
-            previous_counter = current_counter
-            previous_time = current_time
+            now = (time.monotonic(), read_counter(interface, direction))
+            recent = [seen for seen in recent if now[0] - seen[0] <= MEASURED_SECONDS * 1.1] or recent[-1:]
+            recent.append(now)
+            readings += 1
+            emit("sample", phase=direction, mbps=round(speed(recent[0], now), 2),
+                 sample=readings, samples=max(readings, expected_samples))
+            if now[0] - measured_from[0] >= MEASURED_SECONDS * 0.9 or now[0] >= deadline and not samples:
+                samples.append(speed(measured_from, now))
+                measured_from = now
             if not any(thread.is_alive() for thread in threads):
                 with failures_lock:
                     message = failures[0] if failures else "Fast.com transfers stopped early"
@@ -348,6 +391,9 @@ def run_test(interface: str) -> None:
     read_counter(interface, "download")
     read_counter(interface, "upload")
     targets = fetch_targets(interface)
+    answered = answer_time(interface, targets[0])
+    if answered is not None:
+        emit("answer", ms=round(answered, 1))
     download = run_phase(interface, "download", targets, "")
     upload_path = make_upload_file()
     try:

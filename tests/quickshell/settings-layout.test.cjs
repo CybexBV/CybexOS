@@ -33,23 +33,24 @@ test('notification actions wrap and image captions retain independent contrast',
     const wallpaper = read('Settings/WallpaperGrid.qml');
     const caption = wallpaper.slice(wallpaper.indexOf('id: badge'), wallpaper.indexOf('visible: cell.chosen'));
     assert.match(caption, /color: "#ffffff"/);
-    assert.match(read('ShortcutsOverlay.qml'), /contentHeight: body.implicitHeight/);
-    const shortcuts = read('ShortcutsOverlay.qml');
-    assert.match(shortcuts, /width: Math\.min\(Theme\.scaled\(1180\), root\.width - 96\)/,
-        'the shortcut sheet uses the width of a wide screen');
-    assert.match(shortcuts,
-        /count: Math\.max\(1, Math\.min\(3,\s*Math\.floor\(\(width \+ spacing\) \/ \(minimumColumnWidth \+ spacing\)\)\)\)/,
-        'columns follow the available width, one to three');
-    assert.match(shortcuts, /width: shortcut\.stacked \? parent\.width\s*: Math\.min\(parent\.width, naturalWidth\)/,
-        'stacked keys wrap inside the column instead of overflowing its left edge');
+});
+
+test('the shortcuts take two columns, and three only on a wide screen with many of them', () => {
+    const overlay = read('ShortcutsOverlay.qml');
+    assert.match(overlay, /cardWidth: Theme\.scaled\(root\.columns > 2 \? 948 : 634\)/);
+    assert.match(overlay, /root\.columns = longest > root\.listRoom \* 1\.5 && root\.outputWidth >= Theme\.scaled\(948\) \* 1\.5 \? 3 : 2;/);
+    // Searching changes neither the columns nor where the line you type in is.
+    assert.match(read('Dialogs/DialogWindow.qml'), /y: Math\.round\(\(parent\.height - Math\.min\(root\.room, root\.steadyHeight\)\) \/ 2\)/);
+    assert.match(read('Dialogs/ShortcutGroup.qml'), /width: Math\.min\(row\.width, across\)/,
+        'stacked keys wrap inside the tile instead of running past its edge');
 });
 
 test('shortcut rows size from their column, not a parent that closing unsets', () => {
     // Closing the sheet clears the group model; each row is unparented
     // before its bindings are torn down, so `parent.width` threw once per row.
-    const sheet = read('ShortcutsOverlay.qml');
-    const row = sheet.slice(sheet.indexOf('id: shortcut\n'), sheet.indexOf('id: label'));
-    assert.match(row, /width: rows\.width/);
+    const group = read('Dialogs/ShortcutGroup.qml');
+    const row = group.slice(group.indexOf('id: row\n'), group.indexOf('id: words'));
+    assert.match(row, /width: body\.width/);
     assert.doesNotMatch(row, /width: parent\.width/);
 });
 

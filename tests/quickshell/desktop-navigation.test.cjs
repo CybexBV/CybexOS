@@ -17,7 +17,11 @@ const shell = read("shell.qml");
 const overviewWindow = read("OverviewWindow.qml");
 const overviewView = read("OverviewView.qml");
 const overview = read("Common/Overview.qml");
+const windowPreview = read("Windows/WindowPreview.qml");
+const windowPicture = read("Windows/WindowPicture.qml");
+const workspaceCard = read("Windows/WorkspaceCard.qml");
 const dockWindow = read("DockWindow.qml");
+const dockMenuWindow = read("Windows/DockMenuWindow.qml");
 const dock = read("Common/Dock.qml");
 const processList = read("Common/ProcessList.qml");
 const processes = read("Popovers/Drawer/DrawerProcesses.qml");
@@ -71,9 +75,11 @@ test("a closed overview maps nothing and captures nothing", () => {
     assert.match(overviewWindow, /HyprlandFocusGrab \{\s*active: Overview\.open/);
     assert.match(overviewWindow, /onOutputPresentChanged:[\s\S]{0,120}?Overview\.close\(\)/,
         "an unplugged output takes its overview with it");
-    assert.match(overviewView, /ScreencopyView \{[\s\S]{0,200}?captureSource: thumb\.info && thumb\.info\.minimized \? null\s*: thumb\.toplevel \? thumb\.toplevel\.wayland : null[\s\S]{0,80}?live: \(Overview\.open \|\| Overview\.swiping\)/);
-    assert.doesNotMatch(overviewView, /ClippingRectangle \{[^}]*ScreencopyView/,
-        "an offscreen-clipped capture would re-render its clip on every frame");
+    assert.match(windowPicture, /captureSource: root\.toplevel \? root\.toplevel\.wayland : null\s*live: root\.live/);
+    assert.match(windowPreview, /toplevel: root\.minimized \? null : root\.toplevel[\s\S]{0,120}?live: \(Overview\.open \|\| Overview\.swiping\) && !root\.minimized/,
+        "the large pictures follow their windows only while the overview is open");
+    assert.doesNotMatch(workspaceCard, /live:/, "the strip's pictures are taken once");
+    assert.match(workspaceCard, /toplevel: root\.view\.settled \?/, "and only once the windows have arrived");
 });
 
 test("opening refreshes window geometry, and only an open overview refreshes it again", () => {
@@ -95,10 +101,8 @@ test("the overview leaves special workspaces out and keys delegates structurally
     assert.match(overviewView, /readonly property string shownKey: JSON\.stringify\(shown\.map\(entry => entry\.address\)\)\s*readonly property var shownAddresses: JSON\.parse\(shownKey\)/,
         "previews are keyed by address through a string, so a title change never restarts a capture");
     assert.match(overviewView, /model: root\.shownAddresses/);
-    assert.match(overviewView, /readonly property var marks: JSON\.parse\(marksKey\)/,
-        "the strip's app marks notify only when the apps change");
-    // The strip shows icons only: the one ScreencopyView is the previews'.
-    assert.equal((overviewView.match(/ScreencopyView \{/g) || []).length, 1);
+    assert.match(workspaceCard, /readonly property string placedKey: JSON\.stringify\([\s\S]*?model: JSON\.parse\(root\.placedKey\)/,
+        "the strip's pictures are made again only when its windows change");
     assert.match(overviewView, /OverviewHelpers\.filterScores\(windows, query,\s*LauncherHelpers\.windowScore\)/,
         "the filter ranks as the launcher's window provider does");
 });
@@ -170,7 +174,10 @@ test("dock auto-hide reveals at the edge and keeps clicks off hidden pixels", ()
     assert.match(dockWindow, /mask: Region \{\s*item: root\.hidden \? revealStrip : dockArea/);
     assert.match(dockWindow, /function onDockAutoHideChanged\(\)/);
     assert.match(dockWindow, /Component\.onCompleted: \{\s*if \(Settings\.dockAutoHide\)\s*hideTimer\.restart\(\)/);
-    assert.match(dockWindow, /width: shown \? menuCard\.width : 0/, "a closed menu adds nothing to the mask");
+    // The menu's surface is there only while the menu is, and takes clicks
+    // only where the menu is.
+    assert.match(dockWindow, /LazyLoader \{\s*id: menuLoader\s*active: root\.menuThere/);
+    assert.match(dockMenuWindow, /mask: Region \{\s*x: card\.x\s*y: card\.y\s*width: card\.width\s*height: card\.height/);
 });
 
 test("dock items are keyed by app and act through the Dock singleton", () => {
@@ -259,16 +266,14 @@ test("ending a process is confirmed, signals by start time, and escalates only w
 
 test("an overview with no windows says so and offers one way on", () => {
     assert.match(overviewView, /readonly property bool empty: windows\.length === 0/);
-    // The window actions and the hint go with the windows; a heading, one
-    // line and Open an app take their place, centred under the filter.
-    assert.match(overviewView, /id: status\s*visible: !root\.empty/);
-    assert.match(overviewView, /id: windowActions[\s\S]*?visible: !root\.empty/);
+    // A heading, one line and Open an app take the place of the windows,
+    // centred at the top.
     const empty = overviewView.slice(overviewView.indexOf("id: emptyState"),
         overviewView.indexOf("// ---- workspace strip"));
     assert.match(empty, /visible: root\.empty\s*anchors\.horizontalCenter: parent\.horizontalCenter/);
     assert.match(empty, /text: "No windows open"/);
-    assert.equal((empty.match(/SettingsAction \{/g) || []).length, 1, "one action");
-    assert.match(empty, /primary: true\s*text: "Open an app"[\s\S]*?onTriggered: root\.openLauncher\(\)/);
+    assert.equal((empty.match(/PanelButton \{/g) || []).length, 1, "one action");
+    assert.match(empty, /primary: true\s*label: "Open an app"[\s\S]*?onTriggered: root\.openLauncher\(\)/);
     // The launcher opening closes the overview (OverviewWindow), and Enter
     // with nothing to select does the same as the button.
     assert.match(functionBody(overviewView, "openLauncher"), /Launcher\.openProvider\("apps", root\.output\)/);
@@ -288,8 +293,11 @@ test("an overview with no windows says so and offers one way on", () => {
         /if \(empty\) \{\s*selectWorkspace\(selectedTileIndex < 0 \? 0/);
     assert.match(overviewView, /maxTileWidth: Theme\.scaled\(empty \? 176 : 216\)/,
         "with nothing open the strip stays small");
-    // The action row is as wide as its actions, so it centres under the hint.
-    assert.match(overviewView, /width: Math\.max\(1, Math\.min\(maxWidth, rowWidth\)\)/);
+    // Minimize, maximize and close stand on the chosen window, the layout on
+    // its workspace, and a new workspace is the strip's last card.
+    for (const action of ["minimizeSelected", "maximizeSelected", "closeSelected"])
+        assert.ok(windowPreview.includes(`root.view.${action}(); done();`), `${action} leaves the keys with the field`);
+    assert.match(workspaceCard, /onClicked: DesktopWorkspaces\.cycleLayout\(root\.modelData\)/);
     assert.match(overviewView, /I18n\.format\("No windows match “%1”", \[root\.query\.trim\(\)\]\)/);
 });
 
