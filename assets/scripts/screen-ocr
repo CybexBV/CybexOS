@@ -24,9 +24,11 @@ FREEZE_PID=""
 SLURP_PID=""
 WORK_DIR=""
 
+# What happened, and of what: "Text copied" "Oosterdoksstraat 80". The shell
+# translates these sentences (Common/NotifOwn.js).
 notify() {
   if command -v notify-send >/dev/null 2>&1; then
-    notify-send --app-name="Screen OCR" "Screen OCR" "$1" 9>&- 2>/dev/null || true
+    notify-send --app-name="Text from screen" -- "$1" "${2:-}" 9>&- 2>/dev/null || true
   fi
 }
 
@@ -69,20 +71,14 @@ wifi_ssid() {
 # Links are only copied, never opened: a code can point anywhere. The
 # notification names what kind of content it was so the user can tell before
 # pasting it; a Wi-Fi code shows its network, never its password.
-describe_code() {
-  local code=$1 ssid
+announce_code() {
+  local code=$1
   case ${code%%$'\n'*} in
     [Hh][Tt][Tt][Pp]://*|[Hh][Tt][Tt][Pp][Ss]://*)
-      printf 'Copied link from code: %s' "$(display_text "$code")" ;;
+      notify "Link copied" "$(display_text "$code")" ;;
     WIFI:*)
-      ssid=$(wifi_ssid "${code%%$'\n'*}")
-      if [ -n "$ssid" ]; then
-        printf 'Copied Wi-Fi details for %s' "$(display_text "$ssid")"
-      else
-        printf 'Copied Wi-Fi details from code'
-      fi
-      ;;
-    *) printf 'Copied text from code: %s' "$(display_text "$code")" ;;
+      notify "Wi-Fi details copied" "$(display_text "$(wifi_ssid "${code%%$'\n'*}")")" ;;
+    *) notify "Text copied" "$(display_text "$code")" ;;
   esac
 }
 
@@ -125,7 +121,7 @@ fi
 # behind it.
 if ! grim -g "$SELECTION" "$IMAGE" 9>&-; then
   cleanup_freeze
-  notify "Could not capture the selected region"
+  notify "That part of the screen couldn't be read"
   exit 1
 fi
 cleanup_freeze
@@ -134,20 +130,21 @@ cleanup_freeze
 # symbol's content on its own line. A missing zbar falls back to OCR.
 if CODE=$(zbarimg --quiet --raw "$IMAGE" 9>&- 2>/dev/null) && [ -n "$CODE" ]; then
   printf "%s" "$CODE" | wl-copy 9>&-
-  notify "$(describe_code "$CODE")"
+  announce_code "$CODE"
   exit 0
 fi
 
 if ! TEXT=$(tesseract "$IMAGE" stdout --oem 1 --psm 6 -l eng --dpi 300 \
     -c preserve_interword_spaces=1 9>&- 2>/dev/null); then
-  notify "Text recognition failed"
+  notify "The text couldn't be read"
   exit 1
 fi
 if [ -z "$TEXT" ]; then
-  notify "No text found in the selection"
+  notify "No text found there"
   exit 1
 fi
 
 printf "%s" "$TEXT" | wl-copy 9>&-
 
-notify "Copied text from selection to clipboard"
+# Its first line with words on it says whether it was read well.
+notify "Text copied" "$(display_text "$(grep -m1 '[^[:space:]]' <<<"$TEXT" || true)")"
