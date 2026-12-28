@@ -120,6 +120,8 @@ widgets". Each is one glass card whose first line is a `PanelHead` (a mark in
 the subject's colour, its name, a line that says something, closing it last).
 The desktop behind it is not dimmed. Escape takes back a step first, such as a
 search, then closes it. A key is a `KeyCap`, progress a `ProgressLine`.
+Messages, Alt+Tab, the overview and the dock with its menu are drawn from the
+same tiles and tokens; a message's corner is `Theme.controlCardRadius`.
 
 Settings, Software and Software Update keep `ActionButton`, with the accent for
 their one action.
