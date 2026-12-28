@@ -35,7 +35,7 @@ Surface {
         case "weather":
             return [Weather.ready ? Weather.symbol(Weather.code, Weather.isDay) : "cloud", "#4b8fd8",
                 Weather.ready ? join([Weather.temp + "°", Weather.condition.toLowerCase()])
-                    : Weather.locationSet ? Weather.offline ? I18n.tr("Offline") : I18n.tr("Loading…") : I18n.tr("Where are you?")];
+                    : Weather.locationSet ? Weather.offline ? I18n.tr("Offline") : I18n.tr("Loading…") : I18n.tr("Choose a place")];
         case "notes": {
             const pinned = Notes.records.filter(note => note.pinned === true).length;
             return ["note", "#d98a1f", pinned > 0 ? I18n.format("%1 pinned", [pinned])

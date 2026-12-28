@@ -252,7 +252,7 @@ While a shortcut is being recorded, the recording window activates Quickshell
   - Add shortcut (app, website, web app or command);
   - Reset all;
   - the apply bar.
-- **Super+K sheet:** gains an "Edit shortcuts" action that opens that page.
+- **Super+K sheet:** gains a button to change them, which opens that page.
 - **Keyboard map component** (`Settings/ShortcutKeyboardMap.qml`): shows the
   Super+letter and Super+digit keys with their actions and marks protected
   keys. Clicking a free key offers "Open an app / website / web app / command".
@@ -312,7 +312,7 @@ As built:
   ones from `cybexos-webapp list --json`) or a command; name, group (default
   per type) and keys recorded with the recorder. It saves with `addCustom` or
   `updateCustom`.
-- **Super+K sheet.** "Edit shortcuts" calls `Session.closeKeys()` and
+- **Super+K sheet.** Its button to change them calls `Session.closeKeys()` and
   `Settings.showPanel("shortcuts")`. While open, the sheet holds a
   `Keybindings` claim, only to mark rows: a filled accent dot for changed or
   custom rows, a ring for `user.lua` rows. Collapsed numbered rows stay

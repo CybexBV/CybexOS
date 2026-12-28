@@ -12,6 +12,7 @@ DialogPage {
     title: Tailscale.connected ? I18n.tr("Tailscale") : I18n.tr("Connect to Tailscale")
     detail: Tailscale.connected ? I18n.tr("This computer is connected")
         : Tailscale.needsApproval ? I18n.tr("Waiting for approval")
+        : root.problem !== "" ? I18n.tr("Not connected yet")
         : Tailscale.authPending ? Tailscale.statusText : I18n.tr("A private network of your own computers")
 
     property bool copied: false

@@ -8,7 +8,8 @@ import "../Popovers/Drawer"
 
 // Changing your password, for signing in and for the disk at once. The two
 // lines go straight to the authorized worker's stdin and are emptied as they
-// are sent; nothing else ever holds them (docs/password-change.md).
+// are sent; nothing else ever holds them (docs/shell-states.md, "Changing
+// your password").
 DialogPage {
     id: root
 
@@ -126,7 +127,7 @@ DialogPage {
             : root.wrong === "now" ? I18n.tr("Type the one you have now as well")
             : next.text === "" ? root.wrong === "next" ? I18n.tr("8 letters or more") : I18n.tr("You will be asked to allow it")
             : root.enough ? I18n.tr("Long enough") : I18n.tr("8 letters or more")
-        ink: root.wrong !== "" ? Theme.redText : !root.working && root.enough ? Theme.ok : Theme.textDim
+        ink: root.wrong !== "" ? Theme.redText : Theme.textDim
 
         DialogButton {
             objectName: "passwordCancel"
