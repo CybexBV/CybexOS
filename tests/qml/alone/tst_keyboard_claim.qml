@@ -1,13 +1,11 @@
 import QtQuick
 import QtTest
+import "Common"
 
 // A window over the desktop that did not get the keyboard lets go for a moment
 // and asks again; one that has it, or is gone, is left alone.
 Item {
-    readonly property Item claim: loader.item
-
-    // By its address: its folder also holds types qmltestrunner can't load.
-    Loader { id: loader; source: "../../desktop/quickshell/Common/KeyboardClaim.qml" }
+    KeyboardClaim { id: claim }
     SignalSpy { id: let_go; target: claim; signalName: "lettingGoChanged" }
 
     TestCase {
