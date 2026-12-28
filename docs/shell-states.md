@@ -413,8 +413,10 @@ Center's width, corners and tiles.
   top bar or above its footer (`NotifPolicy.guideInset`). The drawer rule is
   unchanged.
 - **Ask Cybex:** the assistant's panel opens at the bottom centre, away
-  from the corners where toasts appear, so toasts never move for it and
-  never cover it.
+  from the corners where toasts appear; where it gets as wide as a toast's
+  corner, the toasts step aside for the room it ends up with
+  (`NotifPolicy.assistantClearance`), once and not while it grows. It is in
+  the Control Center's family of shapes ([assistant](assistant.md#the-panel)).
 - **Toast edge:** a toast floats over any window, so it always draws an
   edge: the panel border when one is set, otherwise a 1 px hairline, and a
   shadow while glass is off. Its × and the group buttons answer to a 32 px

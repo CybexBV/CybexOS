@@ -38,6 +38,16 @@ AssistantScroller {
     follows: true
     spacing: Theme.controlGap
 
+    // The step at hand turns in step with the orb (AssistantLight), at half
+    // the screen's pace: each frame draws the glass behind the panel again.
+    property real turned: 0
+    Timer {
+        interval: 33
+        repeat: true
+        running: root.visible && progress.visible && !Theme.reducedMotion
+        onTriggered: root.turned = (root.turned + 360 * interval / Theme.turn) % 360
+    }
+
     AssistantBubble {
         width: parent.width
         words: root.turn ? root.turn.prompt || "" : Assistant.asking
@@ -46,6 +56,7 @@ AssistantScroller {
 
     // ---- what it does ---------------------------------------------------------
     AssistantTile {
+        id: progress
         objectName: "assistantProgress"
         visible: !Assistant.waiting && !root.installing
         height: visible ? implicitHeight : 0
@@ -99,13 +110,7 @@ AssistantScroller {
                 size: mark.width
                 color: step.finished ? Theme.ok : Theme.accentText
 
-                RotationAnimator on rotation {
-                    running: !step.finished && step.visible && root.visible && !Theme.reducedMotion
-                    from: 0
-                    to: 360
-                    duration: Theme.turn
-                    loops: Animation.Infinite
-                }
+                rotation: step.finished ? 0 : root.turned
             }
         }
 

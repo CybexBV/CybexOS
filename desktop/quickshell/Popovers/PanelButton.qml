@@ -34,8 +34,10 @@ Rectangle {
     opacity: enabled ? 1 : 0.45
     scale: mouse.pressed && enabled && !Theme.reducedMotion ? 0.96 : 1
     activeFocusOnTab: enabled && visible
-    border.width: Theme.focusWidth(activeFocus)
-    border.color: filled ? Theme.textOnAccent : Theme.focusRing
+    // By day it is white on a white tile: an edge says where it is.
+    readonly property int ringWidth: Theme.focusWidth(activeFocus)
+    border.width: ringWidth > 0 ? ringWidth : Theme.dark || filled || quiet ? 0 : Theme.cardEdgeWidth
+    border.color: ringWidth === 0 ? Theme.cardEdge : filled ? Theme.textOnAccent : Theme.focusRing
     Accessible.role: choice ? Accessible.RadioButton : Accessible.Button
     Accessible.checked: chosen
     Accessible.name: accessibleName

@@ -209,6 +209,17 @@ Column {
         }
     }
 
+    // The longest name before a choice, so all of them line up after it.
+    readonly property real nameRoom: Math.max(Theme.scaled(62), Theme.scaled(14) + Math.ceil(Math.max(
+        names.advanceWidth(I18n.tr("Model")), names.advanceWidth(I18n.tr("Effort")), names.advanceWidth(I18n.tr("Speed")))))
+
+    FontMetrics {
+        id: names
+        font.family: Theme.fontMenu
+        font.pixelSize: Theme.typography.secondary
+        font.weight: Theme.weightSemibold
+    }
+
     // A choice and its name before it; above it where there is no room.
     component Setting: Item {
         id: setting
@@ -231,7 +242,7 @@ Column {
 
         Item {
             id: holder
-            x: setting.under ? 0 : Theme.scaled(62)
+            x: setting.under ? 0 : root.nameRoom
             y: setting.under ? title.implicitHeight + Theme.scaled(3) : 0
             width: setting.width - x
             height: childrenRect.height
