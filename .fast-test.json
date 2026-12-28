@@ -133,7 +133,7 @@
         "desktop/quickshell/Common/ScreenCover.qml", "desktop/quickshell/ScreenCoverWindow.qml", "desktop/hypr/hypridle.conf", "desktop/quickshell/scripts/hypridle-config.py",
         "desktop/bin/cybexos-session-action", "desktop/quickshell/Common/Overview.qml", "desktop/quickshell/OverviewWindow.qml", "desktop/quickshell/WindowSwitcherWindow.qml",
         "desktop/quickshell/Common/WindowSwitcher.qml", "desktop/quickshell/Windows/DockMenuWindow.qml", "desktop/quickshell/Windows/WindowPicture.qml", "desktop/hypr/window_flight.lua",
-        "desktop/hypr/titlebars-native-057.patch", "nix/packages/titlebars.nix", "desktop/quickshell/DockWindow.qml", "desktop/hypr/tile_marks.lua", "desktop/hypr/tile_moves.lua",
+        "desktop/hypr/titlebars-native-057.patch", "nix/packages/titlebars.nix", "desktop/quickshell/DockWindow.qml", "desktop/quickshell/SoftwareUpdateWindow.qml", "desktop/quickshell/AppWindow.qml", "desktop/hypr/tile_marks.lua", "desktop/hypr/tile_moves.lua",
         "desktop/hypr/window_flight.lua", "desktop/quickshell/Common/WindowFlights.qml", "desktop/hypr/titlebars-native-057.patch", "nix/packages/titlebars.nix", "desktop/hypr/tile_marks.lua",
         "desktop/hypr/tile_moves.lua", "desktop/hypr/window_flight.lua", "desktop/quickshell/Common/WindowFlights.qml", "desktop/hypr/titlebars-native-057.patch", "nix/packages/titlebars.nix",
         "installer/power-ignore-inhibitors.rules", "installer/cybexos-install", "nix/modules/power.nix", "nix/packages/lid-guard.nix", "nix/modules/sudo.nix", "nix/modules/security.nix",

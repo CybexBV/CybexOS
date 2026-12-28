@@ -116,7 +116,8 @@ test("the launcher opens on Apps, and another tab looks for the same words", () 
         /function selectTab\(providerId\): void \{\s*const words = argumentMode \? "" : term;\s*LauncherProviders\.selectedProviderId = providerId;\s*search\.text = words;/s);
     // The words are the same, so the change of tab itself starts the search.
     assert.match(providers, /onSelectedProviderIdChanged: \{\s*if \(root\.query !== ""\)\s*root\.search\(\);/);
-    assert.match(view, /Accessible\.role:\s*Accessible\.PageTab/);
+    // The tabs are pages under the field, which keeps the keyboard when one is pressed.
+    assert.match(view, /SegmentedChoice \{\s*id: tabRow[\s\S]*?pages: true[\s\S]*?onChosen: tab => root\.selectTab\(tab\)/);
     // Kept, so the grid is there the moment it opens or its text is cleared.
     assert.match(view, /id: appTiles[\s\S]*?items: LauncherProviders\.homeRows/);
     assert.match(providers, /readonly property var homeRows: ProviderHelpers\.homeRows\(root\.allApps, root\.defaultAppIds\)/);
@@ -451,4 +452,32 @@ test("a sum in Apps runs qalc, and Enter waits for the answer to what was typed"
     assert.match(providers, /activeProviderId === "apps" && ProviderHelpers\.isSum\(term\)\)/);
     assert.match(providers, /calcProc\.command = ProviderHelpers\.sumCommand\(root\.term\);/);
     assert.match(providers, /case "calculator":\s*if \(root\.calcLoading\) \{\s*root\.calcCopyPending = true;/);
+});
+
+test("the chosen row or tile is raised, and says so with high contrast", () => {
+    const theme = read("Common/Theme.qml");
+    assert.match(theme, /launcherChosenEdge: Settings\.highContrast \? 2 : dark \? 0 : cardEdgeWidth/);
+    for (const rel of ["LauncherView.qml", "Common/LauncherTiles.qml", "Common/LauncherMenu.qml"]) {
+        const source = read(rel);
+        assert.match(source, /Theme\.controlTileHover[\s\S]{0,120}Theme\.launcherChosenEdge/, rel);
+        assert.doesNotMatch(source, /selectedFill|selectedBorderWidth|selectedEdgeWidth/, rel);
+    }
+    // Headings are ordinary words, and numbers are in the ordinary font.
+    for (const rel of ["LauncherView.qml", ...["Heading", "AppTile", "Tiles", "Menu", "PreviewPane", "EmojiInfo"]
+        .map(name => `Common/Launcher${name}.qml`)])
+        assert.doesNotMatch(read(rel), /text: [^\n]*toUpperCase|AllUppercase|fontLabel|fontNumeric/, rel);
+});
+
+test("a mark wears the colour of what it is", () => {
+    const P = load("LauncherProviders.js");
+    const page = id => "page:" + id;
+    assert.equal(P.markTint({ kind: "setting", target: { page: "sound" } }, page), "page:sound");
+    assert.equal(P.markTint({ kind: "setting", target: { panel: "bluetooth" } }, page), "page:network");
+    assert.equal(P.markTint({ kind: "action", section: "setup", action: { settingsPage: "backup" } }, page), "page:backup");
+    assert.notEqual(P.markTint({ kind: "action", section: "capture", action: {} }, page), P.markTint({ kind: "action", section: "toggle", action: {} }, page));
+    // "Actions" found while typing keep their group's colour.
+    assert.equal(P.markTint({ kind: "action", section: "actions", action: { group: "capture" } }, page), P.markTint({ kind: "action", section: "capture", action: {} }, page));
+    assert.notEqual(P.markTint({ kind: "file", glyph: "folder" }, page), P.markTint({ kind: "file", glyph: "file-text" }, page));
+    for (const row of [null, {}, { kind: "file" }, { kind: "clipboard", clip: "link" }, { kind: "web" }, { kind: "sum-copy" }, { kind: "action" }])
+        assert.match(P.markTint(row, page), /^#[0-9a-f]{6}$/);
 });

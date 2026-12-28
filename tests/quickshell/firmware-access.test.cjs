@@ -8,12 +8,11 @@ const H = load("UpdatesHelpers.js");
 test("Software Update reviews devices and displays fwupd requests without a terminal action", () => {
     const review = fs.readFileSync(path.join(shellDir, "SoftwareUpdate/ReadyPage.qml"), "utf8");
     assert.match(review, /updateFirmwareDevice/);
-    assert.match(review, /Firmware changes cannot be undone/);
-    assert.match(review, /columns:\s*width >= Theme\.scaled\(460\) \? 2 : 1/,
-        "the app grid switches to two columns inside its 560 px max-width column");
+    assert.match(review, /can't be undone by going back to the version before/);
+    assert.match(review, /device\.affectsFde\)[\s\S]*?disk passphrase/, "firmware that can lock the disk says so");
     const updates = fs.readFileSync(path.join(shellDir, "Common/Updates.qml"), "utf8");
     assert.doesNotMatch(updates, /openFirmware|firmware-update.*interactive/);
-    const view = fs.readFileSync(path.join(shellDir, "SoftwareUpdate/UpdateView.qml"), "utf8");
+    const view = fs.readFileSync(path.join(shellDir, "SoftwareUpdate/StatusPage.qml"), "utf8");
     assert.match(view, /updateFirmwareRequest/);
     assert.doesNotMatch(view, /Device firmware…|openFirmware/);
 });

@@ -189,7 +189,20 @@ Singleton {
         if (kept) whatsNew = kept;
         show();
     }
+    // The whole notes of a release that is not here yet, on the same page.
+    function showNotes(version, notes, components) {
+        whatsNew = {version: version, notes: notes, components: components || []};
+    }
     function closeWhatsNew() { whatsNew = null; }
+    // The updates this computer took, from the updater's own records; read
+    // when someone unfolds them (null before that).
+    property var history: null
+    property string historyError: ""
+    readonly property bool historyBusy: historian.busy
+    function loadHistory() {
+        historyError = "";
+        historian.run(["cybex", "update", "history", "--json"]);
+    }
     onAppOpenChanged: rememberOpen()
     function rememberOpen() {
         if (reopenLoaded) reopenFile.setText(appOpen ? Startup.sessionKey + "\n" : "");
@@ -532,6 +545,11 @@ Singleton {
                 if (["default", "whats-new"].includes(text.trim())) root.showWhatsNew();
             }
         }
+    }
+    JsonCommand {
+        id: historian
+        onCompleted: value => root.history = Helpers.history(value, 6)
+        onFailed: message => root.historyError = message
     }
     JsonCommand {
         id: chooser

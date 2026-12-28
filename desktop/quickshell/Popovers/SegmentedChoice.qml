@@ -29,6 +29,9 @@ Rectangle {
     // Choosing the chosen one again is a choice too: back to where a tab
     // starts.
     property bool repeats: false
+    // The pages under a field that keeps the keyboard (the launcher): a press
+    // chooses one and takes no focus, and Tab passes them by.
+    property bool pages: false
     signal chosen(var value)
 
     readonly property real inset: Theme.scaled(3)
@@ -58,7 +61,7 @@ Rectangle {
     height: row.implicitHeight + inset * 2
     radius: Theme.controlRowRadius
     color: trough
-    Accessible.role: Accessible.Grouping
+    Accessible.role: pages ? Accessible.PageTabList : Accessible.Grouping
     Accessible.name: accessibleName
 
     Grid {
@@ -88,11 +91,12 @@ Rectangle {
                 height: Math.max(root.segmentHeight, content.implicitHeight + Theme.scaled(8))
                 radius: Theme.concentricRadius(root.radius, root.inset)
                 color: on ? Theme.segmentSelected : "transparent"
-                activeFocusOnTab: on || (!root.anyChosen && index === 0)
+                activeFocusOnTab: !root.pages && (on || (!root.anyChosen && index === 0))
                 border.width: Theme.focusWidth(activeFocus)
                 border.color: Theme.focusRing
-                Accessible.role: Accessible.RadioButton
+                Accessible.role: root.pages ? Accessible.PageTab : Accessible.RadioButton
                 Accessible.checked: on
+                Accessible.selected: on
                 Accessible.name: modelData.spoken || modelData.label
                 Accessible.onPressAction: root.choose(index)
 
@@ -181,7 +185,8 @@ Rectangle {
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
                     onClicked: {
-                        segment.forceActiveFocus();
+                        if (!root.pages)
+                            segment.forceActiveFocus();
                         root.choose(segment.index);
                     }
                 }

@@ -682,6 +682,11 @@ Singleton {
     // empty part and the trays.
     readonly property color controlWell: dark ? Qt.rgba(3 / 255, 6 / 255, 14 / 255, 0.38)
         : Qt.rgba(lightInk.r, lightInk.g, lightInk.b, 0.075)
+    // The launcher's chosen row or tile is raised (controlTileHover): by day it
+    // has a card's edge, and with high contrast a line that says it.
+    readonly property int launcherChosenEdge: Settings.highContrast ? 2 : dark ? 0 : cardEdgeWidth
+    readonly property color launcherChosenInk: Settings.highContrast ? focusRing : cardEdge
+
     // Gap between the bar's inner edge and the top of a panel hanging from it.
     readonly property int popGap: 6
 

@@ -11,10 +11,20 @@ Item {
     property string current: ""
     signal chosen(string section)
 
-    Row {
-        id: row
+    Rectangle {
+        id: well
         anchors.verticalCenter: parent.verticalCenter
         width: parent.width
+        height: Theme.scaled(31)
+        radius: Theme.controlRowRadius
+        color: Theme.controlWell
+    }
+
+    Row {
+        id: row
+        x: Theme.scaled(3)
+        anchors.verticalCenter: parent.verticalCenter
+        width: parent.width - x * 2
 
         Repeater {
             model: [{ section: "used", label: "Recent", glyph: EmojiHelpers.USED_GLYPH }].concat(
@@ -28,16 +38,14 @@ Item {
                     || modelData.section === "used" && root.current === "popular"
 
                 width: row.width / 10
-                height: Theme.scaled(30)
+                height: well.height - Theme.scaled(6)
                 Accessible.role: Accessible.Button
                 Accessible.name: I18n.tr(modelData.label)
                 Accessible.onPressAction: root.chosen(modelData.section)
 
                 Rectangle {
                     anchors.fill: parent
-                    anchors.leftMargin: Theme.scaled(3)
-                    anchors.rightMargin: Theme.scaled(3)
-                    radius: Theme.chipRadius
+                    radius: Theme.concentricRadius(well.radius, Theme.scaled(3))
                     color: slot.active ? Theme.segmentSelected : area.containsMouse ? Theme.chip : "transparent"
 
                     Behavior on color { ColorAnimation { duration: Theme.chipFadeDuration } }
@@ -47,7 +55,7 @@ Item {
                     anchors.centerIn: parent
                     name: slot.modelData.glyph
                     size: Theme.iconMedium
-                    color: slot.active ? Theme.textHi : Theme.textDim
+                    color: slot.active ? Theme.textHi : Theme.textMid
                 }
 
                 MouseArea {
@@ -59,12 +67,5 @@ Item {
                 }
             }
         }
-    }
-
-    Rectangle {
-        anchors.bottom: parent.bottom
-        width: parent.width
-        height: 1
-        color: Theme.hairlineSoft
     }
 }

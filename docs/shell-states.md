@@ -16,6 +16,7 @@ Software Update and the welcome guide — uses it. Plugins keep their own API
 | Selected (tile) | Accent tint + 2 px accent border | `selectedFill`, `selectedMark`, `selectedBorderWidth` |
 | On (quick toggle) | Solid accent fill, glyph and label in `accentFg`, as an on switch's track | `accent`, `accentFg` |
 | Selected (theme card) | 2 px `textHi` border + accent check badge | `textHi`, `accent` |
+| Chosen (launcher row or tile) | The raised tile, no accent; a 2 px line in high contrast | `controlTileHover`, `launcherChosenEdge` |
 | Selected (segmented control) | The neutral raised segment, no accent | `segmentSelected` |
 | Keyboard focus | 2 px ring, never a fill | `focusRing`, `Theme.focusWidth(activeFocus)` |
 
@@ -131,7 +132,9 @@ nearly solid (`Theme.appSurface`), and as round as a panel
 (`Theme.appWindowRadius`, which `desktop/hypr/looknfeel.lua` repeats). Their
 pieces are in `Panes/`: rows on a tile (`PaneGroup`, `PaneRow`), a quiet name
 over them (`PaneCaption`, never in capitals), a tile for one fact or one page
-further in (`PaneTile`), and the window's own answer (`PaneButton`). Buttons
+further in (`PaneTile`), and the window's own answer (`PaneButton`). Software
+Update is only as large as what it says ([updates.md](updates.md#software-update)).
+Buttons
 and switches are flat: no glow around them and no sheen over them. A level is
 the on-screen indicators' fader (`Indicators/IndicatorFader`), or a thin one
 with its number in it (`Common/HSlider`).

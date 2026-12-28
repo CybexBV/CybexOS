@@ -151,7 +151,7 @@ Item {
             tint: "#3169d7"
             title: I18n.format("Choose your %1", [Software.roleWord(root.roleId, "noun")])
             detail: Software.roleWord(root.roleId, "use")
-            detailLines: 3
+            lines: 3
             onClosed: Software.closePicker()
         }
 

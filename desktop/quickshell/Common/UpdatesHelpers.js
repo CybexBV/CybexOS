@@ -219,13 +219,13 @@ function firmwareRestart(deployment) {
 // them. Labels are English catalog keys; views translate them.
 var COMPONENTS = {
     cybexos: { label: "Cybex OS", detail: "Desktop, settings and system tools", glyph: "layout-dashboard" },
-    nixos: { label: "NixOS", detail: "The base system, its services and libraries", glyph: "package-export" },
-    arch: { label: "Arch Linux", detail: "The base system, its services and libraries", glyph: "package-export" },
-    kernel: { label: "Linux kernel", detail: "Core of the system and hardware support", glyph: "cpu" },
-    graphics: { label: "Graphics drivers", detail: "Mesa drivers for Intel and AMD graphics", glyph: "device-desktop" },
-    nvidia: { label: "NVIDIA driver", detail: "Driver for NVIDIA graphics", glyph: "device-desktop" },
-    firmware: { label: "Device firmware files", detail: "Wi-Fi, Bluetooth and graphics firmware loaded by Linux", glyph: "devices" },
-    hyprland: { label: "Window manager", detail: "Hyprland draws and arranges your windows", glyph: "layout-grid" }
+    nixos: { label: "NixOS", detail: "What Cybex OS is built on", glyph: "package-export" },
+    arch: { label: "Arch Linux", detail: "What Cybex OS is built on", glyph: "package-export" },
+    kernel: { label: "Linux", detail: "What talks to your hardware", glyph: "cpu" },
+    graphics: { label: "Graphics drivers", detail: "Mesa, for Intel and AMD graphics", glyph: "device-desktop" },
+    nvidia: { label: "NVIDIA driver", detail: "For NVIDIA graphics", glyph: "device-desktop" },
+    firmware: { label: "Firmware files", detail: "For Wi-Fi, Bluetooth and graphics", glyph: "devices" },
+    hyprland: { label: "Hyprland", detail: "Draws and arranges your windows", glyph: "layout-grid" }
 };
 
 function component(id) {
@@ -307,11 +307,9 @@ function problem(m) {
     return "check";
 }
 
-// The status page's icon: one still outline glyph for how things stand,
-// drawn on a tile in the page's tone (UpdateView's info().tone). Checking
-// and work in progress keep their own glyph, since the progress bar under
-// the heading already moves; nothing here animates. The review of a
-// prepared update ("ready") has a page of its own and no icon.
+// The mark at the head of the window: one still glyph for how things stand,
+// in the colour of its tone (UpdateStatus.qml). Nothing here animates: where
+// something is going on, its line moves.
 function statusIcon(page, problem, confirmFailed) {
     switch (page) {
     case "checking":
@@ -320,11 +318,11 @@ function statusIcon(page, problem, confirmFailed) {
     case "waiting":
         return "clock";
     case "current":
-        return "circle-check";
+    case "ready":
+        return "check";
     case "whats-new":
         return "sparkles";
     case "available":
-        return "circle-arrow-up";
     case "preparing":
         return "download";
     case "installing":
@@ -333,7 +331,7 @@ function statusIcon(page, problem, confirmFailed) {
     case "recovering":
         return "arrow-back-up";
     case "restart":
-        return "power";
+        return "power_settings_new";
     case "confirm":
         return confirmFailed ? "alert-triangle" : "help-circle";
     case "unavailable":
@@ -342,7 +340,7 @@ function statusIcon(page, problem, confirmFailed) {
         return problem === "rolled-back" ? "arrow-back-up"
             : ["interrupted", "stale"].includes(problem) ? "alert-triangle" : "alert-circle";
     }
-    return "circle-arrow-up";
+    return "download";
 }
 
 // The Cybex OS release a person has kept: a confirmed update that moved
@@ -493,6 +491,68 @@ function noteText(text) {
         .trim();
 }
 
+// What a release changes for the person, as short names with a line each: a
+// note's first sentence is its name, and the rest what there is to say. The
+// notes' closing line, about how the release was tested, is nobody's news.
+// Each wears the mark of the part of Cybex OS it names first.
+const TOPICS = [
+    { word: /launcher|super\+space|search/i, glyph: "search", tint: "#286dd7" },
+    { word: /notification|message/i, glyph: "message", tint: "#d33953" },
+    { word: /ask cybex|claude|codex/i, glyph: "assistant", tint: "#874fc5" },
+    { word: /settings|appearance/i, glyph: "settings", tint: "#627389" },
+    { word: /update|version|package/i, glyph: "download", tint: "#16864b" },
+    { word: /window|workspace|dock|desktop/i, glyph: "layout-grid", tint: "#7851bd" },
+    { word: /password|sign(?:s|ing)? in|lock/i, glyph: "lock", tint: "#0d8185" },
+    { word: /wi-?fi|network|bluetooth/i, glyph: "wifi", tint: "#1178ce" },
+    { word: /sound|volume|music|microphone/i, glyph: "volume", tint: "#d84b27" }
+];
+
+function noteTopic(title, text) {
+    for (const words of [title, text]) {
+        let first = null, at = Infinity;
+        for (const topic of TOPICS) {
+            const found = words.search(topic.word);
+            if (found >= 0 && found < at) {
+                first = topic;
+                at = found;
+            }
+        }
+        if (first)
+            return { glyph: first.glyph, tint: first.tint };
+    }
+    return { glyph: "sparkles", tint: "#7846d9" };
+}
+
+function notices(text, limit) {
+    const found = noteItems(text, Infinity).items.filter(item => !/\bISO\b.*qualification/i.test(item));
+    return { more: found.length > limit, items: found.slice(0, limit).map(item => {
+        const parts = /^(.{3,}?[.!?])\s+(?=[^a-z\s])([^]*)$/.exec(item);
+        const title = (parts ? parts[1] : item).replace(/\.$/, ""), rest = parts ? parts[2] : "";
+        return Object.assign({ title: title, text: rest }, noteTopic(title, rest));
+    }) };
+}
+
+// The updates this computer took, newest first, from the updater's own
+// records (`cybex update history`). One that was prepared and never kept is
+// left out; one it went back from says so. `apps` are names, `more` counts
+// the parts beside them.
+function history(records, limit) {
+    const list = Array.isArray(records) || records instanceof Array ? records : [];
+    const text = value => typeof value === "string" ? value.trim() : "";
+    return list.filter(record => record && typeof record === "object" && (record.good === true || !!record.failed))
+        .sort((a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0)).slice(0, limit)
+        .map(record => {
+            const review = summary(record);
+            const version = text(record.availableVersion);
+            const names = review.apps.map(app => text(app.title) || text(app.name)).filter(name => name !== "");
+            return { id: text(record.id), at: Number(record.createdAt) || 0, back: !!record.failed,
+                kind: (record.changeKind || "update") !== "update" ? "change" : record.scope === "firmware" ? "firmware"
+                    : version !== "" && version !== text(record.installedVersion) ? "release"
+                    : names.length > 0 ? "apps" : "packages",
+                version: version, apps: names.slice(0, 2), more: Math.max(0, names.length - 2) + review.background };
+        });
+}
+
 // Net size change in decimal units, signed; "" when it rounds to nothing.
 function sizeChange(bytes) {
     const value = Number(bytes) || 0;
@@ -582,11 +642,11 @@ function preparation(deployment) {
         downloads: d.active || d.done ? d : null, builds: b.active || b.expected || b.done ? b : null };
 }
 
-function elapsed(seconds) {
-    const value = Number.isFinite(seconds) && seconds >= 0 ? Math.floor(seconds) : 0;
-    const pad = n => String(n).padStart(2, "0");
-    return value >= 3600 ? Math.floor(value / 3600) + ":" + pad(Math.floor(value / 60) % 60) + ":" + pad(value % 60)
-        : Math.floor(value / 60) + ":" + pad(value % 60);
+// "112 of 340 MB": one unit where both have it.
+function downloaded(done, expected) {
+    const of = downloadSize(expected), unit = of.slice(of.lastIndexOf(" ")), now = downloadSize(done);
+    const whole = text => unit === " MB" ? String(Math.round(parseFloat(text))) + unit : text;
+    return { done: now.endsWith(unit) ? whole(now).slice(0, -unit.length) : now, of: whole(of) };
 }
 
 function downloadSize(bytes) {
@@ -599,5 +659,5 @@ if (typeof module !== "undefined") module.exports = {
     active, pending, statusPollInterval, validSources, validDeployment, channel, packages, scope, scopeLabel, capabilities, firmwareRestart, restartSuggested,
     overviewVisible, indicator, waitingPackages, incompatible, held, quietHold, holdTarget, repoHold, holdCleared, COMPONENTS, component, page, wentBack, personalBuilds, confirmFailed, problem, statusIcon, keptRelease,
     announce, releaseNotes, versionParts, releaseOrder, newerRelease, IDENTITY_ORDER, trialVersions,
-    summary, noteItems, sizeChange, targetKey, autoPrepare, preparedUpdate, replacement, replacementRequest, PREPARATION_LABELS, preparation, elapsed, downloadSize
+    summary, noteItems, notices, history, sizeChange, targetKey, autoPrepare, preparedUpdate, replacement, replacementRequest, PREPARATION_LABELS, preparation, downloaded, downloadSize
 };

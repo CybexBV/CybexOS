@@ -11,6 +11,7 @@ Item {
     property string link: ""
     // The first thing under a window's head needs less air over it.
     property bool first: false
+    property string linkName: ""
     signal followed()
 
     width: parent ? parent.width : implicitWidth
@@ -36,6 +37,7 @@ Item {
 
     LinkText {
         id: more
+        objectName: root.linkName
         visible: root.link !== ""
         anchors.right: parent.right
         anchors.rightMargin: Theme.scaled(5)
