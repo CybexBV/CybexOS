@@ -79,7 +79,7 @@ test("tidy-up can be skipped for the words as said, and the original is a click 
 
 test("the history opens from the menubar, a shortcut and Settings, and gives the keyboard back", () => {
     // Keyboard first, then the dismissal grab, as the launcher does on Hyprland 0.56.
-    assert.match(history, /WlrLayershell\.keyboardFocus: !shown \? WlrKeyboardFocus\.None\s*: dismissalGrab\.active \? WlrKeyboardFocus\.OnDemand : WlrKeyboardFocus\.Exclusive/);
+    assert.match(history, /WlrLayershell\.keyboardFocus: !shown \|\| claim\.lettingGo \? WlrKeyboardFocus\.None\s*: dismissalGrab\.active \? WlrKeyboardFocus\.OnDemand : WlrKeyboardFocus\.Exclusive/);
     assert.match(history, /HyprlandFocusGrab \{\s*id: dismissalGrab\s*active: root\.shown && root\.dismissalGrabReady\s*windows: \[root\]\s*onCleared: Dictation\.closeHistory\(\)/);
     // Typing an entry again closes the history first, so the words go below.
     assert.match(dictation, /function typeEntry\(id\) \{\s*closeHistory\(\);\s*historyCommand\(\["type", id\]\);/);

@@ -53,7 +53,7 @@ PanelWindow {
     // the dismissal grab follows once the window is active (on Hyprland 0.56
     // a grab installed with the map keeps the keyboard from arriving), and
     // then OnDemand lets an outside click reach the grab's dismissal.
-    WlrLayershell.keyboardFocus: !shown ? WlrKeyboardFocus.None
+    WlrLayershell.keyboardFocus: !shown || claim.lettingGo ? WlrKeyboardFocus.None
         : dismissalGrab.active ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.Exclusive
 
     mask: Region {
@@ -68,6 +68,12 @@ PanelWindow {
     onKeyboardActiveChanged: {
         if (keyboardActive && shown)
             dismissalGrabReady = true;
+    }
+
+    KeyboardClaim {
+        id: claim
+        wanted: root.shown
+        held: root.keyboardActive
     }
 
     HyprlandFocusGrab {

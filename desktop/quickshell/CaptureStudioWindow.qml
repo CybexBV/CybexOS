@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Effects
+import QtQuick.Window
 import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Wayland
@@ -30,8 +31,14 @@ PanelWindow {
 
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.namespace: "qs-capture-studio"
-    WlrLayershell.keyboardFocus: CaptureStudio.open
+    WlrLayershell.keyboardFocus: CaptureStudio.open && !claim.lettingGo
         ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+
+    KeyboardClaim {
+        id: claim
+        wanted: CaptureStudio.open
+        held: root.contentItem.Window.active
+    }
 
     HyprlandFocusGrab {
         active: CaptureStudio.open

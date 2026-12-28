@@ -73,13 +73,19 @@ PanelWindow {
     // Exclusive first, so the compositor hands the keyboard over without a
     // click; then OnDemand under a focus grab, so a click anywhere else
     // closes it (the launcher's arrangement, LauncherWindow.qml).
-    WlrLayershell.keyboardFocus: !root.shown ? WlrKeyboardFocus.None
+    WlrLayershell.keyboardFocus: !root.shown || claim.lettingGo ? WlrKeyboardFocus.None
         : grab.active ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.Exclusive
 
     readonly property bool keyboardActive: root.contentItem.Window.active
     property bool grabReady: false
     onKeyboardActiveChanged: if (keyboardActive && root.shown) root.grabReady = true
     onShownChanged: root.grabReady = root.shown && root.keyboardActive
+
+    KeyboardClaim {
+        id: claim
+        wanted: root.shown
+        held: root.keyboardActive
+    }
 
     HyprlandFocusGrab {
         id: grab

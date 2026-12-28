@@ -113,6 +113,7 @@ OpticalRim OpticalRim.qml
 VoiceOrb VoiceOrb.qml
 AssistantOrb AssistantOrb.qml
 WallpaperMorph WallpaperMorph.qml
+KeyboardClaim KeyboardClaim.qml
 KeyCap KeyCap.qml
 LauncherPreviewPane LauncherPreviewPane.qml
 LauncherTiles LauncherTiles.qml
