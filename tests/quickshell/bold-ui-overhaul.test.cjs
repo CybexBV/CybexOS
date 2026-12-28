@@ -39,7 +39,7 @@ test("bold UI surfaces stay gated when closed and respect reduced motion", () =>
     const switcher = read("WindowSwitcherWindow.qml");
     assert.match(switcher, /active: root\.visible && root\.screen !== null/);
     assert.match(switcher, /WlrLayershell\.namespace: "qs-switcher"/);
-    assert.match(switcher, /Icons\.path\(/);
+    assert.match(read("Windows/SwitcherCard.qml"), /Icons\.path\(/);
 
     const studio = read("CaptureStudioWindow.qml");
     assert.match(studio, /WlrLayershell\.namespace: "qs-capture-studio"/);

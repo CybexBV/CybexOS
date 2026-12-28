@@ -234,7 +234,7 @@ the computer from the weather's place, or from the city your time zone is named 
 
 ## Optical effects
 
-**Appearance → Motion & effects → Optical effects** (`opticalEffects`, on by default) adds optional GPU-accelerated glass rims, wallpaper transitions, moving weather skies, caustic dock lighting, the moving light in the dictation and Ask Cybex orbs, biometric touch halos, overview depth, a gliding launcher lens and a toast arrival sheen (`desktop/quickshell/Shaders/`, baked with `scripts/build-shaders`). It turns off automatically under **Reduce motion**, **High contrast**, **Power saver**, an idle session or software rendering.
+**Appearance → Motion & effects → Optical effects** (`opticalEffects`, on by default) adds optional GPU-accelerated glass rims, wallpaper transitions, moving weather skies, the moving light in the dictation and Ask Cybex orbs, biometric touch halos, overview depth, a gliding launcher lens and a toast arrival sheen (`desktop/quickshell/Shaders/`, baked with `scripts/build-shaders`). It turns off automatically under **Reduce motion**, **High contrast**, **Power saver**, an idle session or software rendering.
 
 Switching between dark and light also belongs to it: the whole screen melts from one look to the other, apps included (`Common/ScreenCover.qml`). A still picture of the screen covers it while the shell, the windows' borders and the apps change behind it, for 0.8 seconds at most, and then fades in 0.3 seconds. When no picture comes in that time, the change simply happens. **Game mode** turns it off too.
 

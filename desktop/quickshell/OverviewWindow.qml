@@ -16,9 +16,10 @@ import "Common/OverviewHelpers.js" as OverviewHelpers
 // so a closed overview costs nothing.
 //
 // The overview covers the whole output on the overlay layer, so it also sits
-// above fullscreen windows. Its backdrop is the wallpaper itself rather than
-// a blurred view of the windows: the windows are shown as thumbnails, and a
-// blur pass behind live content would have to be redrawn on every frame.
+// above fullscreen windows. Its backdrop is a blurred picture of the wallpaper
+// (Windows/BlurredWallpaper.qml) rather than a blurred view of the windows:
+// the windows are shown as thumbnails, and a blur pass behind live content
+// would have to be redrawn on every frame.
 PanelWindow {
     id: root
 
@@ -136,6 +137,16 @@ PanelWindow {
     onOutputPresentChanged: {
         if (!outputPresent && Overview.open)
             Overview.close();
+    }
+
+    // The small picture of the wallpaper that the overview is drawn over. It is
+    // read once the desktop is up, and again when the wallpaper changes, so
+    // the overview never opens without it: under a megabyte.
+    Image {
+        visible: false
+        source: FirstFrame.passed && Wallpaper.current !== "" ? Wallpaper.url(Wallpaper.current) : ""
+        sourceSize.width: 640
+        asynchronous: true
     }
 
     readonly property var loadedView: viewLoader.item

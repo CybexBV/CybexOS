@@ -6,13 +6,15 @@ import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Io
 import Quickshell.Wayland
-import Quickshell.Widgets
 import "Common"
+import "Common/SwitcherHelpers.js" as SwitcherHelpers
 import "Common/WindowCommands.js" as WindowCommands
+import "Windows"
 
-// Floating spatial Alt+Tab window switcher filmstrip. Renders live
-// ScreencopyView cards ordered by most-recently-used with a spring-gliding
-// selection lens; unloads completely when closed so idle capture cost is zero.
+// The window switcher (Alt+Tab): a panel with a card for every window, the
+// one used last first, and a tile that glides to the chosen one. The cards
+// show the windows as they are now, so all of it is there only while it is
+// open: closed, nothing is captured.
 PanelWindow {
     id: root
 
@@ -116,7 +118,7 @@ PanelWindow {
             SurfaceMotion {
                 id: motion
                 mover: stage
-                grower: middle
+                grower: panel
                 smallest: Theme.reducedMotion ? 1 : 0.96
             }
 
@@ -125,28 +127,55 @@ PanelWindow {
                 function onOpenChanged() {
                     if (WindowSwitcher.open)
                         motion.open();
-                    else
+                    else if (stage.opacity > 0)
                         motion.close();
+                    else // A quick Alt+Tab: it goes at once, before it was in.
+                        root.showing = false;
                 }
+                function onItemsChanged() { stage.take(); }
+                function onSelectedIndexChanged() { stage.take(); }
             }
 
-            readonly property int cardWidth: Theme.scaled(196)
-            readonly property int cardHeight: Theme.scaled(146)
-            readonly property int cardGap: Theme.scaled(10)
-            readonly property int pad: Theme.scaled(14)
-            readonly property real maxStripWidth: Math.max(cardWidth + pad * 2,
-                stage.width - Theme.scaled(64))
-            readonly property real naturalStripWidth: WindowSwitcher.items.length * cardWidth
-                + Math.max(0, WindowSwitcher.items.length - 1) * cardGap + pad * 2
+            // What it shows. Closing leaves it standing: the panel fades away
+            // with the windows that were on it.
+            property var shown: []
+            property int chosen: 0
+            function take() {
+                if (WindowSwitcher.items.length === 0)
+                    return;
+                if (shown !== WindowSwitcher.items)
+                    shown = WindowSwitcher.items;
+                chosen = WindowSwitcher.selectedIndex;
+            }
+
+            readonly property int padding: Theme.scaled(11)
+            readonly property int gap: Theme.scaled(8)
+            readonly property int cardPadding: Theme.scaled(6)
+            // The accent edge lies around the card, not on it.
+            readonly property real edge: 2.5
+            readonly property var grid: SwitcherHelpers.grid(shown.length,
+                width - Theme.scaled(28) * 2 - padding * 2, height - Theme.scaled(28) * 2 - padding * 2, {
+                    cardWidth: Theme.scaled(196), minWidth: Theme.scaled(124), ratio: 112 / 202,
+                    padding: cardPadding, nameHeight: Theme.scaled(29), gap: gap
+                })
 
             property bool capturesReady: false
             // Require real pointer movement before hover steals keyboard selection;
-            // otherwise opening the centred filmstrip under a resting cursor
-            // immediately selects whichever card appeared beneath it.
+            // otherwise opening the panel under a resting cursor immediately
+            // selects whichever card appeared beneath it.
             property bool hoverUnlocked: false
             property real hoverStartX: -1
             property real hoverStartY: -1
+            // The pointer never scrolls the rows: they would move on under it.
+            property bool byPointer: false
+            function point(index) {
+                byPointer = true;
+                WindowSwitcher.selectIndex(index);
+                byPointer = false;
+            }
+
             Component.onCompleted: {
+                take();
                 forceActiveFocus();
                 motion.rest();
                 if (WindowSwitcher.open)
@@ -162,6 +191,10 @@ PanelWindow {
                     event.accepted = true;
                 } else if (event.key === Qt.Key_Backtab || event.key === Qt.Key_Left) {
                     WindowSwitcher.step(-1);
+                    event.accepted = true;
+                } else if (event.key === Qt.Key_Down || event.key === Qt.Key_Up) {
+                    WindowSwitcher.selectIndex(SwitcherHelpers.rowStep(WindowSwitcher.selectedIndex,
+                        WindowSwitcher.items.length, grid.columns, event.key === Qt.Key_Down ? 1 : -1));
                     event.accepted = true;
                 } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter
                         || event.key === Qt.Key_Space) {
@@ -180,307 +213,167 @@ PanelWindow {
                 }
             }
 
-            // Click outside the filmstrip cancels without switching.
+            // Click outside the panel cancels without switching.
             MouseArea {
                 anchors.fill: parent
                 onClicked: WindowSwitcher.cancel()
             }
 
             Item {
-                id: middle
+                id: panel
+
+                objectName: "switcher"
                 anchors.centerIn: parent
-            }
+                width: stage.grid.width + stage.padding * 2
+                height: stage.grid.height + stage.padding * 2
+                Accessible.role: Accessible.List
+                Accessible.name: I18n.tr("Windows")
 
-            RectangularShadow {
-                parent: middle
-                visible: !Theme.glassActive
-                anchors.fill: strip
-                radius: strip.radius
-                blur: Theme.scaled(22)
-                spread: 0
-                offset.y: Theme.scaled(6)
-                color: Theme.shadowColor
-            }
+                RectangularShadow {
+                    visible: !Theme.glassActive
+                    anchors.fill: parent
+                    radius: strip.radius
+                    blur: Theme.scaled(22)
+                    spread: 0
+                    offset.y: Theme.scaled(6)
+                    color: Theme.shadowColor
+                }
 
-            Rectangle {
-                id: strip
-                parent: middle
-                anchors.centerIn: parent
-                width: Math.min(stage.maxStripWidth, stage.naturalStripWidth)
-                height: stage.cardHeight + stage.pad * 2 + footerRow.height + Theme.scaled(8)
-                radius: Theme.panelRadius + 2
-                color: Theme.panelSurface
-                border.width: Math.max(1, Theme.surfaceBorderWidth)
-                border.color: Theme.surfaceBorderWidth > 0 ? Theme.surfaceBorderColor : Theme.stroke
+                Rectangle {
+                    id: strip
+                    anchors.fill: parent
+                    radius: Theme.controlPanelRadius
+                    color: Theme.panelSurface
+                    border.width: Math.max(1, Theme.surfaceBorderWidth)
+                    border.color: Theme.surfaceBorderWidth > 0 ? Theme.surfaceBorderColor : Theme.stroke
+                }
 
-                // Block backdrop cancel clicks on the card itself.
+                // Block backdrop cancel clicks on the panel itself.
                 MouseArea { anchors.fill: parent }
 
-                ListView {
-                    id: filmstrip
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.top: parent.top
-                    anchors.margins: stage.pad
-                    height: stage.cardHeight
-                    orientation: ListView.Horizontal
-                    spacing: stage.cardGap
-                    clip: true
-                    cacheBuffer: 0
+                Flickable {
+                    id: cards
+
+                    x: stage.padding - stage.edge
+                    y: stage.padding - stage.edge
+                    width: stage.grid.width + stage.edge * 2
+                    height: stage.grid.height + stage.edge * 2
+                    contentWidth: width
+                    contentHeight: stage.grid.contentHeight + stage.edge * 2
                     boundsBehavior: Flickable.StopAtBounds
-                    currentIndex: WindowSwitcher.selectedIndex
-                    model: WindowSwitcher.items
+                    interactive: stage.grid.contentHeight > stage.grid.height
+                    clip: interactive
 
-                    highlightFollowsCurrentItem: false
+                    readonly property int row: Math.floor(stage.chosen / stage.grid.columns)
+                    readonly property real rowStep: stage.grid.cardHeight + stage.gap
+                    readonly property real columnStep: stage.grid.cardWidth + stage.gap
 
-                    // The accent frame glides to the next window, and keeps its
-                    // speed while Tab goes on. It is one item above the cards
-                    // rather than a border on each, and a strip longer than the
-                    // screen scrolls along at the same pace.
+                    // The tile and its edge glide to the next window, and keep
+                    // their speed while Tab goes on. They are one item under
+                    // the cards rather than a fill on each, and rows that don't
+                    // fit scroll along at the same pace.
                     Spring {
                         id: frame
-                        to: filmstrip.currentIndex * (stage.cardWidth + stage.cardGap)
+                        to: (stage.chosen % stage.grid.columns) * cards.columnStep
+                    }
+                    Spring {
+                        id: frameRow
+                        to: cards.row * cards.rowStep
                     }
                     Spring {
                         id: scroll
-                        onValueChanged: filmstrip.contentX = value
+                        onValueChanged: cards.contentY = value
                     }
 
-                    onCurrentIndexChanged: {
-                        const from = contentX;
-                        positionViewAtIndex(currentIndex, ListView.Contain);
-                        const there = contentX;
-                        if (Theme.reducedMotion || !stage.capturesReady || there === from) {
-                            scroll.to = there;
-                            scroll.jump();
+                    function reveal() {
+                        const there = SwitcherHelpers.reveal(contentY, row * rowStep, stage.grid.cardHeight, stage.grid.height);
+                        if (stage.byPointer || there === contentY && !scroll.moving)
                             return;
-                        }
-                        contentX = from;
                         const speed = scroll.speed;
                         scroll.to = there;
-                        scroll.release(from, speed);
+                        if (stage.capturesReady)
+                            scroll.release(contentY, speed);
+                        else
+                            scroll.jump();
                     }
+                    onRowChanged: reveal()
 
                     Rectangle {
-                        visible: filmstrip.count > 0 && Theme.opticalEffects
-                        z: -1
-                        x: frame.value - 3
-                        y: -3
-                        width: stage.cardWidth + 6
-                        height: stage.cardHeight + 6
-                        radius: Theme.rowRadius + 5
-                        color: Theme.accentAlpha(Theme.dark ? 0.24 : 0.16)
-                    }
-
-                    Rectangle {
-                        visible: filmstrip.count > 0
-                        z: 2
+                        objectName: "chosen"
+                        visible: stage.shown.length > 0
                         x: frame.value
-                        width: stage.cardWidth
-                        height: stage.cardHeight
-                        radius: Theme.rowRadius + 2
-                        color: "transparent"
-                        border.width: 2
-                        border.color: Theme.accent
+                        y: frameRow.value
+                        width: stage.grid.cardWidth + stage.edge * 2
+                        height: stage.grid.cardHeight + stage.edge * 2
+                        radius: Theme.controlTileRadius + stage.edge
+                        color: Theme.controlTileHover
+                        border.width: stage.edge
+                        border.color: Theme.selectedMark
                     }
 
-                    delegate: Item {
-                        id: card
-                        required property var modelData
-                        required property int index
-                        readonly property bool chosen: index === WindowSwitcher.selectedIndex
-                        readonly property var appEntry: DesktopEntries.heuristicLookup(modelData.appClass)
+                    Repeater {
+                        model: stage.shown
 
-                        width: stage.cardWidth
-                        height: stage.cardHeight
+                        delegate: SwitcherCard {
+                            id: card
 
-                        Rectangle {
-                            anchors.fill: parent
-                            radius: Theme.rowRadius + 2
-                            color: card.chosen ? Theme.chipHover : Theme.chip
-                            border.width: Theme.cardEdgeWidth
-                            border.color: Theme.cardEdge
+                            x: stage.edge + (index % stage.grid.columns) * cards.columnStep
+                            y: stage.edge + Math.floor(index / stage.grid.columns) * cards.rowStep
+                            width: stage.grid.cardWidth
+                            height: stage.grid.cardHeight
+                            padding: stage.cardPadding
+                            pictureHeight: stage.grid.pictureHeight
+                            // Rows out of sight ask for nothing.
+                            pictured: stage.capturesReady && y < cards.contentY + cards.height && y + height > cards.contentY
+                            live: pictured && WindowSwitcher.open
 
-                            Behavior on color {
-                                ColorAnimation { duration: Theme.chipFadeDuration }
-                            }
-
-                            Rectangle {
-                                visible: Theme.glassActive
+                            MouseArea {
                                 anchors.fill: parent
-                                radius: parent.radius
-                                gradient: Gradient {
-                                    GradientStop { position: 0.0; color: Theme.cardSheenTop }
-                                    GradientStop { position: 0.55; color: "transparent" }
+                                acceptedButtons: Qt.LeftButton | Qt.MiddleButton
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onEntered: {
+                                    if (stage.hoverUnlocked)
+                                        stage.point(card.index);
                                 }
-                            }
-                        }
-
-                        // Thumbnail viewport (never inside ClippingRectangle so ScreencopyView stays safe).
-                        Item {
-                            id: previewBox
-                            anchors.left: parent.left
-                            anchors.right: parent.right
-                            anchors.top: parent.top
-                            anchors.margins: Theme.scaled(6)
-                            height: stage.cardHeight - Theme.scaled(42)
-                            clip: true
-
-                            Rectangle {
-                                anchors.fill: parent
-                                radius: Theme.rowRadius - 2
-                                color: Theme.background
-                            }
-
-                            ScreencopyView {
-                                id: liveThumb
-                                anchors.fill: parent
-                                visible: !card.modelData.minimized
-                                captureSource: stage.capturesReady && WindowSwitcher.open && !card.modelData.minimized
-                                    && card.modelData.toplevel ? card.modelData.toplevel.wayland : null
-                                live: stage.capturesReady && WindowSwitcher.open && !card.modelData.minimized
-                                paintCursor: false
-                            }
-
-                            IconImage {
-                                visible: !liveThumb.hasContent || card.modelData.minimized
-                                anchors.centerIn: parent
-                                width: Theme.scaled(36)
-                                height: Theme.scaled(36)
-                                source: card.appEntry && card.appEntry.icon
-                                    ? Icons.path(card.appEntry.icon) : ""
-                                asynchronous: true
-                            }
-
-                            Rectangle {
-                                visible: card.modelData.workspaceLabel !== ""
-                                anchors.right: parent.right
-                                anchors.top: parent.top
-                                anchors.margins: Theme.scaled(5)
-                                height: Theme.scaled(18)
-                                width: Math.max(height, wsText.implicitWidth + Theme.scaled(8))
-                                radius: height / 2
-                                color: Qt.rgba(0.1, 0.1, 0.1, 0.72)
-
-                                Text {
-                                    id: wsText
-                                    anchors.centerIn: parent
-                                    text: card.modelData.workspaceLabel
-                                    font.family: Theme.fontNumeric
-                                    font.pixelSize: Theme.typography.metadata
-                                    font.weight: Theme.weightSemibold
-                                    color: "#f2f0ea"
+                                onPositionChanged: mouse => {
+                                    const pt = mapToItem(stage, mouse.x, mouse.y);
+                                    if (stage.hoverStartX < 0) {
+                                        stage.hoverStartX = pt.x;
+                                        stage.hoverStartY = pt.y;
+                                        return;
+                                    }
+                                    if (!stage.hoverUnlocked
+                                            && (Math.abs(pt.x - stage.hoverStartX) >= 4
+                                                || Math.abs(pt.y - stage.hoverStartY) >= 4))
+                                        stage.hoverUnlocked = true;
+                                    if (stage.hoverUnlocked)
+                                        stage.point(card.index);
                                 }
-                            }
-                        }
-
-                        Row {
-                            anchors.left: parent.left
-                            anchors.right: parent.right
-                            anchors.bottom: parent.bottom
-                            anchors.leftMargin: Theme.scaled(8)
-                            anchors.rightMargin: Theme.scaled(8)
-                            anchors.bottomMargin: Theme.scaled(7)
-                            spacing: Theme.scaled(6)
-
-                            IconImage {
-                                anchors.verticalCenter: parent.verticalCenter
-                                width: Theme.scaled(16)
-                                height: Theme.scaled(16)
-                                source: card.appEntry && card.appEntry.icon
-                                    ? Icons.path(card.appEntry.icon) : ""
-                                asynchronous: true
-                                visible: status === Image.Ready
-                            }
-
-                            Text {
-                                anchors.verticalCenter: parent.verticalCenter
-                                width: parent.width - Theme.scaled(22)
-                                text: card.modelData.title
-                                font.family: Theme.fontMenu
-                                font.pixelSize: Theme.typography.secondary
-                                font.weight: card.chosen ? Theme.weightSemibold : Theme.weightMedium
-                                color: card.chosen ? Theme.textHi : Theme.textMid
-                                elide: Text.ElideRight
-                            }
-                        }
-
-                        MouseArea {
-                            anchors.fill: parent
-                            acceptedButtons: Qt.LeftButton | Qt.MiddleButton
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onEntered: {
-                                if (stage.hoverUnlocked)
+                                onClicked: mouse => {
+                                    if (mouse.button === Qt.MiddleButton) {
+                                        const cmd = WindowCommands.closeWindow(card.modelData.address);
+                                        if (cmd !== "")
+                                            Hyprland.dispatch(cmd);
+                                        WindowSwitcher.cancel();
+                                        return;
+                                    }
                                     WindowSwitcher.selectIndex(card.index);
-                            }
-                            onPositionChanged: mouse => {
-                                const pt = mapToItem(stage, mouse.x, mouse.y);
-                                if (stage.hoverStartX < 0) {
-                                    stage.hoverStartX = pt.x;
-                                    stage.hoverStartY = pt.y;
-                                    return;
+                                    WindowSwitcher.commit();
                                 }
-                                if (!stage.hoverUnlocked
-                                        && (Math.abs(pt.x - stage.hoverStartX) >= 4
-                                            || Math.abs(pt.y - stage.hoverStartY) >= 4))
-                                    stage.hoverUnlocked = true;
-                                if (stage.hoverUnlocked)
-                                    WindowSwitcher.selectIndex(card.index);
-                            }
-                            onClicked: mouse => {
-                                if (mouse.button === Qt.MiddleButton) {
-                                    const cmd = WindowCommands.closeWindow(card.modelData.address);
-                                    if (cmd !== "")
-                                        Hyprland.dispatch(cmd);
-                                    WindowSwitcher.cancel();
-                                    return;
-                                }
-                                WindowSwitcher.selectIndex(card.index);
-                                WindowSwitcher.commit();
                             }
                         }
                     }
                 }
 
-                Item {
-                    id: footerRow
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.bottom: parent.bottom
-                    anchors.leftMargin: stage.pad
-                    anchors.rightMargin: stage.pad
-                    anchors.bottomMargin: Theme.scaled(10)
-                    height: Theme.scaled(18)
-
-                    Text {
-                        anchors.left: parent.left
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: parent.width * 0.65
-                        text: {
-                            const cur = WindowSwitcher.items[WindowSwitcher.selectedIndex];
-                            return cur ? cur.title : "";
-                        }
-                        font.family: Theme.fontMenu
-                        font.pixelSize: Theme.typography.metadata
-                        font.weight: Theme.weightMedium
-                        color: Theme.textHi
-                        elide: Text.ElideRight
-                    }
-
-                    Text {
-                        anchors.right: parent.right
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: I18n.tr("Release Alt to switch · Esc to cancel")
-                        font.family: Theme.fontMenu
-                        font.pixelSize: Theme.typography.metadata
-                        color: Theme.textDim
-                    }
+                ScrollChrome {
+                    anchors.fill: cards
+                    target: cards
                 }
 
                 OpticalRim {
                     anchors.fill: parent
-                    z: 50
+                    z: 100
                     radius: strip.radius
                 }
             }
