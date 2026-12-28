@@ -43,7 +43,7 @@ test("bold UI surfaces stay gated when closed and respect reduced motion", () =>
 
     const studio = read("CaptureStudioWindow.qml");
     assert.match(studio, /WlrLayershell\.namespace: "qs-capture-studio"/);
-    assert.match(read("shell.qml"), /wanted: CaptureStudio\.open[\s\S]{0,160}"CaptureStudioWindow\.qml"/);
+    assert.match(read("shell.qml"), /wanted: \(CaptureStudio\.open[\s\S]{0,160}"CaptureStudioWindow\.qml"/);
 
     const preview = read("Common/LauncherPreviewPane.qml");
     assert.match(preview, /live: root\.active && root\.isWindow && root\.visible/);
@@ -51,7 +51,7 @@ test("bold UI surfaces stay gated when closed and respect reduced motion", () =>
     assert.match(preview, /file-preview\.py/);
 
     const card = read("Common/NotifCard.qml");
-    assert.match(card, /id: otpPill/);
-    assert.match(card, /id: progressBlock/);
-    assert.match(card, /id: replyBox/);
+    assert.match(card, /Helpers\.spacedCode\(card\.code\)/);
+    assert.match(card, /ProgressLine \{/);
+    assert.match(card, /NotifReply \{/);
 });

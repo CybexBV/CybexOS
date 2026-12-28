@@ -662,6 +662,8 @@ Singleton {
     // than the panels beside it, and one tile shape for everything on it.
     readonly property int controlPanelRadius: Math.round(panelRadius * 1.5)
     readonly property int controlTileRadius: Math.round(panelRadius * 1.125)
+    // A message over the desktop: a panel of one card.
+    readonly property int controlCardRadius: Math.round(panelRadius * 1.25)
     readonly property int controlMarkRadius: Math.round(panelRadius * 0.8)
     readonly property int controlRowRadius: Math.round(panelRadius * 0.7)
     readonly property int controlGap: scaled(7)

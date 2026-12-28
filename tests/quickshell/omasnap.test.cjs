@@ -39,8 +39,8 @@ printf '%s' "\${CHOICE:-}"`);
                 encoding: "utf8", timeout: 10_000
             });
         },
-        notify(args, choice = "") {
-            return this.run(notifier, args, { CHOICE: choice });
+        notify(args, choice = "", home = base) {
+            return this.run(notifier, args, { CHOICE: choice, HOME: home });
         },
         // [[name, ...arguments], ...] in the order they ran.
         calls() {
@@ -80,19 +80,42 @@ test("an unknown screenshot mode is refused without opening Omasnap", t => {
     assert.deepEqual(f.calls(), []);
 });
 
-test("a saved capture shows its picture, and a click edits it", t => {
+test("a saved capture shows its picture, and a click or Edit opens the editor", t => {
+  for (const choice of ["default", "0"]) {
     const f = fixture(t);
     f.recorder("omasnap");
     const result = f.notify(["-g", "", "--app-name", "omasnap", "-t", "4500", "Screenshot saved and copied",
         "Click to edit", "--image", "/home/me/Pictures/Screenshots/shot one.png",
-        "--exec", "omasnap", "file:///home/me/Pictures/Screenshots/shot%20one.png"], "default");
+        "--exec", "omasnap", "file:///home/me/Pictures/Screenshots/shot%20one.png"], choice, "/home/me");
     assert.equal(result.status, 0, result.stderr);
     assert.deepEqual(f.calls(), [
         ["notify-send", "--app-name=Screenshot", "--urgency=low", "--expire-time=4500",
-            "--icon=/home/me/Pictures/Screenshots/shot one.png", "--action=default=Edit",
-            "--", "Screenshot saved and copied", "Click to edit"],
+            "--icon=/home/me/Pictures/Screenshots/shot one.png", "--action=default=Edit", "--action=0=Edit",
+            "--", "Screenshot saved", "Copied, and in Pictures"],
         ["omasnap", "file:///home/me/Pictures/Screenshots/shot%20one.png"],
     ]);
+  }
+});
+
+test("Omasnap's notices say what happened once, and where the picture is", t => {
+    const Own = require("./shell.cjs").load("NotifOwn.js");
+    for (const [headline, description, image, title, text] of [
+        ["Screenshot saved", "Click to edit", "/home/me/Pictures/a.png", "Screenshot saved", "In Pictures"],
+        ["Screenshot saved", "Click to edit", "/data/a.png", "Screenshot saved", "In another folder"],
+        ["Screenshot saved and copied", "Click to edit", "/data/a.png", "Screenshot saved", "Copied, and in another folder"],
+        ["Screenshot copied to clipboard", "", "", "Screenshot copied", "Paste it anywhere"],
+        ["Copied text from screenshot", "", "", "Text copied", ""]]) {
+        const f = fixture(t);
+        const result = f.notify(["--app-name", "omasnap", headline, ...(description ? [description] : []),
+            ...(image ? ["--image", image, "--exec", "omasnap", image] : [])], "", "/home/me");
+        assert.equal(result.status, 0, result.stderr);
+        assert.deepEqual(f.calls()[0].slice(-2), [title, text], headline);
+        for (const said of [title, text])
+            assert.ok(said === "" || Own.says(Own.of("Screenshot"), said), `${said} is translated`);
+    }
+    const f = fixture(t);
+    f.notify(["--app-name", "omasnap", "Screenshot failed: no room left: /home"]);
+    assert.deepEqual(f.calls()[0].slice(-2), ["The screenshot failed", "no room left: /home"]);
 });
 
 test("a dismissed notice runs nothing", t => {

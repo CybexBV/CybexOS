@@ -243,6 +243,8 @@
           packages = with pkgs; [ openssl gnupg zstd nixfmt git nodejs quickshell matugen grim wtype wl-clipboard imagemagick qt6.qtdeclarative restic systemd
             qt6.qttools qt6.qtshadertools cmake ninja pkg-config qt6.qtbase sway qemu OVMF dbus util-linux lua5_5 luajit fish jq procps hyprland xorriso mtools squashfsTools xdg-terminal-exec desktop-file-utils hostapd dnsmasq iw
             ruff shellcheck actionlint deadnix
+            # The desktop's messages are tested with a real sender (tests/notifications.py).
+            libnotify
             # visudo parses the passwordless-sudo rule; ping checks the network
             # panel's pinger against the real tool (tests skip without them).
             # Only these two: Nix's sudo isn't setuid, so it must not shadow the host's.

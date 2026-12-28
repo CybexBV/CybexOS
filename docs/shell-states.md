@@ -446,14 +446,43 @@ and Left open and close a submenu, Enter chooses. Quickshell's own
 
 ## Notifications
 
-- **Card:** the same card in toasts and the Control Center's full list:
-  - an app icon, or a monogram when there is none;
-  - the app name and time on one line, then the title on its own line;
-  - the body, two lines when the card has buttons;
-  - up to two action buttons, the rest under **More**.
+- **Card** (`Common/NotifCard.qml`, owner's design, 2026-12-28): the same one
+  in toasts and the Control Center's full list:
+  - the app's icon by itself, one of Cybex OS's own marks
+    (`Common/NotifOwn.js`), or a monogram when there is neither;
+  - the title, what it says (two lines when the card has buttons), and the
+    app's name, small;
+  - up to two buttons (`PanelButton`). Only a code's Copy and the next step of
+    one of Cybex OS's own messages take the accent.
+  - At the top right the time, or how far something is. Under the pointer or
+    on focus it gives its place to **⋯** and **×**. **⋯** shows the whole text,
+    the further actions and the snoozes. A card never changes size because the
+    pointer is on it.
 
-  Clicking the body runs the default action and dismisses the card. Toasts
-  never take keyboard focus; the keyboard path is the Control Center.
+  Clicking the body runs the default action and dismisses the card; a message
+  without one unfolds a text that was cut off.
+- **What a message is about** comes first:
+  - a verification code is the content itself, in large figures;
+  - a picture lies across the top of a toast, when it is a file of the person's
+    own (under their home and in no hidden folder; a face or a cover an app
+    keeps is not). **Show** and the bin come with it, **Undo** after the bin
+    (`scripts/file-bin.py`). A film names its file in the hint
+    `x-cybexos-file` and sends a still as its picture;
+  - a message whose app takes replies has a field to answer in. Toasts never
+    take keyboard focus by themselves: only a click in that field does, and
+    Escape, sending, or a click elsewhere gives the keyboard back. For the rest
+    the keyboard path is the Control Center.
+- **Critical:** only its mark is red, or carries a small red warning. It stays
+  until it is dismissed.
+- **Several from one app** are one toast: the newest, or the one that waits to
+  be dismissed, with the edges of the others behind it. **Show all 3** puts the
+  others in a tile inside it, each with its own × and ⋯; **Clear** and the × of
+  a closed stack dismiss them all. The pointer on it only holds the time.
+- **Cybex OS's own messages** say once what happened ("Text copied" /
+  "Oosterdoksstraat 80") and are translated by the shell, whoever sends them.
+  `Notifs.send` also takes `offers`, buttons that run in the shell, and
+  `through`, for the one message that nothing may hold back
+  ([the battery's](power.md#the-battery-is-nearly-empty)).
 - **On the Control Center** the two newest show at a glance, one line each
   (`ControlNotes`); the bell, Super+N or "2 more" shows them all.
 - **The full list:** repeated notifications from one app fold into one row:
@@ -461,7 +490,7 @@ and Left open and close a submenu, Enter chooses. Quickshell's own
   a header with **Show less**; its × clears the whole group. A critical
   notification never folds. Folding is presentation only, so unread counts,
   the arrival strip and the critical banner are unchanged
-  (`NotifPolicy.historyFold`). The × buttons are drawn at 24 px and answer to 32 px.
+  (`NotifPolicy.historyFold`). ⋯ and × answer to 32 px targets.
 - **Collision rule:** when the Control Center is open on the output and side
   where toasts appear, and it shows notifications, a new arrival does not
   toast (`NotifPolicy.drawerRoute`). It lands at the top of its list. While a
@@ -484,10 +513,8 @@ and Left open and close a submenu, Enter chooses. Quickshell's own
   the Control Center's family of shapes ([assistant](assistant.md#the-panel)).
 - **Toast edge:** a toast floats over any window, so it always draws an
   edge: the panel border when one is set, otherwise a 1 px hairline, and a
-  shadow while glass is off. Its × and the group buttons answer to a 32 px
-  target around the drawn control. The group buttons above a stack (Expand
-  group, Dismiss group) float on windows and the wallpaper too, so they take
-  the cards' surface and edge, as the overflow chip does.
+  shadow while glass is off. In daylight the cards are white rather than the
+  shell's grey. "+2 more", for what does not fit, is a pill of the same glass.
 - **Focus:** one name everywhere for silencing pop-ups ("Do Not Disturb"
   before 2026-11): the Overview tile, the Notifications tab's switch,
   Settings, the bar and the launcher.

@@ -233,7 +233,27 @@ function localImageUrl(path) {
   return text ? "file://" + text.split("/").map(encodeURIComponent).join("/") : ""
 }
 
+// A file of the person's own: under their home, and in no hidden folder. An
+// app keeps the faces and covers it shows in ~/.cache or /tmp.
+function ownFile(raw, home) {
+  var path = localImagePath(raw)
+  var base = typeof home === "string" && /^\/./.test(home) ? home.replace(/\/+$/, "") + "/" : ""
+  if (!path || !base || path.indexOf(base) !== 0) return ""
+  return path.slice(base.length).split("/").some(function (part) { return part.charAt(0) === "." }) ? "" : path
+}
+
+function isPicture(path) { return /\.(?:png|jpe?g|webp|gif|bmp|avif|jxl)$/i.test(path) }
+
+// The file a message is about, and what to show of it: a picture in the
+// person's own folders is both; a film names its file and sends a still.
+function subject(image, icon, hint, home) {
+  var named = ownFile(hint, home)
+  if (named) return { file: named, picture: localImageUrl(image) || localImageUrl(icon) || (isPicture(named) ? localImageUrl(named) : "") }
+  var own = [ownFile(image, home), ownFile(icon, home)].filter(isPicture)[0] || ""
+  return { file: own, picture: localImageUrl(own) }
+}
+
 if (typeof module !== "undefined" && module.exports)
-    module.exports = { safeHttpUrl: safeHttpUrl, safeExternalUrl: safeExternalUrl,
+    module.exports = { ownFile: ownFile, isPicture: isPicture, subject: subject, safeHttpUrl: safeHttpUrl, safeExternalUrl: safeExternalUrl,
         canonicalHostname: canonicalHostname, localImageUrl: localImageUrl, detectionText: detectionText,
         codes: codes, links: links, scan: scan, persistable: persistable };

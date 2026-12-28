@@ -86,7 +86,8 @@ ${tesseract}`);
     f.stub("zbarimg", `echo "zbarimg $*" | sed "s| /.*| <image>|" >> "$TEST_LOG/events"
 ${zbarimg}`);
     f.stub("wl-copy", `cat > "$TEST_LOG/clipboard"`);
-    f.stub("notify-send", `printf '%s\\n' "\${@: -1}" >> "$TEST_LOG/notify"`);
+    // What the message says: its title and its text, on one line.
+    f.stub("notify-send", `printf '%s | %s\\n' "\${@: -2:1}" "\${@: -1}" >> "$TEST_LOG/notify"`);
     f.stub("pkill", `echo "pkill $*" >> "$TEST_LOG/events"; exit 1`);
 }
 
@@ -109,7 +110,7 @@ test("OCR captures while frozen, thaws before recognition, and copies the text",
     assert.deepEqual(f.events(),
         ["wayfreeze", "slurp", "grim frozen", "zbarimg --quiet --raw <image>", "tesseract thawed"]);
     assert.equal(fs.readFileSync(path.join(f.log, "clipboard"), "utf8"), "recognised text");
-    assert.match(notices(f), /Copied text/);
+    assert.equal(notices(f), "Text copied | recognised text\n");
     assert.ok(!fs.existsSync(path.join(f.log, "frozen")), "wayfreeze must not outlive the script");
     assert.deepEqual(fs.readdirSync(path.join(f.env.XDG_RUNTIME_DIR, `screen-ocr-${process.getuid()}`))
         .filter(name => name !== "action.lock"), [], "scratch captures must be removed");
@@ -117,9 +118,9 @@ test("OCR captures while frozen, thaws before recognition, and copies the text",
 
 test("a QR code in the region is decoded and copied instead of OCR'd", t => {
     const cases = [
-        ["https://example.com/a?b=1&c=<x>", /^Copied link from code: https:\/\/example\.com\/a\?b=1&amp;c=&lt;x&gt;$/m],
-        ["WIFI:T:WPA;S:Home\\;Net;P:hunter2;;", /^Copied Wi-Fi details for Home;Net$/m],
-        ["4006381333931", /^Copied text from code: 4006381333931$/m]
+        ["https://example.com/a?b=1&c=<x>", /^Link copied \| https:\/\/example\.com\/a\?b=1&amp;c=&lt;x&gt;$/m],
+        ["WIFI:T:WPA;S:Home\\;Net;P:hunter2;;", /^Wi-Fi details copied \| Home;Net$/m],
+        ["4006381333931", /^Text copied \| 4006381333931$/m]
     ];
     for (const [content, notice] of cases) {
         const f = fixture(t);
@@ -141,7 +142,7 @@ test("OCR failures are reported instead of exiting silently", t => {
     ocrStubs(f, { grimFails: true });
     let result = runOcr(f);
     assert.equal(result.status, 1);
-    assert.match(notices(f), /Could not capture/);
+    assert.match(notices(f), /^That part of the screen couldn't be read/);
     assert.ok(!f.events().some(line => line.startsWith("tesseract")));
     assert.ok(!fs.existsSync(path.join(f.log, "frozen")));
 
@@ -149,14 +150,14 @@ test("OCR failures are reported instead of exiting silently", t => {
     ocrStubs(f, { tesseract: "exit 1" });
     result = runOcr(f);
     assert.equal(result.status, 1);
-    assert.match(notices(f), /Text recognition failed/);
+    assert.match(notices(f), /^The text couldn't be read/);
     assert.ok(!fs.existsSync(path.join(f.log, "clipboard")));
 
     f = fixture(t);
     ocrStubs(f, { tesseract: "true" });
     result = runOcr(f);
     assert.equal(result.status, 1);
-    assert.match(notices(f), /No text found/);
+    assert.match(notices(f), /^No text found there/);
 });
 
 test("a second OCR press cancels only its own region picker", async t => {
@@ -481,7 +482,7 @@ test("the colour picker copies the hex value and shows it with a swatch", t => {
         "swatch-1E1E2E.png");
     assert.ok(notice.includes(`--icon=${swatch}`));
     assert.ok(fs.existsSync(swatch), "the icon must outlive the script for the card");
-    assert.ok(notice.includes("Copied #1E1E2E"));
+    assert.deepEqual(notice.slice(notice.indexOf(`--icon=${swatch}`) + 1, -1), ["Colour copied", "#1E1E2E"]);
 });
 
 test("cancelling the colour picker is quiet", t => {
@@ -503,7 +504,7 @@ test("a colour is still copied and announced when the swatch cannot be drawn", t
     assert.equal(fs.readFileSync(path.join(f.log, "clipboard"), "utf8"), "#1E1E2E");
     const notice = fs.readFileSync(path.join(f.log, "notify"), "utf8");
     assert.doesNotMatch(notice, /--icon/);
-    assert.match(notice, /Copied #1E1E2E/);
+    assert.match(notice, /^Colour copied\n#1E1E2E$/m);
     assert.deepEqual(fs.readdirSync(path.join(f.env.XDG_RUNTIME_DIR,
         `color-picker-${process.getuid()}`)).filter(name => name !== "action.lock"), []);
 });
@@ -627,7 +628,8 @@ test("on NVIDIA an installed gpu-screen-recorder is preferred", t => {
 function recorderStubs(t, f, { slurp = "10,20 301x200", cameras = 1, failing = [] } = {}) {
     f.stub("wayfreeze", "while :; do sleep 0.05; done");
     f.stub("slurp", `printf '%s\\n' "${slurp}"`);
-    f.stub("notify-send", `printf '%s\\n' "\${@: -1}" >> "$TEST_LOG/notify"`);
+    // What the message says: its title and its text, on one line.
+    f.stub("notify-send", `printf '%s | %s\\n' "\${@: -2:1}" "\${@: -1}" >> "$TEST_LOG/notify"`);
     const recorder = `import json, os, signal, sys, time
 log = os.environ["TEST_LOG"]
 with open(os.path.join(log, "recorders"), "a") as stream:
@@ -636,6 +638,8 @@ if any(flag in sys.argv for flag in ${JSON.stringify(failing)}):
     sys.exit(1)
 def stop(*_):
     os.remove(os.path.join(log, "running"))
+    with open(sys.argv[-1], "w") as film:
+        film.write("film")
     sys.exit(0)
 signal.signal(signal.SIGINT, stop)
 with open(os.path.join(log, "running"), "w") as stream:
@@ -694,14 +698,14 @@ test("a webcam recording publishes its area, and stopping clears it", t => {
     assert.equal(fs.readFileSync(path.join(state, "webcam"), "utf8"), "10,20 300x200\n");
     assert.equal(fs.readFileSync(path.join(state, "wf-recorder.pid"), "utf8").trim(),
         fs.readFileSync(path.join(f.log, "running"), "utf8"));
-    assert.match(fs.readFileSync(path.join(f.log, "notify"), "utf8"), /with the webcam/);
+    assert.match(fs.readFileSync(path.join(f.log, "notify"), "utf8"), /^Recording part of the screen, with you in it \| Super\+Shift\+` or the menubar stops it$/m);
 
     result = record(f, "--webcam");
     assert.equal(result.status, 0, result.stderr);
     assert.ok(!fs.existsSync(path.join(f.log, "running")), "the recorder was stopped");
     for (const name of ["webcam", "wf-recorder.pid", "wf-recorder.start-ticks", "output-file"])
         assert.ok(!fs.existsSync(path.join(state, name)), `${name} must be cleared`);
-    assert.match(fs.readFileSync(path.join(f.log, "notify"), "utf8"), /Saved to /);
+    assert.match(fs.readFileSync(path.join(f.log, "notify"), "utf8"), /^Recording saved \| In Videos$/m);
 });
 
 test("without a camera a webcam recording records anyway and says so once", t => {
@@ -715,7 +719,7 @@ test("without a camera a webcam recording records anyway and says so once", t =>
     assert.ok(fs.existsSync(path.join(state, "wf-recorder.pid")));
     const notices = fs.readFileSync(path.join(f.log, "notify"), "utf8").trim().split("\n");
     assert.deepEqual(notices.filter(line => /No camera/.test(line)),
-        ["No camera found. Recording without the webcam."]);
+        ["No camera found | Recording without you in it"]);
     assert.deepEqual(recorders(f)[0].slice(0, 3), ["wf-recorder", "-g", "10,20 300x200"]);
     assert.equal(recorders(f)[0].includes("-c"), false, "software encoding as before");
     record(f);
@@ -762,7 +766,9 @@ test("gpu-screen-recorder records the selected region and stops like wf-recorder
 test("an exited recorder awaiting its parent's reap clears recording state", t => {
     const f = fixture(t);
     f.env.HOME = path.join(f.base, "home");
-    f.stub("notify-send", 'printf "%s\\n" "${@: -1}" >> "$TEST_LOG/notify"');
+    f.stub("notify-send", 'printf "%s\\n" "$@" >> "$TEST_LOG/notify"');
+    // A still of the film for its message, without a real film here.
+    f.stub("ffmpeg", 'printf still > "${@: -1}"');
     const state = path.join(f.env.XDG_RUNTIME_DIR, "screen-record");
     const result = spawnSync("python3", ["-c", `
 import ctypes, os, pathlib, subprocess, sys
@@ -778,16 +784,21 @@ try:
     assert stat[2] == "Z"
     (state / "wf-recorder.pid").write_text(str(pid))
     (state / "wf-recorder.start-ticks").write_text(stat[21])
-    (state / "output-file").write_text("fixture.mp4")
+    film = pathlib.Path(sys.argv[3])
+    film.write_text("film")
+    (state / "output-file").write_text(str(film))
     (state / "webcam").write_text("10,20 300x200")
     sys.exit(subprocess.call(["bash", sys.argv[2]]))
 finally:
     os.waitpid(pid, 0)
-`, state, path.join(scripts, "screen-record")], { env: f.env, encoding: "utf8", timeout: 10_000 });
+`, state, path.join(scripts, "screen-record"), path.join(f.base, "fixture.mp4")], { env: f.env, encoding: "utf8", timeout: 10_000 });
     assert.equal(result.status, 0, result.stderr);
     for (const name of ["webcam", "wf-recorder.pid", "wf-recorder.start-ticks", "output-file"])
         assert.ok(!fs.existsSync(path.join(state, name)), `${name} must be cleared`);
-    assert.match(fs.readFileSync(path.join(f.log, "notify"), "utf8"), /Saved to fixture\.mp4/);
+    // The message names the film, for the shell to play, show or throw away.
+    assert.deepEqual(fs.readFileSync(path.join(f.log, "notify"), "utf8").trim().split("\n"), ["--app-name=Screen recording",
+        `--hint=string:x-cybexos-file:${path.join(f.base, "fixture.mp4")}`, `--icon=${path.join(state, "fixture.jpg")}`,
+        "--", "Recording saved", "In Videos"]);
 });
 
 test("screen-record rejects unknown arguments", t => {

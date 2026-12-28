@@ -978,7 +978,7 @@ def reset(role):
 
 def notify(title, message):
     try:
-        subprocess.run(['notify-send', title, message], timeout=5, check=False, capture_output=True)
+        subprocess.run(['notify-send', '--app-name=Cybex OS', title, message], timeout=5, check=False, capture_output=True)
     except (OSError, subprocess.TimeoutExpired):
         pass
 

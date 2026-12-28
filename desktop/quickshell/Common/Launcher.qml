@@ -108,7 +108,7 @@ Singleton {
     function executeCommand(command) {
         AppEnvironment.run(["sh", "-c",
             'sh -c "$1"; rc=$?; [ "$rc" -eq 0 ] || '
-            + 'notify-send "Launcher command failed" "$1 exited with status $rc"',
+            + 'notify-send --app-name="Cybex OS" "Launcher command failed" "$1 exited with status $rc"',
             "sh", command]);
         close();
     }

@@ -55,7 +55,7 @@ test("the shortcuts on the tiles are the ones that are set, by the names they ha
 test("nothing of it is on the screen when a capture starts", () => {
     const state = read("Common/CaptureStudio.qml");
     assert.match(state, /function makeWay\(then\) \{[^}]*open = false;\s*leaving = false;\s*launchTimer\.restart\(\);/);
-    assert.match(read("shell.qml"), /wanted: CaptureStudio\.open \|\| CaptureStudio\.leaving\n/);
+    assert.match(read("shell.qml"), /wanted: \(CaptureStudio\.open \|\| CaptureStudio\.leaving\) && /);
     // A film that is still being made is not one of the captures.
     assert.match(state, /item\.path !== Recorder\.outputFile/);
 });

@@ -56,7 +56,7 @@ The stable top-level setting families are:
 - Pointer: `pointerTheme`, `pointerSize`, `pointerLeftHanded`,
   `pointerHideTyping`, `pointerHideIdle` and `pointerShake`.
 - Notifications: the `notif*` keys: do not disturb, quiet hours, duration,
-  position, density, icons, progress, body-line limit, history and grouping.
+  position, density, icons, body-line limit, history and grouping.
 - Composite layout: the Control Center's `controlTiles` (tile ids, in order),
   `drawerOverview` (its sections), `drawerHover` and `drawerWidth`; `mods` and
   `modOpts`. How often bar modules poll lives in

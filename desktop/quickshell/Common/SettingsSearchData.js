@@ -181,7 +181,6 @@ var ROWS = [
     { page: "notifications", pageLabel: "Notifications", group: "Behaviour", label: "Position", key: "notifPosition", terms: "toast corner top bottom" },
     { page: "notifications", pageLabel: "Notifications", group: "Style", label: "Density", key: "notifDensity", terms: "compact roomy toast" },
     { page: "notifications", pageLabel: "Notifications", group: "Style", label: "App icons", key: "notifIcons", terms: "sender icon toast" },
-    { page: "notifications", pageLabel: "Notifications", group: "Style", label: "Timeout progress", key: "notifProgress", terms: "countdown bar toast" },
     { page: "notifications", pageLabel: "Notifications", group: "Style", label: "Body preview", key: "notifBodyLines", terms: "lines text toast" },
 
     // Formats, touchpad, night light and power (the old System page)

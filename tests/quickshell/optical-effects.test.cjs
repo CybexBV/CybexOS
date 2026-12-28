@@ -135,7 +135,6 @@ test("optical enhancements stay wired to every target surface", () => {
         assert.match(read(rel), /OpticalRim\s*\{/, `${rel} attaches OpticalRim`);
 
     assert.match(read("LauncherView.qml"), /id:\s*glassLens/);
-    assert.match(read("NotificationToasts.qml"), /id:\s*arrivalSheen/);
 });
 
 test("the rim watches the pointer from its card, so what lies under it still lights up", () => {

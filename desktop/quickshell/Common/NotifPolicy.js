@@ -87,6 +87,13 @@ function groups(entries) {
     return result;
 }
 
+// The message a source's card on the stack shows: the newest, but one that
+// waits to be dismissed never hides behind another. The rest follow it.
+function leadFirst(items, criticalUrgency) {
+    var at = items.findIndex(function(item) { return item.urgency === criticalUrgency; });
+    return at > 0 ? [items[at]].concat(items.slice(0, at), items.slice(at + 1)) : items;
+}
+
 // The drawer's history folds repeated notifications from one source into one
 // row (2026-11-24 review), as the stack and the notification centre group
 // them. Entries arrive newest first. Each source's notifications follow its
@@ -301,7 +308,7 @@ if (typeof module !== "undefined" && module.exports)
     module.exports = { sourceKey: sourceKey, isQsImage: isQsImage, imageIdentity: imageIdentity,
         signature: signature, duplicate: duplicate,
         activeSnoozes: activeSnoozes, quietReason: quietReason, burst: burst,
-        groups: groups, historyFold: historyFold, popupPlan: popupPlan, targetScreen: targetScreen,
+        groups: groups, leadFirst: leadFirst, historyFold: historyFold, popupPlan: popupPlan, targetScreen: targetScreen,
         toastSide: toastSide,
         drawerCovers: drawerCovers, drawerRoute: drawerRoute,
         guideCovers: guideCovers, guideRoute: guideRoute, guideInset: guideInset,

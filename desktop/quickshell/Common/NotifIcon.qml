@@ -1,16 +1,18 @@
 import QtQuick
+import "../Popovers/Drawer"
 import "Monogram.js" as Monogram
 import "NotifHelpers.js" as Helpers
+import "NotifOwn.js" as Own
+import "NotifSmart.js" as Smart
 
-// A notification's source icon: a bundled brand mark, else the icon
-// Notifs.iconSource resolves (the desktop entry's, or a web sender's own
-// local image), and finally the source's monogram — its first letter, so two
-// icon-less senders still look different — or a warning for critical. Callers opt into a compact well so icons with very
-// different silhouettes keep the same visual weight: the shell's resting chip
-// rather than an accent tint, which made every card look like an alert. The
-// monogram always sits in a well of its own, the same tile the launcher and
-// Software draw for an app without an icon (Common/Monogram.js): a colour
-// derived from the sender's name, so two icon-less senders differ at a glance.
+// A notification's source icon: a bundled brand mark, one of Cybex OS's own
+// marks (NotifOwn.js), or the icon Notifs.iconSource resolves (the desktop
+// entry's, or a web sender's own local image), and finally the source's
+// monogram — its first letter, so two icon-less senders still look different —
+// or a warning for critical. The monogram always sits in a well of its own,
+// the same tile the launcher and Software draw for an app without an icon
+// (Common/Monogram.js): a colour derived from the sender's name, so two
+// icon-less senders differ at a glance. `framed` puts an icon in a well too.
 Item {
     id: root
 
@@ -22,11 +24,21 @@ Item {
     property color wellColor: Theme.chip
     property bool urgent: false
     property bool framed: false
+    // An urgent message's icon carries a small red warning.
+    property bool badged: false
+    // A mark instead of the sender's icon: { glyph, tint }.
+    property var mark: null
     property bool primaryFailed: false
-    readonly property string primarySource: brand.available
+    readonly property var own: entry.webOrigin ? null : Own.of(entry.appName || "")
+    // A tool that sends a picture (the colour it picked) means that.
+    readonly property bool sendsPicture: Smart.localImageUrl(entry.appIcon || entry.image || "") !== ""
+    readonly property bool ownFirst: mark !== null || own !== null && !own.icon && !sendsPicture
+    readonly property string primarySource: brand.available || ownFirst
         ? "" : Notifs.iconSource(entry)
     readonly property string monogram: Helpers.monogram(entry.displayAppName || entry.appName || "")
-    readonly property bool showsMark: !brand.visible && !image.visible
+    // From what has loaded, not from what is visible: one hides the other.
+    readonly property bool drawn: brand.available && brand.status === Image.Ready || image.status === Image.Ready
+    readonly property bool showsMark: !drawn && !tile.visible
     readonly property bool showsMonogram: showsMark && !urgent && monogram !== ""
     readonly property var monogramTile: Monogram.tile(entry.displayAppName || entry.appName || "", Theme.dark)
 
@@ -35,8 +47,21 @@ Item {
     onEntryChanged: primaryFailed = false
     onPrimarySourceChanged: primaryFailed = false
 
+    ControlMark {
+        id: tile
+        readonly property var shown: root.mark || root.own
+        visible: root.ownFirst || !root.drawn && image.status !== Image.Loading
+            && (root.own !== null || root.urgent && !root.framed)
+        width: root.mark ? Math.round(root.width * 0.9) : root.width
+        glyph: shown ? shown.glyph : "warning"
+        glyphSize: Math.round(width * (shown && shown.wide ? 0.66 : 0.56))
+        tint: root.urgent || !shown ? Own.RED : shown.tint
+        on: true
+    }
+
     Rectangle {
         anchors.fill: parent
+        visible: !tile.visible
         radius: Theme.chipRadius
         color: root.urgent && (root.framed || root.showsMark) ? Theme.redBgSoft
             : root.showsMonogram ? root.monogramTile.fill
@@ -50,7 +75,7 @@ Item {
             anchors.centerIn: parent
             width: root.iconSize
             height: root.iconSize
-            name: root.entry.brandIcon || ""
+            name: root.ownFirst ? "" : root.entry.brandIcon || ""
             visible: available && status === Image.Ready
         }
 
@@ -89,5 +114,17 @@ Item {
             size: Math.max(Theme.fontCaption, root.iconSize - (root.framed ? 3 : 8))
             color: root.urgent ? Theme.redText : Theme.accentText
         }
+    }
+
+    ControlMark {
+        visible: root.badged && root.urgent && !tile.visible
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        anchors.margins: -Theme.scaled(3)
+        width: Theme.scaled(17)
+        glyph: "warning"
+        glyphSize: Theme.iconTiny
+        tint: Own.RED
+        on: true
     }
 }

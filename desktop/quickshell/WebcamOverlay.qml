@@ -45,12 +45,11 @@ PanelWindow {
     readonly property bool cameraWanted: root.formatChosen && root.cameraDevice !== null
         && root.placement !== null && !root.failed
 
-    function tell(message: string): void {
+    function tell(what: string): void {
         if (root.told)
             return;
         root.told = true;
-        Quickshell.execDetached(["notify-send", "--app-name=Screen Recording",
-            "Screen Recording", message]);
+        Notifs.send({ appName: "Screen recording", summary: what, body: I18n.tr("Recording without you in it") });
     }
 
     // Prefer a light format: the bubble is a few hundred pixels across.
@@ -131,7 +130,7 @@ PanelWindow {
         running: true
         onTriggered: {
             if (root.cameraDevice === null)
-                root.tell("No camera found. Recording without the webcam.");
+                root.tell(I18n.tr("No camera found"));
         }
     }
 
@@ -150,7 +149,7 @@ PanelWindow {
             active: root.cameraWanted
             onErrorOccurred: {
                 root.failed = true;
-                root.tell("The camera could not be opened. Recording without the webcam.");
+                root.tell(I18n.tr("The camera couldn't be opened"));
             }
         }
         videoOutput: preview

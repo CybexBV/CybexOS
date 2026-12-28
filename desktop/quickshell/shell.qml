@@ -868,6 +868,7 @@ ShellRoot {
         systemServicesStarted = true;
         PowerProfileState.ensure();
         Battery.ensure();
+        BatteryWarning.start();
         WifiState.ensure();
         BluetoothState.ensure();
     }

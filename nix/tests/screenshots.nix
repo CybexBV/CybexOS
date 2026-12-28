@@ -5,7 +5,8 @@
 # Omasnap's notification adapter, and a click on that notification opens
 # the editor. The shortcut pressed again closes the overlay, and the
 # scrolling capture opens its picker. Omasnap's controls use the shell's
-# theme colours.
+# theme colours. A message's reply field takes the keyboard from Hyprland when
+# it is clicked, and only then, and a click elsewhere gives it back.
 #
 # Keys are QEMU key events and the pointer is QEMU's USB tablet through QMP,
 # as in hyprland-pointer.nix. SDDM signs the user in directly and the display
@@ -25,6 +26,13 @@ let
     hyprctl -i 0 dispatch 'hl.dsp.window.float({ action = "set", window = "class:cxo-shot" })'
     hyprctl -i 0 dispatch 'hl.dsp.window.resize({ x = 480, y = 320, window = "class:cxo-shot" })'
     hyprctl -i 0 dispatch 'hl.dsp.window.move({ x = 200, y = 200, window = "class:cxo-shot" })'
+  '';
+  # A window that writes down every line typed into it.
+  typing = pkgs.writeShellScript "cybexos-screenshots-typing" ''
+    exec ${pkgs.kitty}/bin/kitty --class cxo-type ${pkgs.bash}/bin/sh -c 'while read -r line; do echo "$line" >> /tmp/cxo-typed; done'
+  '';
+  launchTyping = pkgs.writeShellScript "cybexos-screenshots-launch-typing" ''
+    exec hyprctl -i 0 dispatch 'hl.dsp.exec_cmd("${typing}", { float = true, size = { 480, 200 }, move = "200 540" })'
   '';
 in pkgs.testers.runNixOSTest {
   name = "cybexos-screenshots";
@@ -196,6 +204,44 @@ in pkgs.testers.runNixOSTest {
     machine.send_key("esc")
     assert wait(lambda: not layers("omasnap"), 10)
     assert len(shots()) == 2, shots()
+
+    # ---- a reply typed in a message -------------------------------------------
+    user("${launchTyping}")
+    assert wait(lambda: any(c["class"] == "cxo-type" for c in hypr("clients")), 60), "no window to type in"
+    time.sleep(1)
+    typist = next(c for c in hypr("clients") if c["class"] == "cxo-type")
+    window_at = (typist["at"][0] + typist["size"][0] // 2, typist["at"][1] + typist["size"][1] // 2)
+
+    def typed():
+        return machine.succeed("cat /tmp/cxo-typed 2>/dev/null || true").split()
+
+    background = f"runuser -u tester -- env {session}"
+    machine.execute(f"{background} ${pkgs.dbus}/bin/dbus-monitor --session \"interface='org.freedesktop.Notifications',member='NotificationReplied'\" >/tmp/cxo-replies 2>&1 &")
+    machine.execute(f"{background} ${pkgs.libnotify}/bin/notify-send --app-name=Chat --expire-time=60000 --action=inline-reply=Reply 'Eva in #release' 'Can you try it?' >/dev/null 2>&1 &")
+    assert wait(lambda: layers("qs-notifications"), 10), "no message"
+    time.sleep(1)
+    click(*window_at)
+    message = layers("qs-notifications")[0]
+    # The field is the last thing on the card, above its padding and the list's.
+    field = (message["x"] + message["w"] // 2, message["y"] + message["h"] - 53)
+    move(field[0], field[1] - 40, 0.5)
+    move(*field, 0.8)
+    machine.send_chars("passing\n")
+    machine.screenshot("message")
+    assert wait(lambda: typed() == ["passing"], 10), f"a message under the pointer took the keyboard: {typed()}"
+    click(*field)
+    machine.send_chars("on it")
+    time.sleep(0.5)
+    machine.screenshot("reply")
+    click(*window_at)
+    machine.send_chars("elsewhere\n")
+    assert wait(lambda: typed() == ["passing", "elsewhere"], 10), f"a click elsewhere did not end the reply: {typed()}"
+    click(*field)
+    machine.send_chars(" now\n")
+    assert wait(lambda: '"on it now"' in machine.succeed("cat /tmp/cxo-replies"), 10), machine.succeed("cat /tmp/cxo-replies")
+    move(*window_at, 0.5)
+    machine.send_chars("after\n")
+    assert wait(lambda: typed() == ["passing", "elsewhere", "after"], 10), f"the keyboard stayed with the message: {typed()}"
 
     # The captures themselves, for review: the window without the pointer, and the screen.
     machine.copy_from_machine(f"{SHOTS}/{first}", "captures")
