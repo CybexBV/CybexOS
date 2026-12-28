@@ -522,7 +522,8 @@ test("a download is counted in one unit", () => {
 
 test("the window is as large as what it says, and a tiled one is left alone", () => {
     const window = read("SoftwareUpdateWindow.qml");
-    assert.match(window, /minimumSize: Qt\.size\(wantedWidth, wantedHeight\)\s*maximumSize: Qt\.size\(wantedWidth, wantedHeight\)/);
+    assert.match(window, /minimumSize: resizing \? Qt\.size\(wantedWidth, wantedHeight\)[^\n]*\n\s*maximumSize: resizing \? Qt\.size\(wantedWidth, wantedHeight\)/,
+        "Hyprland resizes a window of one size around its middle, and tiles none");
     assert.match(window, /const ours = window\.asked\.includes\(window\.at\);[\s\S]*?if \(ours\)\s*window\.fit\(\);/, "only a window still at a size it asked for is resized");
     assert.match(window, /open: Updates\.appOpen && view\.status === Loader\.Ready/, "measured before it is mapped");
 });

@@ -327,10 +327,11 @@ The window is drawn from the panels' pieces ([shell-states.md](shell-states.md#p
   and never interrupt an update.
 - **It is only as large as what it says**, up to what fits on the screen; then
   the middle scrolls while the first line and the foot stay.
-  `SoftwareUpdateWindow` gives its smallest and largest size as the same one,
-  so Hyprland resizes the floating window around its middle, in one movement;
+  While it resizes, `SoftwareUpdateWindow` gives its smallest and largest size
+  as the same one, so Hyprland resizes the floating window around its middle, in
+  one movement. Only then: Hyprland doesn't tile a window of a fixed size.
   `nix/tests/update-window.py` (in the `window-motion` check) samples that. A
-  window that was tiled keeps the tile's size.
+  window that was tiled or resized by hand keeps that size.
 - **Nothing opens elsewhere** except a log: the parts in the background,
   earlier updates and what comes along fold open in place.
 

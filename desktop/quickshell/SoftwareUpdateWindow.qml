@@ -7,10 +7,11 @@ import "Common"
 // AppWindow maps it, and maps it again when its window is gone.
 //
 // It is only as large as what it has to say, up to what fits on the screen.
-// That size is its smallest and its largest at once: Hyprland then makes a
-// floating window exactly that size around its middle, in one movement of its
-// own. The window takes the new size in the same frame, so what is on it
-// never waits for the compositor's answer.
+// For a moment that size is then its smallest and its largest at once:
+// Hyprland makes a floating window exactly that size around its middle, in one
+// movement of its own. The window takes the new size in the same frame, so
+// what is on it never waits for the compositor's answer. The moment is over
+// once that frame is there: Hyprland doesn't tile a window of a fixed size.
 AppWindow {
     id: window
 
@@ -26,8 +27,9 @@ AppWindow {
     }
     implicitWidth: wantedWidth
     implicitHeight: wantedHeight
-    minimumSize: Qt.size(wantedWidth, wantedHeight)
-    maximumSize: Qt.size(wantedWidth, wantedHeight)
+    property bool resizing: false
+    minimumSize: resizing ? Qt.size(wantedWidth, wantedHeight) : Qt.size(240, 120)
+    maximumSize: resizing ? Qt.size(wantedWidth, wantedHeight) : Qt.size(16777215, 16777215)
     onClosed: Updates.close()
 
     // A shown window does not follow `implicitHeight` (Quickshell). One the
@@ -49,8 +51,29 @@ AppWindow {
         const shown = window.contentItem.Window.window;
         if (!window.visible || !shown || window.at === window.wanted)
             return;
+        window.resizing = true;
         shown.width = window.wantedWidth;
         shown.height = window.wantedHeight;
+    }
+
+    onVisibleChanged: if (!visible) window.resizing = false
+
+    Connections {
+        target: window.resizing ? window.contentItem.Window.window : null
+        function onFrameSwapped() {
+            if (window.at === window.wanted)
+                settle.restart();
+        }
+    }
+    Timer {
+        id: settle
+        interval: 100
+        onTriggered: {
+            window.resizing = false;
+            // Sent along with a frame.
+            if (window.contentItem.Window.window)
+                window.contentItem.Window.window.update();
+        }
     }
 
     // The compositor may still answer an earlier size after the last one was
