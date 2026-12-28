@@ -5,7 +5,7 @@
 # by a shim on Omasnap's own PATH that sends standard notifications.
 pkgname=omasnap
 pkgver=1.25.0
-pkgrel=1
+pkgrel=2
 _commit=008a3d1ecb8c67b6709ff2fbcd6da1290b2944ee
 pkgdesc='Wayland screenshot and annotation overlay for Hyprland'
 arch=('x86_64')
@@ -17,7 +17,7 @@ makedepends=('git' 'cmake' 'ninja' 'pkgconf' 'wayland-protocols')
 source=("omasnap::git+https://github.com/omacom/omasnap.git#commit=${_commit}"
         'omarchy-notification-send.in')
 sha256sums=('SKIP'
-            '73d89ff84b738e20a1a60c7d8f24ea07084b9d74dcddeb2a63d3b64aedb54e1f')
+            '435820e068fb3ae7aaab5d9645e5cad0f00ffee396ae9101754e910c8a3a0661')
 
 prepare() {
   cd "$srcdir/omasnap" || return 1

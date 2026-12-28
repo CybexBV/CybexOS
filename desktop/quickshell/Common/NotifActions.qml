@@ -98,6 +98,8 @@ Column {
         label: copied ? I18n.tr("Copied") : Own.says(own, modelData.text) ? I18n.tr(modelData.text) : Helpers.singleLine(modelData.text)
         glyph: copied ? "check" : modelData.glyph || Own.buttonGlyph(own, modelData.text)
         activeFocusOnTab: root.keyboardEnabled && visible
+        Accessible.role: Accessible.Button
+        Accessible.name: accessibleName
         Accessible.description: modelData.kind === "link" || modelData.kind === "copy-code" ? modelData.value : ""
 
         onTriggered: Notifs.invoke(root.entry, modelData)

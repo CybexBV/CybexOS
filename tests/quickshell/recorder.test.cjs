@@ -20,8 +20,10 @@ test("the recording PID is published last as a verified ready marker", () => {
         "start and stop must share one lock");
     assert.doesNotMatch(script, /pkill slurp/,
         "a recorder action must never kill another program's selector");
-    assert.match(script,
-        /if recorder_running "\$pid" "\$expected_ticks"; then[\s\S]*recording state was retained[\s\S]*return 2/,
+    const stillRunning = script.match(/\n  if recorder_running "\$pid" "\$expected_ticks"; then\n([\s\S]*?)\n  fi\n/);
+    assert.ok(stillRunning, "a stop that timed out has a branch of its own");
+    assert.match(stillRunning[1], /notify "The recording didn't stop"[\s\S]*return 2/);
+    assert.doesNotMatch(stillRunning[1], /clear_state/,
         "a timed-out stop must keep its truthful active marker");
     assert.match(script, /^capture_mode=region$/m,
         "existing keybindings retain region capture as their default");
