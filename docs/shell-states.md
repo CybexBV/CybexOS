@@ -131,7 +131,9 @@ nearly solid (`Theme.appSurface`), and as round as a panel
 (`Theme.appWindowRadius`, which `desktop/hypr/looknfeel.lua` repeats). Their
 pieces are in `Panes/`: rows on a tile (`PaneGroup`, `PaneRow`), a quiet name
 over them (`PaneCaption`, never in capitals), a tile for one fact or one page
-further in (`PaneTile`), and the window's own answer (`PaneButton`). Buttons
+further in (`PaneTile`), and the window's own answer (`PaneButton`). Software
+Update is only as large as what it says ([updates.md](updates.md#software-update)).
+Buttons
 and switches are flat: no glow around them and no sheen over them. A level is
 the on-screen indicators' fader (`Indicators/IndicatorFader`), or a thin one
 with its number in it (`Common/HSlider`).

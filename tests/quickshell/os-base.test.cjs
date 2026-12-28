@@ -225,10 +225,10 @@ test("Software Update gates the NixOS-only choices on the base's capabilities", 
     assert.match(updates, /"Updates paused while today's Arch snapshot is checked"/);
     assert.match(updates, /"Restart to finish installing the update\."/);
     assert.match(updates, /function selectSource\([^)]*\) \{\s*if \(runActive \|\| !separateSources \|\|/);
-    const view = untranslated(read("SoftwareUpdate/UpdateView.qml"));
+    const view = untranslated(read("SoftwareUpdate/UpdateStatus.qml"));
     assert.match(view, /case "held":/);
-    assert.match(view, /"Restart to finish installing the update"/);
-    for (const file of ["SoftwareUpdate/UpdateView.qml", "SoftwareUpdate/TechnicalDetails.qml"])
+    assert.match(view, /restartToInstall && deployment\.state === "awaiting-boot"\s*\? "Restart to finish installing the update\."/);
+    for (const file of ["SoftwareUpdate/StatusPage.qml", "SoftwareUpdate/TechnicalDetails.qml"])
         assert.match(read(file), /separateSources/, file);
 });
 

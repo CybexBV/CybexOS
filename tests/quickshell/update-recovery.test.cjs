@@ -466,10 +466,65 @@ test("each status page shows one still icon for how things stand", () => {
     for (const page of ["checking", "current", "available", "preparing", "installing", "restart", "finishing",
         "confirm", "recovering", "problem", "unavailable", "whats-new", "ready", "waiting", "held"])
         assert.ok(tabler.has(H.statusIcon(page, "check", false)), page);
-    // Nothing on a status page moves but its progress bar, which stops with reduced motion.
-    const status = read("SoftwareUpdate/StatusPage.qml");
-    assert.doesNotMatch(status + read("SoftwareUpdate/WhatsNewPage.qml"), /Wiz|MagicArc|WandArc/);
-    assert.match(status, /running: track\.visible && sweep\.visible && !Theme\.reducedMotion/);
+    // Nothing in the window moves but its progress lines, which stop with reduced motion.
+    const status = read("SoftwareUpdate/StatusPage.qml") + read("SoftwareUpdate/StepRow.qml");
+    assert.doesNotMatch(status + read("SoftwareUpdate/WhatsNewPage.qml"), /Wiz|MagicArc|WandArc|Animation/);
+    assert.match(read("Popovers/ProgressLine.qml"), /running: root\.visible && sweep\.visible && !Theme\.reducedMotion/);
+});
+
+test("what you'll notice comes from the release's own notes, and nothing else", () => {
+    const notes = "# Cybex OS 1.0.96\n\nPress Super+Space to see your most-used apps. Start typing to find an app.\n\n"
+        + "Settings keeps page names beside its icons.\n\nThe menubar clock no longer skips v1.2 minutes.\n\n"
+        + "Reply to a message where it appears! Codes are large.\n\n"
+        + "This is a source update with no new ISO for download. Installation and staged-updater qualification are separate.";
+    const found = H.notices(notes, 3);
+    assert.deepEqual(found.items.map(item => [item.title, item.text]), [
+        ["Press Super+Space to see your most-used apps", "Start typing to find an app."],
+        ["Settings keeps page names beside its icons", ""],
+        ["The menubar clock no longer skips v1.2 minutes", ""]]);
+    assert.equal(found.more, true);
+    assert.equal(H.notices(notes, 9).items.length, 4, "how it was tested is nobody's news");
+    assert.equal(H.notices(notes, 9).items[3].title, "Reply to a message where it appears!");
+    assert.deepEqual(H.notices("", 3), { more: false, items: [] }, "packages alone have no notes");
+    const tabler = load("TablerGlyphs.js");
+    for (const item of H.notices(notes, 9).items)
+        assert.ok(tabler.has(item.glyph) && /^#[0-9a-f]{6}$/.test(item.tint), item.title);
+    assert.equal(H.notices("Settings opens faster.", 3).items[0].glyph, "settings");
+    assert.equal(H.notices("Everything is a little faster.", 3).items[0].glyph, "sparkles");
+    // It is shown for a release only, and all of the notes stay one press away.
+    const ready = read("SoftwareUpdate/ReadyPage.qml");
+    assert.match(ready, /Helpers\.notices\(version !== "" \? deployment\.notes \|\| "" : "", 3\)/);
+    assert.match(ready, /onFollowed: root\.service\.showNotes\(root\.version, root\.deployment\.notes/);
+});
+
+test("earlier updates are the ones this computer took, newest first", () => {
+    const apps = { schema: 1, components: [], apps: ["Firefox", "GIMP", "Krita"].map(title => ({ title })), tools: [], background: 40 };
+    const rows = H.history([
+        { id: "a", createdAt: 1, good: true, scope: "both", installedVersion: "1.0.94", availableVersion: "1.0.95" },
+        { id: "b", createdAt: 3, good: true, scope: "upstream", installedVersion: "1.0.95", availableVersion: "1.0.95", highlights: apps },
+        { id: "c", createdAt: 2, failed: { reason: "x" }, scope: "upstream", highlights: null, packageChanges: [] },
+        { id: "d", createdAt: 4, good: false, outcome: { outcome: "discarded" } },
+        { id: "e", createdAt: 5, good: true, changeKind: "software" }, null], 9);
+    assert.deepEqual(rows.map(row => [row.id, row.kind, row.back]), [
+        ["e", "change", false], ["b", "apps", false], ["c", "packages", true], ["a", "release", false]]);
+    assert.deepEqual([rows[1].apps, rows[1].more], [["Firefox", "GIMP"], 41]);
+    assert.equal(rows[3].version, "1.0.95");
+    assert.equal(H.history([{ createdAt: 1, good: true }, { createdAt: 2, good: true }], 1).length, 1);
+    assert.deepEqual(H.history(undefined, 5), []);
+});
+
+test("a download is counted in one unit", () => {
+    assert.deepEqual(H.downloaded(112e6, 340e6), { done: "112", of: "340 MB" });
+    assert.deepEqual(H.downloaded(25.4e6, 1.2e9), { done: "25.4 MB", of: "1.2 GB" });
+    assert.deepEqual(H.downloaded(300e3, 40e6), { done: "300 KB", of: "40 MB" });
+    assert.deepEqual(H.downloaded(1.1e9, 2.4e9), { done: "1.1", of: "2.4 GB" });
+});
+
+test("the window is as large as what it says, and a tiled one is left alone", () => {
+    const window = read("SoftwareUpdateWindow.qml");
+    assert.match(window, /minimumSize: Qt\.size\(wantedWidth, wantedHeight\)\s*maximumSize: Qt\.size\(wantedWidth, wantedHeight\)/);
+    assert.match(window, /const ours = window\.asked\.includes\(window\.at\);[\s\S]*?if \(ours\)\s*window\.fit\(\);/, "only a window still at a size it asked for is resized");
+    assert.match(window, /open: Updates\.appOpen && view\.status === Loader\.Ready/, "measured before it is mapped");
 });
 
 const keptRecord = { state: "done", changeKind: "update", scope: "cybexos", transaction: "a".repeat(32),

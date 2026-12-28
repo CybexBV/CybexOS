@@ -1,24 +1,71 @@
 import QtQuick
+import QtQuick.Window
 import "Common"
 
 // Software Update: opened from the menubar indicator, Control Center and the
 // launcher. Closing it never interrupts an update; the worker owns that.
 // AppWindow maps it, and maps it again when its window is gone.
+//
+// It is only as large as what it has to say, up to what fits on the screen.
+// That size is its smallest and its largest at once: Hyprland then makes a
+// floating window exactly that size around its middle, in one movement of its
+// own. The window takes the new size in the same frame, so what is on it
+// never waits for the compositor's answer.
 AppWindow {
     id: window
 
     title: "Software Update" // i18n: untranslated (compositor identity)
-    open: Updates.appOpen
-    implicitWidth: Math.min(Theme.scaled(720, Theme.contentScale),
-        screen ? screen.width - Theme.panelPadding * 2 : 720)
-    implicitHeight: Math.min(Theme.scaled(700),
-        screen ? screen.height - Theme.barHeight - Theme.panelPadding * 2 : 700)
-    minimumSize: Qt.size(600, 460)
+    // Once there is something to measure: it is mapped at its own size.
+    open: Updates.appOpen && view.status === Loader.Ready
+    readonly property int wantedWidth: Math.min(Theme.scaled(508, Theme.contentScale),
+        screen ? screen.width - Theme.panelPadding * 2 : 508)
+    readonly property int wantedHeight: {
+        const item = view.item as Item;
+        const most = screen ? screen.height - Theme.barHeight - Theme.panelPadding * 2 : 700;
+        return Math.max(1, Math.min(item ? item.implicitHeight : 240, most));
+    }
+    implicitWidth: wantedWidth
+    implicitHeight: wantedHeight
+    minimumSize: Qt.size(wantedWidth, wantedHeight)
+    maximumSize: Qt.size(wantedWidth, wantedHeight)
     onClosed: Updates.close()
+
+    // A shown window does not follow `implicitHeight` (Quickshell). One the
+    // person tiled has the compositor's size, and keeps it: only a window of
+    // a size it asked for itself is given a new one.
+    property var asked: []
+    readonly property string at: width + "x" + height
+    readonly property string wanted: wantedWidth + "x" + wantedHeight
+    property int again: 0
+    onWantedChanged: {
+        const ours = window.asked.includes(window.at);
+        window.asked = window.asked.concat(window.wanted).slice(-12);
+        window.again = 0;
+        if (ours)
+            window.fit();
+    }
+
+    function fit() {
+        const shown = window.contentItem.Window.window;
+        if (!window.visible || !shown || window.at === window.wanted)
+            return;
+        shown.width = window.wantedWidth;
+        shown.height = window.wantedHeight;
+    }
+
+    // The compositor may still answer an earlier size after the last one was
+    // asked for: then it is asked again, a few times at most.
+    Timer {
+        interval: 100
+        running: window.visible && window.at !== window.wanted && window.again < 3 && window.asked.includes(window.at)
+        onTriggered: {
+            window.again++;
+            window.fit();
+        }
+    }
 
     property bool viewLoaded: false
     onOpenChanged: if (open) viewLoaded = true
-    Component.onCompleted: if (open) viewLoaded = true
 
     Connections {
         target: Updates
@@ -27,9 +74,10 @@ AppWindow {
 
     // Escape steps back from What's New first, then closes.
     Loader {
+        id: view
         anchors.fill: parent
         focus: true
-        active: window.open || window.viewLoaded
+        active: Updates.appOpen || window.viewLoaded
         asynchronous: false
         source: active ? Qt.resolvedUrl("SoftwareUpdate/UpdateView.qml") : ""
         onLoaded: {
