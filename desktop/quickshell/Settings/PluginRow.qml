@@ -1,6 +1,5 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Controls as Controls
 import "../Common"
 
 // One installed plugin on the Omarchy plugins page: its name, what it is and
@@ -85,43 +84,28 @@ RowCluster {
                 tooltip: I18n.tr("More actions")
                 onTriggered: menu.popup(more.width - menu.width, more.height + Theme.scaled(4))
 
-                Controls.Menu {
+                SettingsMenu {
                     id: menu
-                    popupType: Controls.Popup.Item
-                    focus: true
-                    font.family: Theme.fontMenu
-                    font.pixelSize: Theme.typography.control
-                    palette.window: Theme.popBg
-                    palette.base: Theme.popBg
-                    palette.text: Theme.textHi
-                    palette.windowText: Theme.textHi
-                    palette.buttonText: Theme.textHi
-                    palette.highlight: Theme.chipHover
-                    palette.highlightedText: Theme.textHi
 
-                    Controls.MenuItem {
+                    SettingsMenuItem {
                         text: I18n.tr("Update")
                         enabled: !UserPlugins.busy
                         onTriggered: root.run(["update", root.plugin.id])
                     }
-                    Controls.MenuItem {
+                    SettingsMenuItem {
                         text: I18n.tr("Preview update")
                         enabled: !UserPlugins.busy
                         onTriggered: root.run(["update", root.plugin.id, "--preview"])
                     }
-                    Controls.MenuItem {
+                    SettingsMenuItem {
                         text: I18n.tr("Clone as a custom copy…")
                         enabled: !UserPlugins.busy
                         onTriggered: root.startClone()
                     }
-                    Controls.MenuSeparator {}
-                    Controls.MenuItem {
+                    SettingsMenuItem {
                         text: I18n.tr("Remove…")
                         enabled: !UserPlugins.busy
-                        palette.text: Theme.redText
-                        palette.windowText: Theme.redText
-                        palette.buttonText: Theme.redText
-                        palette.highlightedText: Theme.redText
+                        danger: true
                         onTriggered: {
                             root.cloning = false;
                             root.confirmRemoval = true;

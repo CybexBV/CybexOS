@@ -1,6 +1,8 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import "../Common"
+import "../Popovers"
+import "../Popovers/Drawer"
 
 // Filters and listing only; WallpaperPicker places the shared preview beside
 // this view. No timer, scrolling edge or text edit can start a search.
@@ -22,28 +24,31 @@ Item {
     Column {
         id: filters
         width: parent.width
-        spacing: 7
-        Row {
+        spacing: Theme.controlGap
+        WellField {
+            id: queryField
             width: parent.width
-            spacing: 6
-            SettingsField {
-                id: queryField
-                objectName: "wallhavenSearch"
-                width: Math.max(0, parent.width - searchButton.width - parent.spacing)
-                placeholderText: I18n.tr("Mountains, city at night…")
-                Accessible.name: I18n.tr("Search Wallhaven wallpapers")
-                maximumLength: 100
-                text: OnlineWallpapers.query
-                onAccepted: root.runSearch()
-                Keys.onDownPressed: { if (resultGrid.count > 0) resultGrid.focusItem(0); }
-            }
-            SettingsAction {
+            glyph: "search"
+            placeholder: I18n.tr("Mountains, city at night…")
+            accessibleName: I18n.tr("Search Wallhaven wallpapers")
+            input.objectName: "wallhavenSearch"
+            input.maximumLength: 100
+            text: OnlineWallpapers.query
+            onAccepted: root.runSearch()
+            input.Keys.onDownPressed: { if (resultGrid.count > 0) resultGrid.focusItem(0); }
+
+            HeadButton {
                 id: searchButton
-                compact: true
-                glyph: "search"
-                text: I18n.tr("Search")
+                width: Theme.scaled(25)
+                height: width
+                radius: Theme.concentricRadius(Theme.controlRowRadius, Theme.scaled(4))
+                color: "transparent"
+                glyph: "arrow_forward"
+                glyphSize: Theme.iconSmall
+                accessibleName: I18n.tr("Search")
+                visible: queryField.text !== ""
                 enabled: !OnlineWallpapers.paused
-                onTriggered: root.runSearch()
+                onClicked: root.runSearch()
             }
         }
         PillRow {
@@ -59,7 +64,6 @@ Item {
             ]
             current: OnlineWallpapers.query
             segmented: false
-            padH: 8
             onPicked: value => { OnlineWallpapers.query = value; OnlineWallpapers.search(); }
         }
         // Sort, category, size and colour: one row when there is room,
@@ -73,7 +77,7 @@ Item {
                 + sizeSelect.implicitWidth + colourFilter.implicitWidth + spacing * 3
             readonly property real spare: Math.floor((width - natural) / 4)
             columns: natural <= width ? 4 : 2
-            spacing: 6
+            spacing: Theme.scaled(6)
             readonly property real cell: Math.floor((width - spacing) / 2)
             function widthFor(item) { return columns === 4 ? item.implicitWidth + spare : cell; }
             SettingsSelect {
@@ -124,7 +128,7 @@ Item {
     WallpaperGrid {
         id: resultGrid
         anchors.top: filters.bottom
-        anchors.topMargin: 10
+        anchors.topMargin: Theme.controlGap
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: footerColumn.top

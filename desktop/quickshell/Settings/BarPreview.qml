@@ -81,9 +81,9 @@ Item {
     PreviewFrame {
         id: screen
         anchors.fill: parent
-        radius: root.desktop ? 0 : Theme.chipRadius
-        color: root.desktop ? "transparent" : Theme.cardFill
-        outline: root.desktop ? "transparent" : Theme.hairline
+        radius: root.desktop ? 0 : Theme.controlTileRadius
+        color: root.desktop ? "transparent" : Theme.controlTile
+        outline: root.desktop ? "transparent" : Settings.highContrast ? Theme.textHi : Theme.cardEdge
 
         Image {
             anchors.fill: parent
@@ -105,10 +105,10 @@ Item {
             y: root.atTop ? root.windowInset : Math.round(Theme.controlSpacing * root.ratio)
             height: Math.max(0, parent.height - root.windowInset
                 - Math.round(Theme.controlSpacing * root.ratio))
-            radius: Theme.chipRadius
+            radius: Theme.controlRowRadius
             color: Qt.rgba(Theme.background.r, Theme.background.g, Theme.background.b, 0.84)
             border.width: 1
-            border.color: Theme.stroke
+            border.color: Theme.cardEdge
             Behavior on y { NumberAnimation { duration: Theme.chipFadeDuration } }
             Behavior on height { NumberAnimation { duration: Theme.chipFadeDuration } }
         }
@@ -263,7 +263,7 @@ Item {
                         visible: !pips.dots
                         anchors.centerIn: parent
                         text: String(pip.index + 1)
-                        font.family: Theme.fontNumeric
+                        font.family: Theme.fontMenu
                         font.pixelSize: Theme.typography.metadata
                         font.weight: Theme.weightSemibold
                         color: pip.current ? Theme.barWsCurrentFg

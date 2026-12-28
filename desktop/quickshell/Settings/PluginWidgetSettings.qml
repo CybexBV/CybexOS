@@ -27,7 +27,7 @@ Column {
     readonly property int labelColumn: Math.round(Math.max(Theme.settingsLabelWidth,
         Math.min(labelProbe.implicitWidth + Theme.controlSpacing * 2,
             width * 0.42 - Theme.settingsMarkInset)))
-    spacing: 12
+    spacing: Theme.settingsGroupSpacing
 
     function fieldFor(key) {
         return schemaFields.find(field => field.key === key) || null;
@@ -51,79 +51,83 @@ Column {
             validationError = I18n.format("Invalid value for %1: %2", [key, error.message]);
         }
     }
-    SliderRow {
-        id: widthRow
-        // Held locally while dragging and until discovery reports it back:
-        // each write is a helper process and a rescan, so the drag is saved
-        // where it rests (as the schema sliders below are), and the row stays
-        // live while that write is queued.
-        property var pending: undefined
-        property var pendingDescriptor: null
-        readonly property int saved: root.descriptor.width || 120
+    SettingsGroup {
         width: parent.width
-        minimumLabelWidth: root.labelColumn
-        label: I18n.tr("Width")
-        min: 24; max: 320; step: 1; unit: "px"
-        value: pending !== undefined ? pending : saved
-        onSavedChanged: {
-            if (pending !== undefined && !widthSettle.running && saved === pending)
-                pending = undefined;
-        }
-        onMoved: value => {
-            pending = Math.round(value);
-            pendingDescriptor = root.descriptor;
-            widthSettle.restart();
-        }
-
-        // Saves against the widget the drag was made on, even if the dialog
-        // has moved on to another one or is closing.
-        function flushWidth() {
-            if (!widthSettle.running)
-                return;
-            widthSettle.stop();
-            UserPlugins.configureWidget(pendingDescriptor, { width: pending });
-        }
-
-        Timer {
-            id: widthSettle
-            interval: 300
-            onTriggered: UserPlugins.configureWidget(widthRow.pendingDescriptor, { width: widthRow.pending })
-        }
-        Connections {
-            target: root
-            function onWidgetKeyChanged() {
-                widthRow.flushWidth();
-                widthRow.pending = undefined;
+        SliderRow {
+            id: widthRow
+            // Held locally while dragging and until discovery reports it back:
+            // each write is a helper process and a rescan, so the drag is saved
+            // where it rests (as the schema sliders below are), and the row stays
+            // live while that write is queued.
+            property var pending: undefined
+            property var pendingDescriptor: null
+            readonly property int saved: root.descriptor.width || 120
+            width: parent.width
+            minimumLabelWidth: root.labelColumn
+            label: I18n.tr("Width")
+            min: 24; max: 320; step: 1; unit: "px"
+            value: pending !== undefined ? pending : saved
+            onSavedChanged: {
+                if (pending !== undefined && !widthSettle.running && saved === pending)
+                    pending = undefined;
             }
-        }
-        Connections {
-            target: UserPlugins
-            function onErrorChanged() {
-                if (UserPlugins.error !== "" && !widthSettle.running)
+            onMoved: value => {
+                pending = Math.round(value);
+                pendingDescriptor = root.descriptor;
+                widthSettle.restart();
+            }
+
+            // Saves against the widget the drag was made on, even if the dialog
+            // has moved on to another one or is closing.
+            function flushWidth() {
+                if (!widthSettle.running)
+                    return;
+                widthSettle.stop();
+                UserPlugins.configureWidget(pendingDescriptor, { width: pending });
+            }
+
+            Timer {
+                id: widthSettle
+                interval: 300
+                onTriggered: UserPlugins.configureWidget(widthRow.pendingDescriptor, { width: widthRow.pending })
+            }
+            Connections {
+                target: root
+                function onWidgetKeyChanged() {
+                    widthRow.flushWidth();
                     widthRow.pending = undefined;
+                }
             }
-        }
-        Component.onDestruction: flushWidth()
+            Connections {
+                target: UserPlugins
+                function onErrorChanged() {
+                    if (UserPlugins.error !== "" && !widthSettle.running)
+                        widthRow.pending = undefined;
+                }
+            }
+            Component.onDestruction: flushWidth()
 
-        // Measures the labels for labelColumn. Laid-out text, not a
-        // FontMetrics call, so the column follows the face as it resolves.
-        // Parked in this row because the dialog's own Column would give it
-        // a slot; transparent rather than hidden, which would zero it.
-        Column {
-            id: labelProbe
-            opacity: 0
-            enabled: false
-            Accessible.ignored: true
-            Repeater {
-                // Keyed like the rows, so a saved value does not rebuild it.
-                model: ["Width"].concat(JSON.parse(root.schemaJson)[1])
-                Text {
-                    required property string modelData
-                    readonly property var field: root.fieldFor(modelData.split(":")[0])
-                    text: modelData === "Width" ? modelData : field ? field.label : ""
-                    font.family: Theme.fontMenu
-                    font.pixelSize: Theme.typography.control
-                    Accessible.ignored: true
+            // Measures the labels for labelColumn. Laid-out text, not a
+            // FontMetrics call, so the column follows the face as it resolves.
+            // Parked in this row because the dialog's own Column would give it
+            // a slot; transparent rather than hidden, which would zero it.
+            Column {
+                id: labelProbe
+                opacity: 0
+                enabled: false
+                Accessible.ignored: true
+                Repeater {
+                    // Keyed like the rows, so a saved value does not rebuild it.
+                    model: ["Width"].concat(JSON.parse(root.schemaJson)[1])
+                    Text {
+                        required property string modelData
+                        readonly property var field: root.fieldFor(modelData.split(":")[0])
+                        text: modelData === "Width" ? modelData : field ? field.label : ""
+                        font.family: Theme.fontMenu
+                        font.pixelSize: Theme.typography.control
+                        font.weight: Theme.weightSemibold
+                        Accessible.ignored: true
+                    }
                 }
             }
         }
@@ -299,7 +303,7 @@ Column {
                 required property string modelData
                 property string ownerKey: ""
                 Component.onCompleted: ownerKey = root.widgetKey
-                width: root.width
+                width: parent ? parent.width : 0
                 readonly property var value: root.settings[modelData]
                 sourceComponent: typeof value === "boolean" ? booleanField : valueField
                 Component {
@@ -316,20 +320,23 @@ Column {
                     id: valueField
                     Column {
                         width: setting.width
-                        spacing: 6
+                        topPadding: Theme.scaled(6)
+                        bottomPadding: Theme.scaled(6)
+                        spacing: Theme.scaled(5)
                         Text {
                             width: parent.width
                             leftPadding: Theme.settingsMarkInset
                             text: setting.modelData
-                            color: Theme.textMid
+                            color: Theme.textHi
                             font.family: Theme.fontMenu
                             font.pixelSize: Theme.typography.control
+                            font.weight: Theme.weightSemibold
                             wrapMode: Text.Wrap
                         }
                         SettingsField {
                             id: input
                             x: Theme.settingsMarkInset
-                            width: parent.width - x
+                            width: parent.width - x * 2
                             readonly property string savedValue: typeof setting.value === "string" ? setting.value : JSON.stringify(setting.value)
                             Component.onCompleted: text = savedValue
                             onSavedValueChanged: { if (!activeFocus) text = savedValue; }
@@ -356,59 +363,63 @@ Column {
                 ? "This plugin has no saved settings or declared defaults." : ""
         }
     }
-    ResponsiveActionRow {
+    SettingsGroup {
         width: parent.width
-        description: I18n.tr("Set a value the plugin documents but does not list here")
-        SettingsAction {
-            id: advancedAction
-            property bool expanded: false
-            text: expanded ? I18n.tr("Hide advanced settings") : I18n.tr("Add a plugin setting")
-            glyph: "tune"
-            onTriggered: expanded = !expanded
-        }
-    }
-    Column {
-        x: Theme.settingsMarkInset
-        width: parent.width - x
-        spacing: 8
-        visible: advancedAction.expanded
-        SettingsField {
-            id: keyField
+        ResponsiveActionRow {
             width: parent.width
-            placeholderText: I18n.tr("Setting name from the plugin documentation")
-            Accessible.name: I18n.tr("Plugin setting name")
-        }
-        SettingsField {
-            id: valueFieldInput
-            width: parent.width
-            placeholderText: I18n.tr("JSON value, for example true, 42, or \"text\"")
-            Accessible.name: I18n.tr("Plugin setting JSON value")
-        }
-        SettingsAction {
-            text: I18n.tr("Save setting")
-            glyph: "check"
-            enabled: !UserPlugins.busy && keyField.text.trim() !== ""
-            onTriggered: {
-                try {
-                    root.setValue(keyField.text.trim(), JSON.parse(valueFieldInput.text));
-                    keyField.text = "";
-                    valueFieldInput.text = "";
-                } catch (error) { root.validationError = I18n.format("Enter a valid JSON value: %1", [error.message]); }
+            description: I18n.tr("Set a value the plugin documents but does not list here")
+            SettingsAction {
+                id: advancedAction
+                property bool expanded: false
+                text: expanded ? I18n.tr("Hide advanced settings") : I18n.tr("Add a plugin setting")
+                glyph: "tune"
+                onTriggered: expanded = !expanded
             }
         }
-    }
-    SettingsHint {
-        width: parent.width
-        tone: "error"
-        text: root.validationError
-    }
-    ResponsiveActionRow {
-        width: parent.width
-        description: I18n.tr("Update, disable, or remove it on the Omarchy plugins page")
-        SettingsAction {
-            text: I18n.tr("Manage this plugin")
-            glyph: "extension"
-            onTriggered: Settings.page = "plugins"
+        Column {
+            x: Theme.settingsMarkInset
+            width: parent.width - x * 2
+            spacing: Theme.scaled(6)
+            bottomPadding: Theme.scaled(8)
+            visible: advancedAction.expanded
+            SettingsField {
+                id: keyField
+                width: parent.width
+                placeholderText: I18n.tr("Setting name from the plugin documentation")
+                Accessible.name: I18n.tr("Plugin setting name")
+            }
+            SettingsField {
+                id: valueFieldInput
+                width: parent.width
+                placeholderText: I18n.tr("JSON value, for example true, 42, or \"text\"")
+                Accessible.name: I18n.tr("Plugin setting JSON value")
+            }
+            SettingsAction {
+                text: I18n.tr("Save setting")
+                glyph: "check"
+                enabled: !UserPlugins.busy && keyField.text.trim() !== ""
+                onTriggered: {
+                    try {
+                        root.setValue(keyField.text.trim(), JSON.parse(valueFieldInput.text));
+                        keyField.text = "";
+                        valueFieldInput.text = "";
+                    } catch (error) { root.validationError = I18n.format("Enter a valid JSON value: %1", [error.message]); }
+                }
+            }
+        }
+        SettingsHint {
+            width: parent.width
+            tone: "error"
+            text: root.validationError
+        }
+        ResponsiveActionRow {
+            width: parent.width
+            description: I18n.tr("Update, disable, or remove it on the Omarchy plugins page")
+            SettingsAction {
+                text: I18n.tr("Manage this plugin")
+                glyph: "extension"
+                onTriggered: Settings.page = "plugins"
+            }
         }
     }
 }

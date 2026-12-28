@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import "../Common"
+import "../Popovers"
 import "../Common/WallhavenHelpers.js" as WallhavenHelpers
 
 // Presentation only. The picker supplies a validated item/details and owns
@@ -17,7 +18,7 @@ Item {
     signal moreLikeRequested()
     // The surface under the panel, which the metadata's edge fades blend
     // into (Settings' window; a host on another surface passes its own).
-    property color surfaceColor: Theme.panelSurface
+    property color surfaceColor: Theme.appSurface
     readonly property var info: details || item
     // The previewed picture is the wallpaper already showing, from My
     // pictures or from Wallhaven: its button says "In use" and rests
@@ -47,12 +48,13 @@ Item {
             id: content
             width: root.width
             spacing: Theme.controlSpacing
-            Rectangle {
+            PreviewFrame {
                 width: parent.width
                 height: width * 10 / 16
-                radius: Theme.chipRadius
-                color: Theme.cardFill
-                clip: true
+                radius: Theme.controlTileRadius
+                color: Theme.controlTile
+                surround: Theme.background
+                outline: Settings.highContrast ? Theme.textMid : Theme.cardEdge
                 Image {
                     anchors.fill: parent
                     source: !root.item ? "" : root.online
@@ -141,9 +143,9 @@ Item {
                 Rectangle {
                     width: parent.width
                     height: Theme.scaled(58)
-                    radius: Theme.rowRadius
+                    radius: Theme.controlRowRadius
                     color: themePreview.variant && themePreview.variant.background
-                        ? themePreview.variant.background : Theme.cardFill
+                        ? themePreview.variant.background : Theme.controlTile
                     border.width: 1
                     border.color: themePreview.variant && themePreview.variant.outline_variant
                         ? themePreview.variant.outline_variant : Theme.stroke
@@ -151,7 +153,7 @@ Item {
                     Rectangle {
                         anchors.fill: parent
                         anchors.margins: 7
-                        radius: Theme.chipRadius
+                        radius: Theme.concentricRadius(Theme.controlRowRadius, 7)
                         color: themePreview.variant && themePreview.variant.surface_container
                             ? themePreview.variant.surface_container : Theme.chip
 
@@ -232,7 +234,7 @@ Item {
                 elide: Text.ElideRight
                 font.family: Theme.fontMenu
                 font.pixelSize: Theme.typography.secondary
-                color: Theme.textFaint
+                color: Theme.textMid
             }
             SettingsAction {
                 visible: root.online && root.details && root.details.source !== ""
@@ -256,13 +258,11 @@ Item {
                 onActiveFocusChanged: root.reveal(this)
                 onTriggered: root.moreLikeRequested()
             }
-            Rectangle {
+            ProgressLine {
                 visible: root.busy
                 width: parent.width
-                height: 4
-                radius: 2
-                color: Theme.cardFill
-                Rectangle { width: parent.width * root.progress / 100; height: parent.height; color: Theme.accent }
+                value: root.progress / 100
+                accessibleName: I18n.tr("Download progress")
             }
             SettingsHint { width: parent.width; text: root.error; tone: "error" }
             Text {
@@ -272,7 +272,7 @@ Item {
                 wrapMode: Text.Wrap
                 font.family: Theme.fontMenu
                 font.pixelSize: Theme.typography.secondary
-                color: Theme.textFaint
+                color: Theme.textMid
             }
         }
     }

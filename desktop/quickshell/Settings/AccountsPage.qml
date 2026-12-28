@@ -22,6 +22,12 @@ SettingsPage {
     readonly property real logoSize: Theme.scaled(28)
     readonly property real logoIndent: logoSize + Theme.scaled(10)
     property string removing: ""
+    readonly property int attentionCount: accounts.filter(account => account.attention && !account.locked).length
+    summary: !service.loaded || !available ? ""
+        : attentionCount === 1 ? I18n.tr("1 account needs attention")
+        : attentionCount > 1 ? I18n.format("%1 accounts need attention", [attentionCount])
+        : accounts.length === 0 ? I18n.tr("No accounts yet")
+        : accounts.length === 1 ? I18n.tr("1 account") : I18n.format("%1 accounts", [accounts.length])
 
     Claim {
         active: page.visible && Settings.panelOpen
@@ -72,17 +78,10 @@ SettingsPage {
         SettingsGroup {
             width: parent.width
 
-            // The group's note, clear of the rule that opens the first row.
-            Item {
+            SettingsHint {
                 width: parent.width
-                height: note.height + Theme.settingsContentSpacing
-
-                SettingsHint {
-                    id: note
-                    width: parent.width
-                    maximumLines: 5
-                    text: I18n.tr("Connect an account to show its calendars in Cybex OS. GNOME Online Accounts keeps your accounts; signing in happens in its window and your browser.")
-                }
+                maximumLines: 5
+                text: I18n.tr("Connect an account to show its calendars in Cybex OS. GNOME Online Accounts keeps your accounts; signing in happens in its window and your browser.")
             }
             SettingsHint {
                 width: parent.width

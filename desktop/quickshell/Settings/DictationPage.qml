@@ -72,6 +72,10 @@ SettingsPage {
                 : I18n.format("Not available for %1: it knows 25 European languages.", [languageNames])
         }
     ]
+    // What lies on a tile between its rows stands this far from its edge.
+    readonly property int side: Theme.settingsMarkInset - Theme.scaled(3)
+    summary: !Dictation.available ? (Dictation.cpuSupported ? I18n.tr("Not on this computer") : "")
+        : I18n.format("%1, for %2", [chosenModel.name, languageNames])
     readonly property var chosenModel: models.find(model => model.value === opts.dictationModel) || models[0]
 
     readonly property string agent: opts.dictationPolishAgent
@@ -90,48 +94,33 @@ SettingsPage {
     }
 
     // ---- a choice drawn as a card: a model or a tidy-up level -------------------------------
-    component ChoiceCard: Rectangle {
+    component ChoiceCard: SettingsCard {
         id: choice
         property string title: ""
         property string detail: ""
         property string badge: ""
         property string status: ""
-        property color statusColor: Theme.textLow
-        property bool selected: false
+        property color statusColor: Theme.textMid
         property real progress: -1
         signal chosen()
 
-        height: cardColumn.implicitHeight + Theme.scaled(20)
-        radius: Theme.chipRadius
-        // A chosen card is a selected tile (docs/shell-states.md): the accent
-        // tint and a 2 px mark border, apart from the neutral hover.
-        color: selected ? Theme.selectedFill : cardMouse.containsMouse && enabled ? Theme.hoverFillStrong : Theme.hoverFill
-        border.width: selected ? Theme.selectedBorderWidth : 1
-        border.color: selected ? Theme.selectedMark : Theme.stroke
+        hovered: cardMouse.containsMouse && enabled
+        ringed: activeFocus
+        height: cardColumn.implicitHeight + Theme.scaled(18)
         activeFocusOnTab: enabled
         Accessible.role: Accessible.RadioButton
         Accessible.name: title + ". " + detail + (status !== "" ? ". " + status : "")
         Accessible.checked: selected
+        Accessible.onPressAction: if (choice.enabled) choice.chosen()
         Keys.onSpacePressed: choice.chosen()
         Keys.onReturnPressed: choice.chosen()
-
-        // Keyboard focus stands 2 px clear of the card, never on its border.
-        Rectangle {
-            anchors.fill: parent
-            anchors.margins: -(Theme.focusRingWidth + 2)
-            radius: parent.radius + Theme.focusRingWidth + 2
-            color: "transparent"
-            visible: border.width > 0
-            border.width: Theme.focusWidth(choice.activeFocus)
-            border.color: Theme.focusRing
-        }
 
         Column {
             id: cardColumn
             x: Theme.scaled(10)
-            y: Theme.scaled(10)
+            y: Theme.scaled(9)
             width: parent.width - Theme.scaled(20)
-            spacing: Theme.scaled(4)
+            spacing: Theme.scaled(2)
 
             // A card that cannot be chosen fades its name and description;
             // the status line under them says why, at full contrast.
@@ -150,7 +139,7 @@ SettingsPage {
                     anchors.verticalCenter: parent.verticalCenter
                     width: badgeText.implicitWidth + Theme.scaled(10)
                     height: badgeText.implicitHeight + Theme.scaled(2)
-                    radius: height / 2
+                    radius: Theme.scaled(5)
                     color: Theme.accent
                     Text {
                         id: badgeText
@@ -169,8 +158,8 @@ SettingsPage {
                 wrapMode: Text.WordWrap
                 text: choice.detail
                 font.family: Theme.fontMenu
-                font.pixelSize: Theme.typography.metadata
-                color: Theme.textLow
+                font.pixelSize: Theme.typography.secondary
+                color: Theme.textMid
             }
             Text {
                 visible: choice.status !== ""
@@ -178,7 +167,7 @@ SettingsPage {
                 wrapMode: Text.WordWrap
                 text: choice.status
                 font.family: Theme.fontMenu
-                font.pixelSize: Theme.typography.metadata
+                font.pixelSize: Theme.typography.secondary
                 color: choice.statusColor
             }
             ProgressLine {
@@ -201,7 +190,8 @@ SettingsPage {
 
     component WordList: Column {
         id: words
-        spacing: Theme.scaled(10)
+        topPadding: Theme.scaled(6)
+        spacing: Theme.scaled(6)
         readonly property var terms: SettingsHelpers.dictationTerms(page.opts.dictationVocabulary)
         readonly property var rules: page.opts.dictationCorrections || []
 
@@ -211,12 +201,13 @@ SettingsPage {
             text: I18n.tr("Names and terms")
             font.family: Theme.fontMenu
             font.pixelSize: Theme.typography.control
-            color: page.dirty("dictationVocabulary") ? Theme.textHi : Theme.textMid
+            font.weight: Theme.weightSemibold
+            color: Theme.textHi
         }
 
         Flow {
             x: Theme.settingsMarkInset
-            width: parent.width - Theme.settingsMarkInset
+            width: parent.width - Theme.settingsMarkInset * 2
             spacing: Theme.scaled(6)
 
             Repeater {
@@ -225,12 +216,12 @@ SettingsPage {
                 Rectangle {
                     id: termChip
                     required property string modelData
-                    width: termRow.implicitWidth + Theme.scaled(16)
+                    width: termRow.implicitWidth + Theme.scaled(11)
                     height: Theme.chipHeight
-                    radius: height / 2
-                    color: Theme.hoverFill
-                    border.width: 1
-                    border.color: Theme.stroke
+                    radius: Theme.concentricRadius(Theme.controlRowRadius, 1)
+                    color: Theme.controlTileHover
+                    border.width: Theme.dark ? 0 : Theme.cardEdgeWidth
+                    border.color: Theme.cardEdge
 
                     Row {
                         id: termRow
@@ -242,11 +233,14 @@ SettingsPage {
                             anchors.verticalCenter: parent.verticalCenter
                             text: termChip.modelData
                             font.family: Theme.fontMenu
-                            font.pixelSize: Theme.typography.control
+                            font.pixelSize: Theme.typography.secondary
+                            font.weight: Theme.weightSemibold
                             color: Theme.textHi
                         }
                         SettingsAction {
                             anchors.verticalCenter: parent.verticalCenter
+                            width: Theme.scaled(20)
+                            height: width
                             compact: true
                             glyph: "close"
                             text: I18n.format("Remove %1", [termChip.modelData])
@@ -279,11 +273,13 @@ SettingsPage {
 
         // Corrections
         Text {
+            topPadding: Theme.scaled(4)
             x: Theme.settingsMarkInset
             text: I18n.tr("Corrections")
             font.family: Theme.fontMenu
             font.pixelSize: Theme.typography.control
-            color: page.dirty("dictationCorrections") ? Theme.textHi : Theme.textMid
+            font.weight: Theme.weightSemibold
+            color: Theme.textHi
         }
 
         SettingsHint {
@@ -298,7 +294,7 @@ SettingsPage {
                 id: ruleRow
                 required property var modelData
                 x: Theme.settingsMarkInset
-                width: words.width - Theme.settingsMarkInset
+                width: words.width - Theme.settingsMarkInset - Theme.settingsEndInset
                 height: Theme.chipHeight
 
                 Text {
@@ -319,7 +315,7 @@ SettingsPage {
                     anchors.verticalCenter: parent.verticalCenter
                     name: "arrow-right"
                     size: Theme.iconSmall
-                    color: Theme.textLow
+                    color: Theme.textMid
                 }
                 Text {
                     anchors.left: arrow.right
@@ -346,7 +342,7 @@ SettingsPage {
 
         Row {
             x: Theme.settingsMarkInset
-            width: parent.width - Theme.settingsMarkInset
+            width: parent.width - Theme.settingsMarkInset - Theme.settingsEndInset
             spacing: Theme.controlSpacing
             readonly property real fieldWidth: (width - Theme.iconSmall - addRule.width - spacing * 3) / 2
 
@@ -360,7 +356,7 @@ SettingsPage {
                 anchors.verticalCenter: parent.verticalCenter
                 name: "arrow-right"
                 size: Theme.iconSmall
-                color: Theme.textLow
+                color: Theme.textMid
             }
             SettingsField {
                 id: writeField
@@ -392,12 +388,10 @@ SettingsPage {
             readonly property var suggestion: Dictation.openSuggestions.length > 0 ? Dictation.openSuggestions[0] : null
             visible: suggestion !== null
             x: Theme.settingsMarkInset
-            width: parent.width - Theme.settingsMarkInset
+            width: parent.width - Theme.settingsMarkInset * 2
             height: suggestionRow.implicitHeight + Theme.scaled(16)
-            radius: Theme.chipRadius
-            color: Theme.chip
-            border.width: 1
-            border.color: Theme.stroke
+            radius: Theme.controlRowRadius
+            color: Theme.controlWell
 
             Row {
                 id: suggestionRow
@@ -534,22 +528,24 @@ SettingsPage {
 
             Column {
                 width: parent.width
-                spacing: Theme.scaled(8)
+                topPadding: Theme.scaled(8)
 
                 Text {
                     x: Theme.settingsMarkInset
+                    bottomPadding: Theme.scaled(6)
                     text: I18n.tr("Speech model")
                     font.family: Theme.fontMenu
                     font.pixelSize: Theme.typography.control
-                    color: page.dirty("dictationModel") ? Theme.textHi : Theme.textMid
+                    font.weight: Theme.weightSemibold
+                    color: Theme.textHi
                 }
 
                 Grid {
                     id: modelGrid
-                    x: Theme.settingsMarkInset
-                    width: parent.width - Theme.settingsMarkInset
+                    x: page.side
+                    width: parent.width - page.side * 2
                     columns: width >= Theme.scaled(480) ? 3 : 1
-                    spacing: Theme.scaled(8)
+                    spacing: Theme.controlGap
                     readonly property real cell: (width - spacing * (columns - 1)) / columns
 
                     Repeater {
@@ -570,7 +566,7 @@ SettingsPage {
                                 : modelData.fits === false ? I18n.tr("Not for these languages")
                                 : modelData.installed ? (modelData.key === "" ? I18n.tr("Built in") : I18n.tr("Downloaded"))
                                 : I18n.format("Choose to download %1", [page.megabytes(modelData.size)])
-                            statusColor: modelData.installed && !loading ? Theme.ok : Theme.textLow
+                            statusColor: modelData.installed && !loading ? Theme.ok : Theme.textMid
                             onChosen: Dictation.useModel(modelData.value)
                         }
                     }
@@ -675,14 +671,15 @@ SettingsPage {
 
             Column {
                 width: parent.width
-                spacing: Theme.scaled(8)
+                topPadding: page.side
+                spacing: Theme.controlGap
 
                 Grid {
                     id: tidyGrid
-                    x: Theme.settingsMarkInset
-                    width: parent.width - Theme.settingsMarkInset
+                    x: page.side
+                    width: parent.width - page.side * 2
                     columns: width >= Theme.scaled(420) ? 3 : 1
-                    spacing: Theme.scaled(8)
+                    spacing: Theme.controlGap
                     readonly property real cell: (width - spacing * (columns - 1)) / columns
 
                     Repeater {
@@ -705,18 +702,16 @@ SettingsPage {
 
                 // What each level does to the same sentence.
                 Rectangle {
-                    x: Theme.settingsMarkInset
-                    width: parent.width - Theme.settingsMarkInset
-                    height: example.implicitHeight + Theme.scaled(16)
-                    radius: Theme.chipRadius
-                    color: "transparent"
-                    border.width: 1
-                    border.color: Theme.stroke
+                    x: page.side
+                    width: parent.width - page.side * 2
+                    height: example.implicitHeight + Theme.scaled(18)
+                    radius: Theme.controlRowRadius
+                    color: Theme.controlWell
 
                     Grid {
                         id: example
                         x: Theme.scaled(10)
-                        y: Theme.scaled(8)
+                        y: Theme.scaled(9)
                         width: parent.width - Theme.scaled(20)
                         columns: 2
                         columnSpacing: Theme.controlSpacing
@@ -725,8 +720,9 @@ SettingsPage {
                         Text {
                             text: I18n.tr("Said")
                             font.family: Theme.fontMenu
-                            font.pixelSize: Theme.typography.metadata
-                            color: Theme.textLow
+                            font.pixelSize: Theme.typography.secondary
+                            font.weight: Theme.weightSemibold
+                            color: Theme.textDim
                         }
                         Text {
                             width: example.width - Theme.scaled(70)
@@ -739,8 +735,9 @@ SettingsPage {
                         Text {
                             text: I18n.tr("Typed")
                             font.family: Theme.fontMenu
-                            font.pixelSize: Theme.typography.metadata
-                            color: Theme.textLow
+                            font.pixelSize: Theme.typography.secondary
+                            font.weight: Theme.weightSemibold
+                            color: Theme.textDim
                         }
                         Text {
                             width: example.width - Theme.scaled(70)

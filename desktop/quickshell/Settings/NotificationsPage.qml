@@ -2,22 +2,18 @@ import QtQuick
 import "../Common"
 import "../Common/SettingsHelpers.js" as SettingsHelpers
 
-// Pop-ups, quiet hours and the on-screen display. The toast preview heads
-// the Style group, in the same column as its rows rather than a second
-// column beside them, so every row keeps the page's full control lane
-// (2026-09 redesign).
+// Pop-ups, quiet hours and the on-screen display. A message as it looks now
+// heads the Style group, over the rows that change it.
 SettingsPage {
     id: page
     pageReset: true
 
     readonly property var quietRange: SettingsHelpers.quietRange(Settings.notifQuiet,
         Settings.notifQuietStart, Settings.notifQuietEnd)
-    readonly property string densityLabel: Settings.notifDensity.charAt(0).toUpperCase()
-        + Settings.notifDensity.slice(1)
-    readonly property string positionLabel: {
-        const text = Settings.notifPosition.replace("-", " ");
-        return text.charAt(0).toUpperCase() + text.slice(1);
-    }
+    summary: Notifs.dnd ? I18n.tr("Focus is on")
+        : quietRange && Notifs.toastsSuppressed ? I18n.format("Quiet until %1", [SettingsHelpers.formatMinutes(quietRange.end)])
+        : quietRange ? I18n.format("On, except from %1 to %2", [SettingsHelpers.formatMinutes(quietRange.start), SettingsHelpers.formatMinutes(quietRange.end)])
+        : I18n.tr("On")
 
     function sendTest() {
         Notifs.send({ appName: "Cybex OS Settings", appIcon: "preferences-system-notifications",
@@ -80,7 +76,6 @@ SettingsPage {
                 reveal: Settings.notifQuiet === "custom"
                 Column {
                     width: quietReveal.width
-                    spacing: Theme.settingsRowSpacing
                     TimeRow {
                         width: parent.width
                         label: I18n.tr("Quiet from")
@@ -118,89 +113,53 @@ SettingsPage {
             width: parent.width
             title: I18n.tr("Style")
 
-            // The one preview that stays (turn-3 design): a toast is not
-            // otherwise on screen, so the style rows keep a live sample card.
-            // It heads the group as a block in the row grid, from the label
-            // lane to at most a toast's width, with Send test at its foot to
-            // show the real thing.
-            Item {
-                id: previewBlock
-                readonly property real laneWidth: Math.max(0,
-                    width - Theme.settingsMarkInset - Theme.settingsEndInset)
+            // Drawn on what is cut into the tile, as wide as a toast is.
+            Rectangle {
+                x: Theme.settingsMarkInset - Theme.scaled(3)
+                width: parent.width - x * 2
+                height: sampleToast.height + Theme.scaled(28)
+                radius: Theme.controlRowRadius
+                color: Theme.controlWell
+
+                // The card itself, which nothing presses.
+                NotifCard {
+                    id: sampleToast
+                    enabled: false
+                    anchors.centerIn: parent
+                    width: Math.min(parent.width - Theme.scaled(28), Theme.scaled(360))
+                    // The toast's own density padding (NotificationToasts).
+                    padV: Theme.scaled(Settings.notifDensity === "compact" ? 8
+                        : Settings.notifDensity === "roomy" ? 16 : 12)
+                    padH: Theme.scaled(Settings.notifDensity === "compact" ? 10
+                        : Settings.notifDensity === "roomy" ? 17 : 12)
+                    bodyLines: Settings.notifBodyLines
+                    showIcon: Settings.notifIcons
+                    radius: Theme.controlCardRadius
+                    color: Theme.popBg
+                    border.width: Theme.surfaceBorderWidth > 0 ? Theme.surfaceBorderWidth : 1
+                    border.color: Theme.surfaceBorderWidth > 0 ? Theme.surfaceBorderColor : Theme.cardEdge
+                    entry: ({ displayAppName: "WhatsApp", brandIcon: "whatsapp", displaySummary: "Sarah Jansen", arrived: Date.now(),
+                        displayBody: I18n.tr("Sure, see you at 12:30 tomorrow then! I'll bring the plans, the paint samples and the measurements for the kitchen.") })
+                    Accessible.role: Accessible.StaticText
+                    Accessible.name: I18n.tr("Preview: a toast from WhatsApp, Sarah Jansen")
+                }
+            }
+            // Said on screen, not only to a screen reader: a test sent now
+            // makes no pop-up.
+            ActionRow {
                 width: parent.width
-                height: previewColumn.implicitHeight + Theme.scaled(4) * 2
+                label: I18n.tr("See one on your screen")
+                hint: !Notifs.toastsSuppressed ? "" : Notifs.dnd
+                    ? I18n.tr("Focus is on, so a test only collects in the center")
+                    : I18n.tr("Quiet hours are on, so a test only collects in the center")
 
-                Column {
-                    id: previewColumn
-                    x: Theme.settingsMarkInset
-                    y: Theme.scaled(4)
-                    width: Math.min(previewBlock.laneWidth, Theme.scaled(360))
-                    spacing: Theme.settingsContentSpacing
-
-                    // The card itself, which nothing presses.
-                    NotifCard {
-                        id: sampleToast
-                        enabled: false
-                        width: parent.width
-                        // The toast's own density padding (NotificationToasts).
-                        padV: Theme.scaled(Settings.notifDensity === "compact" ? 8
-                            : Settings.notifDensity === "roomy" ? 16 : 12)
-                        padH: Theme.scaled(Settings.notifDensity === "compact" ? 10
-                            : Settings.notifDensity === "roomy" ? 17 : 12)
-                        bodyLines: Settings.notifBodyLines
-                        showIcon: Settings.notifIcons
-                        radius: Theme.controlCardRadius
-                        color: Theme.cardFill
-                        border.width: Math.max(1, Theme.surfaceBorderWidth)
-                        border.color: Theme.surfaceBorderWidth > 0
-                            ? Theme.surfaceBorderColor : Theme.hairlineSoft
-                        entry: ({ displayAppName: "WhatsApp", brandIcon: "whatsapp", displaySummary: "Sarah Jansen", arrived: Date.now(),
-                            displayBody: I18n.tr("Sure, see you at 12:30 tomorrow then! I'll bring the plans, the paint samples and the measurements for the kitchen.") })
-                        Accessible.role: Accessible.StaticText
-                        Accessible.name: I18n.tr("Preview: a toast from WhatsApp, Sarah Jansen")
-                    }
-
-                    Item {
-                        width: parent.width
-                        height: Math.max(Theme.chipHeight, previewSummary.implicitHeight)
-
-                        Text {
-                            id: previewSummary
-                            anchors.left: parent.left
-                            anchors.right: sendTest.left
-                            anchors.rightMargin: Theme.controlSpacing
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: page.positionLabel + " · " + Settings.notifDuration + " s · "
-                                + page.densityLabel
-                            font.family: Theme.fontMenu
-                            font.pixelSize: Theme.typography.secondary
-                            color: Theme.textFaint
-                            elide: Text.ElideRight
-                        }
-
-                        SettingsAction {
-                            id: sendTest
-                            anchors.right: parent.right
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: I18n.tr("Send test")
-                            glyph: "notifications"
-                            Accessible.name: Notifs.toastsSuppressed
-                                ? "Send test notification; toasts are silenced, it lands in the center"
-                                : "Send test notification"
-                            onTriggered: page.sendTest()
-                        }
-                    }
-
-                    // Said on screen, not only to a screen reader: a test sent
-                    // now makes no pop-up.
-                    SettingsHint {
-                        width: parent.width
-                        inset: false
-                        visible: Notifs.toastsSuppressed
-                        text: Notifs.dnd
-                            ? "Focus is on, so a test only collects in the center"
-                            : "Quiet hours are on, so a test only collects in the center"
-                    }
+                SettingsAction {
+                    text: I18n.tr("Send test")
+                    glyph: "notifications"
+                    Accessible.name: Notifs.toastsSuppressed
+                        ? I18n.tr("Send test notification; toasts are silenced, it lands in the center")
+                        : I18n.tr("Send test notification")
+                    onTriggered: page.sendTest()
                 }
             }
 
@@ -255,9 +214,8 @@ SettingsPage {
                 min: 1; max: 20; step: 1; unit: ""
                 hint: I18n.tr("Extra notifications collect in the center")
             }
-            Flow {
+            ActionRow {
                 width: parent.width
-                spacing: Theme.controlSpacing
                 SettingsAction {
                     text: I18n.tr("Send grouped preview")
                     onTriggered: page.sendGroupedPreview()
@@ -294,9 +252,12 @@ SettingsPage {
                 settingKey: "notifHistoryCount"
                 min: 10; max: 200; step: 10; unit: ""
             }
-            SettingsAction {
-                text: I18n.tr("Clear notification history")
-                onTriggered: Notifs.clearAll()
+            ActionRow {
+                width: parent.width
+                SettingsAction {
+                    text: I18n.tr("Clear notification history")
+                    onTriggered: Notifs.clearAll()
+                }
             }
             SettingsHint {
                 width: parent.width
@@ -313,7 +274,16 @@ SettingsPage {
                 visible: Notifs.snoozes.length === 0
                 text: I18n.tr("No sources snoozed")
             }
-            NotifSnoozes { width: parent.width }
+            Item {
+                width: parent.width
+                height: snoozed.visible ? snoozed.implicitHeight + Theme.scaled(14) : 0
+                NotifSnoozes {
+                    id: snoozed
+                    x: Theme.settingsMarkInset
+                    y: Theme.scaled(7)
+                    width: parent.width - x - Theme.settingsEndInset
+                }
+            }
         }
 
         SettingsGroup {

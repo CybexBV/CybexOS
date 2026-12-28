@@ -1,8 +1,10 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import "../Common"
+import "../Panes"
 import "PluginSource.js" as PluginSource
 import "../Common/CybexPlugins.js" as CybexPlugins
+import "../Common/PageColours.js" as PageColours
 
 // Omarchy plugins: community bar widgets, panels, overlays, menus and
 // services built for Omarchy's shell, which Cybex OS runs unchanged. The page
@@ -58,40 +60,44 @@ SettingsPage {
             Settings.retiredWidgetOptions(plugin.widget)));
     }
 
-    // One numbered step of the how-to: a small number in a chip on the row
-    // labels' lane, its copy beside it.
+    readonly property int enabledCount: UserPlugins.plugins.filter(plugin => plugin.enabled === true).length
+    summary: UserPlugins.plugins.length === 0 ? "" : UserPlugins.plugins.length === 1
+        ? (enabledCount === 1 ? I18n.tr("1 installed, and on") : I18n.tr("1 installed, and off"))
+        : I18n.format("%1 installed, %2 on", [UserPlugins.plugins.length, enabledCount])
+
+    // One step of the how-to: its number in a small mark, its words beside it.
     component Step: Item {
         id: step
 
         property int number: 1
         property string text: ""
 
-        implicitHeight: Math.max(badge.height, copy.implicitHeight)
+        implicitHeight: Math.max(badge.height, copy.implicitHeight) + Theme.scaled(10)
 
         Rectangle {
             id: badge
             x: Theme.settingsMarkInset
-            y: Math.max(0, (copy.lineHeightPx - height) / 2)
+            anchors.verticalCenter: parent.verticalCenter
             width: Theme.scaled(20, Theme.typeScale)
             height: width
-            radius: width / 2
-            color: Theme.chip
+            radius: Math.round(width * 0.31)
+            color: Theme.controlTileHover
 
             Text {
                 anchors.centerIn: parent
                 text: step.number
                 font.family: Theme.fontMenu
-                font.pixelSize: Theme.typography.caption
+                font.pixelSize: Theme.typography.metadata
                 font.weight: Theme.weightSemibold
-                color: Theme.accentText
+                color: Theme.textHi
             }
         }
 
         Text {
             id: copy
-            readonly property real lineHeightPx: lineCount > 0 ? implicitHeight / lineCount : implicitHeight
-            x: badge.x + badge.width + Theme.controlSpacing + Theme.iconTextSpacing
-            width: Math.max(0, step.width - x)
+            x: badge.x + badge.width + Theme.scaled(10)
+            anchors.verticalCenter: parent.verticalCenter
+            width: Math.max(0, step.width - x - Theme.settingsMarkInset)
             text: step.text
             textFormat: Text.StyledText
             font.family: Theme.fontMenu
@@ -115,72 +121,23 @@ SettingsPage {
         spacing: Theme.settingsGroupSpacing
 
         // Where Omarchy plugins come from, and the way there.
-        Item {
-            id: directory
+        PaneGroup {
+            PaneRow {
+                id: directory
+                readonly property bool narrow: width < Theme.settingsNarrowWidth
+                glyph: "extension"
+                tint: PageColours.of("plugins")
+                title: I18n.tr("Community plugins for your desktop")
+                detail: I18n.tr("Bar widgets, panels, overlays, menus and services made for Omarchy. They run on Cybex OS unchanged.")
 
-            readonly property bool stacked: width < Theme.settingsNarrowWidth
-            readonly property real copyX: Theme.settingsMarkInset + mark.width + Theme.controlSpacing * 2
-            readonly property real copyWidth: Math.max(0, width - copyX
-                - (stacked ? 0 : browse.width + Theme.controlSpacing * 2))
-
-            width: parent.width
-            implicitHeight: stacked
-                ? Math.max(mark.height, intro.implicitHeight) + Theme.settingsContentSpacing * 1.5 + browse.height
-                : Math.max(mark.height, intro.implicitHeight, browse.height)
-
-            Rectangle {
-                id: mark
-                x: Theme.settingsMarkInset
-                width: Theme.scaled(44, Theme.typeScale)
-                height: width
-                radius: Theme.cardRadius + 3
-                color: Theme.chip
-
-                Sym {
-                    anchors.centerIn: parent
-                    name: "extension"
-                    size: Theme.iconLarge
-                    color: Theme.accentText
+                SettingsAction {
+                    primary: true
+                    glyph: directory.narrow ? "" : "open_in_new"
+                    text: directory.narrow ? I18n.tr("Browse") : I18n.tr("Browse plugins")
+                    Accessible.name: I18n.tr("Browse plugins")
+                    Accessible.description: I18n.format("Opens %1 in your browser", [page.directoryUrl])
+                    onTriggered: Settings.openExternalUrl(page.directoryUrl)
                 }
-            }
-
-            Column {
-                id: intro
-                x: directory.copyX
-                y: directory.stacked ? 0 : Math.max(0, (directory.height - height) / 2)
-                width: directory.copyWidth
-                spacing: Theme.scaled(3)
-
-                Text {
-                    width: parent.width
-                    text: I18n.tr("Community plugins for your desktop")
-                    font.family: Theme.fontMenu
-                    font.pixelSize: Theme.typography.primary
-                    font.weight: Theme.weightSemibold
-                    color: Theme.textHi
-                    wrapMode: Text.Wrap
-                }
-                Text {
-                    width: parent.width
-                    text: I18n.tr("Bar widgets, panels, overlays, menus and services made for Omarchy. They run on Cybex OS unchanged.")
-                    font.family: Theme.fontMenu
-                    font.pixelSize: Theme.typography.secondary
-                    color: Theme.textFaint
-                    wrapMode: Text.Wrap
-                }
-            }
-
-            SettingsAction {
-                id: browse
-                x: directory.stacked ? directory.copyX : directory.width - width
-                y: directory.stacked
-                    ? Math.max(mark.height, intro.implicitHeight) + Theme.settingsContentSpacing * 1.5
-                    : (directory.height - height) / 2
-                primary: true
-                glyph: "open_in_new"
-                text: I18n.tr("Browse plugins")
-                Accessible.description: I18n.format("Opens %1 in your browser", [page.directoryUrl])
-                onTriggered: Settings.openExternalUrl(page.directoryUrl)
             }
         }
 
@@ -229,8 +186,7 @@ SettingsPage {
 
             Column {
                 width: parent.width
-                spacing: Theme.settingsContentSpacing
-                bottomPadding: Theme.settingsContentSpacing
+                topPadding: Theme.scaled(3)
 
                 Step {
                     width: parent.width
@@ -276,46 +232,12 @@ SettingsPage {
         SettingsGroup {
             width: parent.width
             title: UserPlugins.plugins.length === 0 ? I18n.tr("Installed")
-                : I18n.format("Installed · %1", [UserPlugins.plugins.length])
+                : I18n.format("Installed, %1", [UserPlugins.plugins.length])
 
-            // Empty state: what will appear here, in the row labels' lane.
-            Item {
-                width: parent.width
+            PaneRow {
                 visible: UserPlugins.plugins.length === 0
-                implicitHeight: visible ? Math.max(emptyMark.height, emptyCopy.implicitHeight) : 0
-
-                Sym {
-                    id: emptyMark
-                    x: Theme.settingsMarkInset
-                    y: Math.max(0, (emptyTitle.implicitHeight - height) / 2)
-                    name: "extension"
-                    size: Theme.iconMedium
-                    color: Theme.textFaint
-                }
-                Column {
-                    id: emptyCopy
-                    x: emptyMark.x + emptyMark.width + Theme.controlSpacing + Theme.iconTextSpacing
-                    width: Math.max(0, parent.width - x)
-                    spacing: Theme.scaled(2)
-
-                    Text {
-                        id: emptyTitle
-                        width: parent.width
-                        text: I18n.tr("No plugins yet")
-                        font.family: Theme.fontMenu
-                        font.pixelSize: Theme.typography.control
-                        color: Theme.textMid
-                        wrapMode: Text.Wrap
-                    }
-                    Text {
-                        width: parent.width
-                        text: I18n.tr("Plugins you install appear here, switched off until you turn them on.")
-                        font.family: Theme.fontMenu
-                        font.pixelSize: Theme.typography.secondary
-                        color: Theme.textFaint
-                        wrapMode: Text.Wrap
-                    }
-                }
+                title: I18n.tr("No plugins yet")
+                detail: I18n.tr("Plugins you install appear here, switched off until you turn them on.")
             }
 
             Repeater {

@@ -17,6 +17,11 @@ SettingsPage {
     readonly property string idleOverrideReason: SysInfo.idleUserConfig
         ? "Set in your hypridle.conf" : ""
 
+    summary: SysInfo.idleInhibited ? I18n.tr("Staying awake")
+        : SysInfo.idleUserConfig ? ""
+        : Settings.idleLockMins > 0 ? (Settings.idleLockMins === 1 ? I18n.tr("Locks after 1 minute") : I18n.format("Locks after %1 minutes", [Settings.idleLockMins]))
+        : I18n.tr("Doesn't lock by itself")
+
     function idleChoices(values) {
         return values.map(mins => ({
             value: mins,

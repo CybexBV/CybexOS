@@ -29,12 +29,12 @@ SettingsGroup {
     readonly property var results: catalogueLoaded
         ? ControlIconHelpers.search(catalogue, query, 72) : []
 
-    readonly property int tileGap: Theme.scaled(10)
-    readonly property real tileWidth: (width - tileGap * 2) / 3
+    readonly property int tileGap: Theme.controlGap
+    // What is on this tile stands as far from its edge as its rows' names.
+    readonly property int side: Theme.settingsMarkInset - inset
+    readonly property real room: Math.max(0, width - 2 * Theme.settingsMarkInset)
+    readonly property real tileWidth: (room - tileGap * 2) / 3
     readonly property int swatch: Theme.scaled(44)
-    readonly property int tileRadius: Theme.chipRadius + 3
-    // A focus ring sits inside a chosen tile's 2 px border, so both show.
-    readonly property int ringInset: Theme.selectedBorderWidth + 1
     // Terminals draw the Cybex OS mark from Cybex OS Symbols, the one-glyph
     // font Cybex OS installs (docs/branding.md). The preview uses the same
     // font when it is there, so it shows exactly what fish will.
@@ -68,10 +68,11 @@ SettingsGroup {
         // Where search and Show in Settings land for the button icon.
         property string searchAnchor: "controlIcon"
         width: parent.width
-        height: choices.height
+        height: choices.height + Theme.scaled(3)
 
         Row {
             id: choices
+            x: root.side
             spacing: root.tileGap
 
             Repeater {
@@ -113,33 +114,11 @@ SettingsGroup {
                         }
                     }
 
-                    // A chosen tile is the shared selected tile (accent tint,
-                    // 2 px accent border; docs/shell-states.md); keyboard
-                    // focus is only the ring below, never the border or a fill.
-                    Rectangle {
+                    SettingsCard {
                         anchors.fill: parent
-                        radius: root.tileRadius
-                        color: tile.selected ? Theme.selectedFill : Theme.cardFill
-                        border.width: tile.selected ? Theme.selectedBorderWidth : 1
-                        border.color: tile.selected ? Theme.selectedMark : Theme.hairline
-
-                        StateLayer {
-                            anchors.fill: parent
-                            radius: parent.radius
-                            hovered: tileMouse.containsMouse
-                            pressed: tileMouse.pressed
-                            tint: Theme.textHi
-                            pressPoint: Qt.point(tileMouse.mouseX, tileMouse.mouseY)
-                        }
-                    }
-                    Rectangle {
-                        anchors.fill: parent
-                        anchors.margins: root.ringInset
-                        radius: Theme.concentricRadius(root.tileRadius, root.ringInset)
-                        color: "transparent"
-                        visible: border.width > 0
-                        border.width: Theme.focusWidth(tile.activeFocus)
-                        border.color: Theme.focusRing
+                        selected: tile.selected
+                        hovered: tileMouse.containsMouse
+                        ringed: tile.activeFocus
                     }
 
                     Rectangle {
@@ -148,7 +127,7 @@ SettingsGroup {
                         y: Theme.scaled(12)
                         width: root.swatch
                         height: root.swatch
-                        radius: Theme.chipRadius + 1
+                        radius: Theme.concentricRadius(Theme.controlRowRadius, 1)
                         color: Theme.barSurface
 
                         BarUi.ControlIconGlyph {
@@ -181,7 +160,7 @@ SettingsGroup {
                             elide: Text.ElideRight
                             font.family: Theme.fontMenu
                             font.pixelSize: Theme.typography.secondary
-                            font.weight: tile.selected ? Theme.weightSemibold : Theme.weightMedium
+                            font.weight: Theme.weightSemibold
                             color: Theme.textHi
                         }
                         Text {
@@ -190,8 +169,8 @@ SettingsGroup {
                             text: tile.modelData.detail
                             elide: Text.ElideRight
                             font.family: Theme.fontMenu
-                            font.pixelSize: Theme.typography.caption
-                            color: Theme.textLow
+                            font.pixelSize: Theme.typography.secondary
+                            color: Theme.textMid
                         }
                     }
 
@@ -215,7 +194,9 @@ SettingsGroup {
         id: picker
         objectName: "controlIconPicker"
         visible: root.pickerShown
-        width: parent.width
+        x: root.side
+        width: root.room
+        topPadding: Theme.scaled(5)
         spacing: Theme.scaled(8)
 
         SettingsField {
@@ -238,11 +219,13 @@ SettingsGroup {
             Repeater {
                 model: root.results
 
-                delegate: Rectangle {
+                delegate: SettingsCard {
                     id: cell
                     required property var modelData
                     readonly property string value: ControlIconHelpers.custom(modelData.name, modelData.code)
-                    readonly property bool selected: Settings.controlIcon === value
+                    selected: Settings.controlIcon === value
+                    hovered: cellMouse.containsMouse
+                    ringed: activeFocus
                     objectName: "controlIconResult"
 
                     function pick() {
@@ -251,10 +234,6 @@ SettingsGroup {
                     }
                     width: grid.cell
                     height: grid.cell
-                    radius: Theme.chipRadius
-                    color: selected ? Theme.selectedFill : Theme.cardFill
-                    border.width: selected ? Theme.selectedBorderWidth : 0
-                    border.color: Theme.selectedMark
                     activeFocusOnTab: true
                     Accessible.role: Accessible.RadioButton
                     Accessible.name: ControlIconHelpers.title(modelData.name)
@@ -267,24 +246,6 @@ SettingsGroup {
                             cell.pick();
                             event.accepted = true;
                         }
-                    }
-
-                    StateLayer {
-                        anchors.fill: parent
-                        radius: parent.radius
-                        hovered: cellMouse.containsMouse
-                        pressed: cellMouse.pressed
-                        tint: Theme.textHi
-                        pressPoint: Qt.point(cellMouse.mouseX, cellMouse.mouseY)
-                    }
-                    Rectangle {
-                        anchors.fill: parent
-                        anchors.margins: cell.selected ? root.ringInset : 0
-                        radius: Theme.concentricRadius(cell.radius, anchors.margins)
-                        color: "transparent"
-                        visible: border.width > 0
-                        border.width: Theme.focusWidth(cell.activeFocus)
-                        border.color: Theme.focusRing
                     }
 
                     Text {
@@ -314,6 +275,7 @@ SettingsGroup {
 
         SettingsHint {
             width: parent.width
+            inset: false
             text: !root.catalogueLoaded ? I18n.tr("Loading icons…")
                 : root.results.length === 0 ? I18n.tr("No icon matches that name.")
                 : I18n.tr("Icons from Nerd Fonts. The bar and the terminal draw the same one.")
@@ -324,22 +286,24 @@ SettingsGroup {
     Item {
         objectName: "controlIconPreview"
         width: parent.width
-        height: previewRow.height
+        height: previewRow.height + Theme.scaled(10)
 
         Row {
             id: previewRow
+            x: root.side
+            y: Theme.scaled(5)
             spacing: root.tileGap
 
             // The prompt as fish draws it (assets/EDM115-newline2.omp.json):
             // the icon segment, then the folder, in the theme's own colours.
             Rectangle {
                 id: terminal
-                width: Math.max(Theme.scaled(220), root.width - barPreview.width - root.tileGap)
+                width: Math.max(Theme.scaled(220), root.room - barPreview.width - root.tileGap)
                 height: promptLines.height + Theme.scaled(24)
-                radius: Theme.chipRadius + 1
+                radius: Theme.controlRowRadius
                 color: "#0c0b10"
                 border.width: 1
-                border.color: Theme.hairline
+                border.color: Theme.cardEdge
                 Accessible.role: Accessible.StaticText
                 Accessible.name: I18n.tr("Terminal prompt preview")
 
@@ -436,10 +400,10 @@ SettingsGroup {
                 id: barPreview
                 width: barRow.width + Theme.scaled(16)
                 height: terminal.height
-                radius: Theme.chipRadius + 1
+                radius: Theme.controlRowRadius
                 color: Theme.barSurface
                 border.width: 1
-                border.color: Theme.hairline
+                border.color: Theme.cardEdge
                 Accessible.role: Accessible.StaticText
                 Accessible.name: I18n.tr("Bar button preview")
 

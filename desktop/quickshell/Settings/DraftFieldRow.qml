@@ -15,7 +15,8 @@ SettingsRow {
 
     property string value: ""
     property string placeholder: ""
-    property bool mono: true
+    // For what is typed as code: a command.
+    property bool mono: false
     property bool invalid: false
     property int fieldWidth: Theme.scaled(280, Theme.typeScale)
     signal edited(string text)
@@ -36,6 +37,7 @@ SettingsRow {
         height: Theme.settingsControlHeight
         opacity: root.controlOpacity
         font.family: root.mono ? Theme.fontMono : Theme.fontMenu
+        font.features: Theme.tabularNumberFeatures
         text: root.value
         placeholderText: root.placeholder
         invalid: root.invalid

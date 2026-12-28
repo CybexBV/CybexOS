@@ -38,6 +38,22 @@ SettingsPage {
     readonly property bool chooseStep: choosing && !keyStep
     readonly property bool statusShown: Backup.configured && !chooseStep && !keyStep
     readonly property real nowMs: clock.date.getTime()
+    summary: {
+        if (!Backup.status.valid)
+            return "";
+        if (!Backup.configured)
+            return I18n.tr("Not backed up");
+        if (Backup.running)
+            return I18n.tr("Backing up…");
+        const last = LocalTime.parse(Backup.status.lastSuccess);
+        if (!isFinite(last))
+            return I18n.tr("No backup yet");
+        const days = LocalTime.daysBetween(last, nowMs);
+        const time = LocalTime.clock(new Date(last), Settings.clock24);
+        return days <= 0 ? I18n.format("Backed up today at %1", [time])
+            : days === 1 ? I18n.format("Backed up yesterday at %1", [time])
+            : I18n.format("Backed up %1 days ago", [days]);
+    }
     readonly property bool canContinue: Backup.needsRecoveryKey ? recoveryText.trim() !== ""
         : kind === "local" ? folder !== ""
         : BackupHelpers.validHost(host) && BackupHelpers.validRemotePath(remoteFolder)
@@ -210,7 +226,6 @@ SettingsPage {
                 visible: page.chooseStep && !Backup.needsRecoveryKey && page.kind === "local"
                 label: I18n.tr("Folder")
                 value: page.folder === "" ? "None chosen" : page.folder
-                valueMono: page.folder !== ""
                 hint: I18n.tr("An external drive is best. Backups go into a cybexos-backup folder inside it.")
 
                 SettingsAction {
@@ -278,11 +293,14 @@ SettingsPage {
                 id: keyText
                 visible: page.keyStep
                 x: Theme.settingsMarkInset
-                width: parent.width - x
+                width: parent.width - x * 2
+                topPadding: Theme.scaled(4)
+                bottomPadding: Theme.scaled(4)
                 text: Backup.pendingKey
                 readOnly: true
                 selectByMouse: true
                 wrapMode: TextEdit.WrapAnywhere
+                // A key is copied by hand: its letters must not be mistaken.
                 font.family: Theme.fontMono
                 font.pixelSize: Theme.typography.title
                 font.letterSpacing: 1
@@ -417,7 +435,6 @@ SettingsPage {
                 width: parent.width
                 visible: page.statusShown && page.restoreOpen && Backup.snapshots.length > 0
                 label: I18n.tr("File or folder")
-                mono: false
                 value: page.restorePath
                 placeholder: I18n.tr("Everything, or a path such as Documents/Taxes")
                 invalid: !BackupHelpers.validRestorePath(page.restorePath)

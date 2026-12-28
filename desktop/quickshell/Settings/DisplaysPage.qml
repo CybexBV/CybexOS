@@ -32,6 +32,17 @@ SettingsPage {
     readonly property var store: service.snapshot.store || ({})
     readonly property var loaderStatus: service.snapshot.status || null
     readonly property bool trialActive: service.preview !== null
+    summary: {
+        const shown = (service.snapshot.monitors || []).filter(item => !item.disabled);
+        if (shown.length === 0)
+            return "";
+        if (shown.length > 1)
+            return I18n.format("%1 displays", [shown.length]);
+        const name = String(shown[0].model || "").trim();
+        const size = Displays.sizeLabel(shown[0].width, shown[0].height);
+        return /^(eDP|LVDS|DSI)/.test(shown[0].name) ? I18n.format("Built-in display, %1", [size])
+            : (name === "" || /^0x[0-9a-f]+$/i.test(name) ? shown[0].name : name) + ", " + size;
+    }
     readonly property bool dirty: Displays.draftSignature(drafts) !== Displays.draftSignature(baselineDrafts)
     readonly property var changes: page.changeList(drafts, baselineDrafts)
     readonly property string problem: drafts.length ? Displays.validate(drafts) : ""

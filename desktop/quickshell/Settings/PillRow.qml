@@ -73,7 +73,7 @@ Item {
 
                 width: Math.min(flow.width, pillText.implicitWidth + root.padH * 2)
                 height: root.pillHeight
-                radius: root.segmented ? Theme.concentricRadius(root.trackRadius, root.inset) : Theme.chipRadius
+                radius: root.segmented ? Theme.concentricRadius(root.trackRadius, root.inset) : Theme.concentricRadius(root.trackRadius, 1)
                 color: !pill.selected ? "transparent"
                     : Theme.controlTileHover
                 // Keyboard focus is the shared ring, shown for the keyboard

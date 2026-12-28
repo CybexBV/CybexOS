@@ -136,11 +136,10 @@ Column {
                 Keys.onReturnPressed: lookup.choose(index)
                 Keys.onEnterPressed: lookup.choose(index)
                 background: Rectangle {
-                    radius: Theme.chipRadius
-                    color: match.highlighted || match.hovered || match.activeFocus
-                        ? Theme.hoverFillStrong : Theme.cardFill
-                    border.width: match.activeFocus || match.highlighted ? 1 : 0
-                    border.color: Theme.accentText
+                    radius: Theme.concentricRadius(Theme.controlRowRadius, 1)
+                    color: match.highlighted || match.hovered ? Theme.controlTileHover : Theme.controlTile
+                    border.width: Math.max(match.highlighted ? Theme.selectedBorderWidth : 0, Theme.focusWidth(match.activeFocus))
+                    border.color: match.highlighted ? Theme.selectedMark : Theme.focusRing
                 }
                 contentItem: Column {
                     id: labels

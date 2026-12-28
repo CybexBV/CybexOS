@@ -77,7 +77,7 @@ Item {
         y: root.air + body.implicitHeight + Theme.iconTextSpacing
         width: toggleRow.implicitWidth + Theme.scaled(10)
         height: Math.max(Theme.scaled(22), toggleRow.implicitHeight + Theme.scaled(4))
-        radius: Theme.chipRadius
+        radius: Theme.concentricRadius(Theme.controlRowRadius, Theme.scaled(3))
         color: "transparent"
         border.width: Theme.focusWidth(activeFocus)
         border.color: Theme.focusRing
@@ -144,7 +144,7 @@ Item {
         textFormat: Text.PlainText
         font.family: Theme.fontMono
         font.pixelSize: Theme.typography.metadata
-        color: Theme.textFaint
+        color: Theme.textMid
         wrapMode: Text.WrapAnywhere
     }
 }

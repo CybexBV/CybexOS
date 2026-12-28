@@ -11,6 +11,11 @@ SettingsPage {
     readonly property var service: editState.service
     readonly property var draft: editState.draft
     readonly property bool dirty: editState.dirty
+    summary: {
+        const now = service.loaded ? service.snapshot.touchpad : null;
+        return !now ? "" : now.tap && now.naturalScroll ? I18n.tr("Tap to click, natural scrolling")
+            : now.tap ? I18n.tr("Tap to click") : now.naturalScroll ? I18n.tr("Natural scrolling") : "";
+    }
     readonly property string disabledReason: service.busy ? "Applying…" : !service.loaded ? "Loading…" : ""
     bottomInset: applyBar.reservedHeight
     function edit(key, value) {

@@ -4,7 +4,7 @@ import QtQuick.Controls as Controls
 import "../Common"
 import "../Common/WallhavenHelpers.js" as WallhavenHelpers
 
-// Wallhaven's fixed colour palette as one compact control, framed like the
+// Wallhaven's fixed colour palette as one compact control, drawn as the
 // SettingsSelect dropdowns beside it: it shows the chosen colour (or "Any
 // colour") and opens a grid of the 29 swatches. The grid is one tab stop;
 // the arrows move between swatches, Enter or Space picks, Escape closes.
@@ -18,9 +18,9 @@ Item {
     signal picked(string value)
 
     // Sized for the longer label, so choosing a colour does not move the row.
-    implicitWidth: Math.ceil(Math.max(anyLabel.advanceWidth, colourLabel.advanceWidth)) + Theme.scaled(14, Theme.typeScale)
-        + Theme.controlSpacing * 2 + Theme.scaled(3) + Theme.settingsControlHeight
-    implicitHeight: Theme.settingsControlHeight
+    implicitWidth: Math.ceil(Math.max(anyLabel.advanceWidth, colourLabel.advanceWidth)) + chosen.width
+        + Theme.iconTextSpacing + Theme.scaled(11 + 27)
+    implicitHeight: Math.max(Theme.chipHeight, Theme.typography.secondary + Theme.scaled(12))
     activeFocusOnTab: true
     Accessible.role: Accessible.ComboBox
     Accessible.name: I18n.tr("Filter by colour")
@@ -47,16 +47,24 @@ Item {
     TextMetrics { id: colourLabel; text: I18n.tr("Colour"); font: label.font }
     Rectangle {
         anchors.fill: parent
-        radius: Theme.chipRadius
-        color: mouse.containsMouse || popup.visible ? Theme.hoverFillStrong : Theme.cardFill
-        border.width: 1
-        border.color: root.activeFocus ? Theme.accentText : Theme.stroke
+        readonly property int ringWidth: Theme.focusWidth(root.activeFocus)
+        radius: Theme.concentricRadius(Theme.controlRowRadius, 1)
+        color: Theme.controlTileHover
+        border.width: ringWidth > 0 ? ringWidth : Theme.dark ? 0 : Theme.cardEdgeWidth
+        border.color: ringWidth > 0 ? Theme.focusRing : Theme.cardEdge
+
+        Rectangle {
+            anchors.fill: parent
+            radius: parent.radius
+            color: Theme.textHi
+            opacity: mouse.containsMouse || popup.visible ? Theme.stateHoverOpacity : 0
+        }
     }
     Rectangle {
         id: chosen
-        x: Theme.controlSpacing + Theme.scaled(3)
+        x: Theme.scaled(11)
         anchors.verticalCenter: parent.verticalCenter
-        width: Theme.scaled(14, Theme.typeScale)
+        width: Theme.scaled(11, Theme.typeScale)
         height: width
         radius: width / 2
         color: root.current ? "#" + root.current : "transparent"
@@ -75,7 +83,7 @@ Item {
     Text {
         id: label
         anchors.left: chosen.right
-        anchors.leftMargin: Theme.controlSpacing
+        anchors.leftMargin: Theme.iconTextSpacing
         anchors.right: chevron.left
         anchors.rightMargin: Theme.iconTextSpacing
         anchors.verticalCenter: parent.verticalCenter
@@ -84,7 +92,8 @@ Item {
         elide: Text.ElideRight
         color: Theme.textHi
         font.family: Theme.fontMenu
-        font.pixelSize: Theme.typography.control
+        font.pixelSize: Theme.typography.secondary
+        font.weight: Theme.weightSemibold
     }
     Sym {
         id: chevron
@@ -93,7 +102,7 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         name: "expand_more"
         size: Theme.iconSmall
-        color: Theme.textDim
+        color: Theme.textMid
     }
     MouseArea {
         id: mouse
@@ -120,10 +129,10 @@ Item {
         onOpened: grid.focusAt(Math.max(0, WallhavenHelpers.COLORS.indexOf(root.current) + 1))
         onClosed: if (!root.activeFocus) root.forceActiveFocus()
         background: Rectangle {
-            color: Theme.popBg
-            radius: Theme.chipRadius + 2
+            color: Theme.surfaceMenu
+            radius: Theme.controlMarkRadius
             border.width: 1
-            border.color: Theme.stroke
+            border.color: Theme.cardEdge
         }
         contentItem: Grid {
             id: grid
@@ -152,7 +161,7 @@ Item {
                     radius: Theme.scaled(6)
                     color: modelData ? "#" + modelData : "transparent"
                     border.width: activeFocus || selected ? 2 : 1
-                    border.color: activeFocus ? Theme.accentText : selected ? Theme.textHi : Theme.stroke
+                    border.color: activeFocus ? Theme.focusRing : selected ? Theme.textHi : Theme.stroke
                     activeFocusOnTab: index === grid.focusIndex
                     Accessible.role: Accessible.RadioButton
                     Accessible.name: modelData ? I18n.format("Filter by colour %1", [modelData]) : I18n.tr("Any colour")

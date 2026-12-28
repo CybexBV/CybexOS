@@ -3,8 +3,8 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import "../Common"
-import "../Common/Format.js" as Format
 import "../Common/SecurityHelpers.js" as SecurityHelpers
+import "../Popovers"
 
 // Security: fingerprints and security keys as alternatives to the password
 // for sudo and system prompts (docs/hardware-security.md). Signing in
@@ -52,6 +52,19 @@ SettingsPage {
     // One primary per screen (2026-11-24 review): with neither a fingerprint
     // nor a security key set up, the fingerprint, which comes first, leads
     // and "Add security key" waits as a secondary.
+    summary: {
+        if (!service.loaded)
+            return "";
+        const parts = [I18n.tr("Password")];
+        const prints = readerReady ? fingers.length : 0;
+        const tokens = keysReady ? keyEntries.length : 0;
+        if (prints > 0)
+            parts.push(prints === 1 ? I18n.tr("1 fingerprint") : I18n.format("%1 fingerprints", [prints]));
+        if (tokens > 0)
+            parts.push(tokens === 1 ? I18n.tr("1 security key") : I18n.format("%1 security keys", [tokens]));
+        return parts.length === 1 ? I18n.tr("Opens with your password") : parts.length === 2
+            ? I18n.format("%1 and %2", parts) : I18n.format("%1, %2 and %3", parts);
+    }
     readonly property bool fingerprintLeads: readerReady
         && ((enrolState === "" && fingers.length === 0) || enrolState === "choose")
 
@@ -147,11 +160,15 @@ SettingsPage {
         SettingsGroup {
             width: parent.width
             title: I18n.tr("Password")
-            SettingsHint { width: parent.width; text: I18n.tr("Change your login and disk encryption password together. Use at least 8 characters.") }
-            SettingsAction {
-                text: I18n.tr("Change password")
-                glyph: "lock"
-                onTriggered: PasswordChange.show(null)
+            ActionRow {
+                width: parent.width
+                label: I18n.tr("Your password")
+                hint: I18n.tr("Change your login and disk encryption password together. Use at least 8 characters.")
+                SettingsAction {
+                    text: I18n.tr("Change password")
+                    glyph: "lock"
+                    onTriggered: PasswordChange.show(null)
+                }
             }
         }
 
@@ -163,16 +180,10 @@ SettingsPage {
             width: parent.width
             title: I18n.tr("Fingerprint")
 
-            Item {
+            SettingsHint {
                 width: parent.width
-                height: fingerNote.height + Theme.settingsContentSpacing
-
-                SettingsHint {
-                    id: fingerNote
-                    width: parent.width
-                    maximumLines: 4
-                    text: I18n.tr("Use a fingerprint for the lock screen, sudo and system prompts. After a restart, signing in still asks for your password.")
-                }
+                maximumLines: 4
+                text: I18n.tr("Use a fingerprint for the lock screen, sudo and system prompts. After a restart, signing in still asks for your password.")
             }
             SettingsHint {
                 width: parent.width
@@ -318,30 +329,14 @@ SettingsPage {
             }
             Item {
                 width: parent.width
-                height: 6
+                height: Theme.scaled(15)
                 visible: page.readerReady && page.enrolState === "scanning" && page.enrolStages > 0
 
-                Rectangle {
+                ProgressLine {
                     x: Theme.settingsMarkInset
-                    width: Math.max(0, parent.width - x)
-                    height: 3
-                    radius: 1.5
-                    color: Theme.hairlineSoft
-
-                    Rectangle {
-                        width: parent.width * Format.clamp01(page.enrolStages > 0
-                            ? page.enrolStage / page.enrolStages : 0)
-                        height: parent.height
-                        radius: parent.radius
-                        color: Theme.accent
-
-                        Behavior on width {
-                            NumberAnimation {
-                                duration: Theme.chipFadeDuration
-                                easing.type: Easing.OutCubic
-                            }
-                        }
-                    }
+                    width: Math.max(0, parent.width - x * 2)
+                    value: page.enrolStages > 0 ? page.enrolStage / page.enrolStages : 0
+                    accessibleName: I18n.tr("Fingerprint")
                 }
             }
 
@@ -367,16 +362,10 @@ SettingsPage {
             width: parent.width
             title: I18n.tr("Security keys")
 
-            Item {
+            SettingsHint {
                 width: parent.width
-                height: keyNote.height + Theme.settingsContentSpacing
-
-                SettingsHint {
-                    id: keyNote
-                    width: parent.width
-                    maximumLines: 4
-                    text: I18n.tr("Touch a registered FIDO2 or U2F key for the lock screen, sudo and system prompts. Your password keeps working.")
-                }
+                maximumLines: 4
+                text: I18n.tr("Touch a registered FIDO2 or U2F key for the lock screen, sudo and system prompts. Your password keeps working.")
             }
             SettingsHint {
                 width: parent.width
