@@ -520,6 +520,9 @@ in pkgs.testers.runNixOSTest {
         assert wait(lambda: len(probe_log()) > mark, 3), probe_log()
         return probe_log()[mark:].strip()
 
+    # Cybex OS makes it the Compose key (input.lua); somebody wants it back.
+    user("hyprctl -i 0 eval 'hl.config({ input = { kb_options = \"\" } })'")
+    time.sleep(1)
     assert typed("z") == "b'z'", probe_log()
     machine.send_key("caps_lock")
     assert wait(lambda: osd()["kind"] == "caps" and osd()["caps"], 6), osd()
@@ -540,7 +543,7 @@ in pkgs.testers.runNixOSTest {
     assert osd()["layouts"] == [{"label": "English (US)", "on": False}, {"label": "Dutch", "on": True}], osd()
     user("hyprctl -i 0 switchxkblayout current 0")
     assert wait(lambda: osd()["layouts"][0]["on"], 8), osd()
-    user("hyprctl -i 0 eval 'hl.config({ input = { kb_layout = \"us\", kb_variant = \"\" } })'")
+    user("hyprctl -i 0 eval 'hl.config({ input = { kb_layout = \"us\", kb_variant = \"\", kb_options = \"compose:caps,lv3:ralt_switch\" } })'")
     assert wait(lambda: not osd()["shown"], 10), osd()
     machine.log("indicators: passed")
 

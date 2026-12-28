@@ -394,8 +394,9 @@ compositor keeps it clear of the menubar and the dock.
   its colour, as the Control Center does. It can be dragged and scrolled, and
   stays while it is held. Pushed past its end it gives 3 px.
 - **Everything else is said in words:** the microphone, and who can hear it
-  ("Google Chrome can hear you", "Nobody can hear you"); Caps Lock; the
-  song a media key came to. The keyboard's layouts stand beside each other,
+  ("Google Chrome can hear you", "Nobody can hear you"); Caps Lock, for
+  whoever wants that back (it is the Compose key here); the song a media key
+  came to. The keyboard's layouts stand beside each other,
   with the one in use raised. These take no clicks.
 - **Only news is shown.** A layout Hyprland repeats after reading its
   configuration, a device PipeWire has just bound and anything the open
