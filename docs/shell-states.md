@@ -16,6 +16,7 @@ Software Update and the welcome guide — uses it. Plugins keep their own API
 | Selected (tile) | Accent tint + 2 px accent border | `selectedFill`, `selectedMark`, `selectedBorderWidth` |
 | On (quick toggle) | Solid accent fill, glyph and label in `accentFg`, as an on switch's track | `accent`, `accentFg` |
 | Selected (theme card) | 2 px `textHi` border + accent check badge | `textHi`, `accent` |
+| Chosen (launcher row or tile) | The raised tile, no accent; a 2 px line in high contrast | `controlTileHover`, `launcherChosenEdge` |
 | Selected (segmented control) | The neutral raised segment, no accent | `segmentSelected` |
 | Keyboard focus | 2 px ring, never a fill | `focusRing`, `Theme.focusWidth(activeFocus)` |
 

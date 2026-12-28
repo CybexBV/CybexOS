@@ -11,9 +11,11 @@ Item {
     readonly property bool toned: entry !== null && entry.toned !== ""
 
     Rectangle {
-        width: parent.width
-        height: 1
-        color: Theme.hairlineSoft
+        anchors.fill: parent
+        radius: Theme.controlTileRadius
+        color: Theme.controlTile
+        border.width: Theme.dark ? 0 : Theme.cardEdgeWidth
+        border.color: Theme.cardEdge
     }
 
     Text {
@@ -52,7 +54,7 @@ Item {
             textFormat: Text.PlainText
             font.family: Theme.fontMenu
             font.pixelSize: Theme.typography.secondary
-            color: Theme.textDim
+            color: Theme.textMid
             elide: Text.ElideRight
         }
     }
@@ -62,7 +64,7 @@ Item {
         visible: root.toned
         width: root.toned ? implicitWidth : 0
         anchors.right: parent.right
-        anchors.rightMargin: Theme.scaled(4)
+        anchors.rightMargin: Theme.scaled(8)
         anchors.verticalCenter: parent.verticalCenter
 
         Repeater {
@@ -76,10 +78,10 @@ Item {
 
                 width: Theme.scaled(32)
                 height: width
-                radius: Theme.chipRadius
-                color: chosen ? Theme.selectedFill : area.containsMouse ? Theme.chip : "transparent"
-                border.width: chosen ? Theme.selectedBorderWidth : 0
-                border.color: Theme.selectedMark
+                radius: Theme.controlRowRadius
+                color: chosen ? Theme.segmentSelected : area.containsMouse ? Theme.controlTile : "transparent"
+                border.width: chosen ? Theme.launcherChosenEdge : 0
+                border.color: Theme.launcherChosenInk
                 Accessible.role: Accessible.RadioButton
                 Accessible.name: I18n.tr(modelData.label)
                 Accessible.checked: chosen

@@ -9,10 +9,10 @@ const read = name => untranslated(fs.readFileSync(path.join(shellDir, "Popovers"
 const choice = read("SegmentedChoice.qml");
 
 test("a segmented choice is one accessible radio group with one Tab stop", () => {
-    assert.match(choice, /Accessible\.role: Accessible\.Grouping\s*Accessible\.name: accessibleName/);
-    assert.match(choice, /Accessible\.role: Accessible\.RadioButton\s*Accessible\.checked: on/);
+    assert.match(choice, /Accessible\.role: pages \? Accessible\.PageTabList : Accessible\.Grouping\s*Accessible\.name: accessibleName/);
+    assert.match(choice, /Accessible\.role: root\.pages \? Accessible\.PageTab : Accessible\.RadioButton\s*Accessible\.checked: on/);
     assert.match(choice, /Accessible\.onPressAction: root\.choose\(index\)/);
-    assert.match(choice, /activeFocusOnTab: on \|\| \(!root\.anyChosen && index === 0\)/);
+    assert.match(choice, /activeFocusOnTab: !root\.pages && \(on \|\| \(!root\.anyChosen && index === 0\)\)/);
     // The chosen one is a raised segment, never an accent fill.
     assert.match(choice, /color: on \? Theme\.segmentSelected : "transparent"/);
     assert.match(choice, /radius: Theme\.concentricRadius\(root\.radius, root\.inset\)/);
@@ -26,7 +26,7 @@ test("its keys move the focus before the choice", () => {
     // it on the item that still held focus, which it refuses.
     assert.match(choice,
         /const next = DrawerFormat\.segmentTarget\(event\.key, index, segments\.count\);\s*if \(next < 0\)\s*return;\s*if \(next !== index\)\s*segments\.itemAt\(next\)\.forceActiveFocus\(\);\s*else\s*segmentState\.pulseCenter\(\);\s*root\.choose\(next\);\s*event\.accepted = true;/);
-    assert.match(choice, /onClicked: \{\s*segment\.forceActiveFocus\(\);\s*root\.choose\(segment\.index\);/);
+    assert.match(choice, /onClicked: \{\s*if \(!root\.pages\)\s*segment\.forceActiveFocus\(\);\s*root\.choose\(segment\.index\);/);
 });
 
 test("the power profiles, DNS and the switches' choices are it", () => {
