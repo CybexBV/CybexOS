@@ -42,8 +42,7 @@ Rectangle {
             entering.play(way);
         }
         turnedFrom = offset;
-        if (offset !== 0)
-            root.browsed(month);
+        root.browsed(month);
     }
 
     implicitHeight: content.implicitHeight + Theme.scaled(17)

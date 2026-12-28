@@ -54,8 +54,30 @@ Surface {
     readonly property bool known: Calendar.enabled && Calendar.available && Calendar.ready && Calendar.calendars.length > 0
     readonly property bool canPlan: Calendar.enabled && Calendar.available && Calendar.writableCalendars.length > 0
 
-    readonly property var outlook: DayHelpers.outlook(events, Reminders.records, nowMs, todayMs,
-        new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1).getTime())
+    // The calendar holds one stretch of time, and browsing to another month
+    // takes today and the day on show out of it: both are kept from when they
+    // were in it.
+    property var todaysEvents: []
+    property var dayEvents: []
+    readonly property double tomorrowMs: new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1).getTime()
+    readonly property bool dayRead: Calendar.rangeStartMs <= dayMs && Calendar.rangeEndMs > dayMs
+
+    function eventsOn(date) {
+        const start = date.getTime();
+        const end = new Date(date.getFullYear(), date.getMonth(), date.getDate() + 1).getTime();
+        return Calendar.events.filter(event => event.startMs < end && event.endMs > start);
+    }
+
+    function keepDays() {
+        if (Calendar.rangeStartMs <= todayMs && Calendar.rangeEndMs >= tomorrowMs)
+            todaysEvents = eventsOn(today);
+        if (dayRead)
+            dayEvents = eventsOn(day);
+    }
+
+    onDayMsChanged: dayEvents = dayRead ? eventsOn(day) : showsToday ? todaysEvents : []
+
+    readonly property var outlook: DayHelpers.outlook(Calendar.enabled ? todaysEvents : [], Reminders.records, nowMs, todayMs, tomorrowMs)
     readonly property string dateText: I18n.formatDate(today, "dddd d MMMM")
     readonly property string headline: !known ? I18n.formatDate(today, "dddd")
         : outlook.kind === "during" ? I18n.format("%1, until %2", [outlook.event.summary, clock(outlook.event.endMs)])
@@ -269,10 +291,18 @@ Surface {
         }
     }
 
-    Component.onCompleted: if (visible) syncTarget(Popouts.currentName)
+    Component.onCompleted: {
+        keepDays();
+        if (visible)
+            syncTarget(Popouts.currentName);
+    }
 
     // The day changed while it was open, or since it was: today stays today.
-    onTodayMsChanged: if (visible && Math.abs(dayMs - todayMs) <= 90000000 && dayMs < todayMs) goTo(today)
+    onTodayMsChanged: {
+        keepDays();
+        if (visible && dayMs < todayMs && todayMs - dayMs <= 90000000)
+            goTo(today);
+    }
 
     // Escape takes back the last step first: a question, a day being chosen,
     // the tray, the line, and then the panel (PopoutPanel.handleEscape).
@@ -332,6 +362,11 @@ Surface {
 
     Connections {
         target: Calendar
+
+        // Set last of what an answer brings (Calendar.settle).
+        function onUpdatedAtChanged() {
+            root.keepDays();
+        }
 
         // The details follow the event as it is read again.
         function onEventsChanged() {
@@ -539,8 +574,7 @@ Surface {
                         width: parent.width - x
                         height: parent.height
                         title: root.showsToday ? I18n.tr("Today")
-                            : root.dayMs === new Date(root.today.getFullYear(), root.today.getMonth(), root.today.getDate() + 1).getTime()
-                            ? I18n.tr("Tomorrow") : I18n.formatDate(root.day, root.day.getFullYear() === root.today.getFullYear() ? "dddd d MMMM" : "ddd d MMMM yyyy")
+                            : root.dayMs === root.tomorrowMs ? I18n.tr("Tomorrow") : I18n.formatDate(root.day, root.day.getFullYear() === root.today.getFullYear() ? "dddd d MMMM" : "ddd d MMMM yyyy")
                         whole: timeline.spread.whole
                         notice: root.notice.text
                         noticeDetail: root.notice.detail || ""
@@ -561,11 +595,11 @@ Surface {
                         timeline.dayMs: root.dayMs
                         timeline.todayMs: root.todayMs
                         timeline.nowMs: root.nowMs
-                        timeline.events: root.events
+                        timeline.events: Calendar.enabled ? root.dayEvents : []
                         timeline.reminders: Reminders.records
                         timeline.chosen: root.tray === "event" ? root.event : null
                         timeline.canAdd: root.canPlan
-                        timeline.emptyText: !root.known ? "" : Calendar.loading && !Calendar.ready ? I18n.tr("Loading events…")
+                        timeline.emptyText: !root.known ? "" : !root.dayRead && !root.showsToday ? (Calendar.loading ? I18n.tr("Loading events…") : "")
                             : timeline.spread.whole.length > 0 ? "" : I18n.tr("Nothing planned")
                         timeline.onRemoved: reminder => root.cancelReminder(reminder)
                         timeline.onJoined: url => {

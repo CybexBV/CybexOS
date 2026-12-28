@@ -98,7 +98,10 @@ from pathlib import Path
 kept = Path(%r)
 state = json.loads(kept.read_text())
 if Path(sys.argv[0]).name == "calendar-events.py":
-    print(json.dumps({**state, "available": True, "rangeStartMs": int(sys.argv[1]) * 1000, "rangeEndMs": int(sys.argv[2]) * 1000}))
+    # As the real one: only what lies in the stretch of time asked for.
+    start, end = int(sys.argv[1]) * 1000, int(sys.argv[2]) * 1000
+    state["events"] = [event for event in state["events"] if event["startMs"] < end and event["endMs"] > start]
+    print(json.dumps({**state, "available": True, "rangeStartMs": start, "rangeEndMs": end}))
     raise SystemExit
 asked = json.loads(sys.stdin.readline())
 with kept.with_suffix(".log").open("a") as log:

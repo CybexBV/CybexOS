@@ -225,11 +225,19 @@ def around(s):
     s.click("event-Standup", x=.3)
     s.gone("todayHours")
     s.holds("todayEventTitle", "text", "Standup")
-    # Months turn, and the way back is there while it is needed.
+    # Months turn, and the way back is there while it is needed. What is said
+    # of today stays, though the calendar now holds another month.
+    said = s.read("todayDetail", "text")
+    assert "1 event to go" in said, said
     s.click("todayNextMonth")
     s.click("todayNextMonth")
+    s.press("-k", "Escape")
+    s.holds("", "dayRead", False)
+    s.place("event-Standup")
+    assert s.read("todayDetail", "text") == said
     s.click("todayBack")
     s.gone("todayBack")
+    s.place("event-Standup")
     # Closed and opened again it is on today.
     s.press("-k", "Right")
     s.holds("todayDayName", "text", "Tomorrow")
