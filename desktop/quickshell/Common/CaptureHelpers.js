@@ -1,6 +1,7 @@
-// Placement and device choice for the webcam bubble a `screen-record
-// --webcam` recording shows (WebcamOverlay.qml). Pure — no Qt APIs — so the
-// same code runs under Node in tests.
+// Capture's words and numbers (CaptureStudioWindow.qml), and placement and
+// device choice for the webcam bubble a `screen-record --webcam` recording
+// shows (WebcamOverlay.qml). Pure — no Qt APIs — so the same code runs under
+// Node in tests.
 
 var CORNERS = ["bottom-right", "bottom-left", "top-left", "top-right"];
 
@@ -148,8 +149,58 @@ function pickCameraFormat(formats) {
     return best >= 0 ? best : fallback;
 }
 
+// Where something is kept, as a person would say it: "Pictures › Screenshots".
+function folderWords(folder, home) {
+    var path = String(folder || "");
+    if (home && path.indexOf(home + "/") === 0)
+        path = path.slice(home.length + 1);
+    return path.split("/").filter(Boolean).join(" \u203a ");
+}
+
+// How long a film is: "0:42", "1:02:07". "" when that isn't known.
+function filmLength(seconds) {
+    if (!(seconds >= 0))
+        return "";
+    var total = Math.round(seconds);
+    var pad = function(value) { return String(value).padStart(2, "0"); };
+    var hours = Math.floor(total / 3600);
+    var minutes = Math.floor(total / 60) % 60;
+    return (hours > 0 ? hours + ":" + pad(minutes) : minutes) + ":" + pad(total % 60);
+}
+
+// The processor time a process has used, in clock ticks, from
+// /proc/PID/stat (fields 14 and 15). Its name may hold spaces and brackets.
+function processorTicks(stat) {
+    var text = String(stat || "");
+    var fields = text.slice(text.lastIndexOf(") ") + 2).trim().split(/\s+/);
+    var ticks = Number(fields[11]) + Number(fields[12]);
+    return isFinite(ticks) ? ticks : -1;
+}
+
+// How much moves in what is recorded, from 0 to 1. A recorder gets a picture
+// only when something on the screen changed, and each costs it time: nothing
+// for a still screen, a tick a quarter of a second for typing and tens for a
+// film. `most` is the busiest lately, which is what full height means.
+function pictureLevel(most, ticks, seconds) {
+    var pace = Math.max(0, ticks) / Math.max(0.05, seconds);
+    var top = Math.max(48, pace, (most || 0) * 0.98);
+    return { level: Math.sqrt(pace / top), most: top };
+}
+
+// Which of a tool's shortcuts to show: the usual one while it is still set,
+// otherwise the first of those that are. "" when it has none.
+function shownKeys(bound, usual) {
+    var keys = bound || [];
+    return keys.length === 0 ? "" : keys.indexOf(usual) !== -1 ? usual : keys[0];
+}
+
 var exported = {
     CORNERS: CORNERS,
+    folderWords: folderWords,
+    filmLength: filmLength,
+    processorTicks: processorTicks,
+    pictureLevel: pictureLevel,
+    shownKeys: shownKeys,
     parseGeometry: parseGeometry,
     intersect: intersect,
     bubbleMetrics: bubbleMetrics,
