@@ -187,20 +187,12 @@ function pictureLevel(most, ticks, seconds) {
     return { level: Math.sqrt(pace / top), most: top };
 }
 
-// Which of a tool's shortcuts to show: the usual one while it is still set,
-// otherwise the first of those that are. "" when it has none.
-function shownKeys(bound, usual) {
-    var keys = bound || [];
-    return keys.length === 0 ? "" : keys.indexOf(usual) !== -1 ? usual : keys[0];
-}
-
 var exported = {
     CORNERS: CORNERS,
     folderWords: folderWords,
     filmLength: filmLength,
     processorTicks: processorTicks,
     pictureLevel: pictureLevel,
-    shownKeys: shownKeys,
     parseGeometry: parseGeometry,
     intersect: intersect,
     bubbleMetrics: bubbleMetrics,
