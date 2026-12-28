@@ -284,7 +284,17 @@ def speed(session):
     session.wait(lambda: len(session.read("speedDownload", "samples") or []) >= 1, "it to run again", timeout=10)
     session.press("-k", "Escape")
     session.closed()
-    session.lines(session.tests, ["started wlan0", "started slow0", "stopped slow0", "started slow0", "stopped slow0"])
+    ran = ["started wlan0", "started slow0", "stopped slow0", "started slow0", "stopped slow0"]
+    session.lines(session.tests, ran)
+    # Opened again and left at once, a few times: each test is ended by the
+    # helper itself, which has transfers to stop.
+    for _ in range(4):
+        session.show("network", "speed", json.dumps({"interfaceName": "slow0", "speedDevices": devices}))
+        session.wait(lambda: len(session.read("speedDownload", "samples") or []) >= 1, "it to run", timeout=10)
+        session.press("-k", "Escape")
+        session.closed()
+        ran += ["started slow0", "stopped slow0"]
+        session.lines(session.tests, ran)
 
     # One device has nothing to choose, and a failure says so in words.
     session.show("network", "speed", json.dumps({"interfaceName": "broken0", "speedDevices": [{**devices[0], "interfaceName": "broken0"}]}))

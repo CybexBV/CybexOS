@@ -4,7 +4,7 @@ import "Dialogs"
 
 // The one dialog about a network that is open: a Wi-Fi or the hotspot to
 // share, the speed test, or Tailscale (Dialogs/). Closing it destroys the
-// page, and with it every object that held a password and every transfer.
+// page, and with it every object that held a password, and ends the transfers.
 DialogWindow {
     id: root
 

@@ -187,12 +187,17 @@ test("QR generation is immediate and sustained speed tests support device switch
     assert.match(share, /Component\.onCompleted:[\s\S]{0,600}start\(\)/);
     assert.match(share, /pendingRequest = \{[\s\S]{0,100}uuid: info\.uuid/);
     assert.match(share, /Component\.onDestruction:[\s\S]{0,200}matrix = \[\]/);
-    assert.match(speed, /function chooseInterface\(interfaceName\)/);
     assert.match(speed, /visible: root\.devices\.length > 1/, "a choice only where there is one");
-    assert.match(speed, /NetworkOverlayState\.selectSpeedInterface\(selectedInterface\)/);
-    assert.match(speed, /command:\s*\["python3", root\.helper, "--interface"/);
-    assert.match(speed, /Component\.onDestruction:[\s\S]{0,120}speedProc\.signal\(15\)/, "leaving ends the transfers");
-    assert.match(speed, /label:\s*root\.testing\s*\?\s*"Stop"\s*:\s*"Test again"/);
+    assert.match(speed, /NetworkOverlayState\.selectSpeedInterface\(interfaceName\);\s*NetworkSpeed\.start\(interfaceName\)/);
+    assert.match(speed, /label:\s*NetworkSpeed\.testing\s*\?\s*"Stop"\s*:\s*"Test again"/);
+    // A Process that goes with its page is killed on the spot, before the
+    // helper has ended its transfers: it stays, and is asked to stop.
+    assert.doesNotMatch(speed, /Process \{/);
+    assert.match(speed, /Component\.onDestruction: NetworkSpeed\.stop\(\)/);
+    const meter = read("Common/NetworkSpeed.qml");
+    assert.match(meter, /^pragma Singleton/);
+    assert.match(meter, /network-speedtest\.py", "--interface", root\.interfaceName\]/);
+    assert.match(meter, /function stop\(\) \{[\s\S]{0,140}speedProc\.signal\(15\)/);
 
     const speedHelper = read("scripts/network-speedtest.py");
     assert.match(speedHelper, /api\.fast\.com\/netflix\/speedtest\/v2/);

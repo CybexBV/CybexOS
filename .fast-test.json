@@ -64,7 +64,7 @@
       "where": "beast-nix",
       "about": "The dialogs over the desktop (a Wi-Fi's code, the speed test, Tailscale, the shortcuts, changing your password) and More widgets in private headless Sways, with clicks and typed keys, when they or what they read changed.",
       "when": ["desktop/quickshell/Dialogs/**", "desktop/quickshell/NetworkOverlayWindow.qml", "desktop/quickshell/ShortcutsOverlay.qml", "desktop/quickshell/PasswordWindow.qml", "desktop/quickshell/Popovers/OverflowPopover.qml", "desktop/quickshell/Popovers/PanelHead.qml", "desktop/quickshell/Popovers/PanelButton.qml", "desktop/quickshell/Popovers/WellField.qml",
-        "desktop/quickshell/Common/NetworkOverlayState.qml", "desktop/quickshell/Common/PasswordChange.qml", "desktop/quickshell/Common/PasswordHelpers.js", "desktop/quickshell/Common/KeybindHelpers.js", "desktop/quickshell/Common/KeyCap.qml", "desktop/quickshell/Common/SurfaceMotion.qml", "tests/dialogs.py", "tests/menubar_panels.py", "tests/control-center.py", "tests/assistant-overlay.py", "tests/shell_fonts.py", "tests/fast-test-container"],
+        "desktop/quickshell/Common/NetworkOverlayState.qml", "desktop/quickshell/Common/NetworkSpeed.qml", "desktop/quickshell/Common/PasswordChange.qml", "desktop/quickshell/Common/PasswordHelpers.js", "desktop/quickshell/Common/KeybindHelpers.js", "desktop/quickshell/Common/KeyCap.qml", "desktop/quickshell/Common/SurfaceMotion.qml", "tests/dialogs.py", "tests/menubar_panels.py", "tests/control-center.py", "tests/assistant-overlay.py", "tests/shell_fonts.py", "tests/fast-test-container"],
       "run": "tests/fast-test-container python3 -B tests/dialogs.py",
       "timeout": 10
     },
