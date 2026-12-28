@@ -101,6 +101,7 @@ GridView {
             // The size or name badge shows whole or not at all: an elided
             // "256…440" reads as a different size. The preview names it too.
             Rectangle {
+                id: badgeBox
                 anchors.left: parent.left
                 anchors.leftMargin: 6
                 anchors.bottom: parent.bottom
@@ -125,7 +126,7 @@ GridView {
                 id: paletteDots
                 readonly property var dots: (cell.modelData && (Array.isArray(cell.modelData.colors) || cell.modelData.colors instanceof Array))
                     ? cell.modelData.colors.slice(0, 4) : []
-                visible: dots.length > 0 && parent.width >= 120
+                visible: dots.length > 0 && width + badgeBox.width + 18 <= parent.width
                 anchors.right: parent.right
                 anchors.rightMargin: 6
                 anchors.bottom: parent.bottom
