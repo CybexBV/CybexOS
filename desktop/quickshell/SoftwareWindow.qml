@@ -12,10 +12,10 @@ AppWindow {
     open: Software.open
     // The window opens on the focused output; size it for that one.
     readonly property var output: Screens.focused
-    implicitWidth: Math.min(Theme.scaled(1100, Theme.contentScale),
-        output ? output.width - Theme.panelPadding * 2 : 1100)
-    implicitHeight: Math.min(Theme.scaled(740),
-        output ? output.height - Theme.barHeight - Theme.panelPadding * 2 : 740)
+    implicitWidth: Math.min(Theme.scaled(800, Theme.contentScale),
+        output ? output.width - Theme.panelPadding * 2 : 800)
+    implicitHeight: Math.min(Theme.scaled(690),
+        output ? output.height - Theme.barHeight - Theme.panelPadding * 2 : 690)
     minimumSize: Qt.size(760, 520)
     onClosed: Software.close()
 

@@ -200,7 +200,7 @@ function appAction(app, software = {}, extra = {}) {
     const source = read('Software/AppAction.qml');
     const Helpers = require(path.join(shellDir, 'Common/SoftwareHelpers.js'));
     const context = Object.assign({
-        Helpers, app, direct: false, prominent: false, OsBase: {arch: true},
+        Helpers, app, OsBase: {arch: true},
         I18n: {tr: text => text, format: (text, args) => text.replace(/%(\d)/g, (_, n) => args[n - 1])},
         Software: Object.assign({
             previewed: false, loaded: true, checks: {}, queue: [], queueFrozen: false, phase: 'idle', blockReason: '',
@@ -231,16 +231,17 @@ test('an Arch app in flight reads as installing by its attribute, live and after
     assert.equal(action.text, 'Installing…');
     assert.equal(appAction(office, {phase: 'preparing', flowChange: {installs: ['libreoffice-fresh'], removals: []}}).inFlight,
         false, 'flowChange names attributes, never pacman packages');
-    assert.equal(appAction(office).text, 'Add to queue', 'nothing in flight');
+    assert.equal(appAction(office).text, 'Add', 'nothing in flight');
     // NixOS: the attribute is the package, as before.
     const gimp = {id: 'gimp', attribute: 'gimp', name: 'GIMP', installed: false, unavailable: ''};
     const nixos = {OsBase: {arch: false}};
     assert.equal(appAction(gimp, {phase: 'preparing', flowChange: {installs: ['gimp'], removals: []}}, nixos).text,
         'Installing…');
-    assert.equal(appAction(gimp, {}, nixos).text, 'Add to queue');
+    assert.equal(appAction(gimp, {}, nixos).text, 'Add');
+    assert.equal(appAction(gimp, {queued: () => 'install'}, nixos).text, 'Added');
 });
 
-test('an Arch app from Flathub that cannot install here reads Unavailable, never Add to queue', () => {
+test('an Arch app from Flathub that cannot install here reads Unavailable, never Add', () => {
     const vscode = {id: 'vscode', attribute: 'vscode', archPackage: null, delivery: 'flathub', name: 'Visual Studio Code',
         appstream: 'com.visualstudio.code', flathub: 'com.visualstudio.code', installed: false, unavailable: 'flathub'};
     for (const state of ['off', 'unfree', 'unsupported']) {
@@ -306,7 +307,7 @@ test('an Arch app from Flathub is judged by its licence and build, as Flathub\'s
         free: false, installed: false, unavailable: ''};
     for (const proprietary of [false, true]) {
         const action = appAction(vscode, real(proprietary), nixos);
-        assert.deepEqual([action.flathubEntry, action.flathubState, action.text], [null, 'none', 'Add to queue']);
+        assert.deepEqual([action.flathubEntry, action.flathubState, action.text], [null, 'none', 'Add']);
     }
     assert.equal(appAction(Object.assign({}, vscode, {unavailable: 'unfree'}), real(false), nixos).text, 'Unavailable');
 });
@@ -352,13 +353,33 @@ test('cleanup preference drafts retain their original policy until explicitly di
 
 test("Software controls use keyboard focus rings", () => {
     // Keyboard rings only for keyboard modality, never a raw activeFocus border.
-    for (const name of ['Software/HeaderBar.qml', 'Software/SoftwareButton.qml', 'Software/AppCard.qml',
-        'Software/CategoryTile.qml', 'Software/CategoryPage.qml', 'Software/DefaultCard.qml',
-        'Software/CollectionCard.qml', 'Software/InstalledPage.qml', 'Software/DefaultOption.qml',
-        'Software/PickCard.qml', 'Software/HeroCarousel.qml', 'Software/ScreenshotTile.qml']) {
+    // The header, the buttons, the tabs and the rows wear the shared pieces' own.
+    for (const name of ['Software/StoreCard.qml', 'Software/CategoryTile.qml', 'Software/DefaultCard.qml',
+        'Software/DefaultOption.qml', 'Software/HeroCarousel.qml', 'Software/ScreenshotTile.qml',
+        'Popovers/PanelButton.qml', 'Popovers/SegmentedChoice.qml', 'Popovers/Drawer/DrawerIconButton.qml', 'Panes/PaneRow.qml']) {
         const source = read(name);
         assert.doesNotMatch(source, /border\.width: (?:\w+\.)?activeFocus \? 2/, name);
         assert.doesNotMatch(source, /visible: root\.activeFocus/, name);
         assert.match(source, /Theme\.focusWidth\(/, name);
     }
+});
+
+test('what is added is called ready to use only once every app was checked', () => {
+    const source = read('Software/QueueBar.qml');
+    const Helpers = require(path.join(shellDir, 'Common/SoftwareHelpers.js'));
+    const detail = (checks, apps = ['gimp', 'krita']) => {
+        const queue = apps.map(name => ({attribute: name, action: 'install', name}));
+        const byAttribute = {gimp: {downloadBytes: 180e6}, krita: {downloadBytes: 400e6}, discord: {downloadBytes: 0, free: false}};
+        const context = vm.createContext({Helpers, phase: 'idle', blocked: '', installs: queue, Software: {flowError: ''},
+            queueState: Helpers.queueState(queue, byAttribute, checks),
+            I18n: {tr: text => text, format: (text, args) => text.replace(/%(\d)/g, (_, n) => args[n - 1])}});
+        vm.runInContext(source.match(/^    function detail\([^]*?^    }/m)[0], context);
+        return vm.runInContext('detail()', context);
+    };
+    const ready = bytes => ({state: 'prebuilt', downloadBytes: bytes});
+    assert.equal(detail({gimp: ready(182e6)}), "About 582 MB. Checking that it's ready to use…");
+    assert.equal(detail({gimp: ready(182e6), krita: ready(400e6)}), '582 MB, ready to use. Keep looking around.');
+    assert.equal(detail({gimp: ready(0)}, ['gimp']), 'Nothing to download, ready to use. Keep looking around.');
+    assert.equal(detail({discord: Object.assign(ready(0), {vendor: true})}, ['discord']), 'Comes straight from the maker. Keep looking around.');
+    assert.match(detail({gimp: ready(182e6), krita: {state: 'compiles'}}), /can't be installed yet/);
 });

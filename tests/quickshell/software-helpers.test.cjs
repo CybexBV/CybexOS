@@ -41,15 +41,6 @@ test("popularity orders the catalogue, categories and Editor's choice", () => {
     assert.deepEqual(H.similar(apps, null), []);
 });
 
-test("collections offer only apps that are missing and available", () => {
-    const byId = H.index(apps, "id");
-    const value = H.collection({ apps: ["gimp", "spotify", "okular", "nope"] }, byId);
-    assert.deepEqual(value.apps.map(app => app.id), ["gimp", "spotify", "okular"]);
-    assert.deepEqual(value.missing.map(app => app.id), ["gimp"]);
-    assert.equal(value.downloadBytes, 180e6);
-    assert.deepEqual(H.collection(null, byId).apps, []);
-});
-
 test("search ranks names before summaries, developers and categories", () => {
     assert.deepEqual(H.searchApps(apps, categories, "gimp").map(app => app.id), ["gimp"]);
     assert.deepEqual(H.searchApps(apps, categories, "  KDE ").map(app => app.id), ["krita", "okular"]);
@@ -160,8 +151,6 @@ test("on Arch Linux an app from Flathub never joins the install queue", () => {
     assert.equal(shown.apps[0].unavailable, "flathub");
     assert.equal(shown.apps[1], zed, "other apps are the same objects");
     assert.equal(vscode.unavailable, "");
-    assert.deepEqual(H.collection({ apps: ["vscode", "zed", "libreoffice"] }, H.index(shown.apps, "id")).missing.map(app => app.id),
-        ["libreoffice"], "Install all adds pacman's apps only");
     assert.equal(H.deliveries({ ...catalogue, apps: [{ ...vscode, installed: true }] }).apps[0].unavailable, "");
     const nixos = { schema: 1, desired: [], apps };
     assert.equal(H.deliveries(nixos), nixos, "a NixOS catalogue is returned as it is");
@@ -291,19 +280,22 @@ test("presentation helpers: sizes, colours, descriptions, licences and screensho
     assert.equal(H.size(850e3), "850 KB");
     assert.equal(H.size(0), "");
     assert.equal(H.size(null), "");
-    assert.equal(H.darkInk("#f4e4cb"), true);
-    assert.equal(H.darkInk("#293a56"), false);
     assert.equal(H.mix("#000000", "#ffffff", 0.5), "#808080");
-    assert.equal(H.brand(apps[0], null, true), "#293a56");
-    assert.equal(H.brand(apps[0], null, false), "#f4e4cb");
-    assert.equal(H.brand({ brand: { dark: "#123456" } }, null, false), "#123456", "one brand colour serves both themes");
-    assert.equal(H.brand({}, { color: "#ff9f5a" }, true), H.mix("#ff9f5a", "#0f1219", 0.72));
-    assert.match(H.brand({}, null, false), /^#[0-9a-f]{6}$/);
+    assert.equal(H.cover(apps[0], null), H.mix("#293a56", "#000000", 0.14), "an app stands on its own colour");
+    assert.equal(H.cover({}, { id: "work" }), H.mix("#286dd7", "#000000", 0.14), "else on its category's");
+    // White reads on every one of them, also on a colour that is pale itself.
+    const { contrastRatio } = require("./shell.cjs").load("SettingsHelpers.js");
+    const shipped = JSON.parse(require("node:fs").readFileSync(require("node:path").join(__dirname, "../../desktop/software/catalogue.json")));
+    for (const app of [...shipped.apps, { brand: { light: "#fff8e0" } }, {}])
+        assert.ok(contrastRatio("#ffffff", H.cover(app, { id: app.category })) >= 5.5, app.id);
+    for (const category of shipped.categories)
+        assert.ok(contrastRatio("#ffffff", H.CATEGORY_COLOURS[category.id]) >= 3, category.id + " has a mark's colour");
     assert.deepEqual(H.paragraphs(["First.", "• Item", "", 3]), [{ text: "First.", bullet: false }, { text: "Item", bullet: true }]);
     assert.deepEqual(H.paragraphs(null), []);
     assert.equal(H.license("GPL-3.0+ AND LGPL-3.0+"), "GPL-3.0+");
     assert.equal(H.license("LicenseRef-proprietary=https://example.com"), "");
     assert.equal(H.license("(MPL-1.1 or GPL-2.0)"), "MPL-1.1");
+    assert.deepEqual(["Photo", "3D", "Web browsers", ""].map(H.inline), ["photo", "3D", "web browsers", ""]);
     assert.equal(H.host("https://www.gimp.org/"), "gimp.org");
     assert.equal(H.host("javascript:alert(1)"), "");
     assert.deepEqual(H.screenshots(apps[0]), [apps[0].screenshots[0]], "only https from Flathub's media server");

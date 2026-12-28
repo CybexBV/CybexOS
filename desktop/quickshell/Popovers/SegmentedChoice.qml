@@ -12,8 +12,9 @@ import "Drawer/DrawerFormat.js" as DrawerFormat
 Rectangle {
     id: root
 
-    // [{ value, label, glyph?, spoken?, count? }]: `spoken` is its whole
-    // name, where the label is short to fit; `count` is how many wait there.
+    // [{ value, label, glyph?, spoken?, count?, dot? }]: `spoken` is its whole
+    // name, where the label is short to fit; `count` is how many wait there,
+    // and `dot` says something does when nobody knows how many.
     property var model: []
     // What the segments are called for a test to find: this and their value.
     property string segmentName: ""
@@ -25,6 +26,9 @@ Rectangle {
     // On a window's own surface it is cut in, as a field beside it is.
     property color trough: Theme.chip
     property real labelPadding: Theme.scaled(14)
+    // Choosing the chosen one again is a choice too: back to where a tab
+    // starts.
+    property bool repeats: false
     signal chosen(var value)
 
     readonly property real inset: Theme.scaled(3)
@@ -46,7 +50,7 @@ Rectangle {
 
     function choose(index) {
         const entry = model[index];
-        if (entry !== undefined && entry.value !== current)
+        if (entry !== undefined && (repeats || entry.value !== current))
             root.chosen(entry.value);
     }
 
@@ -139,6 +143,15 @@ Rectangle {
                         font.weight: Theme.weightSemibold
                         color: segment.on ? Theme.textHi : Theme.textMid
                         Accessible.ignored: true
+                    }
+
+                    Rectangle {
+                        visible: segment.modelData.dot === true
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: Theme.scaled(6)
+                        height: width
+                        radius: width / 2
+                        color: Theme.accent
                     }
 
                     Rectangle {

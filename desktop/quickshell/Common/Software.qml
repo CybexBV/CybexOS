@@ -64,14 +64,7 @@ Singleton {
         if (categoriesById[id])
             push({ kind: "category", id: id, sub: "" });
     }
-    function openList(kind) {
-        if (["popular", "collection"].includes(kind) || kind === "")
-            push({ kind: "popular", id: "", sub: "" });
-    }
-    function openCollection(id) {
-        if (profiles.some(profile => profile.id === id))
-            push({ kind: "collection", id: id, sub: "" });
-    }
+    function openPopular() { push({ kind: "popular", id: "", sub: "" }); }
     function openApp(id) {
         const app = appsById[id];
         if (!app)
@@ -98,7 +91,7 @@ Singleton {
     }
 
     // ---- the catalogue -----------------------------------------------------
-    readonly property var empty: ({ apps: [], categories: [], profiles: [], featured: [], packages: [],
+    readonly property var empty: ({ apps: [], categories: [], featured: [], packages: [],
         desired: [], selected: [], icons: "" })
     property var catalogue: empty
     property bool loaded: false
@@ -111,7 +104,6 @@ Singleton {
     readonly property bool loading: loader.busy
     readonly property var apps: catalogue.apps || []
     readonly property var categories: catalogue.categories || []
-    readonly property var profiles: catalogue.profiles || []
     readonly property var appsById: Helpers.index(apps, "id")
     readonly property var appsByAttribute: Helpers.index(apps, "attribute")
     readonly property var categoriesById: Helpers.index(categories, "id")
@@ -159,17 +151,10 @@ Singleton {
                 root.checks = ({});
             // Arch Linux apps that come from Flathub never join the install queue.
             let nextCatalogue = Helpers.deliveries(value);
-            if (root.previewed && root.catalogue) {
-                const sameCats = JSON.stringify(root.catalogue.categories || [])
-                    === JSON.stringify(value.categories || []);
-                const sameProfs = JSON.stringify(root.catalogue.profiles || [])
-                    === JSON.stringify(value.profiles || []);
-                if (sameCats || sameProfs) {
-                    nextCatalogue = Object.assign({}, nextCatalogue,
-                        sameCats ? { categories: root.catalogue.categories } : {},
-                        sameProfs ? { profiles: root.catalogue.profiles } : {});
-                }
-            }
+            // The same categories stay the same objects, so Explore's tiles stay.
+            if (root.previewed && root.catalogue && JSON.stringify(root.catalogue.categories || [])
+                    === JSON.stringify(value.categories || []))
+                nextCatalogue = Object.assign({}, nextCatalogue, { categories: root.catalogue.categories });
             root.catalogue = nextCatalogue;
             root.loaded = true;
             root.previewed = false;
@@ -199,7 +184,7 @@ Singleton {
             return;
         }
         const list = value => Array.isArray(value) || value instanceof Array ? value : null;
-        if (!data || data.schema !== 1 || !list(data.categories) || !list(data.profiles) || !list(data.featured) || !list(data.apps))
+        if (!data || data.schema !== 1 || !list(data.categories) || !list(data.featured) || !list(data.apps))
             return;
         const attribute = /^[A-Za-z0-9_][A-Za-z0-9_+-]*(?:\.[A-Za-z0-9_][A-Za-z0-9_+-]*)*$/;
         const desktop = /^[A-Za-z0-9_@.+-]{1,200}\.desktop$/;
@@ -220,7 +205,7 @@ Singleton {
             && list(role.options)).map(role => ({ id: role.id, options: role.options.filter(option)
                 .map(value => Object.assign({}, value, { unavailable: "", version: "" })) }));
         catalogue = { schema: 1, identity: "", nixpkgs: data.nixpkgs || "", icons: shippedDirectory + "/icons",
-            allowUnfree: false, categories: data.categories, profiles: data.profiles,
+            allowUnfree: false, categories: data.categories,
             featured: data.featured.filter(name => typeof name === "string"), apps: apps, packages: [], roles: roles,
             selected: [], desired: [], configurationChanged: false };
         previewed = true;
@@ -236,7 +221,7 @@ Singleton {
         }
     }
 
-    // The catalogue's category and collection names, in the session's
+    // The catalogue's category names, in the session's
     // language; anything newer than this list stays as the catalogue wrote it.
     readonly property var labels: ({
         "Create": I18n.tr("Create"), "Graphics, photography, 3D and publishing": I18n.tr("Graphics, photography, 3D and publishing"),
@@ -250,7 +235,7 @@ Singleton {
         "Game engines": I18n.tr("Game engines"),
         "Play": I18n.tr("Play"), "Games, launchers and emulators": I18n.tr("Games, launchers and emulators"),
         "Launchers": I18n.tr("Launchers"), "Games": I18n.tr("Games"), "Emulators": I18n.tr("Emulators"),
-        "Watch & Listen": I18n.tr("Watch & Listen"),
+        "Watch & Listen": I18n.tr("Watch and listen"),
         "Video, music, podcasts and recording": I18n.tr("Video, music, podcasts and recording"),
         "Players": I18n.tr("Players"), "Video editing": I18n.tr("Video editing"), "Audio": I18n.tr("Audio"),
         "Recording": I18n.tr("Recording"),
@@ -260,28 +245,13 @@ Singleton {
         "Study": I18n.tr("Study"), "Science": I18n.tr("Science"), "Reading": I18n.tr("Reading"),
         "Utilities": I18n.tr("Utilities"), "Web, security, backups and system": I18n.tr("Web, security, backups and system"),
         "Web browsers": I18n.tr("Web browsers"), "Security": I18n.tr("Security"), "Files & backups": I18n.tr("Files & backups"),
-        "System": I18n.tr("System"),
-        "Software Development": I18n.tr("Software Development"), "Office & Productivity": I18n.tr("Office & Productivity"),
-        "Graphics & Design": I18n.tr("Graphics & Design"), "Audio & Video": I18n.tr("Audio & Video"),
-        "Gaming": I18n.tr("Gaming"), "Chat & Meetings": I18n.tr("Chat & Meetings")
+        "System": I18n.tr("System")
     })
     function label(text) { return labels[text] || String(text || ""); }
 
     // ---- screenshots -------------------------------------------------------
-    // Screenshots load from Flathub only on an app's page. Once one has, the
-    // hero and Editor's choice may show it too for the rest of this session.
-    property var shownScreenshots: ({})
+    // Screenshots load from Flathub, and only on an app's page.
     property var viewer: null
-    function remember(url) {
-        if (!url || shownScreenshots[url])
-            return;
-        const next = Object.assign({}, shownScreenshots);
-        next[url] = true;
-        shownScreenshots = next;
-    }
-    function shownScreenshot(app) {
-        return Helpers.screenshots(app).find(url => !!shownScreenshots[url]) || "";
-    }
     function viewScreenshots(urls, index) {
         if ((urls || []).length > 0)
             viewer = { urls: urls, index: Math.max(0, Math.min(index, urls.length - 1)) };
@@ -468,14 +438,6 @@ Singleton {
             return;
         queue = Helpers.toggle(queue, item(attribute, "remove"));
         flowError = "";
-    }
-    function installAll(profileId) {
-        const profile = profiles.find(entry => entry.id === profileId);
-        const missing = Helpers.collection(profile, appsById).missing.filter(
-            app => !queued(app.attribute) && !(OsBase.arch && Helpers.archFlathub(app)));
-        queue = Helpers.withAll(queue, missing.map(app => item(app.attribute, "install")));
-        for (const app of missing)
-            requestCheck(app.attribute);
     }
     function clearQueue() {
         queue = [];
@@ -941,6 +903,15 @@ Singleton {
     // ---- updates -----------------------------------------------------------
     readonly property var updates: Helpers.appUpdates(Updates.deployment, catalogue)
     function openSoftwareUpdate() { Updates.show(); }
+    // Whether anything is newer: the system with its apps, this account's
+    // Flathub apps, and what is on this computer.
+    readonly property bool checkingAgain: loading || Updates.busy || flathubChecking
+    function checkAgain() {
+        Updates.refreshStatus();
+        Updates.check(true);
+        refresh();
+        checkFlathubUpdates(true);
+    }
 
     // ---- default apps --------------------------------------------------------
     // The everyday jobs (catalogue.roles) and the apps that do them. An app
@@ -971,7 +942,7 @@ Singleton {
     // Each job's words: its card label, the noun in sentences ("is now your
     // web browser"), and what choosing it controls.
     readonly property var roleWords: ({
-        browser: { label: I18n.tr("Web browser"), noun: I18n.tr("web browser"),
+        browser: { label: I18n.tr("Web"), noun: I18n.tr("web browser"),
             use: I18n.tr("Opens links and web apps. Super+B opens it, and Super+Shift+B a private window."),
             after: I18n.tr("Links and Super+B open it now."), search: "browser" },
         password: { label: I18n.tr("Password manager"), noun: I18n.tr("password manager"),
@@ -986,7 +957,7 @@ Singleton {
         files: { label: I18n.tr("Files"), noun: I18n.tr("file manager"),
             use: I18n.tr("Opens folders, and Super+E."),
             after: I18n.tr("Folders and Super+E open it now."), search: "files" },
-        mail: { label: I18n.tr("Email"), noun: I18n.tr("email app"),
+        mail: { label: I18n.tr("Mail"), noun: I18n.tr("email app"),
             use: I18n.tr("Opens email links (mailto:) from any app or web page."),
             after: I18n.tr("Email links open it now."), search: "mail" },
         music: { label: I18n.tr("Music"), noun: I18n.tr("music player"),
