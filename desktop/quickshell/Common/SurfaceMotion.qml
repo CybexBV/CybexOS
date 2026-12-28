@@ -60,8 +60,10 @@ Item {
     function close() {
         if (!inward)
             return;
-        inward = false;
+        // Under way first: `present` must not be false in between, or whoever
+        // shows this lets go of it in the middle of here.
         turn(entering, leaving);
+        inward = false;
     }
 
     // The next movement goes on from where the last one was on screen. One

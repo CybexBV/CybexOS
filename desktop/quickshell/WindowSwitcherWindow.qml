@@ -127,8 +127,10 @@ PanelWindow {
                 function onOpenChanged() {
                     if (WindowSwitcher.open)
                         motion.open();
-                    else
+                    else if (stage.opacity > 0)
                         motion.close();
+                    else // A quick Alt+Tab: it goes at once, before it was in.
+                        root.showing = false;
                 }
                 function onItemsChanged() { stage.take(); }
                 function onSelectedIndexChanged() { stage.take(); }

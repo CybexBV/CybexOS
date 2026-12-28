@@ -60,6 +60,15 @@
       "timeout": 10
     },
     {
+      "name": "window-views",
+      "where": "beast-nix",
+      "about": "The window switcher, the dock's menu and the overview in private headless Sways, with clicks, drags and typed keys, when they or what they read changed.",
+      "when": ["desktop/quickshell/Windows/**", "desktop/quickshell/WindowSwitcherWindow.qml", "desktop/quickshell/Common/WindowSwitcher.qml", "desktop/quickshell/Common/SwitcherHelpers.js", "desktop/quickshell/Overview*.qml", "desktop/quickshell/Common/Overview*", "desktop/quickshell/DockWindow.qml", "desktop/quickshell/Common/Dock*", "desktop/quickshell/Common/DesktopWorkspaces.qml", "desktop/quickshell/Common/WorkspaceHelpers.js", "desktop/quickshell/Common/WindowCommands.js", "desktop/quickshell/Common/SurfaceMotion.qml",
+        "tests/window-views.py", "tests/control-center.py", "tests/assistant-overlay.py", "tests/shell_fonts.py", "tests/fast-test-container"],
+      "run": "tests/fast-test-container python3 -B tests/window-views.py",
+      "timeout": 10
+    },
+    {
       "name": "single-tests",
       "where": "beast-nix",
       "about": "A changed standalone test script, one after the other. Each one's Quickshell has a home, runtime directory, session bus and compositor of its own, so the step runs beside the others and beside another run.",
@@ -67,7 +76,7 @@
       "unless": ["tests/user-plugins.py", "tests/media-player.py", "tests/display-settings.py", "tests/keybindings-model.py",
         "tests/shell_native.py", "tests/shell_guard.py", "tests/settings-guide.py", "tests/test_*.py", "tests/settings-pages.py", "tests/shortcut-editor.py", "tests/software-app.py",
         "tests/update-flow.py", "tests/app-windows.py", "tests/wallpaper-picker.py", "tests/welcome-guide.py", "tests/shell_fonts.py",
-        "tests/assistant-overlay.py", "tests/assistant-reply-views.py", "tests/launcher.py", "tests/control-center.py", "tests/menubar_panels.py", "tests/today-panel.py", "tests/notes-panel.py", "tests/settings-runtime.py", "tests/omarchy-runtime.py",
+        "tests/assistant-overlay.py", "tests/assistant-reply-views.py", "tests/launcher.py", "tests/control-center.py", "tests/menubar_panels.py", "tests/today-panel.py", "tests/notes-panel.py", "tests/window-views.py", "tests/settings-runtime.py", "tests/omarchy-runtime.py",
         "tests/plugin-packages.py", "tests/theme-packs.py", "tests/system-settings.py", "tests/settings-ownership.py", "tests/qml-lifecycle.py", "tests/shell-motion.py"],
       "run": "tests/fast-test-container sh -c 'for f in \"$@\"; do python3 -B \"$f\" || exit 1; done' sh {files}"
     },
@@ -105,6 +114,7 @@
         "tests/settings-runtime.py", "tests/omarchy-runtime.py", "tests/qml/settings-audit-ipc.fragment",
         "desktop/quickshell/Common/ScreenCover.qml", "desktop/quickshell/ScreenCoverWindow.qml", "desktop/hypr/hypridle.conf",
         "desktop/quickshell/scripts/hypridle-config.py", "desktop/bin/cybexos-session-action", "desktop/quickshell/Common/Overview.qml", "desktop/quickshell/OverviewWindow.qml",
+        "desktop/quickshell/WindowSwitcherWindow.qml", "desktop/quickshell/Common/WindowSwitcher.qml", "desktop/quickshell/Windows/DockMenuWindow.qml", "desktop/quickshell/Windows/WindowPicture.qml",
         "desktop/hypr/window_flight.lua", "desktop/hypr/titlebars-native-057.patch", "nix/packages/titlebars.nix",
         "desktop/hypr/tile_marks.lua", "desktop/hypr/tile_moves.lua", "desktop/hypr/window_flight.lua", "desktop/quickshell/Common/WindowFlights.qml",
         "desktop/hypr/titlebars-native-057.patch", "nix/packages/titlebars.nix",

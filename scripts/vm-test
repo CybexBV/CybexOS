@@ -87,11 +87,14 @@ COVERS = {
                          'tests/qml/settings-audit-ipc.fragment'),
     # What may cover the whole screen, and that it goes again: the shell's
     # cover, hypridle's calls to it and the session's end. Then the overview
-    # under three fingers on a touchpad.
+    # under three fingers on a touchpad, and the window that gets the keyboard
+    # from the switcher and the dock's menu, with real pictures of windows.
     'screen-cover': ('desktop/quickshell/Common/ScreenCover.qml', 'desktop/quickshell/ScreenCoverWindow.qml',
                      'desktop/hypr/hypridle.conf', 'desktop/quickshell/scripts/hypridle-config.py',
                      'desktop/bin/cybexos-session-action',
-                     'desktop/quickshell/Common/Overview.qml', 'desktop/quickshell/OverviewWindow.qml'),
+                     'desktop/quickshell/Common/Overview.qml', 'desktop/quickshell/OverviewWindow.qml',
+                     'desktop/quickshell/WindowSwitcherWindow.qml', 'desktop/quickshell/Common/WindowSwitcher.qml',
+                     'desktop/quickshell/Windows/DockMenuWindow.qml', 'desktop/quickshell/Windows/WindowPicture.qml'),
     # How windows move: springs, from and to their icon, and in the hand.
     'window-motion': ('desktop/hypr/window_flight.lua', 'desktop/hypr/titlebars-native-057.patch',
                       'nix/packages/titlebars.nix'),

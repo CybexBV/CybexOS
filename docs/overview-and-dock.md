@@ -1,6 +1,6 @@
 # Window overview, dock and top processes
 
-Three ways to find and manage what is running. The overview and the process
+Four ways to find and manage what is running. The overview, the window switcher and the process
 list ship on; floating workspaces show the dock automatically.
 
 ## Window overview
@@ -16,28 +16,46 @@ movement. It takes no key or click until then. Hyprland tells the shell what
 the fingers do (`desktop/hypr/input.lua`), and `Common/Overview.qml` decides
 the rest. **Reduce motion** opens and closes it once you have let go.
 
-A strip across the top shows the workspaces and their app icons. Select a
-workspace to see its windows at a larger size, in screen order. Click the
-selected workspace again to go there. The last tile creates a workspace.
-Scratchpads and special workspaces stay out of the strip.
+Behind it is your wallpaper, out of focus and darker, or lighter in light
+mode. A strip across the top shows the workspaces, each with its windows where
+they are and the icons of minimized ones. Select a workspace to see its windows
+at a larger size, in screen order. Click the selected workspace again to go
+there. **New**, at the end, makes a workspace (`Ctrl+N`). Scratchpads and
+special workspaces stay out of the strip.
 
 - Click a window or press `Enter` to focus it. Middle-click closes it.
+- The chosen window has buttons to minimize (`Ctrl+M`), maximize or restore
+  (`Ctrl+Enter`) and close it (`Ctrl+W`).
+- Point at a workspace to see its layout. Click that, or press `Ctrl+L`, for
+  the next one.
 - Arrow keys and `Tab` move between previews. Up from the top row reaches the
   strip. Use Left and Right there, then Down to return to the previews.
   `Page Up` and `Page Down` switch the workspace being previewed.
 - Type to search every workspace by title or application. Each result shows its
   workspace. Escape clears the search first, then closes the overview.
-- Drag a preview to another workspace to move it. **New workspace** moves it
-  to the lowest unused workspace number.
+- Drag a preview to another workspace to move it. Dropped on an edge of the
+  workspace it takes that half; dropped on **New** it goes to a new workspace.
 - On an empty desktop, **Open an app** opens the launcher.
 
-Only the large previews use live captures. Choosing a window hands input back
-immediately as its preview glides into place. **Reduce motion** keeps a short
-fade and removes the glide.
+Only the large previews follow their windows; the strip shows them as they were
+when the overview opened. The wallpaper is blurred once, not for every frame.
+Choosing a window hands input back immediately as its preview glides into
+place. **Reduce motion** keeps a short fade and removes the glide.
+
+## Window switcher
+
+`Alt+Tab` goes to the window you used before. Keep holding `Alt` to see all of
+them, the last used first: `Tab` and `Shift+Tab` walk on, the arrow keys go any
+way, and letting go of `Alt` takes you there. Each card shows the window as it
+is now, its title and its workspace. Click one to go to it, or middle-click to
+close it. `Escape` goes nowhere.
+
+Up to six windows stand three across. With more there are more columns, then
+smaller cards, and only when those would get too small do the rows scroll.
 
 ## Saved desktops
 
-Choose **Saved desktops** in the overview or press `Ctrl+S` there. You can
+Choose **Saved** in the overview or press `Ctrl+S` there. You can
 also open **Settings → Workspaces & dock**. Enter a name such as Development
 and press **Save**. Choose **Open** to return to it, or select it under
 **Open at sign-in** to reopen it each time you sign in. Choose **None** to
@@ -115,8 +133,8 @@ layouts; existing saved choices for that switch are retained. Auto-hide is
 available in either case, and changing layout never changes your pins.
 
 It sits centred at the bottom of the screen and shows pinned apps first,
-then other running apps, with a line between them. A running app has a dot;
-the focused app has a wider accent mark. The icons lift towards the pointer
+then other running apps, with a line between them. A running app has a dot
+under it; the focused app stands on a tile and has a wider accent mark. The icons lift towards the pointer
 while the click targets stay still. Reduce motion, high contrast and power saver
 turn off the lift.
 
@@ -140,11 +158,14 @@ it again, then the one before.
 - Click an app to open it, switch to its last-used window, or cycle through
   its windows when one is already focused.
 - Middle-click opens a new window.
-- Right-click for **New window**, **Pin to dock** or **Unpin from dock**, and
-  **Close window**. Close asks each window to close, as its title bar does, so
-  applications still ask about unsaved work.
+- Right-click for its menu. It lists the app's windows, each with a small
+  picture: click one to go there, also when it is minimized. The button at the
+  end of a line minimizes that window. Below them are **New window**, **Keep in
+  the dock** or **Remove from the dock**, and closing its windows. That asks
+  each window to close, as its title bar does, so applications still ask about
+  unsaved work.
 
-Until you pin or unpin something, the dock suggests your default browser
+Until you keep or remove something, the dock suggests your default browser
 (Google Chrome with proprietary applications, Firefox without), file manager
 and terminal. Pins are desktop entry ids stored in `dockPinned` in
 `~/.config/cybexos/shell.json`. A pinned app that is not installed is not
@@ -196,10 +217,13 @@ Node tests cover the pure rules: `overview-helpers`, `dock-helpers`,
 `process-list-helpers` (including the helper script against the live `/proc`)
 and `window-commands`. `desktop-navigation.test.cjs` covers the QML lifetimes
 and wiring. The real-engine lifecycle harness builds the overview view on an
-empty desktop and runs two samples of the process list.
+empty desktop and runs two samples of the process list. `tests/window-views.py`
+drives the window switcher, the dock's menu and the overview with pointer and
+keys over stand-in windows, and `nix/tests/screen-cover.nix` lets each of them
+take a real Hyprland session to another window.
 The shared NixOS module checks checks that both installation paths ship the
 same files and defaults. Live behaviour still needs checking on a Hyprland
-session: thumbnail capture, drag-to-move, multi-monitor tiles, dock auto-hide
+session: drag-to-move, multi-monitor tiles, dock auto-hide
 over a bottom bar and the feel of the touchpad gesture on a real touchpad.
 
 The 2026-10-21 development-session check verified automatic dock appearance

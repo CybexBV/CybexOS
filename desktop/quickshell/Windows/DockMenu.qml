@@ -143,7 +143,7 @@ FocusScope {
                             label: toplevel && toplevel.title ? toplevel.title : title.text
                             Accessible.name: minimized ? label + ", " + I18n.tr("Minimized") : label
                             lead: picture.width
-                            tail: away.visible ? away.width : note.visible ? note.width : 0
+                            tail: away.shown ? away.width : note.visible ? note.width : 0
                             onTriggered: root.chosen(modelData)
                             onActiveFocusChanged: if (activeFocus) view.reveal(row)
                             Keys.onRightPressed: if (away.visible) away.forceActiveFocus()
@@ -185,7 +185,9 @@ FocusScope {
                                 height: width
                                 radius: Theme.controlRowRadius
                                 visible: !row.minimized && DesktopWorkspaces.canMinimize(row.modelData)
-                                    && (row.pointed || hover.hovered || row.activeFocus && FocusModality.keyboard || activeFocus)
+                                readonly property bool shown: visible && (row.pointed || hover.hovered
+                                    || row.activeFocus && FocusModality.keyboard || activeFocus)
+                                opacity: shown ? 1 : 0
                                 glyph: "remove"
                                 accessibleName: I18n.tr("Minimize")
                                 onClicked: {
