@@ -83,7 +83,7 @@ m.focus("right"); assert(#moved == 2 and m.nudge("right") == false and #asked ==
 });
 
 test("the arrows go through it, and Hyprland stops at the last window", () => {
-    assert.match(read("bindings.lua"), /bind\(mainMod \.\. " \+ " \.\. direction, function\(\) require\("tile_marks"\)\.focus\(direction\) end,\s+\{ description = "Windows: Move focus" \}, "windows\.focus\." \.\. direction\)/);
+    assert.match(read("bindings.lua"), /bind\(mainMod \.\. " \+ " \.\. direction, function\(\) require\("tile_marks"\)\.focus\(direction\) end,\s+\{ description = "Windows: Go to the one beside it" \}, "windows\.focus\." \.\. direction\)/);
     const look = read("looknfeel.lua");
     assert.match(look, /general = \{[^]*?no_focus_fallback = true,/);
     assert.match(look, /scrolling = \{ wrap_focus = false \},/);

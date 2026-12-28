@@ -116,24 +116,24 @@ test("every shipped vendor group is ordered and the sheet reads well", { skip: !
     assert.deepEqual(labels["Shell: Keyboard shortcuts"], [["Super", "K"]]);
     assert.deepEqual(labels["Apps: AI agent"], [["Super", "Ctrl", "Shift", "A"]]);
     assert.deepEqual(labels["Workspaces: Switch to workspace 1–10"], [["Super", "1…0"]]);
-    assert.deepEqual(labels["Windows: Move focus"], [["Super", "← → ↑ ↓"]]);
+    assert.deepEqual(labels["Windows: Go to the one beside it"], [["Super", "← → ↑ ↓"]]);
     assert.deepEqual(labels["Windows: Overview"], [["Super", "Tab"]]);
-    assert.deepEqual(labels["Dictation: Start or stop dictation"],
+    assert.deepEqual(labels["Dictation: Start or stop"],
         [["Super", "Ctrl", "X"], ["Alt", "Space"], ["F9"], ["Mic mute"]]);
-    assert.deepEqual(labels["Capture: Screenshot a region or window"], [["Super", "`"], ["Print"]]);
-    assert.deepEqual(labels["Capture: Scrolling screenshot"], [["Alt", "Print"], ["Super", "Alt", "`"]]);
-    assert.deepEqual(labels["Capture: Record with webcam"], [["Super", "Ctrl", "Shift", "`"]]);
-    assert.deepEqual(labels["Capture: Pick a colour"], [["Super", "Print"], ["Super", "Shift", "C"]]);
-    assert.deepEqual(labels["Capture: Copy text or QR code from a region"], [["Super", "Shift", "O"]]);
-    assert.deepEqual(labels["Development: Docker (lazydocker)"], [["Super", "D"]]);
+    assert.deepEqual(labels["Capture: Part or window"], [["Super", "`"], ["Print"]]);
+    assert.deepEqual(labels["Capture: A long page"], [["Alt", "Print"], ["Super", "Alt", "`"]]);
+    assert.deepEqual(labels["Capture: Film with you in it"], [["Super", "Ctrl", "Shift", "`"]]);
+    assert.deepEqual(labels["Capture: A colour"], [["Super", "Print"], ["Super", "Shift", "C"]]);
+    assert.deepEqual(labels["Capture: Text or QR"], [["Super", "Shift", "O"]]);
+    assert.deepEqual(labels["Development: Docker"], [["Super", "D"]]);
     // Scratchpad, window groups, zoom and game mode.
     assert.deepEqual(labels["Windows: Show or hide the scratchpad"], [["Super", "-"]]);
     assert.deepEqual(labels["Windows: Move window to the scratchpad"], [["Super", "Shift", "-"]]);
-    assert.deepEqual(labels["Windows: Toggle window group"], [["Super", "G"]]);
-    assert.deepEqual(labels["Windows: Move window out of group"], [["Super", "Ctrl", "G"]]);
-    assert.deepEqual(labels["Windows: Previous or next window in group"], [["Super", "Alt", "← →"]]);
+    assert.deepEqual(labels["Windows: Stack with tabs"], [["Super", "G"]]);
+    assert.deepEqual(labels["Windows: Take out of the stack"], [["Super", "Ctrl", "G"]]);
+    assert.deepEqual(labels["Windows: Previous or next tab"], [["Super", "Alt", "← →"]]);
     assert.deepEqual(labels["Windows: Zoom in or out"], [["Super", "Z"]]);
-    assert.deepEqual(labels["Windows: Adjust zoom"], [["Super", "Ctrl", "="], ["Super", "Ctrl", "-"]]);
+    assert.deepEqual(labels["Windows: Zoom more or less"], [["Super", "Ctrl", "="], ["Super", "Ctrl", "-"]]);
     assert.deepEqual(labels["Shell: Game mode"], [["Super", "Shift", "G"]]);
 });
 
@@ -141,14 +141,42 @@ test("every shipped vendor group is ordered and the sheet reads well", { skip: !
 
 test("the sheet draws Hyprland's bindings, with no hand-written fallback", () => {
     const session = fs.readFileSync(path.join(shellDir, "Common/Session.qml"), "utf8");
-    const overlay = fs.readFileSync(path.join(shellDir, "ShortcutsOverlay.qml"), "utf8");
+    const sheet = fs.readFileSync(path.join(shellDir, "Dialogs/ShortcutSheet.qml"), "utf8");
+    const group = fs.readFileSync(path.join(shellDir, "Dialogs/ShortcutGroup.qml"), "utf8");
     assert.match(session, /command: \["hyprctl", "binds", "-j"\]/);
     assert.match(session, /KeybindHelpers\.fromJson\(output\)/);
     assert.match(session, /function openKeys\(targetScreen\) \{[\s\S]*?refreshShortcuts\(\);[\s\S]*?keysOpen = true;/,
         "each opening reads the bindings again");
     assert.doesNotMatch(session, /label:\s*"[^"]+",\s*keys:\s*\[/, "a hand-written row survived");
-    assert.match(overlay,
-        /model: root\.visible\s*\?\s*KeybindHelpers\.columnsFor\(Session\.shortcutGroups, shortcutColumns\.count\) : \[\]/);
-    assert.match(overlay, /Session\.shortcutsError/, "a failed read is shown");
-    assert.match(overlay, /model: shortcut\.modelData\.combos/);
+    assert.match(sheet, /readonly property var all: Session\.shortcutGroups/);
+    assert.match(sheet, /model: KeybindHelpers\.columnsFor\(root\.found, root\.columns\)/);
+    assert.match(sheet, /Session\.shortcutsError/, "a failed read is shown");
+    assert.match(group, /model: row\.modelData\.combos/);
+    // Its rows exist only while the sheet is to be seen.
+    assert.match(fs.readFileSync(path.join(shellDir, "ShortcutsOverlay.qml"), "utf8"), /active: root\.present\s+sourceComponent: ShortcutSheet/);
+});
+
+test("the sheet finds a shortcut by what it does, its group or its keys", () => {
+    const groups = H.groupsFromBinds([bind(SUPER, "Q", "Windows: Close"), bind(SUPER, "C", "Clipboard: Copy"),
+        bind(SUPER | SHIFT, "grave", "Capture: Film the screen"), bind(SUPER, "N", "Mine: Notes")]);
+    const found = (query, translate) => H.filterGroups(groups, query, translate).map(group => group.rows.map(row => row.label).join());
+    assert.equal(H.countRows(groups), 4);
+    assert.deepEqual(H.filterGroups(groups, "  "), groups);
+    assert.deepEqual(found("film"), ["Film the screen"]);
+    assert.deepEqual(found("super q"), ["Close"]);
+    assert.deepEqual(found("super+shift"), ["Film the screen"]);
+    assert.deepEqual(found("copy and paste"), ["Copy"], "by the name the group has on the sheet");
+    assert.deepEqual(found("sluit", text => text === "Close" ? "Sluiten" : text), ["Close"], "in the person's language");
+    assert.deepEqual(found("nothing here"), []);
+});
+
+test("every group on the sheet has a mark of its own", () => {
+    const Tabler = load("TablerGlyphs.js");
+    for (const title of H.GROUP_ORDER) {
+        const face = H.groupFace(title);
+        assert.ok(H.GROUP_FACES[title] && Tabler.has(face.glyph) && /^#[0-9a-f]{6}$/.test(face.colour), title);
+    }
+    assert.equal(H.groupFace("Shell").name, "Cybex OS");
+    assert.deepEqual(H.groupFace("Mine"), { name: "Mine", glyph: "keyboard", colour: "#625dc1" });
+    assert.equal(H.groupFace("constructor").name, "constructor");
 });

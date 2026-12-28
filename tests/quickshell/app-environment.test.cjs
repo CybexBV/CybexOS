@@ -96,7 +96,7 @@ test("an app the shell starts gets a scope of its own, its command untouched", (
 test("every place the shell starts an app or a terminal passes the session's variables", () => {
     // Programs that start or open apps. Their own helpers (notifications,
     // the clipboard, scripts) keep the shell's environment.
-    const starters = ["xdg-open", "gio", "flatpak", "cybexos-apps", "cybexos-password", "gnome-calendar"];
+    const starters = ["xdg-open", "gio", "flatpak", "cybexos-apps", "gnome-calendar"];
     const files = spawnSync("git", ["-C", repo, "ls-files", "desktop/quickshell"], { encoding: "utf8" }).stdout
         .split("\n").filter(file => /\.(qml|js)$/.test(file))
         // The recovery shell is kept minimal: its one terminal is kitty.
@@ -127,7 +127,6 @@ test("every place the shell starts an app or a terminal passes the session's var
         ["Settings/WallpaperPage.qml", /AppEnvironment\.openDefault\(Wallpaper\.dir\)/],
         ["Settings/HomePage.qml", /AppEnvironment\.openDefault\(Settings\.filePath\)/],
         ["Settings/SettingsPalette.qml", /AppEnvironment\.openDefault\(Settings\.filePath\)/],
-        ["Settings/SecurityPage.qml", /AppEnvironment\.run\(\["cybexos-password"\]\)/],
         ["Assistant/AssistantMarkdown.qml", /AppEnvironment\.openDefault\(link\)/],
     ])
         assert.match(read(file), pattern, file);

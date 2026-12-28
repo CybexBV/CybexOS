@@ -70,7 +70,7 @@ function qmlFiles() {
 // IconButton, and the two helpers that pick one by hand. Deliberately narrow —
 // a broad "any lowercase string" sweep collects enum values and format strings
 // and stops meaning anything.
-const LIGATURE = /"([a-z][a-z0-9_]*)"/g;
+const LIGATURE = /"([a-z][a-z0-9_-]*)"/g;
 
 function blockAt(source, index) {
     let depth = 0;
@@ -94,6 +94,33 @@ function addNames(found, text, where) {
     }
 }
 
+// A binding's whole expression, however many lines it is written over: up to
+// the comma, semicolon or bracket that ends it, or the line after which
+// nothing says that more follows.
+function expression(source, index) {
+    let depth = 0;
+    for (let i = index; i < source.length; i++) {
+        const letter = source[i];
+        if (letter === '"')
+            i = source.slice(i + 1).search(/(?<!\\)"/) + i + 1;
+        else if (source.startsWith("//", i))
+            i = source.indexOf("\n", i) - 1;
+        else if ("([{".includes(letter))
+            depth++;
+        else if (")]}".includes(letter) && --depth < 0 || depth === 0 && (letter === "," || letter === ";"))
+            return source.slice(index, i);
+        else if (letter === "\n" && depth === 0 && !/[?:&|+]\s*$/.test(source.slice(index, i))
+            && !/^\s*(?:[?:|+]|&&)/.test(source.slice(i)))
+            return source.slice(index, i);
+    }
+    return source.slice(index);
+}
+
+// What an expression can be, without what it compares with.
+function values(text) {
+    return text.replace(/[!=]==?\s*"[^"]*"|"[^"]*"\s*[!=]==?|(?:includes|indexOf|startsWith|format|tr)\([^()]*\)|\[\s*"[^"]*"\s*\]/g, "");
+}
+
 function collectNames() {
     const found = new Map();
     for (const file of qmlFiles()) {
@@ -104,11 +131,12 @@ function collectNames() {
 
         for (const match of source.matchAll(/\bSym\s*\{/g)) {
             const block = blockAt(source, match.index);
-            for (const line of block.split("\n")) {
+            for (const name of block.matchAll(/(?:^|[\n;{])\s*name:/g)) {
+                const text = expression(block, name.index + name[0].length);
                 // A name picked by a helper is checked at the helper, below;
-                // the literals on this line are that helper's arguments.
-                if (/^\s*name:/.test(line) && !/\w*(?:glyph|symbol)\w*\(/i.test(line))
-                    addNames(found, line, `${relative}:${lineOf(source, match.index)}`);
+                // the literals here are that helper's arguments.
+                if (!/\w*(?:glyph|symbol)\w*\(/i.test(text))
+                    addNames(found, values(text), `${relative}:${lineOf(source, match.index)}`);
             }
         }
 
@@ -119,19 +147,23 @@ function collectNames() {
                 `${relative}:${lineOf(source, fn.index)}`);
         }
 
-        source.split("\n").forEach((line, index) => {
-            const named = /^\s*\/\//.test(line) ? null : line.match(/\b(?:glyph|symbol):/);
-            if (!named)
-                return;
-            addNames(found, line.slice(named.index),
-                `${relative}:${index + 1}`);
-        });
+        // A mark's name on whatever draws it, and in a list of what is drawn.
+        for (const match of source.matchAll(/(?<![\w.])(?:readonly property string )?(?:\w*Glyph|glyph|symbol):/g)) {
+            const before = source.slice(source.lastIndexOf("\n", match.index) + 1, match.index);
+            if (/^\s*\/\//.test(before))
+                continue;
+            const text = expression(source, match.index + match[0].length);
+            if (!/\w*(?:glyph|symbol)\w*\(/i.test(text))
+                addNames(found, values(text), `${relative}:${lineOf(source, match.index)}`);
+        }
     }
 
-    // The one name chosen outside a QML file.
+    // Names chosen outside a QML file.
     const status = fs.readFileSync(path.join(shellDir, "Common/StatusHelpers.js"), "utf8");
     const players = status.slice(status.indexOf("var PLAYER_GLYPH"));
     addNames(found, blockAt(players, 0), "Common/StatusHelpers.js: PLAYER_GLYPH");
+    for (const [group, face] of Object.entries(load("KeybindHelpers.js").GROUP_FACES))
+        found.set(face.glyph, "Common/KeybindHelpers.js: " + group);
 
     // Command-palette providers and built-in actions choose their glyphs from
     // a pure-JS registry. User actions deliberately inherit the validated

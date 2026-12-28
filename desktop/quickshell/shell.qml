@@ -39,6 +39,13 @@ ShellRoot {
         function defaults(role: string): void { Software.showDefaults(role); }
     }
 
+    // `cybexos-password`. Only opens the dialog: what is typed there never
+    // comes over here.
+    IpcHandler {
+        target: "password"
+        function open(): void { PasswordChange.show(null); }
+    }
+
     // Hyprland dispatches this in-process. Super+Space no longer waits for a
     // new `qs ipc` client process to start and connect before opening.
     GlobalShortcut {
@@ -770,6 +777,17 @@ ShellRoot {
         active: false
         function ensure() {
             if ((wanted || shell.prewarmed) && !active) { source = target; active = true; }
+        }
+        onWantedChanged: ensure()
+        Component.onCompleted: ensure()
+    }
+    LazyLoader {
+        id: passwordLoader
+        readonly property bool wanted: PasswordChange.open
+        readonly property string target: "PasswordWindow.qml"
+        active: false
+        function ensure() {
+            if (wanted && !active) { source = target; active = true; }
         }
         onWantedChanged: ensure()
         Component.onCompleted: ensure()

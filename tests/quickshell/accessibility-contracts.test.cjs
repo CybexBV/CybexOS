@@ -33,15 +33,12 @@ test("popover action primitives are keyboard and assistive-technology operable",
 
 test("every overflowed widget remains keyboard reachable with visible focus", () => {
     const overflow = read("Popovers/OverflowPopover.qml");
-    assert.match(overflow, /activeFocusOnTab:\s*true/,
-        "every repeated row must participate in sequential Tab focus");
-    assert.match(overflow,
-        /color:\s*rowMouse\.containsMouse \|\| activeFocus[\s\S]{0,100}?Theme\.hoverFill/,
-        "keyboard focus needs the same visible highlight as pointer hover");
-    assert.match(overflow,
-        /Accessible\.role:\s*Accessible\.Button[\s\S]*Accessible\.name:\s*modelData\.label/);
-    assert.match(overflow,
-        /Qt\.Key_Return[\s\S]*Qt\.Key_Enter[\s\S]*Qt\.Key_Space/);
+    assert.match(overflow, /activeFocusOnTab:\s*true/, "every tile must participate in sequential Tab focus");
+    assert.match(overflow, /border\.width:\s*Theme\.focusWidth\(activeFocus\)/, "the keyboard's place needs a ring");
+    assert.match(overflow, /Accessible\.role:\s*Accessible\.Button[\s\S]*Accessible\.name:\s*modelData\.label/);
+    assert.match(overflow, /Qt\.Key_Return[\s\S]*Qt\.Key_Enter[\s\S]*Qt\.Key_Space/);
+    // What a widget says now, for who can't see it.
+    assert.match(overflow, /Accessible\.description:\s*tile\.face\[2\] !== ""/);
 });
 
 test("notification history exposes primary, action, disclosure, dismiss, and clear paths", () => {
