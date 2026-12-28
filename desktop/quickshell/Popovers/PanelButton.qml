@@ -31,6 +31,8 @@ Rectangle {
     property real glyphSize: label === "" ? Theme.iconMedium : Theme.iconSmall
     // The widest it gets, for words that aren't ours; 0 for as wide as they are.
     property real widest: 0
+    // Its whole name on hover, where its label alone says less.
+    property bool tips: label === "" || accessibleName !== label
     readonly property bool filled: primary || chosen
     readonly property color ink: ownInk.a > 0 ? ownInk : filled ? Theme.textOnAccent : danger ? Theme.redText
         : choice || quiet && !mouse.containsMouse ? Theme.textMid : Theme.textHi
@@ -116,7 +118,7 @@ Rectangle {
     }
 
     ControlTip {
-        text: root.label === "" || root.accessibleName !== root.label ? root.accessibleName : ""
+        text: root.tips ? root.accessibleName : ""
         wanted: mouse.containsMouse || (root.activeFocus && FocusModality.keyboard)
     }
 

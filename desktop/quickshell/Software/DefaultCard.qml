@@ -50,7 +50,7 @@ Rectangle {
     }
 
     objectName: "softwareDefaultCard"
-    implicitHeight: copy.implicitHeight + Theme.scaled(18) + (fraction >= 0 ? Theme.scaled(11) : 0)
+    implicitHeight: copy.implicitHeight + Theme.scaled(19) + (fraction >= 0 ? Theme.scaled(11) : 0)
     radius: Theme.controlTileRadius
     color: mouse.containsMouse ? Theme.controlTileHover : Theme.controlTile
     readonly property int ringWidth: Theme.focusWidth(activeFocus)
@@ -84,9 +84,9 @@ Rectangle {
     Column {
         id: copy
         x: Theme.scaled(9.5)
-        y: Theme.scaled(9)
+        y: Theme.scaled(9.5)
         width: parent.width - x * 2
-        spacing: Theme.scaled(5)
+        spacing: Theme.scaled(6)
 
         Text {
             width: parent.width

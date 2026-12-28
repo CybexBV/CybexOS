@@ -155,7 +155,10 @@ FloatCard {
     objectName: "softwareQueueBar"
     // A job's picker has an answer of its own there.
     visible: shown && Software.picker === ""
-    height: Math.max(buttons.height, copy.implicitHeight, Theme.scaled(31)) + Theme.scaled(17)
+    // With large text the buttons go under the words.
+    readonly property bool tight: width - copy.x - buttons.width < Theme.scaled(230)
+    height: (tight ? copy.implicitHeight + Theme.controlSpacing + buttons.height
+        : Math.max(buttons.height, copy.implicitHeight, Theme.scaled(31))) + Theme.scaled(17)
     Accessible.role: Accessible.StatusBar
     Accessible.name: lead()
     Accessible.description: detail()
@@ -185,7 +188,7 @@ FloatCard {
     Row {
         id: stack
         x: Theme.scaled(11)
-        anchors.verticalCenter: parent.verticalCenter
+        anchors.verticalCenter: copy.verticalCenter
         spacing: -Theme.scaled(10)
         Repeater {
             model: root.rows.slice(0, 3)
@@ -221,11 +224,9 @@ FloatCard {
 
     Column {
         id: copy
-        anchors.left: stack.right
-        anchors.leftMargin: stack.width > 0 ? Theme.scaled(10) : 0
-        anchors.right: buttons.left
-        anchors.rightMargin: Theme.scaled(10)
-        anchors.verticalCenter: parent.verticalCenter
+        x: stack.x + stack.width + (stack.width > 0 ? Theme.scaled(10) : 0)
+        y: root.tight ? Theme.scaled(8.5) : (root.height - implicitHeight) / 2
+        width: (root.tight ? root.width : buttons.x) - x - Theme.scaled(10)
         Row {
             width: parent.width
             spacing: Theme.scaled(6)
@@ -316,10 +317,11 @@ FloatCard {
         id: buttons
         anchors.right: parent.right
         anchors.rightMargin: Theme.scaled(8.5)
-        anchors.verticalCenter: parent.verticalCenter
+        y: root.tight ? root.height - height - Theme.scaled(8.5) : (root.height - height) / 2
         spacing: Theme.scaled(5)
 
         SoftwareButton {
+            anchors.verticalCenter: parent.verticalCenter
             objectName: "softwareQueueClear"
             visible: root.phase === "idle" || root.phase === "blocked"
             quiet: true
@@ -327,6 +329,7 @@ FloatCard {
             onTriggered: Software.clearQueue()
         }
         SoftwareButton {
+            anchors.verticalCenter: parent.verticalCenter
             objectName: "softwareQueueDetails"
             visible: ["preparing", "installing", "failed"].includes(root.phase)
                 || (root.phase === "idle" && ["busy", "pending", "restart"].includes(root.blocked))
@@ -335,6 +338,7 @@ FloatCard {
             onTriggered: Software.openSoftwareUpdate()
         }
         SoftwareButton {
+            anchors.verticalCenter: parent.verticalCenter
             objectName: "softwareQueueCancel"
             visible: root.phase === "ready"
             quiet: true
@@ -344,6 +348,7 @@ FloatCard {
             onTriggered: Software.cancelChange()
         }
         SoftwareButton {
+            anchors.verticalCenter: parent.verticalCenter
             objectName: "softwareQueueDismiss"
             visible: root.phase === "done" || root.phase === "failed"
             quiet: true
@@ -351,6 +356,7 @@ FloatCard {
             onTriggered: Software.dismiss()
         }
         SoftwareButton {
+            anchors.verticalCenter: parent.verticalCenter
             objectName: "softwareQueuePrimary"
             visible: root.phase !== "checking" && root.phase !== "authorizing" && root.phase !== "preparing"
                 && root.phase !== "installing" && !(root.phase === "done" && root.openable.length === 0)

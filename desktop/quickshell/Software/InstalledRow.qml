@@ -91,6 +91,7 @@ PaneRow {
         busy: root.flathubMode === "removing"
         enabled: root.flatpak ? !Software.flathubBusy : !Software.queueFrozen
         glyph: root.leaving ? "arrow-back-up" : root.confirmRemove ? "" : "trash"
+        glyphSize: Theme.iconSmall
         text: root.confirmRemove ? I18n.tr("Remove now") : ""
         accessibleName: root.leaving ? I18n.format("Keep %1", [root.row.name || ""])
             : root.confirmRemove ? I18n.format("Confirm removing %1", [root.row.name || ""])

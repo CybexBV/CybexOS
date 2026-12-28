@@ -19,7 +19,10 @@ Rectangle {
     signal triggered()
 
     width: parent ? parent.width : implicitWidth
-    implicitHeight: Math.max(mark.height, copy.implicitHeight, button.visible ? button.height : 0) + Theme.scaled(19)
+    // With large text the button goes under the words.
+    readonly property bool tight: button.visible && width - button.width - mark.width < Theme.scaled(230)
+    implicitHeight: Math.max(mark.height, copy.implicitHeight, button.visible && !tight ? button.height : 0)
+        + (tight ? Theme.controlSpacing + button.height : 0) + Theme.scaled(19)
     height: implicitHeight
     radius: Theme.controlTileRadius
     color: Theme.controlTile
@@ -29,7 +32,7 @@ Rectangle {
     ControlMark {
         id: mark
         x: Theme.scaled(10)
-        anchors.verticalCenter: parent.verticalCenter
+        anchors.verticalCenter: copy.verticalCenter
         width: Theme.scaled(29)
         glyph: root.glyph
         glyphSize: Theme.scaled(16, Theme.typeScale)
@@ -40,9 +43,9 @@ Rectangle {
         id: copy
         anchors.left: mark.right
         anchors.leftMargin: Theme.scaled(10)
-        anchors.right: button.visible ? button.left : parent.right
+        anchors.right: button.visible && !root.tight ? button.left : parent.right
         anchors.rightMargin: Theme.scaled(11)
-        anchors.verticalCenter: parent.verticalCenter
+        y: root.tight ? Theme.scaled(9.5) : (root.height - implicitHeight) / 2
         spacing: Theme.scaled(1)
         Text {
             objectName: "softwareNoticeTitle"
@@ -75,7 +78,7 @@ Rectangle {
         visible: root.action !== ""
         anchors.right: parent.right
         anchors.rightMargin: Theme.scaled(10)
-        anchors.verticalCenter: parent.verticalCenter
+        y: root.tight ? root.height - height - Theme.scaled(10) : (root.height - height) / 2
         big: true
         busy: root.busy
         enabled: !root.busy

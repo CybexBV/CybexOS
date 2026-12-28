@@ -16,6 +16,8 @@ PanelButton {
     property bool leads: false
 
     label: text
+    // "Add GIMP" beside GIMP tells nobody anything.
+    tips: text === ""
     primary: leads && !onCover
     quiet: added && !big && !onCover
     ownInk: onCover ? (leads ? "#141926" : "#ffffff") : added && !big ? Theme.ok : "transparent"

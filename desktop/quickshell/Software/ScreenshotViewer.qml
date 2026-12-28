@@ -17,9 +17,15 @@ Rectangle {
     focus: visible
     Accessible.role: Accessible.Dialog
     Accessible.name: I18n.tr("Pictures")
+    // The keyboard goes back to where it was when this opened.
+    property Item before: null
     onVisibleChanged: {
-        if (visible)
+        if (visible) {
+            before = Window.activeFocusItem;
             forceActiveFocus();
+        } else if (before && before.visible) {
+            before.forceActiveFocus();
+        }
     }
     Keys.onLeftPressed: Software.stepViewer(-1)
     Keys.onRightPressed: Software.stepViewer(1)

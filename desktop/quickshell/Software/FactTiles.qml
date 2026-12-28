@@ -22,7 +22,7 @@ CardGrid {
             readonly property string text: modelData.label + ": " + modelData.value
             Layout.fillWidth: true
             Layout.fillHeight: true
-            implicitHeight: words.implicitHeight + Theme.scaled(17)
+            implicitHeight: words.implicitHeight + Theme.scaled(20)
             radius: Theme.controlTileRadius
             color: Theme.controlTile
             border.width: Theme.dark ? 0 : Theme.cardEdgeWidth
@@ -33,8 +33,9 @@ CardGrid {
             Column {
                 id: words
                 x: Theme.scaled(10)
-                y: Theme.scaled(8.5)
+                y: Theme.scaled(9.5)
                 width: parent.width - x * 2
+                spacing: Theme.scaled(2)
                 Text {
                     width: parent.width
                     text: fact.modelData.label

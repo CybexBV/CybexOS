@@ -51,8 +51,8 @@ Rectangle {
     implicitHeight: Math.max(icon.height, copy.implicitHeight) + Theme.scaled(17)
     height: implicitHeight
     radius: Theme.concentricRadius(Theme.controlTileRadius, Theme.scaled(3))
-    // The chosen one is raised; what is in use is said in words.
-    color: selected ? Theme.segmentSelected : mouse.containsMouse ? Theme.controlTile : "transparent"
+    // The chosen one has a tint and a tick; what is in use is said in words.
+    color: selected ? Theme.selectedFill : mouse.containsMouse ? Theme.controlTile : "transparent"
     border.width: Theme.focusWidth(activeFocus)
     border.color: Theme.focusRing
     activeFocusOnTab: true
@@ -178,6 +178,14 @@ Rectangle {
         anchors.right: parent.right
         anchors.rightMargin: Theme.scaled(10)
         y: copy.y
+        spacing: Theme.scaled(1)
+        Sym {
+            anchors.right: parent.right
+            visible: root.selected
+            name: "check"
+            size: Theme.iconMedium
+            color: Theme.accentText
+        }
         Text {
             anchors.right: parent.right
             visible: text !== ""

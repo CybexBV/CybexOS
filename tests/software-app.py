@@ -413,8 +413,8 @@ IPC = '''
         function press(name: string, index: int): string {
             const item = shell.softwareItem(name, index);
             if (!item || !item.enabled) return "false";
-            // A button, or the link at the end of a caption.
-            (item.triggered || item.followed)();
+            // A button, the link at the end of a caption, a picture or a row.
+            (item.triggered || item.followed || item.opened || item.pressed)();
             return "true";
         }
         function scrollTo(name: string, fraction: real): void {
@@ -473,7 +473,7 @@ IPC = '''
                     defaultOptions: shell.softwareCount(root, "softwareDefaultOption"),
                     appDefault: shell.softwareCount(root, "softwareAppDefault")},
                 defaults: shell.softwareTexts("softwareDefaultName"), defaultStatus: shell.softwareTexts("softwareDefaultCard", "status"),
-                picker: Software.picker, pickerTitle: pickerHead ? pickerHead.title : null,
+                viewer: !!Software.viewer, picker: Software.picker, pickerTitle: pickerHead ? pickerHead.title : null,
                 pickerNote: shell.softwareText("softwareDefaultPickerNote"), options: shell.softwareTexts("softwareDefaultOptionName"),
                 use: shell.softwareItem("softwareDefaultUse") ? {text: shell.softwareItem("softwareDefaultUse").text,
                     enabled: shell.softwareItem("softwareDefaultUse").enabled} : null,
@@ -655,6 +655,12 @@ def main():
             # Add only adds; the bar at the window's foot installs.
             assert state()['appPrimary'] == {'text': 'Add', 'enabled': True}, state()
             session.themed(shots, 'software-app', settle=3.0)
+            # A picture at the window's size: Escape closes it, not the page.
+            if session.press('softwareScreenshot'):
+                wait(lambda: state().get('viewer'), 'pictures')
+                session.shot(shots, 'software-pictures-dark.png')
+                session.key('-k', 'Escape')
+                wait(lambda: not state().get('viewer') and state().get('appName') == 'GIMP', 'back from the pictures')
             # Escape goes back one page, to the category.
             session.key('-k', 'Escape')
             wait(lambda: state().get('view') == 'category', 'Escape goes back')
@@ -750,6 +756,12 @@ def main():
             current = state()['counts']
             assert current['vendor'] >= 7 and current['personal'] == 1 and current['other'] == 0, current
             session.themed(shots, 'software-installed-tab')
+            assert session.press('softwareOtherPackages')
+            wait(lambda: state()['counts']['other'] >= 4, 'other packages unfold')
+            session.call('software-test', 'scrollTo', 'softwareInstalledPage', '1')
+            session.shot(shots, 'software-installed-other-dark.png')
+            assert session.press('softwareOtherPackages')
+            session.call('software-test', 'scrollTo', 'softwareInstalledPage', '0')
             # Removing goes through the same list; the pending restart blocks it calmly.
             assert session.press('softwareInstalledRemove')
             wait(lambda: state().get('queue') == ['gimp:remove'], 'removal queued')
