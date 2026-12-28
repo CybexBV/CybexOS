@@ -45,13 +45,20 @@ test('defaults preserve the baseline with the reviewed dictation changes, includ
         // Shell shortcuts route through Hyprland in-process GlobalShortcuts so
         // they skip the cybexos-runtime -> shell-recovery -> qs IPC chain.
         // The volume keys also tell the shell they were pressed, as an event
-        // on Hyprland's socket, for the end of the range (2026-12-22).
+        // on Hyprland's socket, for the end of the range (2026-12-22), and so
+        // do the media keys and Caps Lock, for the on-screen indicators; the
+        // keyboard's light got its keys (2026-12-28).
         // Super+Shift+arrow swaps tiles. A window moved to a workspace now
         // takes you along; Super+Shift+Alt+number sends it alone. Super+arrow
         // goes through tile_marks.lua, which shows where the focus went
         // (2026-12-22).
         const announced = {'Hardware keys: Volume up': 'cybexos-volume-up',
-            'Hardware keys: Volume down': 'cybexos-volume-down'};
+            'Hardware keys: Volume down': 'cybexos-volume-down',
+            'Hardware keys: Play or pause': 'cybexos-media-key', 'Hardware keys: Next track': 'cybexos-media-key',
+            'Hardware keys: Previous track': 'cybexos-media-key'};
+        const lamp = (keys, verb, label, repeating) => ({keys,
+            dispatcher: {name: 'exec_cmd', args: ['brightness-control keyboard ' + verb]},
+            options: {...(repeating ? {repeating: true} : {}), locked: true, description: 'Hardware keys: ' + label}});
         const renamed = {'Shell: Control Panel': 'Shell: Control Center'};
         const globalShortcuts = {
             'Clipboard: Clipboard history': 'quickshell:clipboardHistory',
@@ -151,7 +158,13 @@ test('defaults preserve the baseline with the reviewed dictation changes, includ
             if (!app || row.dispatcher.name !== 'exec_cmd') return row;
             const [command, ...rest] = row.dispatcher.args;
             return {...row, dispatcher: {...row.dispatcher, args: ['cybexos-launch ' + command, ...rest]}};
-        });
+        }).flatMap(row => row.options.description !== 'Hardware keys: Mute audio' ? [row]
+            : [lamp('XF86KbdBrightnessUp', 'up', 'Keyboard light up', true),
+                lamp('XF86KbdBrightnessDown', 'down', 'Keyboard light down', true),
+                lamp('XF86KbdLightOnOff', 'cycle', 'Keyboard light'),
+                {keys: 'Caps_Lock', dispatcher: {name: 'event', args: ['cybexos-caps-lock']},
+                    options: {release: true, non_consuming: true, ignore_mods: true, description: 'Hardware keys: Caps Lock'}},
+                row]);
         const current = run(`require('bindings')\nrequire('keybinding_preferences')\nprint(json.encode(registered()))`, features);
         assert.deepEqual(current.output[0], expected, features);
         assert.equal(current.state.error, null);

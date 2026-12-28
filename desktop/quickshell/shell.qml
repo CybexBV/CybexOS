@@ -436,6 +436,13 @@ ShellRoot {
         function brightness(): void {
             Osd.brightnessChanged();
         }
+        function keyboard(): void {
+            Osd.keyboardLightChanged();
+        }
+        function status(): string {
+            return JSON.stringify({ shown: Osd.active, kind: Osd.kind, caps: Osd.capsOn,
+                layouts: Osd.layoutChoices, track: Osd.track ? Osd.track.trackTitle : "" });
+        }
     }
 
     // What covers the whole screen for a moment (ScreenCover.qml). hypridle

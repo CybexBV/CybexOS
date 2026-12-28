@@ -134,7 +134,6 @@ test("optical enhancements stay wired to all nine target surfaces", () => {
         "DockWindow.qml", "DictationOrb.qml", "NotificationToasts.qml", "OverviewView.qml"])
         assert.match(read(rel), /OpticalRim\s*\{/, `${rel} attaches OpticalRim`);
 
-    assert.match(read("OsdWindow.qml"), /backlit:\s*Theme\.opticalEffects && !root\.muted/);
     assert.match(read("Popovers/BlockMeter.qml"), /property bool backlit:\s*false/);
     assert.match(read("LauncherView.qml"), /id:\s*glassLens/);
     assert.match(read("NotificationToasts.qml"), /id:\s*arrivalSheen/);

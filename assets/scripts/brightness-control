@@ -14,12 +14,15 @@ set -euo pipefail
 #   down [step]     lower by step percent
 #   set <percent>   set an absolute percent
 #   get             print the current percent, and nothing else
+#   keyboard up|down|cycle | keyboard set <percent>
+#                   the light behind the keys, one of its own steps at a time;
+#                   cycle goes back to off after the brightest
 #
-# The three writers ping the shell's OSD. `get` stays silent: the shell calls
+# The writers ping the shell's OSD. `get` stays silent: the shell calls
 # it, and pinging the OSD from a read would loop.
 
 usage() {
-  printf 'usage: %s up|down [step] | set <percent> | get\n' "${0##*/}" >&2
+  printf 'usage: %s up|down [step] | set <percent> | get | keyboard up|down|cycle|set <percent>\n' "${0##*/}" >&2
   exit 2
 }
 
@@ -121,8 +124,37 @@ asd_percent() {
 # last step would leave the pill showing the level before it.
 ping_osd() {
   command -v cybexos-runtime >/dev/null 2>&1 || return 0
-  cybexos-runtime ipc osd brightness >/dev/null 2>&1 || true
+  cybexos-runtime ipc osd "${1:-brightness}" >/dev/null 2>&1 || true
 }
+
+# The keyboard's light has a few steps of its own ("off, half, full" on most
+# laptops), so it moves by those; one with a long range moves by a tenth.
+keyboard_light() {
+  local verb=${1:-} lamp max now step
+  IFS=, read -r lamp _ now _ max < <(brightnessctl -m --class=leds --device='*kbd_backlight*' 2>/dev/null) || true
+  [[ ${now:-} =~ ^[0-9]+$ && ${max:-} =~ ^[1-9][0-9]*$ ]] || exit 1
+  step=$(( max > 10 ? (max + 9) / 10 : 1 ))
+  case $verb in
+  up) now=$(( now + step )) ;;
+  down) now=$(( now - step )) ;;
+  cycle) now=$(( now >= max ? 0 : now + step )) ;;
+  set)
+    [[ ${2:-} =~ ^[0-9]+$ ]] || usage
+    now=$(( ($(clamp "$2") * max + 50) / 100 ))
+    ;;
+  *) usage ;;
+  esac
+  (( now < 0 )) && now=0
+  (( now > max )) && now=$max
+  brightnessctl --class=leds --device="$lamp" set "$now" >/dev/null
+  ping_osd keyboard
+}
+
+if [[ $verb == keyboard ]]; then
+  shift
+  keyboard_light "$@"
+  exit
+fi
 
 if apple_display; then
   resolve_device || device=""

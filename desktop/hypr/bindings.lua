@@ -250,23 +250,34 @@ if features.xps_2026 then
   volumeMute = "xps-speaker-tuning control mute || /usr/lib/cybexos/hardware/xps-speaker-tuning control mute || " .. volumeMute
 end
 -- PipeWire reports a change, but a key pressed at the end of the range changes
--- nothing. The key itself also reaches the shell, as an event on the socket it
--- already reads, so the volume display can answer there too (Osd.qml).
-local function volume_key(command, event)
+-- nothing, and a player answers in its own time. The key itself also reaches
+-- the shell, as an event on the socket it already reads, so the on-screen
+-- indicator can answer there too (Osd.qml).
+local function told_key(command, event)
   local run, tell = hl.dsp.exec_cmd(command), hl.dsp.event(event)
   return function()
     hl.dispatch(run)
     hl.dispatch(tell)
   end
 end
-bind("XF86AudioRaiseVolume", volume_key(volumeUp, "cybexos-volume-up"),
+bind("XF86AudioRaiseVolume", told_key(volumeUp, "cybexos-volume-up"),
   { locked = true, repeating = true, description = "Hardware keys: Volume up" }, "hardware.volume-up")
-bind("XF86AudioLowerVolume", volume_key(volumeDown, "cybexos-volume-down"),
+bind("XF86AudioLowerVolume", told_key(volumeDown, "cybexos-volume-down"),
   { locked = true, repeating = true, description = "Hardware keys: Volume down" }, "hardware.volume-down")
 bind("XF86MonBrightnessUp", hl.dsp.exec_cmd("brightness-control up 5"),
   { locked = true, repeating = true, description = "Hardware keys: Brightness up" }, "hardware.brightness-up")
 bind("XF86MonBrightnessDown", hl.dsp.exec_cmd("brightness-control down 5"),
   { locked = true, repeating = true, description = "Hardware keys: Brightness down" }, "hardware.brightness-down")
+bind("XF86KbdBrightnessUp", hl.dsp.exec_cmd("brightness-control keyboard up"),
+  { locked = true, repeating = true, description = "Hardware keys: Keyboard light up" }, "hardware.keyboard-light-up")
+bind("XF86KbdBrightnessDown", hl.dsp.exec_cmd("brightness-control keyboard down"),
+  { locked = true, repeating = true, description = "Hardware keys: Keyboard light down" }, "hardware.keyboard-light-down")
+bind("XF86KbdLightOnOff", hl.dsp.exec_cmd("brightness-control keyboard cycle"),
+  { locked = true, description = "Hardware keys: Keyboard light" }, "hardware.keyboard-light")
+-- Only to say so: the key still does its work, whatever is held with it. On
+-- its release, when the keyboard has made up its mind.
+bind("Caps_Lock", hl.dsp.event("cybexos-caps-lock"),
+  { release = true, non_consuming = true, ignore_mods = true, description = "Hardware keys: Caps Lock" }, "hardware.caps-lock")
 bind("XF86AudioMute", hl.dsp.exec_cmd(volumeMute), { locked = true, description = "Hardware keys: Mute audio" }, "hardware.mute-audio")
 if features.developer_tools then
   -- Not on the lock screen: the words would be typed into its password field.
@@ -276,10 +287,14 @@ else
   bind("XF86AudioMicMute", hl.dsp.exec_cmd("wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle"),
     { locked = true, description = "Hardware keys: Mute microphone" }, "hardware.mute-microphone")
 end
-bind("XF86AudioPlay", hl.dsp.exec_cmd("playerctl play-pause"), { locked = true, description = "Hardware keys: Play or pause" }, "hardware.play-or-pause")
-bind("XF86AudioPause", hl.dsp.exec_cmd("playerctl play-pause"), { locked = true, description = "Hardware keys: Play or pause" }, "hardware.play-or-pause")
-bind("XF86AudioNext", hl.dsp.exec_cmd("playerctl next"), { locked = true, description = "Hardware keys: Next track" }, "hardware.next-track")
-bind("XF86AudioPrev", hl.dsp.exec_cmd("playerctl previous"), { locked = true, description = "Hardware keys: Previous track" }, "hardware.previous-track")
+bind("XF86AudioPlay", told_key("playerctl play-pause", "cybexos-media-key"),
+  { locked = true, description = "Hardware keys: Play or pause" }, "hardware.play-or-pause")
+bind("XF86AudioPause", told_key("playerctl play-pause", "cybexos-media-key"),
+  { locked = true, description = "Hardware keys: Play or pause" }, "hardware.play-or-pause")
+bind("XF86AudioNext", told_key("playerctl next", "cybexos-media-key"),
+  { locked = true, description = "Hardware keys: Next track" }, "hardware.next-track")
+bind("XF86AudioPrev", told_key("playerctl previous", "cybexos-media-key"),
+  { locked = true, description = "Hardware keys: Previous track" }, "hardware.previous-track")
 bind("XF86Calculator", hl.dsp.exec_cmd(app("gnome-calculator")), { locked = true, description = "Hardware keys: Calculator" }, "hardware.calculator")
 bind(mainMod .. " + mouse:272", hl.dsp.window.drag(), { mouse = true, description = "Windows: Move window" }, "windows.move-window")
 bind(mainMod .. " + mouse:273", hl.dsp.window.resize(), { mouse = true, description = "Windows: Resize window" }, "windows.resize-window")

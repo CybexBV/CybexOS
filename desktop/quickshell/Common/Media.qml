@@ -68,6 +68,22 @@ Singleton {
         return brandFor(target) !== "" ? "YouTube" : target && target.identity ? target.identity : "";
     }
 
+    // ---- the cover's colour ------------------------------------------------------
+    // What the cover on the menubar is remembered by (Bar/Modules/Media.qml),
+    // for what has to wear it at once: the volume indicator.
+    property string colourOf: ""
+    property color colourSeen: "transparent"
+    readonly property bool coverKnown: player !== null && colourOf !== "" && colourOf === String(player.trackArtUrl || "")
+
+    function rememberColour(source, colour) {
+        colourOf = String(source);
+        colourSeen = colour;
+    }
+
+    function coverColour(otherwise) {
+        return coverKnown ? colourSeen : otherwise;
+    }
+
     // ---- position -----------------------------------------------------------
     // MprisPlayer.position is read on demand: nothing announces that time
     // passed. One tick a second while something plays keeps the chip's ring

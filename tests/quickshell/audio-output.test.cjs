@@ -368,3 +368,14 @@ test("a player's own streams: by process id when it publishes one, else by name"
     assert.equal(H.friendlyStreamLabel("google chrome"), "Google Chrome");
     assert.equal(H.friendlyStreamLabel("brave-browser"), "Brave");
 });
+
+test("who hears the microphone: apps that record, not the shell's own meters", () => {
+    const stream = (name, more = {}) => ({ isStream: true, isSink: false, name, audio: {}, properties: {}, ready: true, ...more });
+    const meet = stream("Google Chrome input", { properties: { "application.name": "Google Chrome input" } });
+    const nodes = [meet, stream("quickshell"), stream("voxtype"), stream("Firefox", { isSink: true }),
+        stream("xdg-desktop-portal", { audio: null }), { isStream: false, isSink: false, name: "alsa_input", audio: {} }];
+    assert.deepEqual(H.listeningStreams(nodes), [meet]);
+    assert.deepEqual(H.listeningStreams(null), []);
+    assert.equal(H.listenerLabel(meet), "Google Chrome");
+    assert.equal(H.listenerLabel(undefined), "");
+});
