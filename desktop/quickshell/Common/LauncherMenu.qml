@@ -244,7 +244,7 @@ Item {
 
                             Repeater {
                                 model: slot.modelData.keys || []
-                                delegate: LauncherKeycap {
+                                delegate: KeyCap {
                                     required property string modelData
                                     label: modelData
                                 }
