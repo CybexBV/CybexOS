@@ -225,11 +225,9 @@ test("global mute state only counts channels that exist", () => {
     assert.equal(H.outputGlyph(0.8, true, true), "volume_off");
 });
 
-test("the Sound tab routes outputs, meters the microphone, and shares the blocked meter", () => {
+test("the Sound tab routes outputs, and meters the microphone", () => {
     const sound = untranslated(fs.readFileSync(path.join(shellDir,
         "Popovers/Drawer/DrawerSound.qml"), "utf8"));
-    const blockMeter = untranslated(fs.readFileSync(path.join(shellDir,
-        "Popovers/BlockMeter.qml"), "utf8"));
     const audio = untranslated(fs.readFileSync(path.join(shellDir, "Common/Audio.qml"), "utf8"));
 
     assert.match(sound, /PwNodePeakMonitor\s*\{[\s\S]{0,40}node:\s*Audio\.source/);
@@ -242,11 +240,6 @@ test("the Sound tab routes outputs, meters the microphone, and shares the blocke
     assert.match(sound, /OutputList \{\}/);
     assert.match(fs.readFileSync(path.join(shellDir, "Popovers/MediaPopover.qml"), "utf8"), /OutputList \{\}/);
     assert.match(sound, /streamAudio\.volume = v;/);
-    assert.match(blockMeter, /Format\.clamp01\(stepped\)/,
-        "the shared blocked control clamps interaction to 100%");
-    assert.match(blockMeter, /Accessible\.role:\s*Accessible\.Slider/);
-    assert.match(blockMeter, /Qt\.Key_Left[\s\S]{0,300}Qt\.Key_Right/);
-    assert.match(blockMeter, /Qt\.Key_Home[\s\S]{0,100}Qt\.Key_End/);
 
     assert.match(audio, /scripts\/audio-route/);
     assert.match(audio, /function setDefaultSource\(node\)/);

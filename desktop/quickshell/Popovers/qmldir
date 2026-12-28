@@ -3,7 +3,6 @@
 # and a directory with a qmldir stops being scanned at all, so every
 # Popovers/*.qml type must be listed. qmldir.test.cjs enforces that.
 ActionButton ActionButton.qml
-BlockMeter BlockMeter.qml
 LinkText LinkText.qml
 MediaPopover MediaPopover.qml
 NotesPopover NotesPopover.qml
