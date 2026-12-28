@@ -114,7 +114,6 @@ The Control Center, Today, Notes and Music are one family (owner's design,
 - **Errors:** plain words first; a technical reason follows, quieter.
 
 Dialogs and notices keep `ActionButton`, with the accent for their one action.
-"More widgets", the menu for a narrow menubar, is a plain list.
 
 Text on the accent is the theme's own background where that reads at 4.5:1
 (`Theme.accentFg`): the Prompt theme's charcoal on its pale grey.
@@ -379,6 +378,41 @@ Center's width, corners and tiles.
   `color` and `pinned: true` per note; without them it is version 2 again. Any
   other key or value blocks the file instead of being dropped
   (`Common/NotesHelpers.js`).
+
+## On-screen indicators
+
+What a key just did, for a moment, at the middle of the screen's edge
+(`OsdWindow.qml`, `Indicators/`, `Common/Osd.qml`; owner's design, 2026-12-28).
+There is one at a time, and the next key's takes its place where it is. The
+compositor keeps it clear of the menubar and the dock.
+
+- **A level is a fader lying down**, with its name and its number written in
+  it: the volume (named after the output) in the colour of the cover that is
+  playing and in the accent otherwise, brightness in cream and, with Night
+  light on, as warm as that makes the screen, one app's own volume with the
+  app's icon, and the light behind the keys. Muted keeps the level without
+  its colour, as the Control Center does. It can be dragged and scrolled, and
+  stays while it is held. Pushed past its end it gives 3 px.
+- **Everything else is said in words:** the microphone, and who can hear it
+  ("Google Chrome can hear you", "Nobody can hear you"); Caps Lock; the
+  song a media key came to. The keyboard's layouts stand beside each other,
+  with the one in use raised. These take no clicks.
+- **Only news is shown.** A layout Hyprland repeats after reading its
+  configuration, a device PipeWire has just bound and anything the open
+  Control Center or Music panel shows itself stay silent.
+- **Where it comes from:** PipeWire for sound, brightness-control over IPC,
+  the kernel's `brightness_hw_changed` for a lamp the laptop itself switches,
+  and Hyprland's socket for the keys (`cybexos-…` events from
+  `desktop/hypr/bindings.lua`) and the layout. Nothing polls.
+
+## Menus of tray icons
+
+A right-click on a tray icon, or a click on one that only has a menu, opens
+the app's menu as a panel under it (`Popovers/TrayMenuPopover.qml`,
+`TrayMenuList.qml`): the app's name, its entries with their ticks and icons,
+and a submenu in place, under the row that opens it. The arrows move, Right
+and Left open and close a submenu, Enter chooses. Quickshell's own
+`QsMenuAnchor` draws Qt widgets, which the shell does not load.
 
 ## Notifications
 

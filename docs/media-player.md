@@ -29,12 +29,15 @@ modules beside it never move.
 | Click the chip | Open or close the panel |
 | Click the button | Play or pause |
 | Middle-click | Next track |
-| Wheel | This player's volume, ±5 %, with the volume OSD naming the player |
+| Wheel | This player's volume, ±5 %, with the on-screen indicator naming the player |
+
+The media keys (`playerctl`) show the song they came to, on an indicator at the
+screen's edge ([On-screen indicators](shell-states.md#on-screen-indicators)).
 
 The media module's settings (**Settings → Bar**) keep its title order (title · artist, artist ·
 title, or title only) and its maximum width. The chip is as wide as that
 maximum allows and the bar has room for: in a side column it ends 12 px short
-of the centre group, the title shortening first (`BarGeometry.fitMenubar`).
+of the centre group, the title shortening first (`BarGeometry.fitWithLabel`).
 Below about eight characters the title goes and the chip keeps only the cover
 and the button; with less room still, the chip moves to the bar's **More**
 menu before the clock, the workspaces or the right cluster give anything up.
