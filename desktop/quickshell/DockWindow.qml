@@ -9,6 +9,8 @@ import "Common"
 import "Common/BarGeometry.js" as BarGeometry
 import "Common/DockHelpers.js" as DockHelpers
 import "Common/MotionHelpers.js" as MotionHelpers
+import "Popovers/Drawer"
+import "Windows"
 
 // The dock (automatic on Floating; Settings → Workspaces & dock → Dock for all layouts): pinned and
 // running apps in a bottom-centred pill, one per output like the bar, so it
@@ -18,12 +20,13 @@ import "Common/MotionHelpers.js" as MotionHelpers
 //
 //   click        launch, focus the app's last window, or cycle its windows
 //   middle-click a new window
-//   right-click  New window · Pin/Unpin · Close
+//   right-click  its menu: its windows, a new one, keep or remove it, close
 //
 // The surface is a little larger than the pill: the headroom above it and the
-// margin either side hold an item's name and its menu. That margin is transparent and outside the
-// input mask, so it never blocks a click, and nothing is painted there that
-// the compositor's blur would smear (see looknfeel.lua.j2).
+// margin either side hold an item's name. That margin is transparent and
+// outside the input mask, so it never blocks a click, and nothing is painted
+// there that the compositor's blur would smear (see looknfeel.lua). The menu
+// has a surface of its own (Windows/DockMenuWindow.qml).
 PanelWindow {
     id: root
 
@@ -45,14 +48,15 @@ PanelWindow {
     // Move only the images. Hit areas and running indicators stay put, even
     // when an icon is pressed or its neighbours follow the pointer.
     readonly property bool lift: !Theme.reducedMotion && !Settings.highContrast && !Activity.idle
-    readonly property int iconSize: Theme.scaled(36)
-    readonly property int itemSize: Theme.scaled(48)
+    readonly property int iconSize: Theme.scaled(34)
+    readonly property int itemSize: Theme.scaled(45)
     readonly property int separatorSize: Theme.scaled(9)
-    readonly property int itemGap: Theme.scaled(2)
-    readonly property int padding: Theme.scaled(6)
+    readonly property int itemGap: Theme.scaled(5)
+    readonly property int padding: Theme.scaled(7)
     readonly property int dockHeight: itemSize + padding * 2
     readonly property int gap: Theme.scaled(8)
-    readonly property int headroom: Theme.scaled(160)
+    // For a name over an item, and an icon that lifts.
+    readonly property int headroom: Theme.scaled(44)
     readonly property bool barShown: !OmarchyPlugins.replacementActive
     readonly property var place: DockHelpers.placement({
         barPosition: barShown ? Settings.position : "top",
@@ -100,7 +104,7 @@ PanelWindow {
         size: iconSize,
         icons: DockHelpers.iconPlaces(keys, {
             padding: padding, itemGap: itemGap, itemSize: itemSize, separatorSize: separatorSize,
-            iconSize: iconSize, dockHeight: dockHeight, offset: place.offset, lift: Theme.scaled(2), hidden: hidden
+            iconSize: iconSize, dockHeight: dockHeight, offset: place.offset, hidden: hidden
         })
     })
     onPlacesChanged: tellPlaces()
@@ -123,19 +127,33 @@ PanelWindow {
     // The item whose menu is open ("" for none) and its centre in window x.
     property string menuKey: ""
     property real menuX: 0
-    readonly property var menuActions: menuKey !== "" ? Dock.menuActions(menuKey) : []
+
+    // Its surface is there from the click until it has faded away.
+    property bool menuThere: false
 
     function openMenu(key, centreX) {
         menuX = centreX;
         menuKey = key;
-        Qt.callLater(() => {
-            if (root.menuKey !== "")
-                menuColumn.forceActiveFocus();
-        });
+        menuThere = true;
     }
 
     function closeMenu() {
         menuKey = "";
+    }
+
+    LazyLoader {
+        id: menuLoader
+        active: root.menuThere
+
+        DockMenuWindow {
+            screen: root.screen
+            implicitWidth: root.implicitWidth
+            menuKey: root.menuKey
+            middle: root.menuX
+            under: root.place.exclusiveZone > 0 ? 0 : root.dockHeight + root.place.offset
+            onFinished: root.closeMenu()
+            onPresentChanged: if (!present && root.menuKey === "") root.menuThere = false
+        }
     }
 
     screen: modelData.screen
@@ -143,21 +161,19 @@ PanelWindow {
     anchors.bottom: true
     exclusionMode: ExclusionMode.Normal
     exclusiveZone: place.exclusiveZone
-    // Room either side of the pill for a name or menu over an end item.
+    // Room either side of the pill for a name over an end item.
     implicitWidth: fullWidth + Theme.scaled(240)
     implicitHeight: headroom + dockHeight + place.offset
     color: "transparent"
 
     WlrLayershell.layer: WlrLayer.Top
     WlrLayershell.namespace: "qs-dock"
-    // The menu is modal while open, as a menu is: arrows, Enter and Esc
-    // reach it, and the focus grab closes it on any click elsewhere.
-    WlrLayershell.keyboardFocus: menuKey !== "" ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+    WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
 
-    // A click anywhere outside the dock closes its menu.
+    // A click anywhere outside the dock and its menu closes the menu.
     HyprlandFocusGrab {
-        active: root.menuKey !== ""
-        windows: [root]
+        active: root.menuKey !== "" && menuLoader.item !== null
+        windows: menuLoader.item ? [root, menuLoader.item] : [root]
         onCleared: root.closeMenu()
     }
 
@@ -217,13 +233,9 @@ PanelWindow {
         drawnKeys = keys;
     }
 
-    // The pill, plus the open menu. Hidden, only the reveal strip.
+    // The pill. Hidden, only the reveal strip.
     mask: Region {
         item: root.hidden ? revealStrip : dockArea
-
-        Region {
-            item: menu
-        }
     }
 
     Item {
@@ -247,10 +259,8 @@ PanelWindow {
                 if (hovered) {
                     hideTimer.stop();
                     root.revealed = true;
-                } else {
-                    card.hoveredIcon = null;
-                    if (Settings.dockAutoHide)
-                        hideTimer.restart();
+                } else if (Settings.dockAutoHide) {
+                    hideTimer.restart();
                 }
             }
         }
@@ -288,80 +298,13 @@ PanelWindow {
 
                 readonly property bool gpuReady: GraphicsInfo.api !== GraphicsInfo.Software
                     && GraphicsInfo.api !== GraphicsInfo.Unknown
-                property Item hoveredIcon: null
-                property real causticX: 0.5
-                readonly property bool causticShown: Theme.opticalEffects && dockHover.hovered
-                    && root.menuKey === "" && hoveredIcon !== null
-                property real causticIntensity: causticShown ? 1.0 : 0.0
-
-                Behavior on causticX {
-                    enabled: Theme.opticalEffects
-                    NumberAnimation { duration: Theme.brief; easing.type: Easing.OutCubic }
-                }
-
-                Behavior on causticIntensity {
-                    enabled: Theme.opticalEffects
-                    NumberAnimation { duration: Theme.steady; easing.type: Easing.OutCubic }
-                }
 
                 width: items.width + root.padding * 2 - root.itemGap
                 height: parent.height
-                radius: Theme.panelRadius
+                radius: Math.round(Theme.panelRadius * 1.375)
                 color: Theme.panelSurface
                 border.width: Math.max(1, Theme.surfaceBorderWidth)
                 border.color: Theme.surfaceBorderWidth > 0 ? Theme.surfaceBorderColor : Theme.stroke
-
-                // Overhead frosted glass volume catch along the dock shelf.
-                Rectangle {
-                    visible: Theme.glassActive
-                    anchors.fill: parent
-                    radius: parent.radius
-                    gradient: Gradient {
-                        GradientStop { position: 0.0; color: Theme.cardSheenTop }
-                        GradientStop { position: 0.55; color: "transparent" }
-                    }
-                }
-
-                // GPU-sampled caustic pool and refracted bottom rim beneath the
-                // hovered app icon, clipped inside the dock pill's rounded SDF.
-                Loader {
-                    anchors.fill: parent
-                    active: Theme.opticalEffects && card.gpuReady
-                        && (card.causticShown || card.causticIntensity > 0.005)
-                    sourceComponent: Item {
-                        anchors.fill: parent
-
-                        ShaderEffectSource {
-                            id: iconSampler
-                            visible: false
-                            sourceItem: card.hoveredIcon
-                            live: false
-                            hideSource: false
-                            onSourceItemChanged: {
-                                if (sourceItem)
-                                    scheduleUpdate();
-                            }
-                            Component.onCompleted: {
-                                if (sourceItem)
-                                    scheduleUpdate();
-                            }
-                        }
-
-                        ShaderEffect {
-                            anchors.fill: parent
-                            readonly property var u_icon: iconSampler
-                            readonly property color u_accent: Theme.accent
-                            readonly property vector2d u_size: Qt.vector2d(width, height)
-                            readonly property real u_radius: card.radius
-                            readonly property real u_focusX: card.causticX
-                            readonly property real u_intensity: card.causticIntensity
-                            readonly property real u_dark: Theme.dark ? 1.0 : 0.0
-                            readonly property real u_hasIcon: card.hoveredIcon !== null ? 1.0 : 0.0
-
-                            fragmentShader: Qt.resolvedUrl("Shaders/dock_caustic.frag.qsb")
-                        }
-                    }
-                }
 
                 Row {
                     id: items
@@ -416,20 +359,6 @@ PanelWindow {
                                 const dx = local.x - width * 0.5;
                                 const sigma = root.itemSize * 1.15;
                                 return Math.exp(-(dx * dx) / (2 * sigma * sigma));
-                            }
-
-                            onPointedChanged: {
-                                if (pointed && !separator) {
-                                    card.hoveredIcon = appIcon;
-                                    card.causticX = (items.x + item.x + item.width * 0.5)
-                                        / Math.max(1, card.width);
-                                } else if (!pointed && card.hoveredIcon === appIcon) {
-                                    card.hoveredIcon = null;
-                                }
-                            }
-                            Component.onDestruction: {
-                                if (card.hoveredIcon === appIcon)
-                                    card.hoveredIcon = null;
                             }
 
                             width: ((separator ? root.separatorSize : root.itemSize) + root.itemGap) * presence
@@ -544,15 +473,20 @@ PanelWindow {
                                 color: Theme.stroke
                             }
 
-                            StateLayer {
+                            // The app in use, and the one pointed at.
+                            Rectangle {
+                                objectName: "dockTile-" + item.modelData
                                 visible: !item.separator
                                 anchors.fill: parent
                                 anchors.leftMargin: root.itemGap / 2
                                 anchors.rightMargin: root.itemGap / 2
-                                radius: Theme.chipRadius
-                                hovered: item.pointed
-                                pressed: itemMouse.pressed
-                                pressPoint: Qt.point(itemMouse.mouseX, itemMouse.mouseY)
+                                radius: Theme.controlMarkRadius
+                                color: itemMouse.pressed || item.focusedApp && item.pointed ? Theme.controlTileHover
+                                    : item.focusedApp || item.pointed || root.menuKey === item.modelData ? Theme.controlTile : "transparent"
+
+                                Behavior on color {
+                                    ColorAnimation { duration: Theme.chipFadeDuration }
+                                }
                             }
 
                             // Launched, but no window yet: the icon breathes, a
@@ -614,8 +548,7 @@ PanelWindow {
                                     id: appIcon
                                     visible: !item.separator
                                     anchors.centerIn: parent
-                                    anchors.verticalCenterOffset: -Theme.scaled(2)
-                                        - Theme.scaled(5) * item.opticalProximity
+                                    anchors.verticalCenterOffset: -Theme.scaled(4) * item.opticalProximity
                                     implicitSize: root.iconSize
                                     scale: root.lift && itemMouse.pressed ? 0.96 : 1 + 0.16 * item.opticalProximity
                                     asynchronous: true
@@ -672,12 +605,11 @@ PanelWindow {
                                 }
 
                                 anchors.horizontalCenter: parent.horizontalCenter
-                                anchors.bottom: parent.bottom
-                                anchors.bottomMargin: Theme.scaled(1)
-                                width: item.focusedApp ? Theme.scaled(14) : Theme.scaled(5)
-                                height: Theme.scaled(4)
+                                y: item.height - Theme.scaled(1)
+                                width: item.focusedApp ? Theme.scaled(14.5) : height
+                                height: Theme.scaled(4.5)
                                 radius: height / 2
-                                color: item.focusedApp ? Theme.accent : Theme.textMid
+                                color: item.focusedApp ? Theme.selectedMark : Theme.textDim
                                 opacity: item.minimizedApp ? 0.5 : 1
 
                                 Behavior on width {
@@ -709,31 +641,15 @@ PanelWindow {
                                 }
                             }
 
-                            // The app's name above it while pointed at.
-                            Rectangle {
-                                visible: opacity > 0
-                                opacity: item.pointed && root.menuKey === "" && item.title !== "" ? 1 : 0
-                                Behavior on opacity {
-                                    NumberAnimation { duration: Theme.chipFadeDuration }
-                                }
-                                anchors.horizontalCenter: parent.horizontalCenter
-                                y: -height - Theme.scaled(10) - root.padding
-                                width: Math.min(nameText.implicitWidth + Theme.scaled(16), Theme.scaled(220))
-                                height: nameText.implicitHeight + Theme.scaled(8)
-                                radius: Theme.chipRadius
-                                color: Theme.surfaceMenu
-                                border.width: 1
-                                border.color: Theme.stroke
+                            // The app's name, over the dock's edge.
+                            Item {
+                                anchors.fill: parent
+                                anchors.topMargin: -root.padding - Theme.scaled(3)
 
-                                Text {
-                                    id: nameText
-                                    anchors.centerIn: parent
-                                    width: Math.min(implicitWidth, Theme.scaled(204))
-                                    elide: Text.ElideRight
+                                ControlTip {
                                     text: item.title
-                                    font.family: Theme.fontMenu
-                                    font.pixelSize: Theme.typography.secondary
-                                    color: Theme.textHi
+                                    delay: 0
+                                    wanted: item.pointed && root.menuKey === ""
                                 }
                             }
                         }
@@ -754,148 +670,4 @@ PanelWindow {
             }
         }
     }
-
-    // ---- the item menu ------------------------------------------------
-    Item {
-        id: menu
-
-        readonly property bool shown: root.menuKey !== "" && root.menuActions.length > 0
-
-        visible: shown
-        // Zero-sized while closed, so the mask region it feeds adds nothing.
-        width: shown ? menuCard.width : 0
-        height: shown ? menuCard.height : 0
-        x: Math.max(0, Math.min(root.width - width, root.menuX - width / 2))
-        y: dockArea.y - height - Theme.scaled(6)
-
-        Rectangle {
-            id: menuCard
-
-            width: Theme.scaled(200)
-            height: menuColumn.implicitHeight + Theme.scaled(8)
-            radius: Theme.panelRadius
-            color: Theme.surfaceMenu
-            border.width: 1
-            border.color: Theme.stroke
-
-            FocusScope {
-                id: menuColumn
-
-                x: Theme.scaled(4)
-                y: Theme.scaled(4)
-                width: parent.width - Theme.scaled(8)
-                implicitHeight: menuRows.implicitHeight
-                height: implicitHeight
-
-                Keys.onEscapePressed: root.closeMenu()
-
-                Column {
-                    id: menuRows
-                    width: parent.width
-
-                    Repeater {
-                        model: root.menuActions
-
-                        delegate: Rectangle {
-                            id: action
-
-                            required property var modelData
-                            required property int index
-
-                            width: menuRows.width
-                            height: Theme.listRowHeight
-                            radius: Theme.chipRadius
-                            color: "transparent"
-                            focus: index === 0
-                            activeFocusOnTab: true
-                            border.width: Theme.focusWidth(activeFocus)
-                            border.color: Theme.focusRing
-                            Accessible.role: Accessible.MenuItem
-                            Accessible.name: modelData.label
-                            Accessible.onPressAction: action.trigger()
-
-                            function trigger() {
-                                const key = root.menuKey;
-                                root.closeMenu();
-                                Dock.runAction(key, action.modelData.id);
-                            }
-
-                            Keys.onPressed: event => {
-                                if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter
-                                        || event.key === Qt.Key_Space) {
-                                    action.trigger();
-                                    event.accepted = true;
-                                } else if (event.key === Qt.Key_Down || event.key === Qt.Key_Up) {
-                                    const next = action.nextItemInFocusChain(event.key === Qt.Key_Down);
-                                    if (next)
-                                        next.forceActiveFocus();
-                                    event.accepted = true;
-                                }
-                            }
-
-                            readonly property bool pointed: {
-                                const at = root.pointerAt;
-                                if (at.x < 0)
-                                    return false;
-                                void menu.y;
-                                const local = action.mapFromItem(null, at.x, at.y);
-                                return local.x >= 0 && local.y >= 0
-                                    && local.x <= action.width && local.y <= action.height;
-                            }
-
-                            StateLayer {
-                                anchors.fill: parent
-                                radius: parent.radius
-                                hovered: action.pointed
-                                pressed: actionMouse.pressed
-                                pressPoint: Qt.point(actionMouse.mouseX, actionMouse.mouseY)
-                            }
-
-                            Sym {
-                                id: actionGlyph
-                                anchors.left: parent.left
-                                anchors.leftMargin: Theme.scaled(10)
-                                anchors.verticalCenter: parent.verticalCenter
-                                name: action.modelData.glyph
-                                size: Theme.iconMedium
-                                color: Theme.textMid
-                            }
-
-                            Text {
-                                anchors.left: actionGlyph.right
-                                anchors.leftMargin: Theme.scaled(10)
-                                anchors.right: parent.right
-                                anchors.rightMargin: Theme.scaled(10)
-                                anchors.verticalCenter: parent.verticalCenter
-                                elide: Text.ElideRight
-                                text: action.modelData.label
-                                font.family: Theme.fontMenu
-                                font.pixelSize: Theme.typography.control
-                                color: Theme.textHi
-                            }
-
-                            MouseArea {
-                                id: actionMouse
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: action.trigger()
-                            }
-                        }
-                    }
-                }
-            }
-
-            OpticalRim {
-                anchors.fill: parent
-                z: 50
-                radius: menuCard.radius
-            }
-        }
-    }
-
-    // Pointer vs keyboard modality for the menu's focus rings
-    // (Common/FocusModality): a right click opens it without rings, the
-    // first arrow key shows where focus is.
-    FocusModalityObserver {}
 }

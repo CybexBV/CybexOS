@@ -54,6 +54,8 @@ test("glass switches every shell surface through semantic fills", () => {
         "OsdWindow.qml": "panelSurface",
         "ShortcutsOverlay.qml": "panelSurface",
         "DockWindow.qml": "panelSurface",
+        "Windows/DockMenuWindow.qml": "panelSurface",
+        "WindowSwitcherWindow.qml": "panelSurface",
         "OverviewView.qml": "panelSurface",
         "Popovers/PopoutPanel.qml": "popoutSurface",
         "Settings/FolderDialog.qml": "surfaceMenu"
@@ -115,7 +117,7 @@ test("detached solid surfaces draw drop shadows only when glass is inactive", ()
     const shadowed = [
         "Bar/Bar.qml", "Bar/PopoutHost.qml", "NotificationToasts.qml",
         "LauncherWindow.qml", "DockWindow.qml", "OsdWindow.qml",
-        "DictationOrb.qml", "DictationOffer.qml",
+        "DictationOrb.qml", "DictationOffer.qml", "WindowSwitcherWindow.qml", "Windows/DockMenuWindow.qml",
     ];
     for (const file of shadowed) {
         const text = read(file);
@@ -164,7 +166,7 @@ test("the named Hyprland blur rule persists and applies without remapping surfac
     assert.match(look,
         /quickshell_blur_rule = hl\.layer_rule\(\{[\s\S]*?enabled = persisted_glass_enabled\(\)/);
     assert.match(look,
-        /namespace = \[\[\^qs-\(bar\|bar-popout\|launcher\|notifications\|osd\|shortcuts\|dock\|assistant\|switcher\|capture-studio\|dictation-offer\|dictation-history\|network-overlay\|polkit\)\$\]\]/);
+        /namespace = \[\[\^qs-\(bar\|bar-popout\|launcher\|notifications\|osd\|shortcuts\|dock\|dock-menu\|assistant\|switcher\|capture-studio\|dictation-offer\|dictation-history\|network-overlay\|polkit\)\$\]\]/);
     assert.match(look,
         /name = "quickshell-no-animation"[\s\S]{0,400}?polkit\|recovery/);
     assert.match(settings,

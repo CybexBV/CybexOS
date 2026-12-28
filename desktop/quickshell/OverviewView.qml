@@ -2,26 +2,29 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import Quickshell.Hyprland
-import Quickshell.Wayland
 import Quickshell.Widgets
 import "Common"
 import "Common/LauncherProviders.js" as LauncherHelpers
 import "Common/OverviewHelpers.js" as OverviewHelpers
 import "Common/WindowCommands.js" as WindowCommands
 import "Common/WorkspaceHelpers.js" as WorkspaceHelpers
-import "Settings"
+import "Popovers"
+import "Windows"
 
 // The overview's content, constructed only while OverviewWindow is mapped.
-// A search field, a horizontal strip of every workspace (small tiles with
-// the workspace's apps, no captures), and larger live previews of one
-// workspace's windows in their screen order (OverviewHelpers.previewLayout).
-// Typing searches every workspace at once.
+// Over the blurred wallpaper: a search field, a strip of every workspace with
+// its windows where they are (Windows/WorkspaceCard.qml; still pictures), and
+// larger live previews of one workspace's windows in their screen order
+// (Windows/WindowPreview.qml, OverviewHelpers.previewLayout). Typing searches
+// every workspace at once.
 //
 //   click a preview / Enter   focus the window, switching workspace
 //   click a workspace         preview it; click it again to go there
 //   arrows, Tab               move between previews; Up reaches the strip
 //   Page Up/Down              walk the workspaces
 //   Ctrl+S                    manage saved desktops
+//   Ctrl+M / Enter / W        minimize, maximize or close the chosen window
+//   Ctrl+N / Ctrl+L           a new workspace; the next layout for this one
 //   typing                    find a window on any workspace
 //   drag a preview            move the window to a workspace in the strip
 //   Esc                       clear the search, then close
@@ -106,6 +109,7 @@ FocusScope {
     // launcher, instead of a row of window actions with nothing to act on.
     readonly property bool empty: windows.length === 0
 
+    readonly property bool stripScrolls: stripArea.interactive
     readonly property real outputAspect: output.width / Math.max(1, output.height)
     readonly property var windowCounts: {
         const counts = {};
@@ -116,8 +120,8 @@ FocusScope {
 
     // ---- the strip ---------------------------------------------------------
     readonly property var strip: OverviewHelpers.stripLayout(tiles.length, stripArea.width, outputAspect, {
-        spacing: Theme.scaled(18),
-        labelHeight: Theme.scaled(32),
+        spacing: Theme.scaled(14),
+        labelHeight: Theme.scaled(26),
         maxTileWidth: Theme.scaled(empty ? 176 : 216),
         minTileWidth: Theme.scaled(64)
     })
@@ -153,12 +157,13 @@ FocusScope {
     readonly property var shownAddresses: JSON.parse(shownKey)
     readonly property var preview: OverviewHelpers.previewLayout(shown.map(entry => entry.size),
         previewArea.width, previewArea.height, {
-            spacing: Theme.scaled(28),
-            labelHeight: Theme.scaled(40),
+            spacing: Theme.scaled(26),
+            labelHeight: captionHeight,
             maxScale: 0.62,
             minSize: Theme.scaled(48),
             fallback: [output.width * 0.6, output.height * 0.6]
         })
+    readonly property int captionHeight: Theme.scaled(34)
     readonly property var items: OverviewHelpers.previewItems(shownAddresses, preview.cards)
     readonly property bool anyMatch: !searching || shown.length > 0
     readonly property var selectedWindow: selectedTileIndex < 0 ? windowFor(selected) : null
@@ -175,6 +180,9 @@ FocusScope {
     readonly property real awayProgress: Overview.swiping ? 1 - Overview.reach : enterProgress
     property string launchAddress: ""
     property real launchProgress: 0
+    // The windows have arrived: now the strip asks for its pictures too.
+    property bool settled: false
+    onAwayProgressChanged: if (awayProgress === 0) settled = true
 
     NumberAnimation {
         id: enterAnimation
@@ -558,6 +566,7 @@ FocusScope {
             enterProgress = 1;
             Qt.callLater(() => enterAnimation.restart());
         }
+        settled = awayProgress === 0;
     }
 
     // The workspace on this output right now; the focused one as a fallback.
@@ -617,7 +626,12 @@ FocusScope {
         onTriggered: Hyprland.refreshToplevels()
     }
 
-    // ---- backdrop: the wallpaper, dimmed --------------------------------
+    // ---- the wallpaper ---------------------------------------------------
+    readonly property string wallpaper: Wallpaper.current !== "" ? Wallpaper.url(Wallpaper.current) : ""
+    // One small picture of it for the backdrop and every workspace, which
+    // OverviewWindow has read before anything asks for it.
+    property int wallpaperWidth: 640
+
     // Everything but the previews fades with the overview as one layer of
     // plain items (no offscreen pass).
     Item {
@@ -625,38 +639,10 @@ FocusScope {
         anchors.fill: parent
         opacity: root.presence
 
-        Rectangle {
+        BlurredWallpaper {
             anchors.fill: parent
-            color: Theme.panelSurface
-        }
-
-        Image {
-            id: backdrop
-            anchors.fill: parent
-            source: Wallpaper.current !== "" ? Wallpaper.url(Wallpaper.current) : ""
-            fillMode: Image.PreserveAspectCrop
-            asynchronous: true
-            cache: true
-            // The wallpaper layer decodes the same file at this size, so all
-            // three share one cached image.
-            sourceSize.width: Math.ceil(root.output.width * root.output.devicePixelRatio)
-            sourceSize.height: Math.ceil(root.output.height * root.output.devicePixelRatio)
-        }
-
-        Rectangle {
-            anchors.fill: parent
-            color: Theme.scrim
-        }
-
-        // Quiet optical depth vignette behind the overview when enabled (0 fps).
-        Rectangle {
-            anchors.fill: parent
-            visible: Theme.opticalEffects
-            gradient: Gradient {
-                GradientStop { position: 0.0; color: Qt.rgba(0, 0, 0, Theme.dark ? 0.24 : 0.08) }
-                GradientStop { position: 0.45; color: "transparent" }
-                GradientStop { position: 1.0; color: Qt.rgba(0, 0, 0, Theme.dark ? 0.30 : 0.10) }
-            }
+            source: root.wallpaper
+            sourceWidth: root.wallpaperWidth
         }
 
         // A click on the backdrop, outside every tile and preview, closes.
@@ -666,16 +652,15 @@ FocusScope {
             onClicked: Overview.close()
         }
 
-        SettingsAction {
+        PanelButton {
             id: savedButton
+            objectName: "overviewSaved"
             anchors.right: parent.right
             anchors.rightMargin: Theme.scaled(24)
             anchors.verticalCenter: filterField.verticalCenter
-            text: I18n.tr("Saved desktops")
-            tooltip: I18n.tr("Saved desktops (Ctrl+S)")
-            glyph: "save"
-            compact: root.width < Theme.scaled(900, Theme.typeScale)
-            secondary: true
+            label: root.width < Theme.scaled(620, Theme.typeScale) ? "" : I18n.tr("Saved")
+            glyph: "widgets"
+            accessibleName: I18n.tr("Saved desktops (Ctrl+S)")
             onTriggered: root.savedDesktops()
         }
 
@@ -687,13 +672,13 @@ FocusScope {
 
             visible: !root.empty
             anchors.horizontalCenter: parent.horizontalCenter
-            y: Theme.scaled(36)
-            width: Math.max(1, Math.min(Theme.scaled(440), root.width - 2 * (savedButton.width + Theme.scaled(36))))
-            height: Theme.scaled(42)
-            radius: Theme.scaled(12)
-            color: Theme.chip
-            border.width: 1
-            border.color: filterInput.activeFocus && Theme.focusVisible ? Theme.accent : Theme.stroke
+            y: Theme.scaled(28)
+            width: Math.max(1, Math.min(Theme.scaled(362), root.width - 2 * (savedButton.width + Theme.scaled(36))))
+            height: Theme.scaled(38)
+            radius: Theme.panelRadius
+            color: Theme.panelSurface
+            border.width: Theme.focusWidth(filterInput.activeFocus && root.searching) || 1
+            border.color: border.width > 1 ? Theme.accentText : Theme.stroke
 
             // A click on the field keeps the overview open and the caret in it.
             MouseArea {
@@ -705,7 +690,7 @@ FocusScope {
             Sym {
                 id: searchGlyph
                 anchors.left: parent.left
-                anchors.leftMargin: Theme.scaled(14)
+                anchors.leftMargin: Theme.scaled(13)
                 anchors.verticalCenter: parent.verticalCenter
                 name: "search"
                 size: Theme.iconMedium
@@ -717,8 +702,8 @@ FocusScope {
 
                 anchors.left: searchGlyph.right
                 anchors.leftMargin: Theme.controlSpacing
-                anchors.right: escapeKey.left
-                anchors.rightMargin: Theme.controlSpacing
+                anchors.right: parent.right
+                anchors.rightMargin: Theme.scaled(13)
                 anchors.verticalCenter: parent.verticalCenter
                 focus: true
                 clip: true
@@ -740,42 +725,13 @@ FocusScope {
                     elide: Text.ElideRight
                     font.family: Theme.fontMenu
                     font.pixelSize: Theme.typography.control
-                    color: Theme.textFaint
+                    color: Theme.textDim
                 }
             }
 
-            // The key that closes, as a key cap; a click on it closes too.
-            Rectangle {
-                id: escapeKey
-                anchors.right: parent.right
-                anchors.rightMargin: Theme.scaled(8)
-                anchors.verticalCenter: parent.verticalCenter
-                width: escapeLabel.implicitWidth + Theme.scaled(12)
-                height: Theme.scaled(24)
-                radius: Theme.scaled(6)
-                color: escapeMouse.containsMouse ? Theme.chipHover : "transparent"
-                border.width: 1
-                border.color: Theme.stroke
-                Accessible.role: Accessible.Button
-                Accessible.name: I18n.tr("Close overview")
-                Accessible.onPressAction: Overview.close()
-
-                Text {
-                    id: escapeLabel
-                    anchors.centerIn: parent
-                    text: I18n.tr("Esc")
-                    font.family: Theme.fontMono
-                    font.pixelSize: Theme.typography.metadata
-                    color: Theme.textMid
-                }
-
-                MouseArea {
-                    id: escapeMouse
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: Overview.close()
-                }
+            OpticalRim {
+                anchors.fill: parent
+                radius: filterField.radius
             }
         }
 
@@ -825,18 +781,18 @@ FocusScope {
                 height: Theme.controlSpacing
             }
 
-            SettingsAction {
+            PanelButton {
+                objectName: "overviewOpenApp"
                 anchors.horizontalCenter: parent.horizontalCenter
+                height: Theme.scaled(30)
                 primary: true
-                text: I18n.tr("Open an app")
+                label: I18n.tr("Open an app")
                 glyph: "apps"
                 onTriggered: root.openLauncher()
             }
         }
 
         // ---- workspace strip ---------------------------------------------
-        // One row of every workspace. A tile shows the workspace's wallpaper
-        // and its apps' icons in screen order; it captures nothing.
         Flickable {
             id: stripArea
 
@@ -883,364 +839,15 @@ FocusScope {
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.top: root.empty ? emptyState.bottom : filterField.bottom
-            anchors.leftMargin: Theme.scaled(48)
-            anchors.rightMargin: Theme.scaled(48)
-            anchors.topMargin: Theme.scaled(28)
+            anchors.leftMargin: Theme.scaled(24)
+            anchors.rightMargin: Theme.scaled(24)
+            anchors.topMargin: Theme.scaled(root.empty ? 28 : 18)
             height: root.strip.height
 
             Repeater {
                 model: root.tiles
 
-                delegate: Item {
-                    id: tile
-
-                    required property var modelData
-                    required property int index
-                    readonly property var cell: root.strip.cells[index] ?? null
-                    readonly property var monitorState: DesktopWorkspaces.monitor(modelData.monitor)
-                    readonly property bool current: !modelData.isNew && (monitorState && modelData.kind === "numbered"
-                        ? monitorState.activeWorkspace === modelData.id
-                        : root.workspaceRecords.some(entry => entry.id === modelData.id && entry.active))
-                    readonly property bool dropTarget: root.dropIndex === index
-                    readonly property bool keyed: root.selectedTileIndex === index
-                    readonly property bool previewed: !modelData.isNew && !root.searching
-                        && root.previewWorkspaceId === modelData.id
-                    readonly property bool hasMatch: !root.searching || modelData.isNew
-                        || root.shown.some(entry => entry.workspaceId === modelData.id)
-                    readonly property bool opticalActive: tile.current || tile.dropTarget || tile.keyed
-                        || tile.previewed || tileHover.hovered
-                    // The marks' model goes through a string, which notifies
-                    // only when the apps or their order really change.
-                    readonly property int markLimit: Math.max(1, Math.min(4, Math.floor(
-                        (width - Theme.scaled(12)) / Theme.scaled(18)) - 1))
-                    readonly property string marksKey: modelData.isNew ? "{\"shown\":[],\"more\":0}"
-                        : JSON.stringify(OverviewHelpers.stripMarks(root.windows, modelData.id, markLimit))
-                    readonly property var marks: JSON.parse(marksKey)
-
-                    visible: cell !== null
-                    x: cell ? cell.x : 0
-                    y: cell ? cell.y : 0
-                    width: cell ? cell.width : 0
-                    height: cell ? cell.height : 0
-                    opacity: hasMatch ? 1 : 0.45
-
-                    Behavior on opacity {
-                        NumberAnimation { duration: Theme.chipFadeDuration; easing.type: Easing.OutCubic }
-                    }
-
-                    Item {
-                        id: surface
-
-                        readonly property real radius: Theme.scaled(10)
-
-                        width: parent.width
-                        height: tile.cell ? tile.cell.tileHeight : 0
-                        scale: Theme.opticalEffects && !Theme.reducedMotion
-                            ? (tile.opticalActive ? 1.0 : 0.97) : 1.0
-
-                        Behavior on scale {
-                            enabled: Theme.opticalEffects
-                            NumberAnimation { duration: Theme.expandDuration; easing.type: Easing.OutCubic }
-                        }
-
-                        HoverHandler {
-                            id: tileHover
-                            blocking: false
-                        }
-
-                        // The workspace's own wallpaper, clipped to the
-                        // rounded corner. Nothing live sits inside a clip.
-                        ClippingRectangle {
-                            id: tileClip
-                            anchors.fill: parent
-                            visible: !tile.modelData.isNew && GraphicsInfo.api !== GraphicsInfo.Software
-                            radius: surface.radius
-                            color: Theme.chip
-                        }
-
-                        Image {
-                            // Native round clipping needs the GPU. Keep a
-                            // rectangular crop on the software renderer.
-                            parent: tileClip.visible ? tileClip : surface
-                            anchors.fill: parent
-                            visible: !tile.modelData.isNew
-                            clip: !tileClip.visible
-                            source: visible ? backdrop.source : ""
-                            sourceSize: backdrop.sourceSize
-                            fillMode: Image.PreserveAspectCrop
-                            asynchronous: true
-                            cache: true
-                        }
-
-                        Rectangle {
-                            anchors.fill: parent
-                            visible: tile.modelData.isNew
-                            radius: surface.radius
-                            color: tileHover.hovered ? Theme.chipHover : Theme.chip
-                        }
-
-                        Sym {
-                            anchors.centerIn: parent
-                            visible: tile.modelData.isNew
-                            name: "add"
-                            size: Theme.iconLarge
-                            color: Theme.textMid
-                        }
-
-                        // The apps on the workspace, in screen order.
-                        Row {
-                            id: marksRow
-
-                            readonly property real markSize: Math.max(Theme.scaled(14), Math.min(
-                                surface.height * 0.46,
-                                (surface.width - Theme.scaled(16)) / Math.max(1, tile.marks.shown.length
-                                    + (tile.marks.more > 0 ? 1 : 0)) - spacing))
-
-                            anchors.centerIn: parent
-                            spacing: Theme.scaled(4)
-                            visible: !tile.modelData.isNew
-
-                            Repeater {
-                                model: tile.marks.shown
-
-                                delegate: Rectangle {
-                                    id: mark
-                                    required property var modelData
-                                    width: marksRow.markSize
-                                    height: marksRow.markSize
-                                    radius: Math.round(width * 0.24)
-                                    color: Theme.surfaceMenu
-                                    border.width: 1
-                                    border.color: Theme.stroke
-
-                                    IconImage {
-                                        anchors.centerIn: parent
-                                        implicitSize: Math.round(parent.width * 0.7)
-                                        source: root.iconFor(mark.modelData.appClass)
-                                    }
-                                }
-                            }
-
-                            Rectangle {
-                                visible: tile.marks.more > 0
-                                width: marksRow.markSize
-                                height: marksRow.markSize
-                                radius: Math.round(width * 0.24)
-                                color: Theme.surfaceMenu
-
-                                Text {
-                                    anchors.centerIn: parent
-                                    text: "+" + tile.marks.more
-                                    font.family: Theme.fontMenu
-                                    font.pixelSize: Theme.typography.metadata
-                                    font.features: Theme.tabularNumberFeatures
-                                    color: Theme.textMid
-                                }
-                            }
-                        }
-
-                        // A click previews the workspace; on the previewed
-                        // one it goes there (pickWorkspace).
-                        MouseArea {
-                            anchors.fill: parent
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: root.pickWorkspace(tile.modelData)
-                            onDoubleClicked: root.activateWorkspace(tile.modelData)
-                        }
-
-                        // Split-tile drop zone preview while a window is
-                        // dragged onto an edge of a workspace.
-                        Rectangle {
-                            readonly property bool showZone: tile.dropTarget && root.dropZone !== "move"
-                            visible: showZone
-                            z: 19
-                            x: root.dropZone === "right" ? surface.width / 2 + Theme.scaled(2) : Theme.scaled(4)
-                            y: root.dropZone === "bottom" ? surface.height / 2 + Theme.scaled(2) : Theme.scaled(4)
-                            width: (root.dropZone === "left" || root.dropZone === "right")
-                                ? Math.max(0, surface.width / 2 - Theme.scaled(6))
-                                : Math.max(0, surface.width - Theme.scaled(8))
-                            height: (root.dropZone === "top" || root.dropZone === "bottom")
-                                ? Math.max(0, surface.height / 2 - Theme.scaled(6))
-                                : Math.max(0, surface.height - Theme.scaled(8))
-                            radius: Theme.rowRadius
-                            color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.22)
-                            border.width: 2
-                            border.color: Theme.accent
-                        }
-
-                        OpticalRim {
-                            anchors.fill: parent
-                            z: 20
-                            visible: !tile.modelData.isNew && tile.opticalActive
-                            radius: surface.radius
-                            trackPointer: false
-                            rimStrength: 0.75
-                            grainStrength: 0.0
-                        }
-                    }
-
-                    // The previewed workspace, the keyboard's workspace and
-                    // a drop target wear the selected mark, set off the tile.
-                    Rectangle {
-                        readonly property int outset: stripArea.interactive ? 0 : 4
-                        x: surface.x - outset
-                        y: surface.y - outset
-                        width: surface.width + 2 * outset
-                        height: surface.height + 2 * outset
-                        scale: surface.scale
-                        radius: surface.radius + outset
-                        color: "transparent"
-                        border.width: tile.dropTarget || tile.keyed || tile.previewed ? Theme.selectedBorderWidth
-                            : tile.modelData.isNew || tileHover.hovered ? 1 : 0
-                        border.color: tile.dropTarget || tile.keyed || tile.previewed ? Theme.selectedMark
-                            : Theme.stroke
-                    }
-
-                    Row {
-                        id: label
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        y: surface.height + Theme.scaled(6)
-                        height: Math.max(0, tile.height - y)
-                        spacing: Theme.iconTextSpacing
-
-                        Rectangle {
-                            id: workspaceBadge
-                            anchors.verticalCenter: parent.verticalCenter
-                            visible: !tile.modelData.isNew
-                            width: Math.min(tile.width * 0.5, Math.max(height, number.implicitWidth + Theme.scaled(12)))
-                            height: Theme.chipInnerHeight
-                            radius: Theme.chipRadius
-                            // The current workspace wears the accent pill, as on the bar.
-                            color: tile.current ? Theme.accent : Theme.chip
-
-                            Text {
-                                id: number
-                                anchors.centerIn: parent
-                                width: Math.max(0, parent.width - Theme.scaled(12))
-                                horizontalAlignment: Text.AlignHCenter
-                                elide: Text.ElideRight
-                                text: tile.modelData.name
-                                textFormat: Text.PlainText
-                                font.family: Theme.fontMenu
-                                font.pixelSize: Theme.typography.secondary
-                                font.weight: Theme.weightSemibold
-                                font.features: Theme.tabularNumberFeatures
-                                color: tile.current ? Theme.accentFg : Theme.textHi
-                            }
-                        }
-
-                        Text {
-                            readonly property string detail: tile.modelData.isNew ? I18n.tr("New workspace")
-                                : [Quickshell.screens.length > 1 ? tile.modelData.monitor : "",
-                                    tile.modelData.guest ? I18n.tr("Visiting workspace") : "",
-                                    tile.modelData.layout ? DesktopWorkspaces.layoutLabel(tile.modelData.layout, tile.modelData.nativeLayout) : ""]
-                                    .filter(part => part !== "").join(" · ")
-                            anchors.verticalCenter: parent.verticalCenter
-                            visible: detail !== ""
-                            width: Math.min(implicitWidth, Math.max(0, tile.width
-                                - (workspaceBadge.visible ? workspaceBadge.width + label.spacing : 0)))
-                            elide: Text.ElideRight
-                            text: detail
-                            font.family: Theme.fontMenu
-                            textFormat: Text.PlainText
-                            font.pixelSize: Theme.typography.secondary
-                            color: Theme.textMid
-                        }
-                    }
-
-                    Accessible.role: Accessible.Button
-                    Accessible.name: tile.modelData.isNew ? I18n.tr("New workspace")
-                        : tile.current ? I18n.format("Workspace %1, current", [tile.modelData.name])
-                        : I18n.format("Workspace %1", [tile.modelData.name])
-                    Accessible.onPressAction: root.activateWorkspace(tile.modelData)
-                }
-            }
-        }
-
-        // ---- hint and window actions --------------------------------------
-        Text {
-            id: status
-            visible: !root.empty
-            anchors.horizontalCenter: parent.horizontalCenter
-            anchors.bottom: windowActions.top
-            anchors.bottomMargin: Theme.controlSpacing
-            width: Math.min(implicitWidth, root.width - Theme.scaled(48))
-            horizontalAlignment: Text.AlignHCenter
-            elide: Text.ElideRight
-            text: !root.anyMatch ? I18n.format("No windows match “%1”", [root.query.trim()])
-                : I18n.tr("Enter to restore or switch · drag to move · Page Up/Down for workspaces")
-            textFormat: Text.PlainText
-            font.family: Theme.fontMenu
-            font.pixelSize: Theme.typography.secondary
-            color: Theme.textMid
-        }
-
-        // One row centred along the bottom. A Flow is as wide as it is allowed
-        // to be and lays out from its left edge, which left the row hanging
-        // off centre; it takes the width of its visible actions instead, and
-        // still wraps when they do not fit.
-        Flow {
-            id: windowActions
-
-            readonly property real maxWidth: Math.min(Theme.scaled(900), root.width - Theme.scaled(48))
-            readonly property real rowWidth: {
-                let total = 0;
-                let count = 0;
-                for (let index = 0; index < children.length; index++) {
-                    const child = children[index];
-                    if (!child.visible)
-                        continue;
-                    total += child.width;
-                    count++;
-                }
-                return total + Math.max(0, count - 1) * spacing;
-            }
-
-            visible: !root.empty
-            width: Math.max(1, Math.min(maxWidth, rowWidth))
-            height: childrenRect.height
-            anchors.horizontalCenter: parent.horizontalCenter
-            anchors.bottom: parent.bottom
-            anchors.bottomMargin: Theme.scaled(32)
-            spacing: Theme.controlSpacing
-            // Chips, not bare copy: they sit on the wallpaper, not on a panel.
-            SettingsAction {
-                secondary: true
-                text: I18n.tr("New workspace")
-                glyph: "add"
-                onTriggered: root.activateWorkspace(root.tiles[root.tiles.length - 1])
-            }
-            SettingsAction {
-                secondary: true
-                text: I18n.tr("Cycle workspace layout")
-                glyph: "view_quilt"
-                enabled: DesktopWorkspaces.canSetLayout(root.selectedWorkspaceTarget)
-                onTriggered: DesktopWorkspaces.cycleLayout(root.selectedWorkspaceTarget)
-            }
-            SettingsAction {
-                secondary: true
-                text: I18n.tr("Minimize")
-                glyph: "remove"
-                enabled: root.selectedWindow !== null && !root.selectedWindow.minimized && DesktopWorkspaces.canMinimize(root.selected)
-                onTriggered: root.minimizeSelected()
-            }
-            SettingsAction {
-                secondary: true
-                text: I18n.tr("Maximize / restore")
-                glyph: "open_in_full"
-                enabled: root.selectedWindow !== null && !root.selectedWindow.minimized
-                onTriggered: {
-                    root.maximizeSelected();
-                }
-            }
-            SettingsAction {
-                secondary: true
-                text: I18n.tr("Close window")
-                glyph: "close"
-                enabled: root.selectedWindow !== null
-                onTriggered: {
-                    root.closeSelected();
-                }
+                delegate: WorkspaceCard { view: root }
             }
         }
     }
@@ -1254,9 +861,24 @@ FocusScope {
         visible: !root.empty
         // The chrome fills the view, so its items' coordinates are ours.
         x: Theme.scaled(48)
-        y: stripArea.y + stripArea.height + Theme.scaled(36)
+        y: stripArea.y + stripArea.height + Theme.scaled(24)
         width: Math.max(0, root.width - Theme.scaled(96))
-        height: Math.max(0, status.y - Theme.scaled(28) - y)
+        height: Math.max(0, root.height - Theme.scaled(22) - y)
+
+        Text {
+            objectName: "overviewNoMatch"
+            visible: !root.anyMatch
+            anchors.centerIn: parent
+            width: Math.min(implicitWidth, parent.width)
+            horizontalAlignment: Text.AlignHCenter
+            elide: Text.ElideRight
+            opacity: root.presence
+            text: I18n.format("No windows match “%1”", [root.query.trim()])
+            textFormat: Text.PlainText
+            font.family: Theme.fontMenu
+            font.pixelSize: Theme.typography.primary
+            color: Theme.textMid
+        }
 
         // ---- an empty workspace ------------------------------------------
         Column {
@@ -1279,10 +901,9 @@ FocusScope {
                 color: Theme.textMid
             }
 
-            SettingsAction {
+            PanelButton {
                 anchors.horizontalCenter: parent.horizontalCenter
-                secondary: true
-                text: root.previewTile && root.previewTile.isNew ? I18n.tr("New workspace")
+                label: root.previewTile && root.previewTile.isNew ? I18n.tr("New workspace")
                     : I18n.tr("Go to workspace")
                 glyph: root.previewTile && root.previewTile.isNew ? "add" : "arrow_forward"
                 onTriggered: root.activateWorkspace(root.previewTile)
@@ -1292,238 +913,9 @@ FocusScope {
         Repeater {
             model: root.shownAddresses
 
-            delegate: Item {
-                id: thumb
-
-                required property string modelData
-                required property int index
-                readonly property string address: modelData
-                readonly property var toplevel: root.toplevelByAddress[address] ?? null
-                readonly property var info: root.windowFor(address)
-                readonly property var card: root.preview.cards[index] ?? null
-                readonly property bool chosen: root.selected === address
-                readonly property bool dragged: root.dragAddress === address
-                readonly property bool launching: root.launchAddress === address
-                // Where the window really is, in this view's coordinates.
-                readonly property var target: OverviewHelpers.screenRect(info, root.output)
-                readonly property bool entering: target !== null && !root.searching
-                    && root.awayProgress > 0 && info !== null && info.workspaceId === root.openedWorkspaceId
-                readonly property real progress: launching ? root.launchProgress
-                    : entering ? root.awayProgress : 0
-                readonly property var motion: OverviewHelpers.glide(card ? {
-                    x: previewArea.x + card.x, y: previewArea.y + card.y,
-                    width: card.width, height: card.height } : null, target, progress)
-
-                visible: card !== null
-                x: card ? card.x : 0
-                y: card ? card.y : 0
-                z: launching ? 10 : chosen ? 2 : 1
-                width: card ? card.width : 0
-                height: card ? card.height + Theme.scaled(40) : 0
-                // A preview sitting on its own window stays solid; the rest
-                // arrive and leave with the chrome.
-                opacity: (launching || (entering && capture.hasContent) ? 1 : root.presence)
-                    * (dragged ? 0.35 : 1)
-
-                Accessible.role: Accessible.Button
-                Accessible.name: I18n.format("%1, workspace %2", [
-                    info ? info.title || info.appClass : I18n.tr("Window"),
-                    info ? info.workspaceName : ""])
-                Accessible.onPressAction: root.activateWindow(thumb.address)
-
-                Item {
-                    id: frame
-
-                    width: thumb.width
-                    height: thumb.card ? thumb.card.height : 0
-                    // Scale about the top-left, then move: the frame lands
-                    // exactly on `target` at progress 1 (OverviewHelpers.glide).
-                    transform: [
-                        Scale {
-                            origin.x: 0
-                            origin.y: 0
-                            xScale: thumb.motion.xScale
-                            yScale: thumb.motion.yScale
-                        },
-                        Translate {
-                            x: thumb.motion.x
-                            y: thumb.motion.y
-                        }
-                    ]
-
-                    // A soft shadow under the window, drawn without effects.
-                    Rectangle {
-                        x: -Theme.scaled(2)
-                        y: Theme.scaled(4)
-                        width: parent.width + Theme.scaled(4)
-                        height: parent.height + Theme.scaled(4)
-                        radius: Theme.scaled(8)
-                        color: Qt.rgba(0, 0, 0, 0.28 * (1 - thumb.progress))
-                    }
-
-                    Rectangle {
-                        anchors.fill: parent
-                        color: Theme.chip
-                        visible: !capture.hasContent
-
-                        IconImage {
-                            anchors.centerIn: parent
-                            implicitSize: Math.min(Theme.scaled(56), parent.width * 0.4,
-                                parent.height * 0.4)
-                            source: root.iconFor(thumb.info ? thumb.info.appClass : "")
-                        }
-                    }
-
-                    // Live only while the overview is open; the closing fade
-                    // and the glide show the last frame.
-                    ScreencopyView {
-                        id: capture
-                        anchors.fill: parent
-                        captureSource: thumb.info && thumb.info.minimized ? null
-                            : thumb.toplevel ? thumb.toplevel.wayland : null
-                        live: (Overview.open || Overview.swiping) && !(thumb.info && thumb.info.minimized)
-                        visible: !(thumb.info && thumb.info.minimized)
-                        paintCursor: false
-                    }
-
-                    Rectangle {
-                        anchors.fill: parent
-                        color: "transparent"
-                        opacity: 1 - thumb.progress
-                        border.width: 1
-                        border.color: Theme.stroke
-                    }
-
-                    // The selection, set off the window (docs/shell-states.md).
-                    Rectangle {
-                        x: -Theme.scaled(4)
-                        y: -Theme.scaled(4)
-                        width: parent.width + Theme.scaled(8)
-                        height: parent.height + Theme.scaled(8)
-                        radius: Theme.scaled(6)
-                        color: "transparent"
-                        visible: thumb.chosen && thumb.progress === 0
-                        border.width: Theme.selectedBorderWidth
-                        border.color: Theme.selectedMark
-                    }
-                }
-
-                // The app and the window's title under the preview.
-                Row {
-                    id: caption
-
-                    readonly property string appName: thumb.info ? root.appNameFor(thumb.info.appClass) : ""
-                    readonly property string title: thumb.info ? thumb.info.title : ""
-
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    y: frame.height + Theme.scaled(10)
-                    width: Math.min(implicitWidth, thumb.width)
-                    spacing: Theme.iconTextSpacing
-                    opacity: 1 - thumb.progress
-
-                    IconImage {
-                        id: captionIcon
-                        anchors.verticalCenter: parent.verticalCenter
-                        implicitSize: Theme.scaled(20)
-                        source: root.iconFor(thumb.info ? thumb.info.appClass : "")
-                    }
-
-                    Text {
-                        id: captionText
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: Math.min(implicitWidth, Math.max(0, thumb.width - captionIcon.width
-                            - (workspaceChip.visible ? workspaceChip.width + caption.spacing : 0) - caption.spacing))
-                        elide: Text.ElideRight
-                        textFormat: Text.PlainText
-                        text: (thumb.info && thumb.info.minimized ? I18n.tr("Minimized") + " · " : "")
-                            + (caption.appName !== "" && caption.title !== "" && caption.title !== caption.appName
-                                ? caption.appName + " — " + caption.title
-                                : caption.title || caption.appName)
-                        font.family: Theme.fontMenu
-                        font.pixelSize: Theme.typography.secondary
-                        font.weight: Theme.weightMedium
-                        color: Theme.textHi
-                    }
-
-                    // While searching, which workspace a match is on.
-                    Rectangle {
-                        id: workspaceChip
-                        anchors.verticalCenter: parent.verticalCenter
-                        visible: root.searching && thumb.info !== null
-                        width: Math.max(height, chipText.implicitWidth + Theme.scaled(10))
-                        height: Theme.chipInnerHeight
-                        radius: Theme.chipRadius
-                        color: Theme.chip
-
-                        Text {
-                            id: chipText
-                            anchors.centerIn: parent
-                            text: thumb.info ? thumb.info.workspaceName : ""
-                            textFormat: Text.PlainText
-                            font.family: Theme.fontMenu
-                            font.pixelSize: Theme.typography.metadata
-                            font.features: Theme.tabularNumberFeatures
-                            color: Theme.textMid
-                        }
-                    }
-                }
-
-                MouseArea {
-                    id: thumbMouse
-
-                    property point pressAt: Qt.point(0, 0)
-                    // Set once a press turns into a drag, so the click that
-                    // ends it does not also focus.
-                    property bool dragging: false
-
-                    anchors.fill: parent
-                    enabled: Overview.open
-                    acceptedButtons: Qt.LeftButton | Qt.MiddleButton
-                    hoverEnabled: true
-                    preventStealing: true
-                    cursorShape: thumb.dragged ? Qt.ClosedHandCursor : Qt.PointingHandCursor
-                    onEntered: {
-                        if (root.dragAddress === "") {
-                            root.selectedTileIndex = -1;
-                            root.selected = thumb.address;
-                        }
-                    }
-                    onPressed: mouse => {
-                        if (mouse.button === Qt.MiddleButton) {
-                            const cmd = WindowCommands.closeWindow(thumb.address);
-                            if (cmd !== "")
-                                Hyprland.dispatch(cmd);
-                            return;
-                        }
-                        pressAt = Qt.point(mouse.x, mouse.y);
-                        dragging = false;
-                    }
-                    onPositionChanged: mouse => {
-                        if (!pressed)
-                            return;
-                        const point = mapToItem(root, mouse.x, mouse.y);
-                        if (!dragging && Math.hypot(mouse.x - pressAt.x,
-                                mouse.y - pressAt.y) > Theme.scaled(8)) {
-                            dragging = true;
-                            root.beginDrag(thumb.address, point);
-                        } else if (dragging) {
-                            root.dragPoint = point;
-                        }
-                    }
-                    onReleased: {
-                        if (dragging)
-                            root.finishDrag();
-                    }
-                    onCanceled: {
-                        if (dragging)
-                            root.dragAddress = "";
-                        dragging = false;
-                    }
-                    onClicked: {
-                        if (!dragging)
-                            root.activateWindow(thumb.address);
-                    }
-                }
+            delegate: WindowPreview {
+                view: root
+                area: previewArea
             }
         }
     }
@@ -1538,9 +930,9 @@ FocusScope {
         x: root.dragPoint.x - width / 2
         y: root.dragPoint.y - height / 2
         z: 30
-        width: Math.min(Theme.scaled(260), ghostRow.implicitWidth + Theme.scaled(20))
-        height: Theme.scaled(40)
-        radius: Theme.chipRadius
+        width: Math.min(Theme.scaled(260), ghostRow.implicitWidth + Theme.scaled(24))
+        height: Theme.scaled(38)
+        radius: Theme.panelRadius
         color: Theme.surfaceMenu
         border.width: 1
         border.color: Theme.stroke
@@ -1548,8 +940,8 @@ FocusScope {
         Row {
             id: ghostRow
             anchors.verticalCenter: parent.verticalCenter
-            x: Theme.scaled(10)
-            spacing: Theme.iconTextSpacing
+            x: Theme.scaled(11)
+            spacing: Theme.scaled(7)
 
             IconImage {
                 anchors.verticalCenter: parent.verticalCenter
@@ -1564,6 +956,7 @@ FocusScope {
                 text: ghost.info ? (ghost.info.title || ghost.info.appClass) : ""
                 font.family: Theme.fontMenu
                 font.pixelSize: Theme.typography.secondary
+                font.weight: Theme.weightSemibold
                 color: Theme.textHi
             }
         }
