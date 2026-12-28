@@ -606,21 +606,6 @@ function leadParts(text) {
     return source.length <= LEAD_SENTENCE_MAX ? { first: source, rest: "" } : null;
 }
 
-// The headline as rich text, or "" when the paragraph has none. `style` adds
-// `rest`: the colour of the quieter part.
-function leadHtml(text, style) {
-    var parts = leadParts(text);
-    if (!parts)
-        return "";
-    var options = style || {};
-    var html = "<span style=\"font-weight:600;\">" + inlineHtml(parts.first, options) + "</span>";
-    if (parts.rest !== "") {
-        var rest = inlineHtml(parts.rest, options);
-        html += " " + (options.rest ? "<span style=\"color:" + escapeHtml(options.rest) + ";\">" + rest + "</span>" : rest);
-    }
-    return html;
-}
-
 // ---- what changed ------------------------------------------------------------------
 // "barOpacity" reads "Bar opacity" when the settings index has no label for it.
 function humanizeKey(key) {
@@ -669,19 +654,21 @@ function settingValue(key, value, present, defaults) {
 
 // One change from the service's log as a row reads: what, old → new, and
 // whether Undo is offered (docs/assistant.md). A setting is named as
-// Settings names it, with where it lives ("Appearance · Theme") in `place`;
+// Settings names it, with where it lives ("Appearance · Theme") in `place`
+// and that page in `page`;
 // `defaults` resolves a value the file did not hold yet.
 function changeRow(change, rows, defaults) {
     var c = change || {};
     var row = { id: c.id, kind: c.kind, status: c.status, undoable: !!c.undoable, at: c.at || 0,
         question: c.question || "", conversation: c.conversation || "", label: "", before: "", after: "",
-        detail: "", place: "", glyph: "edit", action: "undo" };
+        detail: "", place: "", page: "", glyph: "edit", action: "undo" };
     switch (c.kind) {
     case "setting": {
         var found = settingRow(c.key, rows);
         row.label = found ? found.label : humanizeKey(c.key);
         row.place = found ? [found.pageLabel || "", found.group || ""].filter(function(part) { return part !== ""; })
             .join(" · ") : "";
+        row.page = found ? found.page || "" : "";
         row.before = settingValue(c.key, c.before, c.hadBefore, defaults);
         row.after = settingValue(c.key, c.after, c.hasAfter, defaults);
         row.glyph = /^(wall|palette|theme|accent|font|bar|glass)/i.test(c.key || "") ? "palette" : "tune";
@@ -846,6 +833,30 @@ function notifies(setting, moment, boxVisible, durationMs) {
     return durationMs >= NOTIFY_AFTER_MS;
 }
 
+// ---- the window in front ----------------------------------------------------------------------
+// A window's title without its app's name at the end, which its chip already
+// says: "Hotels in Lisbon — Mozilla Firefox" is "Hotels in Lisbon".
+function windowTitle(title, app) {
+    var text = String(title || "").trim();
+    var name = String(app || "").trim().toLowerCase();
+    if (name === "")
+        return text;
+    var cut = text.match(/^(.*\S)\s+[—–|-]\s+([^—–|]+)$/);
+    if (!cut)
+        return text;
+    var tail = cut[2].trim().toLowerCase();
+    return tail.indexOf(name) !== -1 || name.indexOf(tail) !== -1 ? cut[1].trim() : text;
+}
+
+// Whether that app shows pages, by its own desktop entry or its class.
+function isBrowser(categories, appClass) {
+    var listed = [];
+    for (var i = 0; categories && i < categories.length; i++)
+        listed.push(String(categories[i]));
+    return listed.indexOf("WebBrowser") !== -1
+        || /firefox|chrom(e|ium)|brave|vivaldi|librewolf|epiphany|falkon/i.test(String(appClass || ""));
+}
+
 // ---- attachments ----------------------------------------------------------------------------
 var IMAGE_EXTENSIONS = ["png", "jpg", "jpeg", "webp", "gif"];
 var ATTACHMENT_GLYPHS = { window: "window", selection: "select", image: "photo", text: "warning", file: "attach_file" };
@@ -918,7 +929,6 @@ var exported = {
     markdownBlocks: markdownBlocks,
     inlineHtml: inlineHtml,
     leadParts: leadParts,
-    leadHtml: leadHtml,
     LEAD_SENTENCE_MAX: LEAD_SENTENCE_MAX,
     humanizeKey: humanizeKey,
     formatValue: formatValue,
@@ -938,6 +948,8 @@ var exported = {
     NOTIFY_APP_NAME: NOTIFY_APP_NAME,
     ownNotification: ownNotification,
     notifies: notifies,
+    windowTitle: windowTitle,
+    isBrowser: isBrowser,
     isImagePath: isImagePath,
     localPath: localPath,
     lineCount: lineCount,

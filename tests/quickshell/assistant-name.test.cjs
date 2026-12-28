@@ -49,7 +49,7 @@ test("notifications and search use Ask Cybex", () => {
     assert.equal(sent.length, 2);
     for (const match of sent)
         assert.deepEqual([match[1], match[2]], ["", " + AssistantHelpers.NOTIFY_APP_NAME"]);
-    for (const file of ["Common/Assistant.qml", "Common/Notifs.qml", "Assistant/AssistantComposer.qml"])
+    for (const file of ["Common/Assistant.qml", "Common/Notifs.qml", "Assistant/AssistantStart.qml"])
         assert.match(fs.readFileSync(path.join(shellDir, file), "utf8"), /AssistantHelpers\.ownNotification\(entry\.appName\)/, file);
     const rows = load("SettingsSearchData.js").ROWS;
     assert.ok(rows.some(row => row.page === "assistant" && row.terms.includes("ask cybex")));

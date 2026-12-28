@@ -3,9 +3,11 @@ import QtQuick
 import "../Common"
 import "../Common/AssistantHelpers.js" as AssistantHelpers
 
-// One conversation in History or under the new box's suggestions: the agent's
-// mark, its first question, the latest answer, and when. A question still
-// running says so instead of a time; hovering a deletable row offers Delete.
+// One conversation, under a new question or in the list: its first question,
+// the latest answer (`showPreview`) and when. One that runs or waits for the
+// person says so instead of a time, and a routine's wears the calendar.
+// Delete stands in the time's place while the pointer or the keyboard is on
+// it.
 Rectangle {
     id: root
 
@@ -13,20 +15,25 @@ Rectangle {
     property bool showPreview: true
     property bool deletable: false
     readonly property string status: AssistantHelpers.liveStatus(root.row, Assistant.turn)
-    readonly property bool hovered: mouse.containsMouse || deleteButton.hovered
+    readonly property bool hovered: mouse.containsMouse || deleteMouse.containsMouse
+    readonly property bool pointed: hovered || activeFocus && FocusModality.keyboard
 
     signal opened()
     signal deleteRequested()
 
-    implicitHeight: content.implicitHeight + Theme.scaled(14)
-    radius: Theme.assistantRowRadius
-    // Focus shows only while the keyboard drives the box: a clicked row
+    implicitHeight: Math.max(Theme.scaled(34), content.implicitHeight + Theme.scaled(14))
+    height: implicitHeight
+    radius: Theme.controlRowRadius
+    // Focus shows only while the keyboard drives the panel: a clicked row
     // does not stay lit.
-    color: root.hovered || root.activeFocus && FocusModality.keyboard ? Theme.chipHover : "transparent"
+    color: root.hovered || root.activeFocus && FocusModality.keyboard ? Theme.controlTileHover : "transparent"
     activeFocusOnTab: true
+    border.width: Theme.focusWidth(activeFocus)
+    border.color: Theme.focusRing
     Accessible.role: Accessible.Button
     Accessible.name: root.row.title || ""
-    Accessible.description: root.timeLabel()
+    Accessible.description: root.status === "waiting" ? I18n.tr("Your move") : root.timeLabel()
+    Accessible.onPressAction: root.opened()
 
     Keys.onPressed: event => {
         if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space) {
@@ -34,6 +41,11 @@ Rectangle {
             event.accepted = true;
         } else if (root.deletable && event.key === Qt.Key_Delete) {
             root.deleteRequested();
+            event.accepted = true;
+        } else if (event.key === Qt.Key_Down || event.key === Qt.Key_Up) {
+            const next = root.nextItemInFocusChain(event.key === Qt.Key_Down);
+            if (next)
+                next.forceActiveFocus();
             event.accepted = true;
         }
     }
@@ -60,36 +72,22 @@ Rectangle {
         onClicked: root.opened()
     }
 
-    BrandIcon {
-        id: mark
-        anchors.left: parent.left
-        anchors.leftMargin: Theme.scaled(8)
-        anchors.top: parent.top
-        anchors.topMargin: Theme.scaled(8)
-        width: Theme.iconSmall
-        height: Theme.iconSmall
-        visible: !root.row.routine
-        name: AssistantHelpers.AGENT_ICONS[root.row.agent] || ""
-        colorized: true
-        tint: Theme.textLow
-        normalizeTintSource: true
-    }
-
-    // A routine's run carries the calendar instead of the agent's mark.
     Sym {
-        anchors.centerIn: mark
+        id: mark
         visible: !!root.row.routine
+        x: Theme.scaled(9)
+        anchors.verticalCenter: parent.verticalCenter
         name: "event"
-        size: Theme.iconSmall
+        size: Theme.iconMedium
         color: Theme.accentText
     }
 
     Column {
         id: content
-        anchors.left: mark.right
-        anchors.leftMargin: Theme.scaled(9)
+        anchors.left: parent.left
+        anchors.leftMargin: mark.visible ? Theme.scaled(9) + mark.width + Theme.scaled(8) : Theme.scaled(9)
         anchors.right: trailing.left
-        anchors.rightMargin: Theme.scaled(8)
+        anchors.rightMargin: Theme.scaled(9)
         anchors.verticalCenter: parent.verticalCenter
 
         Text {
@@ -99,7 +97,8 @@ Rectangle {
             elide: Text.ElideRight
             color: Theme.textHi
             font.family: Theme.fontMenu
-            font.pixelSize: Theme.typography.secondary
+            font.pixelSize: Theme.typography.control
+            font.weight: Theme.weightMedium
         }
 
         Text {
@@ -111,68 +110,82 @@ Rectangle {
                 : root.row.preview || ""
             textFormat: Text.PlainText
             elide: Text.ElideRight
-            color: Theme.textLow
+            color: Theme.textMid
             font.family: Theme.fontMenu
-            font.pixelSize: Theme.typography.metadata
+            font.pixelSize: Theme.typography.secondary
         }
     }
 
     Item {
         id: trailing
         anchors.right: parent.right
-        anchors.rightMargin: Theme.scaled(6)
+        anchors.rightMargin: Theme.scaled(8)
         anchors.verticalCenter: parent.verticalCenter
         width: Math.max(when.visible ? when.implicitWidth : 0, chip.visible ? chip.width : 0,
-            deleteButton.visible ? deleteButton.width : 0)
+            remove.visible ? remove.width : 0)
         height: Theme.scaled(24)
 
         Text {
             id: when
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
-            visible: !chip.visible && !deleteButton.visible
+            visible: !chip.visible && !remove.visible
             text: root.timeLabel()
-            color: Theme.textFaint
-            font.family: Theme.fontNumeric
-            font.pixelSize: Theme.typography.metadata
+            color: Theme.textDim
+            font.family: Theme.fontMenu
+            font.pixelSize: Theme.typography.secondary
             font.features: Theme.tabularNumberFeatures
         }
 
-        // Working, or the amber "your move".
+        // Working, or the amber "Your move".
         Rectangle {
             id: chip
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
-            visible: (root.status === "running" || root.status === "waiting") && !deleteButton.visible
-            width: chipText.implicitWidth + Theme.scaled(12)
-            height: Theme.scaled(20)
-            radius: height / 2
-            color: root.status === "waiting" ? Theme.amberBg : Theme.chip
+            visible: (root.status === "running" || root.status === "waiting") && !remove.visible
+            width: chipText.implicitWidth + Theme.scaled(16)
+            height: Theme.scaled(21)
+            radius: Theme.assistantRowRadius
+            color: root.status === "waiting" ? Theme.amberBg : Theme.accentAlpha(0.2)
 
             Text {
                 id: chipText
                 anchors.centerIn: parent
                 text: root.status === "waiting" ? I18n.tr("Your move") : I18n.tr("Working")
-                color: root.status === "waiting" ? Theme.amber : Theme.accentText
+                color: Theme.textHi
                 font.family: Theme.fontMenu
                 font.pixelSize: Theme.typography.metadata
                 font.weight: Theme.weightSemibold
             }
         }
 
-        AssistantButton {
-            id: deleteButton
-            readonly property bool hovered: deleteHover.hovered
+        Rectangle {
+            id: remove
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
-            visible: root.deletable && root.hovered
-            glyph: "delete"
-            accessibleName: I18n.format("Delete “%1”", [root.row.title || ""])
-            controlHeight: Theme.scaled(24)
-            onTriggered: root.deleteRequested()
+            visible: root.deletable && root.pointed
+            width: Theme.scaled(24)
+            height: width
+            radius: Theme.assistantRowRadius
+            color: deleteMouse.containsMouse ? Theme.controlTile : "transparent"
+            Accessible.role: Accessible.Button
+            Accessible.name: I18n.format("Delete “%1”", [root.row.title || ""])
+            Accessible.onPressAction: root.deleteRequested()
 
-            HoverHandler {
-                id: deleteHover
+            Sym {
+                anchors.centerIn: parent
+                name: "delete"
+                size: Theme.iconMedium
+                color: deleteMouse.containsMouse ? Theme.redText : Theme.textMid
+            }
+
+            MouseArea {
+                id: deleteMouse
+                anchors.fill: parent
+                anchors.margins: -Theme.scaled(4)
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: root.deleteRequested()
             }
         }
     }

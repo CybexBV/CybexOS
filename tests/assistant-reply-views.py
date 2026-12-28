@@ -285,19 +285,21 @@ def main():
                 session.click_item("assistantStepsToggle")
                 session.wait(lambda: session.item("assistantStepsList").get("visible"), "the steps list")
                 assert toggle["height"] > 0
-                # The opened list is scrolled into view: no "More" left under it.
-                session.wait(lambda: not session.item("assistantMore").get("visible"), "the steps in view")
+                # They open between the answer and the line, which stays put.
+                body, steps, line = session.still("assistantBody", "assistantStepsList", "assistantLine")
+                assert body["y"] + body["height"] <= steps["y"] + 1, (body, steps)
+                assert steps["y"] + steps["height"] <= line["y"] + 1, (steps, line)
                 session.screenshot("reply-steps-open.png")
                 session.click_item("assistantStepsToggle")
                 session.wait(lambda: not session.item("assistantStepsList").get("visible"), "the list folded")
 
             # ---- a draft per conversation --------------------------------------
             conversation = done["conversation"]
-            session.click_item("assistantReplyField")
-            session.wait(lambda: session.item("assistantReplyField").get("focus"), "the reply field's keyboard")
+            session.click_item("assistantField")
+            session.wait(lambda: session.item("assistantField").get("focus"), "the reply field's keyboard")
             session.press("Half a thought")
             session.ipc("close")
-            session.wait(lambda: not session.item("assistantReplyField").get("visible"), "the box to close")
+            session.wait(lambda: not session.item("assistantField").get("visible"), "the box to close")
             # A new conversation has its own, empty draft.
             session.ipc("compose")
             session.wait(lambda: (lambda s: s.get("composing") and s.get("continuing") == "")(
@@ -360,7 +362,7 @@ def main():
                 assert again["conversation"] == failed["conversation"], (again, failed)
                 session.wait(lambda: session.shell_state().get("turn") == "failed", "the second failed reply")
                 session.click_item("assistantEditQuestion")
-                session.wait(lambda: session.item("assistantReplyField").get("focus"), "the field with the question")
+                session.wait(lambda: session.item("assistantField").get("focus"), "the field with the question")
                 assert session.ipc("draft") == "Connect my printer", session.ipc("draft")
                 session.screenshot("reply-failed-editing.png")
             session.ipc("close")
@@ -465,8 +467,7 @@ def main():
             session.wait(lambda: session.shell_state().get("turn") == "stopped", "the stopped reply")
             if check:
                 session.wait(lambda: session.item("assistantRetry").get("visible"), "Try again on the stopped reply")
-                card = session.item("assistantReply")
-                field = session.item("assistantReplyField")
+                card, field = session.still("assistantReply", "assistantLine")
                 right = card["x"] + card["width"]
                 shown = [name for name in ("assistantRetry", "assistantEditQuestion", "assistantCopyReply",
                                            "assistantHandoff", "assistantStepsToggle")
@@ -481,15 +482,16 @@ def main():
                 session.click_item("assistantStepsToggle")
                 session.wait(lambda: session.item("assistantStepsList").get("visible"), "the long steps list")
                 time.sleep(0.8)
-                body = session.item("assistantReplyBody")
-                steps = session.item("assistantStepsList")
-                # Its first step in view, at the top of what the answer shows.
-                assert body["y"] - 1 <= steps["y"] <= body["y"] + body["height"], (steps, body)
-                if steps["height"] <= body["height"]:
-                    assert not session.item("assistantMore").get("visible")
+                body, steps, line, panel = session.still("assistantBody", "assistantStepsList", "assistantLine",
+                                                         "assistantPanel")
+                # A long list scrolls in its tray; the panel keeps to the
+                # screen and the line to its place.
+                assert body["y"] + body["height"] <= steps["y"] + 1 and steps["height"] < 400, (steps, body)
+                assert steps["y"] + steps["height"] <= line["y"] + 1 and panel["y"] >= 0, (steps, line, panel)
+                assert abs(line["y"] - field["y"]) < 1, (line, field)
             session.screenshot("reply-stopped-steps-open.png")
             # The same answer in its conversation: all its actions, wrapped
-            # beside who answered, never over it.
+            # beside its steps, never over them.
             conversation = session.turn()["conversation"]
             session.ipc("close")
             session.ipc("open", conversation)
@@ -497,11 +499,11 @@ def main():
                 session.shell_state()), "the stopped answer's conversation")
             if check:
                 session.wait(lambda: session.item("assistantConversationRetry").get("visible"), "Try again there")
-                by = session.item("assistantConversationAnsweredBy")
+                toggle = session.item("assistantStepsToggle")
                 for name in ("assistantConversationRetry", "assistantConversationEdit", "assistantCopyAnswer"):
                     button = session.item(name)
                     assert button.get("visible"), (name, button)
-                    assert button["x"] + button["width"] <= by["x"] + 0.5, (name, button, by)
+                    assert button["x"] + button["width"] <= toggle["x"] + 0.5, (name, button, toggle)
             session.screenshot("conversation-stopped-actions.png")
             session.ipc("close")
 

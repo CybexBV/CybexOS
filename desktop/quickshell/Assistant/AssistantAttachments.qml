@@ -3,20 +3,17 @@ import QtQuick
 import "../Common"
 import "../Common/AssistantHelpers.js" as AssistantHelpers
 
-// What goes with the next question, above a field that asks it (the
-// composer's and the reply's): the attached screenshot with its thumbnail,
-// then a chip per window, selection, file or image, each with its own
-// remove button. Both read the one list in Assistant, so what is attached in
-// one field is there in the other until it is sent. A dropped image is
-// copied first: its chip says "Attaching…" until the copy is there, or
-// "Could not be attached" in red; neither goes with the question. The
-// working box's field shows its own chips the same way (`items`, `remove`),
-// without the screenshot.
-Column {
+// What goes with the next question, in the line that asks it: the screenshot
+// with its thumbnail, then a chip per window, selection, file or image, each
+// with its own remove button. A window wears its app's icon, an image itself.
+// A dropped image is copied first: its chip says "Attaching…" until the copy
+// is there, or "Could not be attached" in red; neither goes with the
+// question. While the assistant works the line shows what goes with the
+// question asked meanwhile the same way (`items`, `remove`), without the
+// screenshot.
+Flow {
     id: root
 
-    // A block across the box's width takes the box's inner corner.
-    property real blockRadius: Theme.assistantBlockRadius
     property var items: Assistant.attachments
     property bool withScreen: true
     property var remove: id => Assistant.removeAttachment(id)
@@ -24,187 +21,184 @@ Column {
     readonly property bool hasAny: screenShown || items.length > 0
 
     visible: hasAny
-    spacing: Theme.scaled(6)
+    spacing: Theme.scaled(5)
 
-    // ---- the attached screenshot ------------------------------------------------
-    Rectangle {
+    Chip {
         objectName: "assistantScreenChip"
-        width: root.width
-        height: visible ? Theme.scaled(46) : 0
         visible: root.screenShown
-        radius: root.blockRadius
-        color: Theme.chip
+        picture: Assistant.screenAttached ? "file://" + Assistant.screenPath : ""
+        wide: true
+        glyph: "photo"
+        label: I18n.format("Screen · %1", [Assistant.screenOutput])
+        removeName: I18n.tr("Remove the screenshot")
+        onRemoved: Assistant.detachScreen()
+    }
 
-        Row {
-            anchors.left: parent.left
-            anchors.leftMargin: Theme.scaled(6)
-            anchors.verticalCenter: parent.verticalCenter
-            spacing: Theme.scaled(10)
+    Repeater {
+        model: root.items
 
-            Rectangle {
-                width: Theme.scaled(56)
-                height: Theme.scaled(34)
-                radius: Theme.concentricRadius(root.blockRadius, Theme.scaled(6))
-                color: Theme.well
-                clip: true
-
-                Image {
-                    anchors.fill: parent
-                    source: Assistant.screenAttached ? "file://" + Assistant.screenPath : ""
-                    sourceSize.width: Theme.scaled(112)
-                    fillMode: Image.PreserveAspectCrop
-                    asynchronous: true
-                    cache: false
-                }
-            }
-
-            Column {
-                anchors.verticalCenter: parent.verticalCenter
-
-                Text {
-                    text: I18n.format("Screen · %1", [Assistant.screenOutput])
-                    color: Theme.textHi
-                    font.family: Theme.fontMenu
-                    font.pixelSize: Theme.typography.secondary
-                }
-                Text {
-                    text: I18n.tr("Sent with this question only")
-                    color: Theme.textLow
-                    font.family: Theme.fontMenu
-                    font.pixelSize: Theme.typography.metadata
-                }
-            }
-        }
-
-        AssistantButton {
-            anchors.right: parent.right
-            anchors.rightMargin: Theme.scaled(6)
-            anchors.verticalCenter: parent.verticalCenter
-            glyph: "close"
-            accessibleName: I18n.tr("Remove the screenshot")
-            controlHeight: Theme.scaled(26)
-            color: "transparent"
-            onTriggered: Assistant.detachScreen()
+        delegate: Chip {
+            id: attachmentChip
+            required property var modelData
+            pending: modelData.status === "pending"
+            failed: modelData.status === "failed"
+            objectName: "assistantAttachment_" + modelData.id
+            glyph: failed ? "error" : AssistantHelpers.attachmentGlyph(modelData.kind)
+            icon: modelData.kind === "window" ? Dock.iconFor({ entryId: Dock.entryIdFor(modelData.appClass || ""),
+                appId: modelData.appClass || "" }) : ""
+            picture: modelData.kind === "image" && !pending && !failed && modelData.path ? "file://" + modelData.path : ""
+            label: modelData.label
+            detail: pending ? I18n.tr("Attaching…") : failed ? I18n.tr("Could not be attached") : modelData.detail || ""
+            removeName: I18n.format("Remove %1", [modelData.label])
+            onRemoved: root.remove(modelData.id)
         }
     }
 
-    // ---- windows, selections, files and images -------------------------------------
-    Flow {
-        id: chips
-        width: root.width
-        spacing: Theme.scaled(5)
-        visible: root.items.length > 0
+    component Chip: Rectangle {
+        id: chip
 
-        Repeater {
-            model: root.items
+        property string glyph: ""
+        // An app's icon, or the picture itself; the glyph stands in for both.
+        property string icon: ""
+        property string picture: ""
+        property bool wide: false
+        property bool pending: false
+        property bool failed: false
+        property string label: ""
+        property string detail: ""
+        property string removeName: ""
+        signal removed()
 
-            delegate: Rectangle {
-                id: attachmentChip
-                required property var modelData
-                readonly property bool pending: attachmentChip.modelData.status === "pending"
-                readonly property bool failed: attachmentChip.modelData.status === "failed"
-                readonly property string detail: attachmentChip.pending ? I18n.tr("Attaching…")
-                    : attachmentChip.failed ? I18n.tr("Could not be attached")
-                    : attachmentChip.modelData.detail || ""
-                // Its padding: the start's, and the end's beside Remove, whose
-                // own round hit area pads the glyph.
-                readonly property real startPad: Theme.scaled(8)
-                readonly property real endPad: Theme.scaled(4)
-                // Remove always has its room: the label and detail elide first.
-                readonly property real widest: chips.width
-                readonly property real fixed: startPad + glyphSlot.width + chipRow.spacing + chipRow.spacing
-                    + removeButton.width + endPad
-                readonly property real textRoom: Math.max(0, widest - fixed)
-                objectName: "assistantAttachment_" + attachmentChip.modelData.id
-                height: Theme.scaled(26)
-                width: Math.min(widest, fixed + labelText.width
-                    + (detailText.visible ? chipRow.spacing + detailText.width : 0))
-                radius: height / 2
-                color: attachmentChip.failed ? Theme.redBgSoft : Theme.chip
-                border.width: 1
-                border.color: attachmentChip.failed ? Theme.red : Theme.hairline
-                clip: true
-                Accessible.role: Accessible.StaticText
-                Accessible.name: attachmentChip.detail !== ""
-                    ? attachmentChip.modelData.label + ", " + attachmentChip.detail : attachmentChip.modelData.label
+        // The label and the detail give way first: Remove always has its room.
+        readonly property real fixed: Theme.scaled(7) + mark.width + row.spacing + cross.width + Theme.scaled(8)
+        readonly property real textRoom: Math.max(0, root.width - fixed)
+        readonly property real drawn: Math.min(image.status === Image.Ready ? 1 : 0, image.visible ? 1 : 0)
 
-                Row {
-                    id: chipRow
-                    anchors.left: parent.left
-                    anchors.leftMargin: attachmentChip.startPad
-                    anchors.verticalCenter: parent.verticalCenter
-                    spacing: Theme.scaled(5)
+        width: Math.min(root.width, fixed + words.width + (more.visible ? row.spacing + more.width : 0))
+        height: Theme.scaled(25)
+        radius: Theme.assistantRowRadius
+        color: failed ? Theme.redBgSoft : Theme.controlTile
+        Accessible.role: Accessible.StaticText
+        Accessible.name: detail !== "" ? label + ", " + detail : label
 
-                    Item {
-                        id: glyphSlot
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: Theme.iconSmall
-                        height: Theme.iconSmall
+        Row {
+            id: row
+            x: Theme.scaled(7)
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: Theme.scaled(6)
 
-                        // Its own glyph while copying: a stopped spinner
-                        // would leave the kind's glyph tilted.
-                        Sym {
-                            anchors.fill: parent
-                            visible: attachmentChip.pending
-                            name: "progress_activity"
-                            size: Theme.iconSmall
-                            color: Theme.textLow
+            Item {
+                id: mark
+                anchors.verticalCenter: parent.verticalCenter
+                width: Theme.scaled(chip.wide ? 25 : 16)
+                height: Theme.scaled(16)
 
-                            RotationAnimator on rotation {
-                                running: attachmentChip.pending && root.visible && !Theme.reducedMotion
-                                from: 0
-                                to: 360
-                                duration: Theme.turn
-                                loops: Animation.Infinite
-                            }
-                        }
-                        Sym {
-                            anchors.fill: parent
-                            visible: !attachmentChip.pending
-                            name: attachmentChip.failed ? "error"
-                                : AssistantHelpers.attachmentGlyph(attachmentChip.modelData.kind)
-                            size: Theme.iconSmall
-                            color: attachmentChip.failed ? Theme.redText : Theme.textLow
-                        }
-                    }
-                    Text {
-                        id: labelText
-                        anchors.verticalCenter: parent.verticalCenter
-                        // At least a few letters of the name; the detail gives
-                        // way to it past half the room.
-                        width: Math.min(implicitWidth, Math.max(Theme.scaled(28), attachmentChip.textRoom
-                            - (detailText.visible ? chipRow.spacing + detailText.width : 0)))
-                        text: attachmentChip.modelData.label
-                        elide: Text.ElideMiddle
-                        textFormat: Text.PlainText
-                        color: Theme.textMid
-                        font.family: Theme.fontMenu
-                        font.pixelSize: Theme.typography.metadata
-                    }
-                    Text {
-                        id: detailText
-                        anchors.verticalCenter: parent.verticalCenter
-                        visible: attachmentChip.detail !== ""
-                        width: Math.min(implicitWidth, Math.max(0, (attachmentChip.textRoom - chipRow.spacing) / 2))
-                        text: attachmentChip.detail
-                        elide: Text.ElideRight
-                        color: attachmentChip.failed ? Theme.redText : Theme.textFaint
-                        font.family: Theme.fontMenu
-                        font.pixelSize: Theme.typography.metadata
+                // Its own glyph while copying: a stopped spinner would leave
+                // the kind's glyph tilted.
+                Sym {
+                    anchors.centerIn: parent
+                    visible: chip.pending
+                    name: "progress_activity"
+                    size: Theme.iconSmall
+                    color: Theme.textLow
+
+                    RotationAnimator on rotation {
+                        running: chip.pending && root.visible && !Theme.reducedMotion
+                        from: 0
+                        to: 360
+                        duration: Theme.turn
+                        loops: Animation.Infinite
                     }
                 }
 
-                AssistantButton {
-                    id: removeButton
-                    anchors.right: parent.right
-                    anchors.rightMargin: attachmentChip.endPad
-                    anchors.verticalCenter: parent.verticalCenter
-                    glyph: "close"
-                    accessibleName: I18n.format("Remove %1", [attachmentChip.modelData.label])
-                    controlHeight: Theme.scaled(18)
-                    color: "transparent"
-                    onTriggered: root.remove(attachmentChip.modelData.id)
+                Sym {
+                    anchors.centerIn: parent
+                    visible: !chip.pending && chip.drawn === 0
+                    name: chip.glyph
+                    size: Theme.iconSmall
+                    color: chip.failed ? Theme.redText : Theme.textLow
                 }
+
+                Image {
+                    id: image
+                    anchors.fill: parent
+                    visible: source.toString() !== ""
+                    source: chip.picture !== "" ? chip.picture : chip.icon
+                    sourceSize.width: Theme.scaled(chip.picture !== "" ? 64 : 32)
+                    fillMode: chip.picture !== "" ? Image.PreserveAspectCrop : Image.PreserveAspectFit
+                    asynchronous: true
+                    cache: chip.picture === ""
+                    clip: true
+                }
+            }
+
+            Text {
+                id: words
+                anchors.verticalCenter: parent.verticalCenter
+                // At least a few letters of the name; the detail gives way to
+                // it past half the room.
+                width: Math.min(implicitWidth, Math.max(Theme.scaled(28), chip.textRoom
+                    - (more.visible ? row.spacing + more.width : 0)))
+                text: chip.label
+                textFormat: Text.PlainText
+                elide: Text.ElideMiddle
+                color: Theme.textHi
+                font.family: Theme.fontMenu
+                font.pixelSize: Theme.typography.secondary
+                font.weight: Theme.weightMedium
+            }
+
+            Text {
+                id: more
+                anchors.verticalCenter: parent.verticalCenter
+                visible: chip.detail !== ""
+                width: Math.min(implicitWidth, Math.max(0, (chip.textRoom - row.spacing) / 2))
+                text: chip.detail
+                textFormat: Text.PlainText
+                elide: Text.ElideRight
+                color: chip.failed ? Theme.redText : Theme.textDim
+                font.family: Theme.fontMenu
+                font.pixelSize: Theme.typography.secondary
+            }
+        }
+
+        Rectangle {
+            id: cross
+            anchors.right: parent.right
+            anchors.rightMargin: Theme.scaled(3)
+            anchors.verticalCenter: parent.verticalCenter
+            width: Theme.scaled(19)
+            height: width
+            radius: Theme.concentricRadius(chip.radius, Theme.scaled(3))
+            color: crossMouse.containsMouse ? Theme.controlTileHover : "transparent"
+            activeFocusOnTab: visible
+            border.width: Theme.focusWidth(activeFocus)
+            border.color: Theme.focusRing
+            Accessible.role: Accessible.Button
+            Accessible.name: chip.removeName
+            Accessible.onPressAction: chip.removed()
+            Keys.onPressed: event => {
+                if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space) {
+                    chip.removed();
+                    event.accepted = true;
+                }
+            }
+
+            Sym {
+                anchors.centerIn: parent
+                name: "close"
+                size: Theme.scaled(12)
+                color: crossMouse.containsMouse ? Theme.textHi : Theme.textDim
+            }
+
+            // Reaches over the chip's end and the gap after it.
+            MouseArea {
+                id: crossMouse
+                anchors.fill: parent
+                anchors.margins: -Theme.scaled(3)
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: chip.removed()
             }
         }
     }

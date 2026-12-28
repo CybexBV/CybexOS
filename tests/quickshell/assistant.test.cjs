@@ -50,21 +50,14 @@ test("automatic follows the cybex agent default, then whichever is installed", (
     assert.equal(A.modelFor("codex", "sonnet", "default"), "");
 });
 
-test("the picker's segments share the track, a longer label taking what it needs", () => {
-    // Every label fits an equal share: equal segments.
-    assert.deepEqual(A.segmentWidths(308, 2, [30, 30, 30, 30, 30]), [60, 60, 60, 60, 60]);
-    // "Default" needs more than an equal seventh: it gets it, the rest share what is left.
-    const widths = A.segmentWidths(311, 2, [49, 37, 30, 32, 33, 40, 31]);
-    assert.ok(widths[0] >= 49, widths);
-    assert.ok(Math.abs(widths.reduce((a, b) => a + b, 0) + 2 * 6 - 311) < 1e-9, widths);
-    assert.ok(widths.every((width, i) => width >= [49, 37, 30, 32, 33, 40, 31][i]), widths);
-    // Even that does not fit: equal again, and the labels elide.
-    assert.deepEqual(A.segmentWidths(102, 2, [80, 80]), [50, 50]);
-    assert.deepEqual(A.segmentWidths(100, 2, []), []);
+test("the picker's choices are the shell's own segments, named in full for who can't see them", () => {
     const picker = read("Assistant/AssistantModelPicker.qml");
-    assert.match(picker, /width: efforts\.widths\[index\] \|\| 0/);
-    assert.match(picker, /segmentFont\.advanceWidth\(I18n\.tr\(choice\.short\)\)/);
-    assert.match(picker, /label: I18n\.tr\(modelData\.short\)/);
+    for (const name of ["assistantModel_", "assistantEffort_", "assistantFast_"])
+        assert.match(picker, new RegExp(`segmentName: "${name}"`));
+    assert.match(picker, /label: I18n\.tr\(choice\.short\),\s*spoken: I18n\.format\("%1 effort", \[I18n\.tr\(choice\.label\)\]\)/);
+    const segments = read("Popovers/SegmentedChoice.qml");
+    assert.match(segments, /Accessible\.name: modelData\.spoken \|\| modelData\.label/);
+    assert.match(segments, /objectName: root\.segmentName === "" \? "" : root\.segmentName \+ modelData\.value/);
     assert.doesNotMatch(read("Common/Assistant.qml"), /function effortLabel/, "one source for effort names: AgentModels.js");
 });
 
@@ -148,10 +141,17 @@ test("the shell is a client: the service owns turns and the shell reconciles wit
 
 test("the assistant is a bottom-centred panel with no desktop surface while closed", () => {
     const window = read("AssistantWindow.qml");
-    assert.match(window, /mask: Region \{ item: dock \}/);
-    assert.match(window, /x: Math.round\(\(root.width - width\) \/ 2\)/);
-    assert.match(window, /visible: root.boxOpen && Assistant.screen !== null/);
-    assert.match(window, /WlrLayershell.keyboardFocus: !root.boxOpen \? WlrKeyboardFocus.None/);
+    // Only the panel takes input, and nothing while it leaves.
+    assert.match(window, /onPanel: Region \{\s*x: panel\.x\s*y: panel\.y\s*width: panel\.width\s*height: panel\.height\s*\}/);
+    assert.match(window, /mask: root\.boxOpen \? root\.onPanel : root\.passThrough/);
+    // The layer is as wide as the panel, not the output: all of it is blurred.
+    assert.match(window, /implicitWidth: panel\.width \+ root\.pad \* 2/);
+    assert.match(window, /left: Math\.round\(\(root\.outputWidth - root\.implicitWidth\) \/ 2\)/);
+    assert.match(window, /visible: \(root\.boxOpen \|\| motion\.present\) && Assistant\.screen !== null/);
+    assert.match(window, /WlrLayershell\.keyboardFocus: !root\.boxOpen \? WlrKeyboardFocus\.None/);
+    // Taking a screenshot of the screen, or another workspace, takes it away
+    // at once; only closing it is a flight.
+    assert.match(window, /else if \(Assistant\.shown \|\| Assistant\.capturing \|\| root\.covered\) \{\s*root\.hushed = true;\s*motion\.rest\(\);/);
     assert.match(window, /HyprlandFocusGrab/);
     assert.match(window, /Assistant.focusLost\(\)/);
     assert.doesNotMatch(window, /DragHandler|HoverHandler/);
@@ -160,7 +160,7 @@ test("the assistant is a bottom-centred panel with no desktop surface while clos
     assert.match(bar, /Accessible.name: I18n.tr\("Ask Cybex"\)/);
 });
 
-test("the assistant uses still orbs in the bar and titles, and dictation's light in the panel", () => {
+test("the bar has still orbs, and the panel one living one that comes to rest", () => {
     const mark = read("Common/AssistantOrb.qml");
     const bar = read("Bar/Modules/Assistant.qml");
     for (const source of [mark, bar])
@@ -175,18 +175,22 @@ test("the assistant uses still orbs in the bar and titles, and dictation's light
     assert.match(mark, /!followActivity \? AssistantOrb\.Ready/);
     assert.match(mark, /Assistant\.listening \? AssistantOrb\.Listening/);
     assert.match(mark, /Assistant\.transcribing \|\| \(Assistant\.busy && !Assistant\.waiting\) \? AssistantOrb\.Thinking/);
-    assert.match(read("Assistant/AssistantReply.qml"), /AssistantOrb \{/);
-
-    const composer = read("Assistant/AssistantComposer.qml");
-    assert.match(composer, /listening \? peaks.peak : 0/);
-    assert.match(composer, /enabled: root\.listening && Dictation\.recording/);
-    assert.match(composer, /visible: root\.listening\s+AssistantVisualizer \{[^}]*peak: root\.level/);
-    const live = read("Assistant/AssistantVisualizer.qml");
-    assert.match(live, /VoiceOrb \{[\s\S]*orb\.advance\(seconds, root\.peak\)/);
+    const panel = read("Assistant/AssistantPanel.qml");
+    assert.equal(panel.match(/AssistantLight \{/g).length, 1, "one orb for every view");
+    assert.match(panel, /Assistant\.listening \? peaks\.peak : 0/);
+    assert.match(panel, /enabled: Assistant\.listening && Dictation\.recording/);
+    assert.match(panel, /mood: root\.talking \? \(Assistant\.transcribing \? "thinking" : "listening"\)/);
+    const live = read("Assistant/AssistantLight.qml");
+    assert.match(live, /orb\.advance\(seconds \* pace, mood === "listening" \? peak : 0\)/);
     assert.match(live, /AssistantOrb \{[^}]*visible: !orb\.glassActive/);
-    assert.match(live, /if \(root\.thinking\)\s+orb\.breathing \+= seconds;/);
-    assert.match(read("Assistant/AssistantWorking.qml"),
-        /AssistantVisualizer \{[^}]*visible: !Assistant\.waiting\s+thinking: true/);
+    // It moves only on screen, never with reduced motion unless it follows a
+    // voice, and stops by itself when nothing goes on.
+    assert.match(live, /moving: orb\.glassActive && live && awake && \(!Theme\.reducedMotion \|\| mood === "listening"\)/);
+    assert.match(live, /if \(pace === 0\)\s*awake = false;/);
+    // Every frame for a voice; half as many for the rest, as each one draws
+    // the glass behind the panel again.
+    assert.match(live, /FrameAnimation \{\s*running: root\.moving && root\.mood === "listening"/);
+    assert.match(live, /interval: 33\s*repeat: true\s*running: root\.moving && root\.mood !== "listening"/);
     assert.ok(fs.statSync(path.join(shellDir, "Shaders/voice_orb.frag.qsb")).size > 0);
 });
 
@@ -207,10 +211,13 @@ test("the approval card never answers for the person", () => {
         assert.match(card, new RegExp(`root\\.answer\\("${decision}"\\)`));
     assert.doesNotMatch(card, /Component\.onCompleted|Timer \{/, "no card answers itself");
     // A staged change is applied by the updater's own reviewed request.
-    assert.match(read("Assistant/AssistantReply.qml"), /onTriggered: Assistant\.reviewStagedChange\(\)/);
-    assert.doesNotMatch(read("Assistant/AssistantReply.qml"), /Updates\.apply\(\)/);
-    assert.match(read("Assistant/AssistantReply.qml"),
-        /Updates\.deployment\.transaction === turn\.staged/);
+    const extras = read("Assistant/AssistantExtras.qml");
+    assert.match(extras, /onTriggered: Assistant\.reviewStagedChange\(\)/);
+    assert.doesNotMatch(extras, /Updates\.apply\(\)/);
+    assert.match(extras, /Updates\.deployment\.transaction === turn\.staged/);
+    // Everything an app may reach is in view before Install.
+    assert.match(card, /reach: \{\s*const list = permissions\.map\(/);
+    assert.match(card, /accessibleName: root\.installing \? I18n\.format\("Install %1", \[root\.appName\]\)/);
 });
 
 test("the installation feature carries the service, the agents and the menubar", () => {
@@ -296,41 +303,35 @@ test("a click opens a new conversation unless the last one still needs the perso
     assert.match(window, /Assistant\.focusLost\(\);/);
     // Clearing asks first; deleting one offers Undo.
     const history = read("Assistant/AssistantHistory.qml");
-    assert.match(history, /onTriggered: Assistant\.confirmingClear = true/);
+    assert.match(read("Assistant/AssistantHead.qml"), /onClicked: Assistant\.confirmingClear = !Assistant\.confirmingClear/);
     assert.match(history, /objectName: "assistantClearHistory"[\s\S]*?onTriggered: Assistant\.clearHistory\(\)/);
     assert.match(history, /onTriggered: Assistant\.undoDelete\(\)/);
-    // A list cut by the box's room fades at its cut edge (2026-11-24 review).
-    assert.match(history, /EdgeFade \{ anchors\.bottom: parent\.bottom; shown: listFlick\.contentY \+ listFlick\.height < listFlick\.contentHeight - 1 \}/);
-    assert.match(history, /EdgeFade \{ anchors\.top: parent\.top; shown: listFlick\.contentY > 1; fromTop: true \}/);
+    // The panel's own line searches it, and Enter opens the first one found.
+    const panel = read("Assistant/AssistantPanel.qml");
+    assert.match(panel, /root\.shownView === "history" \? "search"/);
+    assert.match(panel, /case "search":[\s\S]*?\.openFirst\(\);/);
     assert.match(read("Settings/AssistantPage.qml"), /settingKey: "assistantHistory"/);
     assert.match(repo("desktop/assistant/cybexos_assistant/history.py"), /RETENTION = \("month", "forever", "session"\)/);
 });
 
-test("the box keeps its mockup's family of corners and keyboard-only focus rings", () => {
-    // 2026-11-27: John chose the approved mockup's rounder corners over the
-    // concentric rule. One family, from Panel corners, so squaring the panels
-    // squares the box throughout.
-    const theme = read("Common/Theme.qml");
-    for (const [name, share] of [["Popup", "0.875"], ["Block", "0.75"], ["Track", "0.625"], ["Row", "0.5"], ["Point", "0.25"]])
-        assert.match(theme, new RegExp(`readonly property int assistant${name}Radius: Math\\.round\\(panelRadius \\* ${share.replace(".", "\\.")}\\)`));
-    const surface = read("Assistant/AssistantSurface.qml");
-    assert.match(surface, /radius: Theme\.panelRadius/);
-    assert.match(surface, /readonly property int innerRadius: Theme\.assistantBlockRadius/);
-    for (const name of ["AssistantComposer", "AssistantHistory", "AssistantReply", "AssistantWorking", "AssistantApproval",
-        "AssistantChanges", "AssistantConversationRow", "AssistantModelPicker", "AssistantAgentButton", "AssistantMarkdown",
-        "AssistantFailure"]) {
-        const source = read(`Assistant/${name}.qml`);
-        assert.doesNotMatch(source, /[rR]adius: Theme\.scaled\(/, `${name} takes its corner from Theme`);
-        assert.doesNotMatch(source, /[rR]adius: (?:[2-9]|\d{2,})\b/, `${name} has no corner of its own`);
-        assert.doesNotMatch(source, /[rR]adius: Theme\.(?:chip|card|row|tile)Radius/, `${name} uses the box's family, not the shell's`);
+test("the panel is one of the Control Center's family, with keyboard-only focus rings", () => {
+    // 2026-12-28: John's design. One sheet of glass, its tiles, wells and rows
+    // in the same corners and colours as the Control Center, Today and Notes.
+    const panel = read("Assistant/AssistantPanel.qml");
+    assert.match(panel, /radius: Theme\.controlPanelRadius\s*color: Theme\.popoutSurface/);
+    assert.match(read("Assistant/AssistantTile.qml"), /radius: Theme\.controlTileRadius\s*color: Theme\.controlTile/);
+    assert.match(read("Assistant/AssistantLine.qml"), /radius: Theme\.controlTileRadius\s*color: Theme\.controlWell/);
+    for (const file of fs.readdirSync(path.join(shellDir, "Assistant")).filter(name => name.endsWith(".qml"))) {
+        const source = read(`Assistant/${file}`);
+        assert.doesNotMatch(source, /[rR]adius: Theme\.scaled\(/, `${file} takes its corner from Theme`);
+        assert.doesNotMatch(source, /[rR]adius: (?:[2-9]|\d{2,})\b/, `${file} has no corner of its own`);
+        assert.doesNotMatch(source, /Theme\.(?:cardFill|well|popBg)\b/, `${file} wears the panel's own surfaces`);
     }
-    // The picker and the question bubbles float at 14 with a 4 corner towards the person; small chips are pills.
-    assert.match(read("Assistant/AssistantReply.qml"), /radius: Theme\.assistantPopupRadius\n\s*bottomRightRadius: Theme\.assistantPointRadius/);
-    assert.match(read("Assistant/AssistantModelPicker.qml"), /readonly property int trackRadius: Theme\.assistantTrackRadius/);
-    assert.match(read("Assistant/AssistantComposer.qml"), /height: Theme\.scaled\(26\)\n\s*radius: height \/ 2\n\s*color: chipMouse/);
+    // A question's bubble points at the person.
+    assert.match(read("Assistant/AssistantBubble.qml"), /radius: Theme\.controlTileRadius\n\s*bottomRightRadius: Theme\.assistantPointRadius/);
     assert.match(read("AssistantWindow.qml"), /FocusModalityObserver \{\}/);
     assert.match(read("Assistant/AssistantConversationRow.qml"),
-        /color: root\.hovered \|\| root\.activeFocus && FocusModality\.keyboard \? Theme\.chipHover : "transparent"/);
+        /color: root\.hovered \|\| root\.activeFocus && FocusModality\.keyboard \? Theme\.controlTileHover : "transparent"/);
 });
 
 test("background work is available at the clock, including replies and decisions", () => {
@@ -344,7 +345,7 @@ test("background work is available at the clock, including replies and decisions
     const state = read("Common/Assistant.qml");
     assert.match(state, /unread = !workingOpen \|\| !here/);
     assert.match(state, /replyOpen = !unread/);
-    assert.match(read("AssistantWindow.qml"), /showWorking: Assistant.busy && Assistant.workingOpen/);
+    assert.match(read("AssistantWindow.qml"), /showWorking: \(Assistant\.busy \|\| Assistant\.asking !== ""\) && Assistant\.workingOpen/);
 });
 
 test("the panel follows its workspace and yields to fullscreen windows", () => {
