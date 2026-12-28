@@ -113,10 +113,17 @@ function outlook(events, reminders, nowMs, startMs, endMs) {
     };
 }
 
+// The time left in whole hours and minutes, never less than a minute: a
+// reminder about to ring is "in 1 min".
+function remaining(leftMs) {
+    var minutes = Math.max(1, Math.ceil(Number(leftMs) / 60000) || 1);
+    return { hours: Math.floor(minutes / 60), minutes: minutes % 60 };
+}
+
 // The half hour under the pointer, in minutes from midnight.
 function slotAt(y, hour) {
     return Math.max(0, Math.min(47, Math.floor(y / hour * 2))) * 30;
 }
 
 if (typeof module !== "undefined" && module.exports)
-    module.exports = { layout: layout, outlook: outlook, slotAt: slotAt, hourOf: hourOf };
+    module.exports = { layout: layout, outlook: outlook, remaining: remaining, slotAt: slotAt, hourOf: hourOf };

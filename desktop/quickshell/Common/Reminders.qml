@@ -57,10 +57,6 @@ Singleton {
         run(["cancel", id]);
     }
 
-    function clear() {
-        run(["clear"]);
-    }
-
     Process {
         id: listProc
         property bool exitSeen: false
@@ -116,7 +112,7 @@ Singleton {
         }
     }
 
-    // add/cancel/clear refresh the shell over IPC once their work is done;
+    // add/at/cancel refresh the shell over IPC once their work is done;
     // this single delayed read is only the fallback for a missed call.
     Timer {
         id: settle

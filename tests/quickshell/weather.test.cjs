@@ -1,5 +1,5 @@
-// The weather popover's data: what Common/Weather.qml asks Open-Meteo for,
-// how WeatherHelpers.js reads the answer, and the popover's layout contract.
+// The weather's data: what Common/Weather.qml asks Open-Meteo for, how
+// WeatherHelpers.js reads the answer, and what the Today panel says of it.
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -54,7 +54,7 @@ function answer(day = "2026-12-17", currentTime = day + "T12:00") {
     };
 }
 
-test("a full answer becomes the reading, eight hours and seven days", () => {
+test("a full answer becomes the reading, twelve hours and seven days", () => {
     const forecast = W.parse(answer());
     assert.equal(forecast.temp, 8);
     assert.equal(forecast.feels, 6);
@@ -66,10 +66,10 @@ test("a full answer becomes the reading, eight hours and seven days", () => {
 
     assert.equal(forecast.hours.length, W.HOURS_SHOWN);
     assert.deepEqual(forecast.hours.map(h => h.time),
-        ["12:00", "13:00", "14:00", "15:00", "16:00", "17:00", "18:00", "19:00"]);
-    assert.deepEqual(forecast.hours.map(h => h.temp), [8, 9, 10, 9, 8, 7, 6, 5]);
-    assert.deepEqual(forecast.hours.map(h => h.rain), [0, 0, 0, 40, 60, 50, 10, 10]);
-    assert.deepEqual(forecast.hours.map(h => h.isDay),
+        ["12:00", "13:00", "14:00", "15:00", "16:00", "17:00", "18:00", "19:00", "20:00", "21:00", "22:00", "23:00"]);
+    assert.deepEqual(forecast.hours.slice(0, 8).map(h => h.temp), [8, 9, 10, 9, 8, 7, 6, 5]);
+    assert.deepEqual(forecast.hours.slice(0, 8).map(h => h.rain), [0, 0, 0, 40, 60, 50, 10, 10]);
+    assert.deepEqual(forecast.hours.slice(0, 8).map(h => h.isDay),
         [true, true, true, true, true, false, false, false]);
     assert.equal(forecast.hours[3].hour, 15);
 
@@ -90,7 +90,7 @@ test("the hours start at the place's current hour, whatever the machine's clock 
     assert.equal(quarter.hours[1].temp, 4);
     // Crossing midnight keeps going into the next day's hours.
     assert.deepEqual(quarter.hours.map(h => h.time),
-        ["21:00", "22:00", "23:00", "00:00", "01:00", "02:00", "03:00", "04:00"]);
+        ["21:00", "22:00", "23:00", "00:00", "01:00", "02:00", "03:00", "04:00", "05:00", "06:00", "07:00", "08:00"]);
 
     // Near the end of the answer, the window shortens rather than wrapping.
     const late = W.parse(answer("2026-12-17", "2026-12-18T20:00"));
@@ -127,7 +127,7 @@ test("an older or partial answer shows what it has", () => {
     delete thin.current.wind_direction_10m;
     const partial = W.parse(thin);
     assert.deepEqual(partial.days, []);
-    assert.equal(partial.hours.length, 8);
+    assert.equal(partial.hours.length, 12);
     assert.equal(partial.hours[4].rain, null);
     assert.equal(partial.humidity, -1);
     assert.equal(partial.wind, -1);
@@ -143,24 +143,28 @@ test("an older or partial answer shows what it has", () => {
     assert.throws(() => W.parse(null));
 });
 
-test("the week's bars share one scale and the rain summary finds the first wet hour", () => {
-    const forecast = W.parse(answer());
-    const range = W.weekRange(forecast.days, forecast.temp);
-    assert.deepEqual(range, { min: -1, max: 10 });
-    assert.equal(W.rangeFraction(range, -1), 0);
-    assert.equal(W.rangeFraction(range, 10), 1);
-    assert.equal(W.rangeFraction(range, 4.5), 0.5);
-    assert.equal(W.rangeFraction(range, 40), 1, "clamped to the bar");
-    // The current reading stretches the scale; a flat week still draws.
-    assert.deepEqual(W.weekRange([{ lo: 3, hi: 5 }], 9), { min: 3, max: 9 });
-    assert.deepEqual(W.weekRange([{ lo: 4, hi: 4 }]), { min: 4, max: 5 });
-    assert.deepEqual(W.weekRange([]), { min: 0, max: 1 });
+test("one line says what the next hours change", () => {
+    const hour = (h, rain, code = 3) => ({ hour: h, rain, code });
+    const turn = hours => { const { kind, index, snow } = W.turn(hours); return [kind, index, snow]; };
+    assert.deepEqual(turn([hour(10, 80, 61), hour(11, 65, 61), hour(12, 30)]), ["until", 2, false]);
+    assert.deepEqual(turn([hour(10, 10), hour(11, 20), hour(12, 40, 61)]), ["from", 2, false]);
+    assert.deepEqual(turn([hour(10, 10), hour(11, 70, 73)]), ["from", 1, true]);
+    assert.deepEqual(turn([hour(10, 80, 61), hour(11, 90, 61)]), ["all", -1, false]);
+    assert.deepEqual(turn([hour(10, 0), hour(11, 39)]), ["dry", -1, false]);
+    // It is raining now, whatever the hour's chance says or leaves out.
+    assert.deepEqual(turn([hour(10, null, 63), hour(11, null)]), ["until", 1, false]);
+    assert.deepEqual(turn([]), ["dry", -1, false]);
+    assert.deepEqual(turn(undefined), ["dry", -1, false]);
+    assert.deepEqual([W.hourLabel(9, true), W.hourLabel(0, false), W.hourLabel(12, false), W.hourLabel(15, false)], ["09", "12 AM", "12 PM", "3 PM"]);
+});
 
-    assert.deepEqual(W.rainSummary(forecast.hours), { index: 3, time: "15:00", hour: 15, snow: false });
-    assert.equal(W.rainSummary(forecast.hours.slice(0, 3)), null);
-    assert.equal(W.rainSummary([{ time: "09:00", hour: 9, code: 3, rain: null }]), null);
-    assert.deepEqual(W.rainSummary([{ time: "09:00", hour: 9, code: 73, rain: 70 }]),
-        { index: 0, time: "09:00", hour: 9, snow: true });
+test("each sky has its own colours, dark enough for white text", () => {
+    const { contrastRatio } = load("SettingsHelpers.js");
+    assert.deepEqual([0, 1, 2, 3, 45, 61, 73, 80, 86, 95].map(W.skyKind), [0, 0, 1, 1, 2, 3, 4, 3, 4, 5]);
+    assert.notDeepEqual(W.skyColours(61, true), W.skyColours(61, false));
+    for (const sky of W.SKIES)
+        for (const colour of [...sky.day, ...sky.night])
+            assert.ok(contrastRatio("#ffffff", colour) >= 4.5, `${colour}: ${contrastRatio("#ffffff", colour).toFixed(2)}`);
 });
 
 test("compass points and clock times", () => {
@@ -196,44 +200,15 @@ test("Weather.qml asks for the hours and the week in the place's time", () => {
     assert.match(weather, /function describe\(code\) \{[\s\S]{0,80}return "Clear sky";/);
 });
 
-test("the weather popover takes the calendar's size and the design's two panes", () => {
-    const sheet = read("Popovers/WeatherPopover.qml");
-    const day = read("Popovers/DaySheetPopover.qml");
-
-    // Two panes at the Day sheet's width, its pane floor and divider
-    // geometry; one column at the popover width with no location.
-    assert.match(sheet, /readonly property real preferredWidth: Weather\.locationSet \? Theme\.daySheetWidth : Theme\.popWidth/);
-    assert.match(sheet, /readonly property real leftWidth: Math\.min\(Theme\.scaled\(266\), Math\.round\(innerWidth \* 0\.43\)\)/);
-    assert.match(day, /readonly property real leftWidth: Math\.min\(Theme\.scaled\(266\),\s*Math\.round\(innerWidth \* 0\.43\)\)/,
-        "the two panels split their panes alike");
-    assert.match(sheet, /paneHeight: Math\.max\(Theme\.daySheetPaneHeight,\s*nowPane\.naturalHeight/,
-        "the weather pane has the shared height floor");
-    assert.match(day, /Math\.max\(Theme\.daySheetPaneHeight, leftColumn\.implicitHeight\)/,
-        "the Day sheet has the shared height floor");
-    assert.match(sheet, /Rectangle \{\s*width: 1\s*height: root\.paneHeight\s*color: Theme\.stroke/);
-
-    // One header, a large reading with the degree drawn against the
-    // number's ink, six tiles and a secondary "Change place".
-    assert.match(sheet, /PopoverHeader \{\s*glyph: "place"\s*title: Weather\.place !== "" \? Weather\.place : "Weather"\s*detail: root\.freshness/);
-    assert.match(sheet, /"Offline · updated %1"/);
-    assert.match(sheet, /font\.pixelSize: Theme\.typography\.clock/);
-    assert.match(sheet, /TextMetrics \{\s*id: numberInk[\s\S]*?TextMetrics \{\s*id: degreeInk/);
-    for (const glyph of ["temperature", "droplet", "wind", "umbrella", "sunrise", "sunset"])
-        assert.match(sheet, new RegExp(`DetailTile \\{[^}]*glyph: "${glyph}"`), glyph);
-    assert.match(sheet, /ActionButton \{\s*id: changePlace[\s\S]{0,200}?glyph: "place"\s*label: "Change place"[\s\S]{0,80}?onTriggered: root\.setLocation\(\)/);
-    assert.doesNotMatch(sheet, /ActionButton \{\s*id: changePlace[\s\S]{0,200}?primary: true/,
-        "Change place is a secondary action");
-
-    // Hours and days read out loud, at the thresholds the design shows.
-    assert.match(sheet, /model: hoursTile\.empty[\s\S]*?Accessible\.name: \(now \? "Now"/);
-    assert.match(sheet, /model: root\.week[\s\S]*?Accessible\.name: I18n\.formatDate\(date, "dddd"\)/);
+test("the forecast reads out loud, in the place's own time", () => {
+    const tray = read("Popovers/Today/ForecastTray.qml");
+    assert.match(tray, /model: Weather\.hours[\s\S]*?Accessible\.name: \[index === 0 \? name : root\.placeClock\(modelData\.time\)/);
+    assert.match(tray, /model: root\.week[\s\S]*?Accessible\.name: \[I18n\.formatDate\(date, "dddd"\)/);
+    // Open-Meteo asks to be named beside what it gives.
+    assert.match(tray, /"Open-Meteo"/);
+    assert.match(tray, /"Offline · updated %1"/);
     assert.equal(W.HOUR_RAIN_SHOWN_AT, 30);
     assert.equal(W.DAY_RAIN_SHOWN_AT, 20);
     assert.equal(W.RAIN_SUMMARY_AT, 40);
-
-    // The no-location prompt sits under the header with the primary button.
-    assert.match(sheet, /id: locationPrompt[\s\S]{0,300}?PopoverHeader \{[\s\S]{0,800}?ActionButton \{\s*primary: true\s*label: "Set location"/);
-
-    // Every time shown is the forecast's own; nothing ticks while it is open.
-    assert.doesNotMatch(sheet, /SystemClock|WallClock/);
+    assert.doesNotMatch(tray, /SystemClock|WallClock/);
 });

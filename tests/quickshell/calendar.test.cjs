@@ -432,101 +432,33 @@ test("the deadline keeps the calendars that answered and names the one that did 
     assert.equal(normalized.sourceErrors.length, 1);
 });
 
-test("the Day sheet says when a calendar could not be read", () => {
-    // A timed-out calendar leaves the others' events on screen; without a
-    // note the Day sheet's schedule looks complete.
-    const warning = /Text \{\s*id: partialWarningText\s*visible: Calendar\.partialWarning !== "" && Calendar\.ready[\s\S]{0,120}?text: Calendar\.partialWarning/;
-    assert.match(read("Popovers/DaySheetPopover.qml"), warning);
-});
+test("the Today panel draws a month cheaply and builds its details only when asked", () => {
+    const grid = read("Popovers/Today/MonthGrid.qml");
+    const panel = read("Popovers/Today/TodayPopover.qml");
 
-test("the Day sheet is a calendar-only virtualized agenda with lazy subviews and themed scrollbars", () => {
-    const grid = read("Popovers/MonthGrid.qml");
-    const sheet = read("Popovers/DaySheetPopover.qml");
-    const detail = read("Popovers/CalendarEventDetail.qml");
-    const editor = read("Popovers/CalendarEventEditor.qml");
-    const timePicker = read("Popovers/CalendarTimePicker.qml");
-    const host = read("Bar/PopoutHost.qml");
-    const calendarSvc = read("Common/Calendar.qml");
-    const weather = read("Popovers/WeatherPopover.qml");
-    const qmldir = read("Popovers/qmldir");
-
-    assert.match(qmldir, /^MonthGrid MonthGrid\.qml$/m);
-    assert.match(qmldir, /^WeatherPopover WeatherPopover\.qml$/m);
-    assert.match(qmldir, /^CalendarEventDetail CalendarEventDetail\.qml$/m);
-    assert.match(qmldir, /^CalendarEventEditor CalendarEventEditor\.qml$/m);
-    assert.match(qmldir, /^CalendarDatePicker CalendarDatePicker\.qml$/m);
-    assert.match(qmldir, /^CalendarTimePicker CalendarTimePicker\.qml$/m);
-
-    // Six Monday-first weeks; single O(N) dot-bucketing pass instead of 42
-    // per-cell scans or nested Repeaters; today is the accent pill and a
-    // chosen date a selected tile.
+    // Six Monday-first weeks; one pass that buckets the marks instead of 42
+    // scans; today is the accent, and the dates either side keep the text
+    // floor because they can still be chosen.
     assert.match(grid, /model: 42/);
     assert.match(grid, /readonly property int startOffset: \(first\.getDay\(\) \+ 6\) % 7/);
     assert.match(grid, /CalendarHelpers\.monthDayDots\(root\.events, root\.first, 3\)/);
-    assert.doesNotMatch(grid, /eventsInRange/);
-    assert.match(grid, /color: isToday \? Theme\.accent\s*: isSelected \? Theme\.selectedFill/);
+    assert.match(grid, /color: isToday \? Theme\.accent/);
     assert.match(grid, /: day\.inMonth \|\| day\.isSelected \? Theme\.textHi : Theme\.textFaint/);
-    assert.match(grid, /property real cellHeight: Math\.max\(32, Theme\.scaled\(32\)\)/);
-    assert.match(grid, /signal chosen\(var date\)/);
+    // One stop for Tab, and the arrows from there.
+    assert.match(grid, /activeFocusOnTab: isSelected \|\| root\.selected === null && isToday/);
 
-    // Clock hero and weather details moved off the calendar popover.
-    assert.doesNotMatch(sheet, /\bWeather\./);
-    assert.doesNotMatch(sheet, /Theme\.typography\.clock/);
-    assert.doesNotMatch(sheet, /weather_sky\.frag\.qsb/);
+    // The forecast, the details and the form are trays: each is made the
+    // first time it is opened (ControlTray).
+    assert.match(panel, /ControlTray \{[\s\S]{0,120}?current: root\.tray\s*trays: \[\s*\{ name: "weather", content: weatherTray \},\s*\{ name: "event", content: eventTray \},\s*\{ name: "form", content: formTray \}/);
+    assert.match(read("Popovers/Today/MonthTile.qml"), /root\.browsed\(month\)/);
+    assert.match(panel, /onBrowsed: shown => Calendar\.ensureMonth\(shown, false\)/);
 
-    // Choosing a date on the month grid selects it and scrolls the virtualized
-    // ListView schedule to that day rather than closing the popover.
-    assert.match(sheet, /MonthGrid \{[\s\S]*?month: root\.shownMonth[\s\S]*?selected: root\.selectedDate[\s\S]*?onChosen: date => root\.chooseDay\(date\)/);
-    // Every open, warm or the first after the panel loads, starts on today.
-    assert.match(sheet, /function openOnToday\(\) \{\s*monthTurns = false;\s*monthOffset = 0;[\s\S]{0,600}?scrollToDay\(root\.todayDayMs, false\)/);
-    assert.match(sheet, /Component\.onCompleted: \{\s*if \(visible\)\s*openOnToday\(\);/);
-    assert.match(sheet, /onVisibleChanged: \{\s*if \(visible\) \{\s*openOnToday\(\);/);
-    assert.match(sheet, /Calendar\.ensureMonth\(shownMonth, false\)/);
-    assert.match(sheet, /ListView \{\s*id: agendaList/);
-
-    // Detail view, event editor, and inline pickers are lazy-loaded so opening
-    // the calendar popover only instantiates the visible month + agenda rows.
-    assert.match(sheet, /Loader \{\s*id: detailLoader[\s\S]*?active: root\.viewMode === "detail" && root\.activeEvent !== null/);
-    assert.match(sheet, /Loader \{\s*id: editorLoader[\s\S]*?active: root\.editing/);
-    assert.doesNotMatch(sheet, /CalendarDatePicker \{|CalendarTimePicker \{/);
-    assert.match(editor, /Loader \{\s*active: root\.sheet\.activePicker === "startDate"/);
-    assert.match(editor, /Loader \{\s*active: !root\.sheet\.draftAllDay\s*&& root\.sheet\.activePicker === "startTime"/);
-    assert.match(editor, /CalendarDatePicker \{/);
-    assert.match(editor, /CalendarTimePicker \{/);
-
-    // Warm-latch calendar in PopoutHost so reopens skip incubation, and skip
-    // unchanged payload reassignments on background refreshes.
-    assert.match(host, /warmNames:\s*\[[^\]]*"calendar"/);
-    assert.match(calendarSvc, /lastPayloadFingerprint/);
-
-    // Every scrollable area (agenda, event details, edit/new form, time slots)
-    // uses Cybex OS's themed ScrollChrome as a viewport sibling, never a
-    // standard Qt ScrollBar or ScrollView.
-    for (const [label, src] of [
-        ["DaySheetPopover", sheet],
-        ["CalendarEventDetail", detail],
-        ["CalendarEventEditor", editor],
-        ["CalendarTimePicker", timePicker]
-    ]) {
-        assert.doesNotMatch(src, /\bScrollBar\b|\bScrollView\b/, `${label} must not use Qt ScrollBar/ScrollView`);
-    }
-    assert.match(sheet, /ScrollChrome \{\s*anchors\.fill: agendaList\s*target: agendaList\s*edgeColor: root\.surfaceColor\s*thumbColor: Theme\.accent/);
-    assert.match(detail, /ScrollChrome \{\s*anchors\.fill: detailFlick\s*target: detailFlick\s*edgeColor: root\.sheet\.surfaceColor\s*thumbColor: Theme\.accent/);
-    assert.match(editor, /ScrollChrome \{\s*anchors\.fill: formFlick\s*target: formFlick\s*edgeColor: root\.sheet\.surfaceColor\s*thumbColor: Theme\.accent/);
-    assert.match(timePicker, /ListView \{\s*id: slotList/);
-    assert.match(timePicker, /ScrollChrome \{\s*anchors\.fill: slotList\s*target: slotList\s*edgeColor: root\.edgeColor\s*thumbColor: Theme\.accent/);
-
-    // Event detail, edit, create, and delete actions wire cleanly into Calendar.
-    assert.match(sheet, /Calendar\.createEvent\(/);
-    assert.match(sheet, /Calendar\.updateEvent\(/);
-    assert.match(sheet, /Calendar\.deleteEvent\(/);
-    assert.match(sheet, /function handleEscape\(\): bool/);
-
-    // WeatherPopover retains the no-location prompt for the optional Weather pill.
-    assert.match(weather, /id: locationPrompt\s*visible: !Weather\.locationSet/);
+    // Reopening is instant, and an unchanged answer redraws nothing.
+    assert.match(read("Bar/PopoutHost.qml"), /warmNames:\s*\[[^\]]*"calendar"/);
+    assert.match(read("Common/Calendar.qml"), /lastPayloadFingerprint/);
 });
 
-test("CalendarHelpers time slots, steppers, duration presets, and duration-preserving shifts", () => {
+test("CalendarHelpers steps times and moves the end along with the start", () => {
     assert.deepEqual(Calendar.parseTimeText("0930"), { hours: 9, minutes: 30 });
     assert.deepEqual(Calendar.parseTimeText("14.45"), { hours: 14, minutes: 45 });
     assert.deepEqual(Calendar.parseTimeText("9pm"), { hours: 21, minutes: 0 });
@@ -534,18 +466,9 @@ test("CalendarHelpers time slots, steppers, duration presets, and duration-prese
     assert.deepEqual(Calendar.stepTimeMinutes(0, 0, -15), { hours: 23, minutes: 45 });
     assert.deepEqual(Calendar.stepTimeMinutes(23, 45, 30), { hours: 0, minutes: 15 });
 
-    const slots = Calendar.timeSlots(15);
-    assert.equal(slots.length, 96);
-    assert.deepEqual(slots[0], { hours: 0, minutes: 0, totalMinutes: 0 });
-    assert.deepEqual(slots[95], { hours: 23, minutes: 45, totalMinutes: 1425 });
-
     assert.equal(
         Calendar.durationMinutesBetween("2026-12-07", "09:30", "2026-12-07", "10:15"),
         45
-    );
-    assert.deepEqual(
-        Calendar.applyDuration("2026-12-07", "23:30", 60, true),
-        { endDate: "2026-12-08", endTime: "00:30" }
     );
     assert.deepEqual(
         Calendar.shiftPreservingDuration(
@@ -563,50 +486,9 @@ test("CalendarHelpers time slots, steppers, duration presets, and duration-prese
     );
 });
 
-test("CalendarHelpers groups days, expands multi-day events, and keeps empty selected days", () => {
-    const dec1 = new Date(2026, 11, 1).getTime();
-    const dec10 = new Date(2026, 11, 10).getTime();
+test("the month's marks hold three colours a day, and an event of days marks each", () => {
     const dec7 = new Date(2026, 11, 7).getTime();
-    const dec8 = new Date(2026, 11, 8).getTime();
     const dec9 = new Date(2026, 11, 9).getTime();
-
-    const list = [
-        event("Trip", dec7, dec9, { allDay: true }),
-        event("Standup", new Date(2026, 11, 7, 9, 30).getTime(),
-            new Date(2026, 11, 7, 10, 0).getTime()),
-        event("Dentist", new Date(2026, 11, 8, 11, 0).getTime(),
-            new Date(2026, 11, 8, 11, 45).getTime())
-    ];
-    // Selected day dec5 has no events, today is dec7.
-    const dec5 = new Date(2026, 11, 5).getTime();
-    const groups = Calendar.dayGroups(list, dec1, dec10, dec7, dec5);
-    assert.deepEqual(groups.map(g => g.dateIso), ["2026-12-05", "2026-12-07", "2026-12-08"]);
-    assert.deepEqual(groups[0].events, []);
-    // All-day event sorts before timed event on dec7, and spans dec8 too.
-    assert.deepEqual(groups[1].events.map(e => e.summary), ["Trip", "Standup"]);
-    assert.deepEqual(groups[2].events.map(e => e.summary), ["Trip", "Dentist"]);
-
-    // Negative/unset anchor values (-1, null, NaN) never synthesize a 1970 day.
-    const noAnchor = Calendar.dayGroups(list, dec1, dec10, dec7, -1);
-    assert.deepEqual(noAnchor.map(g => g.dateIso), ["2026-12-07", "2026-12-08"]);
-
-    // Flat virtualized agendaRows + dayRowIndex lookup.
-    const rows = Calendar.agendaRows(list, dec1, dec10, dec7, dec5);
-    assert.deepEqual(rows.map(r => `${r.kind}:${r.dateIso}`), [
-        "day:2026-12-05",
-        "empty:2026-12-05",
-        "day:2026-12-07",
-        "event:2026-12-07",
-        "event:2026-12-07",
-        "day:2026-12-08",
-        "event:2026-12-08",
-        "event:2026-12-08"
-    ]);
-    assert.equal(Calendar.dayRowIndex(rows, dec5), 0);
-    assert.equal(Calendar.dayRowIndex(rows, dec7), 2);
-    assert.equal(Calendar.dayRowIndex(rows, dec8), 5);
-    assert.equal(Calendar.dayRowIndex(rows, dec9), -1);
-
     // Single-pass monthDayDots buckets at most 3 colors across all 42 cells.
     const dec2026First = new Date(2026, 11, 1); // Tuesday -> startOffset 1 (Nov 30 is cell 0)
     const dense = [
@@ -1092,27 +974,10 @@ test("calendar-mutate.py modifies preserving unknown fields, handles recurring s
     });
 });
 
-test("the Day sheet follows the popover rules: one header, two button styles, plain errors", () => {
-    const sheet = read("Popovers/DaySheetPopover.qml");
-    const detail = read("Popovers/CalendarEventDetail.qml");
-    const editor = read("Popovers/CalendarEventEditor.qml");
-
-    // The month is the popover's header, with the arrows as its actions;
-    // "Schedule" stays the right pane's own heading.
-    assert.match(sheet, /PopoverHeader \{\s*id: monthHeader\s*glyph: "calendar"[\s\S]{0,900}?id: monthActions[\s\S]{0,900}?accessibleName: I18n\.tr\("Previous month"\)[\s\S]{0,300}?accessibleName: I18n\.tr\("Next month"\)/);
-    assert.match(sheet, /id: monthTitleMetrics\s*text: I18n\.formatDate\(root\.shownMonth, "MMMM yyyy"\)/);
-    assert.match(sheet, /text: I18n\.tr\("Schedule"\)/);
-    // "Calendar ↗" is a secondary button, not a text link.
-    assert.match(sheet, /ActionButton \{\s*id: openCalendarLink[\s\S]{0,200}?glyph: "open_in_new"/);
-    assert.doesNotMatch(sheet.slice(sheet.indexOf("id: openCalendarLink"),
-        sheet.indexOf("id: openCalendarLink") + 400), /primary: true|fill:/);
-    assert.match(sheet, /label: I18n\.tr\("New event"\)\s*primary: true\s*glyph: "add"/);
-
-    // Unavailable: plain words first, the helper's reason second and quieter,
-    // and the one way out is the primary button.
-    assert.match(sheet, /text: root\.unavailableMessage\(Calendar\.fetchError\)[\s\S]{0,700}?id: unavailableReason[\s\S]{0,300}?text: Calendar\.fetchError[\s\S]{0,160}?font\.pixelSize: Theme\.typography\.metadata\s*color: Theme\.textFaint[\s\S]{0,200}?label: I18n\.tr\("Online accounts"\)\s*primary: true/);
-    const body = sheet.match(/function unavailableMessage\(error: string\): string \{([\s\S]*?)\n    \}/)[1];
-    const message = new Function("I18n", "error", body).bind(null, { tr: text => text });
+test("a calendar that can't be read says why in plain words, and the rest stays", () => {
+    const panel = read("Popovers/Today/TodayPopover.qml");
+    const body = panel.match(/function unavailableText\(reason: string\): string \{([\s\S]*?)\n    \}/)[1];
+    const message = new Function("I18n", "reason", body).bind(null, { tr: text => text });
     assert.equal(message("GNOME calendar support is not installed (Namespace EDataServer not available)"),
         "Calendar events can't be shown. Calendar support isn't installed.");
     assert.equal(message("Evolution Data Server could not be opened (no registry)"),
@@ -1123,21 +988,31 @@ test("the Day sheet follows the popover rules: one header, two button styles, pl
         "Calendar events can't be shown. The calendar service didn't answer in time.");
     assert.equal(message(""), "Calendar events can't be shown right now.");
 
-    // Detail and editor: Save is the one primary; the rest are secondary,
-    // and only the destructive ones keep a red tint.
-    assert.match(editor, /label: Calendar\.mutating \? I18n\.tr\("Saving…"\) : I18n\.tr\("Save"\)\s*primary: true/);
-    for (const [label, src] of [["CalendarEventDetail", detail], ["CalendarEventEditor", editor]]) {
-        assert.doesNotMatch(src, /fill: "transparent"|fill: Theme\.accent|accentBgSoft/,
-            `${label} draws only the two button styles`);
-    }
-    assert.match(detail, /label: I18n\.tr\("Delete"\)\s*tint: Theme\.redText\s*fill: Theme\.redBgSoft/);
+    const notice = panel.match(/readonly property var notice: \{([\s\S]*?)\n    \}/)[1];
+    const told = (calendar, reminders = "") => new Function("Calendar", "Reminders", "I18n", "unavailableText", notice)(
+        { enabled: true, available: true, ready: true, fetchError: "", partialWarning: "", calendars: [{}], ...calendar },
+        { error: reminders }, { tr: text => text }, message);
+    assert.equal(told({}).text, "");
+    assert.equal(told({ enabled: false }).kind, "off");
+    // The helper's own reason stands under the plain words, never instead.
+    const down = told({ available: false, fetchError: "Calendar request timed out" });
+    assert.deepEqual([down.kind, down.detail], ["down", "Calendar request timed out"]);
+    assert.equal(told({ ready: false, fetchError: "" }).text, "", "the first read is not a failure");
+    assert.equal(told({ calendars: [] }).kind, "none");
+    // A calendar that timed out leaves the others' events; the day would look complete.
+    assert.equal(told({ partialWarning: "Remote could not be read" }).text, "Remote could not be read");
+    assert.equal(told({}, "Could not read reminders").text, "Could not read reminders");
+});
 
-    // Durations are one segmented control in the sans font, units spelled out.
-    assert.match(editor, /id: durationTrack[\s\S]{0,300}?height: Theme\.inlineActionHeight[\s\S]{0,300}?color: Theme\.tile/);
-    assert.match(editor, /color: chosen \? Theme\.segmentSelected : "transparent"/);
-    assert.match(editor, /I18n\.tr\("1 hour"\)[\s\S]{0,80}?I18n\.format\("%1 hours", \[2\]\)/);
-    const durations = editor.slice(editor.indexOf("id: durationTrack"), editor.indexOf("Recurring scope"));
-    assert.doesNotMatch(durations, /fontNumeric|selectedFill/);
+test("only a link to a place people meet is one to join", () => {
+    const url = fields => Calendar.meetingUrl({ url: "", location: "", description: "", ...fields });
+    assert.equal(url({ url: "https://meet.google.com/abc-defg-hij" }), "https://meet.google.com/abc-defg-hij");
+    assert.equal(url({ location: "https://us02web.zoom.us/j/1?pwd=2." }), "https://us02web.zoom.us/j/1?pwd=2");
+    assert.equal(url({ url: "https://calendar.example.com/e/1", description: "Join (https://teams.microsoft.com/l/1), or call." }),
+        "https://teams.microsoft.com/l/1");
+    for (const other of ["https://evilzoom.us/x", "https://zoom.us.evil.com/x", "http://zoom.us/j/1", "https://example.com/meet.google.com"])
+        assert.equal(url({ url: other }), "", other);
+    assert.equal(Calendar.meetingUrl(null), "");
 });
 
 test("calendar helpers accept ICalGLib 4.0 and libical 4 IntEnum parameters", () => {

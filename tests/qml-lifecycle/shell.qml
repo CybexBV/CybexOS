@@ -4,8 +4,8 @@ import Quickshell
 import "Common" as Common
 import "Common/SettingsHelpers.js" as SettingsHelpers
 import "Settings" as SettingsUi
-import "Popovers" as PopoversUi
 import "Popovers" as PopoverUi
+import "Popovers/Today" as TodayUi
 
 // tests/qml-lifecycle.py (run by tests/shell-checks) overlays this file on an
 // isolated copy of the production config and launches the real `qs` engine
@@ -90,210 +90,75 @@ ShellRoot {
         SettingsUi.HotspotGroup { width: 560 }
     }
 
-    function runCalendarPopovers() {
+    function runTodayPanel() {
         const now = new Date();
-        const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 10, 0).getTime();
-        const tomorrowStart = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 14, 0).getTime();
+        const at = (days, hours) => new Date(now.getFullYear(), now.getMonth(), now.getDate() + days, hours).getTime();
+        const event = (uid, summary, startMs, endMs, more) => Object.assign({
+            id: uid, uid: uid, calendarUid: "work", calendar: "Work", color: "#60a5fa", isOnline: true, readonly: false,
+            summary: summary, location: "", description: "", url: "", recurrenceId: "", occurrenceId: "", recurring: false,
+            recurrenceRule: "", organizer: "", attendees: [], startMs: startMs, endMs: endMs, allDay: false
+        }, more || {});
         Common.Calendar.calendars = [
             { uid: "work", name: "Work", color: "#60a5fa", isOnline: true, readonly: false, isDefault: true },
             { uid: "birthdays", name: "Birthdays", color: "#c084fc", isOnline: false, readonly: true, isDefault: false }
         ];
-        const sampleEvents = [
-            {
-                id: "work:e1:" + todayStart, uid: "e1", calendarUid: "work",
-                calendar: "Work", color: "#60a5fa", isOnline: true, readonly: false,
-                summary: "Standup", location: "Room 4B", description: "Daily sync",
-                url: "", recurrenceId: "", occurrenceId: "", recurring: false,
-                recurrenceRule: "", organizer: "", attendees: [],
-                startMs: todayStart, endMs: todayStart + 1800000, allDay: false
-            },
-            {
-                id: "birthdays:e2:" + tomorrowStart, uid: "e2", calendarUid: "birthdays",
-                calendar: "Birthdays", color: "#c084fc", isOnline: false, readonly: true,
-                summary: "Emma's birthday", location: "", description: "",
-                url: "", recurrenceId: "", occurrenceId: "", recurring: true,
-                recurrenceRule: "FREQ=YEARLY", organizer: "", attendees: [],
-                startMs: tomorrowStart, endMs: tomorrowStart + 86400000, allDay: true
-            }
-        ];
-        const emptyDay = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 3);
-        const todayDate = now.getDate();
-        const tomorrowDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getDate();
-        const emptyDate = emptyDay.getMonth() === now.getMonth() ? emptyDay.getDate() : -1;
-        // Populate a busy month (15 days x 3 events = 45 events) inside the
-        // current month so agendaRows always has > 50 rows regardless of date.
-        for (let dayNum = 1; dayNum <= 25 && sampleEvents.length < 47; dayNum++) {
-            if (dayNum === todayDate || dayNum === tomorrowDate || dayNum === emptyDate)
-                continue;
-            for (let slot = 0; slot < 3; slot++) {
-                const startMs = new Date(now.getFullYear(), now.getMonth(),
-                    dayNum, 9 + slot * 2, 0).getTime();
-                sampleEvents.push({
-                    id: "work:bulk-" + dayNum + "-" + slot, uid: "bulk-" + dayNum + "-" + slot,
-                    calendarUid: "work", calendar: "Work", color: "#60a5fa",
-                    isOnline: true, readonly: false,
-                    summary: "Meeting " + dayNum + "." + slot, location: "", description: "",
-                    url: "", recurrenceId: "", occurrenceId: "", recurring: false,
-                    recurrenceRule: "", organizer: "", attendees: [],
-                    startMs: startMs, endMs: startMs + 3600000, allDay: false
-                });
-            }
+        const events = [event("e1", "Standup", at(0, 10), at(0, 10) + 1800000),
+            event("e2", "Emma's birthday", at(1, 0), at(2, 0), { calendarUid: "birthdays", readonly: true, allDay: true })];
+        // A busy month: more than two hundred events, of which one day shows.
+        for (let day = -20; day <= 20; day++) {
+            for (let slot = 0; slot < 6 && day !== 0; slot++)
+                events.push(event("bulk" + day + "-" + slot, "Meeting", at(day, 9 + slot), at(day, 10 + slot)));
         }
-        Common.Calendar.events = sampleEvents;
+        Common.Calendar.events = events;
         Common.Calendar.available = true;
         Common.Calendar.ready = true;
+        Common.Popouts.currentName = "calendar";
+        Common.Popouts.open = true;
 
-        const cal = calendarPopoverComponent.createObject(harness, {
-            availableWidth: 700, availableHeight: 520, visible: false
-        });
-        const wx = weatherPopoverComponent.createObject(harness, {
-            availableWidth: 400, availableHeight: 400, visible: false
-        });
-        root.check(cal !== null, "DaySheetPopover did not construct");
-        root.check(wx !== null, "WeatherPopover did not construct");
-        if (cal) {
-            const detailLoader = descendant(cal, "calendarDetailLoader");
-            const editorLoader = descendant(cal, "calendarEditorLoader");
-            const initialNodes = descendants(cal, () => true).length;
-            root.check(cal.viewMode === "agenda", "calendar popover did not open in agenda mode");
-            root.check(cal.agendaRows.length > 50,
-                "calendar agendaRows missed busy-month rows: " + cal.agendaRows.length);
-            root.check(detailLoader !== null && detailLoader.item === null,
-                "calendar detail view should stay unloaded on open");
-            root.check(editorLoader !== null && editorLoader.item === null,
-                "calendar editor view should stay unloaded on open");
-            root.check(initialNodes < 600,
-                "calendar popover instantiated too many eager QML items: " + initialNodes);
+        const panel = todayComponent.createObject(harness, { availableWidth: 760, availableHeight: 900 });
+        root.check(panel !== null, "TodayPopover did not construct");
+        if (!panel)
+            return;
+        const items = descendants(panel, () => true).length;
+        root.check(items < 900, "the Today panel built too much before anything was asked of it: " + items);
+        root.check(panel.eventItem === null && panel.weatherItem === null, "a tray was built before it was opened");
+        root.check(Common.Calendar.watchers === 1, "a visible Today panel does not hold the calendar");
+        root.check(panel.showsToday && panel.tray === "", "Today did not open on today");
 
-            // Clicking a day that already has events does not rebuild agendaRows.
-            const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
-            cal.chooseDay(tomorrow);
-            root.check(cal.emptyAnchorDayMs < 0,
-                "clicking a day with events unnecessarily set emptyAnchorDayMs");
+        panel.chooseDay(new Date(at(1, 0)));
+        root.check(panel.dayMs === at(1, 0), "choosing a day did not show it");
+        panel.openEvent(events[0]);
+        root.check(panel.tray === "event" && panel.eventItem !== null && panel.eventItem.changeable,
+            "an event did not open in its tray");
+        panel.eventItem.editRequested();
+        root.check(panel.tray === "form" && panel.draft.title === "Standup" && panel.draft.existing, "Edit did not open the form");
+        panel.draft.setStartTime("14:00");
+        root.check(/^(14:30|2:30 PM)$/.test(panel.draft.endTime), "the end did not move with the start: " + panel.draft.endTime);
+        panel.picking = "end";
+        root.check(panel.handleEscape() && panel.picking === "" && panel.tray === "form", "Escape left the form before the day being chosen");
+        root.check(panel.handleEscape() && panel.tray === "event", "Escape in the form did not go back to the event");
+        root.check(panel.handleEscape() && panel.tray === "", "Escape did not close the details");
+        root.check(!panel.handleEscape(), "Escape with nothing open should close the panel");
 
-            // Clicking an empty day inserts its anchor row so scrolling lands cleanly.
-            cal.chooseDay(emptyDay);
-            root.check(cal.selectedDayMs === Common.Calendar.dayStart(emptyDay),
-                "chooseDay did not select the clicked day");
-            root.check(cal.agendaRows.some(r => r.kind === "empty" && r.dayStartMs === cal.selectedDayMs),
-                "empty selected day is missing from agendaRows");
+        // Somebody else's event is only read, and nothing nameless is saved.
+        panel.openEvent(events[1]);
+        root.check(!panel.eventItem.changeable, "a read-only event can be changed");
+        panel.plan({ startMs: at(3, 9), endMs: at(3, 10), allDay: false, title: "" });
+        root.check(panel.tray === "form" && panel.draft.calendarUid === "work" && panel.dayMs === at(3, 0), "a new event did not start on its day");
+        root.check(panel.draft.save() !== "" && !Common.Calendar.mutating, "an event without a title was sent");
 
-            // Open details -> edit -> lazy inline date/time pickers + Escape stepping.
-            cal.openDetail(Common.Calendar.events[0]);
-            root.check(cal.viewMode === "detail" && cal.activeEvent.uid === "e1"
-                && detailLoader.item !== null,
-                "openDetail did not lazy-load the detail view");
-            cal.beginEdit(Common.Calendar.events[0]);
-            root.check(cal.viewMode === "edit" && cal.draftSummary === "Standup"
-                && editorLoader.item !== null && detailLoader.item === null,
-                "beginEdit did not swap lazy detail view for editor");
-            cal.togglePicker("startTime");
-            root.check(cal.activePicker === "startTime", "togglePicker did not open startTime picker");
-            cal.pickStartTime(14, 0, true);
-            root.check(cal.activePicker === "" && cal.draftDurationMinutes === 30,
-                "pickStartTime did not preserve 30m duration and close picker");
-            cal.chooseDuration(45);
-            root.check(cal.draftDurationMinutes === 45, "chooseDuration did not apply 45m preset");
-            cal.togglePicker("endDate");
-            root.check(cal.activePicker === "endDate", "togglePicker did not open endDate picker");
-            root.check(cal.handleEscape() === true && cal.activePicker === "" && cal.viewMode === "edit",
-                "Escape with an open picker did not close the picker before leaving edit mode");
-            cal.chooseDay(emptyDay);
-            root.check(cal.draftStartDate !== "", "clicking a day while editing did not update start date");
-            root.check(cal.handleEscape() === true && cal.viewMode === "detail",
-                "Escape in edit mode did not return to event details");
-            root.check(cal.handleEscape() === true && cal.viewMode === "agenda",
-                "Escape in detail mode did not return to agenda");
-            root.check(cal.handleEscape() === false,
-                "Escape in agenda mode should let the host dismiss");
-
-            // Read-only events cannot enter edit mode.
-            cal.openDetail(Common.Calendar.events[1]);
-            cal.beginEdit(Common.Calendar.events[1]);
-            root.check(cal.viewMode === "detail", "read-only event entered edit mode");
-
-            // New event validation rejects blank titles without invoking EDS,
-            // and hiding the popover tears down lazy subviews for warm latch.
-            cal.beginCreate(emptyDay);
-            root.check(cal.viewMode === "new" && cal.draftCalendarUid === "work",
-                "beginCreate did not select default writable calendar");
-            cal.saveForm();
-            root.check(cal.formError !== "", "saveForm allowed an empty title");
-            cal.visible = true;
-            cal.beginCreate(emptyDay);
-            root.check(editorLoader.item !== null, "editor did not load while visible");
-            cal.visible = false;
-            root.check(cal.viewMode === "agenda" && editorLoader.item === null
-                && detailLoader.item === null && Common.Calendar.watchers === 0,
-                "hiding calendar popover did not tear down lazy subviews and release claim");
-            cal.destroy();
-        }
-        if (wx)
-            wx.destroy();
-
-        // The first open after the host loads the panel: it is visible from
-        // the start, so no visibility change runs the open-on-today reset.
-        // The agenda must still be scrolled to today, not the month's start:
-        // today's row at the top or, when the rest of the month has too few
-        // rows to scroll that far (from about the 15th: the sample events
-        // fill the month's first days), the list at its end with today in
-        // view.
-        const fresh = calendarPopoverComponent.createObject(harness, {
-            availableWidth: 700, availableHeight: 520
-        });
-        root.check(fresh !== null, "visible DaySheetPopover did not construct");
-        Qt.callLater(() => {
-            if (fresh) {
-                const where = agendaOnToday(fresh);
-                root.check(where.top || where.end, "calendar's first open did not scroll the agenda to today");
-                fresh.destroy();
-            }
-            // Nothing after today, as on a month's last day, whatever today
-            // is: the list can't put today at the top and stops at its end.
-            const tomorrowMs = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime();
-            Common.Calendar.events = sampleEvents.filter(event => event.startMs < tomorrowMs);
-            const lastDay = calendarPopoverComponent.createObject(harness, {
-                availableWidth: 700, availableHeight: 520
-            });
-            Qt.callLater(() => {
-                root.check(lastDay !== null && agendaOnToday(lastDay).end,
-                    "with nothing after today, the agenda's first open did not end with today in view");
-                if (lastDay)
-                    lastDay.destroy();
-                Common.Calendar.events = [];
-                Common.Calendar.calendars = [];
-            });
-        });
-    }
-
-    // Where a popover's agenda stands: today's row at the top (top), or the
-    // list at its end with today's row in view (end).
-    function agendaOnToday(popover) {
-        const list = descendant(popover, "calendarAgendaList");
-        const todayIndex = popover.agendaRows.findIndex(row => row.kind === "day"
-            && row.dayStartMs === popover.todayDayMs);
-        if (list === null || todayIndex < 0)
-            return { top: false, end: false };
-        const todayRow = list.itemAtIndex(todayIndex);
-        // Rows of different heights: the list only estimates its extent
-        // (atYEnd), so its end is where its last row's bottom is in view.
-        const lastRow = list.itemAtIndex(list.count - 1);
-        const bottom = list.contentY + list.height;
-        return {
-            top: list.indexAt(10, list.contentY + 1) === todayIndex,
-            end: todayRow !== null && lastRow !== null
-                && lastRow.y + lastRow.height <= bottom + list.bottomMargin + 1
-                && todayRow.y >= list.contentY && todayRow.y + todayRow.height <= bottom
-        };
+        panel.visible = false;
+        root.check(Common.Calendar.watchers === 0, "a hidden Today panel still holds the calendar");
+        panel.destroy();
+        Common.Popouts.open = false;
+        Common.Popouts.currentName = "";
+        Common.Calendar.events = [];
+        Common.Calendar.calendars = [];
     }
 
     Component {
-        id: calendarPopoverComponent
-        PopoversUi.DaySheetPopover {}
-    }
-    Component {
-        id: weatherPopoverComponent
-        PopoversUi.WeatherPopover {}
+        id: todayComponent
+        TodayUi.TodayPopover {}
     }
 
     function runWallClock() {
@@ -395,7 +260,7 @@ ShellRoot {
     function runLifecycle() {
         runWallClock();
         runNetworkGroups();
-        runCalendarPopovers();
+        runTodayPanel();
         runPolkitLifecycle();
         root.revealer = revealerComponent.createObject(harness, { reveal: false });
         root.toggle = toggleComponent.createObject(harness);

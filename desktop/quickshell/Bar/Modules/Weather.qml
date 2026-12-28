@@ -7,7 +7,7 @@ import "../../Common"
 //
 // An enabled weather module stays on the bar while it is offline: a segment
 // that vanishes cannot say why. For the same reason one with no location
-// shows a location mark that says to set one; its Day sheet links to the
+// shows a location mark that says to set one; Today asks for the
 // setting. Only the gap before the first forecast lands is blank, and that
 // gate is the bar's auto-rule rather than this file's, so the space before
 // the segment agrees with it.

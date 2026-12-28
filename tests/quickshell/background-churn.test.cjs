@@ -17,7 +17,7 @@ function read(relative) {
 
 test("weather is fetched only for a set location someone is shown", () => {
     const weather = read("Common/Weather.qml");
-    const sheet = read("Popovers/WeatherPopover.qml");
+    const panel = read("Popovers/Today/TodayPopover.qml");
     const vm = require("node:vm");
 
     const locationSet = weather.match(/readonly property bool locationSet: ([^\n]*\n[^\n]*)/)[1];
@@ -41,11 +41,13 @@ test("weather is fetched only for a set location someone is shown", () => {
     assert.match(weather, /onLocationSetChanged: \{[\s\S]{0,300}?ready = false;/,
         "clearing the location drops the old place's sky");
 
-    assert.match(sheet, /onClaimed: \{[^}]*Weather\.acquire\(\);/);
-    assert.match(sheet, /onReleased: \{[^}]*Weather\.release\(\);/);
-    assert.match(sheet,
-        /id: locationPrompt\s*visible: !Weather\.locationSet[\s\S]{0,2000}?label: "Set location"[\s\S]{0,400}?Settings\.openWidgetSettings\("weather"\);\s*Settings\.showPanel\("bar"/,
-        "the sheet's no-location prompt opens where the location is set");
+    assert.match(panel, /onClaimed: \{[^}]*Weather\.acquire\(\);/);
+    assert.match(panel, /onReleased: \{[^}]*Weather\.release\(\);/);
+    assert.match(read("Popovers/Today/ForecastTray.qml"), /active: root\.searching \|\| !Weather\.locationSet\s*visible: active\s*sourceComponent: PlaceSearch/,
+        "without a location the forecast asks for one");
+    assert.match(read("Popovers/Today/PlaceSearch.qml"),
+        /Settings\.setModuleOptions\("weather", \{ place: location\.name, lat: location\.lat, lon: location\.lon \}\)/,
+        "a place is set in one go, never a new latitude with the old longitude");
 });
 
 test("an enabled weather widget with no location stays on the bar and says so", () => {
@@ -146,9 +148,9 @@ test("the Storage page's maintenance status refreshes fast only while an operati
         "opening the page refreshes at once rather than after the first slow tick");
 });
 
-test("the calendar polls only for an open Day sheet, and never while idle", () => {
+test("the calendar polls only for an open Today panel, and never while idle", () => {
     const calendar = read("Common/Calendar.qml");
-    const sheet = read("Popovers/DaySheetPopover.qml");
+    const panel = read("Popovers/Today/TodayPopover.qml");
     assert.match(calendar,
         /running: root\.enabled && root\.watchers > 0 && !Activity\.idle\s*repeat: true\s*onTriggered: root\.pollRefresh\(\)/);
     assert.match(calendar, /function acquire\(\) \{\s*watchers\+\+;\s*if \(enabled\)\s*refreshDefault\(\);/,
@@ -157,10 +159,10 @@ test("the calendar polls only for an open Day sheet, and never while idle", () =
         /target: Activity[\s\S]{0,80}function onResumed\(\)[\s\S]{0,200}root\.pollRefresh\(\)/);
     assert.match(calendar, /if \(root\.requestIsDefault && root\.watchers > 0\)\s*root\.refreshDefault\(\)/,
         "midnight moves the window only for a sheet that is showing it");
-    assert.match(sheet,
+    assert.match(panel,
         /Claim \{\s*active: root\.visible\s*onClaimed: \{[^}]*Calendar\.acquire\(\);[^}]*\}\s*onReleased: \{[^}]*Calendar\.release\(\);/);
-    assert.doesNotMatch(sheet, /Component\.onCompleted:[\s\S]{0,80}refreshDefault/,
-        "a latched sheet would never refresh again; the claim follows visibility");
+    assert.doesNotMatch(panel, /Component\.onCompleted:[\s\S]{0,80}refreshDefault/,
+        "a latched panel would never refresh again; the claim follows visibility");
     // Nothing else reads events: the menubar clock and reminders do not.
     for (const file of ["Bar/Modules/Clock.qml", "Common/Reminders.qml", "Common/Notifs.qml"])
         assert.doesNotMatch(read(file), /Calendar\.(events|upcoming|eventsForDay)/, file);

@@ -168,37 +168,6 @@ function parse(answer) {
     };
 }
 
-// One scale for the whole week's bars: the lowest low to the highest high,
-// stretched to take in the current reading, and never narrower than one
-// degree so a flat week still draws.
-function weekRange(days, current) {
-    var min = Infinity;
-    var max = -Infinity;
-    for (var i = 0; i < (days || []).length; i++) {
-        if (finite(days[i].lo))
-            min = Math.min(min, days[i].lo);
-        if (finite(days[i].hi))
-            max = Math.max(max, days[i].hi);
-    }
-    if (finite(current)) {
-        min = Math.min(min, current);
-        max = Math.max(max, current);
-    }
-    if (!isFinite(min) || !isFinite(max))
-        return { min: 0, max: 1 };
-    if (max - min < 1)
-        max = min + 1;
-    return { min: min, max: max };
-}
-
-// Where `value` sits on the week's scale, from 0 to 1.
-function rangeFraction(range, value) {
-    if (!range || !finite(value))
-        return 0;
-    var span = range.max - range.min;
-    return span > 0 ? Math.max(0, Math.min(1, (value - range.min) / span)) : 0;
-}
-
 // Snow codes, so the summary says what will fall.
 function snowy(code) {
     return (code >= 71 && code <= 77) || code === 85 || code === 86;
@@ -273,8 +242,6 @@ var exported = {
     hourWindow: hourWindow,
     parseDays: parseDays,
     parse: parse,
-    weekRange: weekRange,
-    rangeFraction: rangeFraction,
     snowy: snowy,
     hourLabel: hourLabel,
     turn: turn,

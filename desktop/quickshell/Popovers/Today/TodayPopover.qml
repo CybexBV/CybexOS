@@ -35,6 +35,7 @@ Surface {
     property string formError: ""
     // Where the event on its way to the calendar was made: "line" or "form".
     property string saving: ""
+    readonly property alias draft: pending
     // What the line under the hours says happened, and its way back.
     property string said: ""
     property string saidAction: ""

@@ -95,7 +95,6 @@ test("the menubar clock and shell timers follow WallClock immediately on wake", 
     assert.match(calendar, /target:\s*WallClock[\s\S]*?dayRollover\.interval = root\.msUntilNextDay\(\);/);
 
     for (const rel of [
-        "Popovers/DaySheetPopover.qml",
         "Settings/RegionPage.qml",
         "Settings/BarPreview.qml",
         "Settings/BackupPage.qml",
@@ -103,7 +102,4 @@ test("the menubar clock and shell timers follow WallClock immediately on wake", 
         "Welcome/HelloStep.qml"
     ])
         assert.match(read(rel), /target:\s*WallClock[\s\S]*?WallClock\.resync\(clock\)/, rel);
-
-    assert.match(read("Popovers/ReminderPopover.qml"),
-        /target:\s*WallClock[\s\S]*?root\.scheduleTick\(\)/);
 });

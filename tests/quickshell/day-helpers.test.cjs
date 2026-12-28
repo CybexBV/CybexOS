@@ -55,6 +55,11 @@ test("the day in one line", () => {
     assert.deepEqual([open.kind, open.whole.length], ["open", 1]);
 });
 
+test("the time left is never less than a minute", () => {
+    assert.deepEqual([-1, 20000, 60000, 60001, 3600000, 5400000, 14 * 60000 + 1].map(day.remaining).map(left => [left.hours, left.minutes]),
+        [[0, 1], [0, 1], [0, 1], [0, 2], [1, 0], [1, 30], [0, 15]]);
+});
+
 test("the half hour under the pointer", () => {
     assert.deepEqual([-5, 0, 19, 20, 410, 5000].map(y => day.slotAt(y, 40)), [0, 0, 0, 30, 600, 1410]);
 });

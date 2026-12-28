@@ -4,7 +4,6 @@ import QtQuick.Effects
 import Quickshell
 import "../../Common"
 import "../../Common/CalendarHelpers.js" as CalendarHelpers
-import "../../Common/CountdownHelpers.js" as Countdown
 import "../../Common/DayHelpers.js" as DayHelpers
 import "../../Common/SettingsHelpers.js" as SettingsHelpers
 
@@ -426,7 +425,7 @@ Item {
             const left = due - Date.now();
             if (!root.today || left <= 0 || left > 4 * 3600000)
                 return root.clock(due);
-            const parts = Countdown.remainingParts(Math.max(left, 60000));
+            const parts = DayHelpers.remaining(left);
             return parts.hours > 0 ? (parts.minutes > 0 ? I18n.format("in %1 h %2 min", [parts.hours, parts.minutes])
                 : I18n.format("in %1 h", [parts.hours])) : I18n.format("in %1 min", [parts.minutes]);
         }

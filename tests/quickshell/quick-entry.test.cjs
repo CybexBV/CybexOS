@@ -65,6 +65,9 @@ const LINES = {
     "overleg overmorgen 15u30": ["event", "12-30 15:30", "Overleg"],
     "bioscoop vanavond 20:15": ["event", "12-28 20:15", "Bioscoop"],
     "cursus zaterdag om 10 uur 2 uur lang": ["event", "01-02 10:00-12:00", "Cursus"],
+    // the panel's own example, in both languages
+    "Lunch met Eva morgen om 1 uur": ["event", "12-29 13:00", "Lunch met Eva"],
+    "Brood over 15 min": ["reminder", "+15", "Brood"],
     // a day alone
     "Mum's birthday saturday": ["event", "01-02", "Mum's birthday"],
     "New tyres on 3 january": ["event", "01-03", "New tyres"],
