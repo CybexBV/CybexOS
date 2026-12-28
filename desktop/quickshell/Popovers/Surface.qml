@@ -42,9 +42,9 @@ PopoutPanel {
         }
     }
 
-    // A field painted behind every section, for the one panel that wants its
-    // content to sit on something other than the flat surface — the media
-    // view's artwork wash. It is a sibling of the column rather than its first
+    // A field painted behind every section, for a panel whose content sits on
+    // something other than the flat surface: the weather's sky, the light a
+    // cover throws. It is a sibling of the column rather than its first
     // item, so it spans the whole panel instead of taking a slot in the
     // layout, and the panel's own corner is what clips it.
     Item {

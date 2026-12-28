@@ -279,7 +279,8 @@ class ControlCenter(overlay.Session):
         self.patch(drawer / "DrawerSound.qml", ("Pipewire.nodes ? Pipewire.nodes.values : []", "Audio.fakeNodes"),
                    ('!Pipewire.ready ? "service"', 'false ? "service"'))
         self.patch(drawer / "DrawerPopover.qml", ("        node: Audio.outputSink\n", "        node: null\n"))
-        self.patch(drawer / "DrawerPopover.qml", ("import QtQuick.Shapes\n", "import QtQuick.Shapes\nimport Quickshell.Io\n"),
+        self.patch(drawer / "OutputList.qml", ("Pipewire.nodes ? Pipewire.nodes.values : []", "Audio.fakeNodes"))
+        self.patch(drawer / "DrawerPopover.qml", ("import QtQuick\n", "import QtQuick\nimport Quickshell.Io\n"),
                    ("    // ---- the trays ----", LOOK + "\n    // ---- the trays ----"))
         self.done = base / "done.txt"
         self.at = (720, 450)

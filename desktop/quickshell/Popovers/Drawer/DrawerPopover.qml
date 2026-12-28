@@ -1,11 +1,8 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Shapes
-import Quickshell.Services.Pipewire
 import "../../Common"
 import "../../Common/AudioHelpers.js" as AudioHelpers
 import "../../Common/ControlTiles.js" as ControlTiles
-import "../../Common/Format.js" as Format
 import "../../Common/PanelRegistryData.js" as PanelRegistry
 import "ControlHelpers.js" as ControlHelpers
 import ".."
@@ -275,34 +272,14 @@ Surface {
     readonly property bool singing: now.visible && now.music && Media.playing
     readonly property color coverColour: now.colour
 
-    backdrop: Shape {
-        id: glow
+    backdrop: CoverLight {
         x: -Theme.scaled(80)
         y: Theme.scaled(4)
         width: Theme.scaled(400)
         height: Theme.scaled(330)
-        visible: opacity > 0 && Theme.opticalEffects
-        opacity: root.singing ? (Theme.dark ? 0.24 : 0.2) : 0
-        preferredRendererType: Shape.CurveRenderer
-
-        Behavior on opacity {
-            enabled: !Theme.reducedMotion
-            NumberAnimation { duration: Theme.slow }
-        }
-
-        ShapePath {
-            strokeWidth: -1
-            fillGradient: RadialGradient {
-                centerX: glow.width / 2
-                centerY: glow.height / 2
-                focalX: centerX
-                focalY: centerY
-                centerRadius: glow.width / 2
-                GradientStop { position: 0; color: root.coverColour }
-                GradientStop { position: 1; color: Qt.rgba(root.coverColour.r, root.coverColour.g, root.coverColour.b, 0) }
-            }
-            PathRectangle { width: glow.width; height: glow.height }
-        }
+        colour: root.coverColour
+        lit: root.singing
+        strength: Theme.dark ? 0.24 : 0.2
     }
 
     // ---- header ---------------------------------------------------------------------
@@ -762,27 +739,11 @@ Surface {
     // ---- the sound that is really playing --------------------------------------------------
     readonly property string outputGlyph: AudioHelpers.sinkGlyph(Audio.outputSink)
 
-    // The monitor holds a capture stream open on the output while it is
-    // enabled, so only while something plays and somebody looks. Its peak
-    // moves at the PipeWire buffer rate; twenty times a second is plenty.
-    PwNodePeakMonitor {
-        id: outputPeak
-        node: Audio.outputSink
-        enabled: root.visible && volume.shown && Media.playing && Audio.ready && !Audio.muted
-            && !Theme.reducedMotion
-    }
-
-    Timer {
+    SoundLevel {
         id: soundLevel
-        property real shown: 0
-        interval: 50
-        repeat: true
-        running: outputPeak.enabled
-        onTriggered: {
-            const heard = Format.clamp01(outputPeak.peak);
-            shown += (heard - shown) * (heard > shown ? 0.6 : 0.22);
-        }
-        onRunningChanged: if (!running) shown = 0
+        node: Audio.outputSink
+        listening: root.visible && volume.shown && Media.playing && Audio.ready && !Audio.muted
+            && !Theme.reducedMotion
     }
 
     // ---- the trays --------------------------------------------------------------------------

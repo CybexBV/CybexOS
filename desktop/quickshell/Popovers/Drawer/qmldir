@@ -13,6 +13,9 @@ ControlSwitches ControlSwitches.qml
 ControlTip ControlTip.qml
 ControlTray ControlTray.qml
 CoverColour CoverColour.qml
+CoverFace CoverFace.qml
+CoverKey CoverKey.qml
+CoverLight CoverLight.qml
 DrawerArrival DrawerArrival.qml
 DrawerBluetooth DrawerBluetooth.qml
 DrawerEmptyState DrawerEmptyState.qml
@@ -24,7 +27,9 @@ DrawerPower DrawerPower.qml
 DrawerProcesses DrawerProcesses.qml
 DrawerSound DrawerSound.qml
 NowTile NowTile.qml
+OutputList OutputList.qml
 SessionTray SessionTray.qml
+SoundLevel SoundLevel.qml
 SwitchTray SwitchTray.qml
 ThinSlider ThinSlider.qml
 TrayFoot TrayFoot.qml
