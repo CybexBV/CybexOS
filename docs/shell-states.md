@@ -299,6 +299,43 @@ one surface with everything on it, `Popovers/Drawer/DrawerPopover.qml`.
   running") read differently. Features that are not installed (Tailscale) stay
   out of sight.
 
+## Notes
+
+The owner's design of 2026-12-28: a box to write in, ready for the keyboard,
+and everything kept under it (`Popovers/NotesPopover.qml`, `Popovers/Notes/`).
+`tests/notes-panel.py` drives it with real clicks and keys. It has the Control
+Center's width, corners and tiles.
+
+- **Writing:** Enter keeps the note, Shift+Enter starts a new line, and the box
+  grows to six lines. Of several lines the first becomes the title when it fits
+  and is not the start of a list. One line is the text, and its card shows only
+  that. What is not kept yet stays in the box when the panel closes.
+- **Cards** lie in two columns, each in the one that is shorter when its turn
+  comes: pinned first, then the last changed. A card shows about five lines
+  without their Markdown signs. A `- [ ]` line is a real checkbox; ticking it
+  changes the note but not the card's place until the panel opens again. The pin
+  appears under the pointer or with the keyboard's focus.
+- **Changing one:** the card opens in the place of the write box, on its own
+  colour, and the others stay below. It is saved while it is typed. Done,
+  Escape and Ctrl+Enter close it, and so does opening another. Deleting offers
+  Undo for five seconds.
+- **Search** takes the place of the panel's name and looks for every word in
+  titles and texts. Escape closes one thing at a time: the search or the open
+  note, whichever has the keyboard, then the other, then the panel.
+- **Keys:** Down goes from the box to the cards, the arrows between them, Enter
+  opens and Delete deletes. Ctrl+F searches.
+- **Colours:** five. A note has one from its id until somebody chooses another.
+  The ink on a card is lifted where its colour would take it under 4.5:1
+  (`NoteTones`).
+- **Many notes:** the head and what is being written stay put and the cards
+  scroll. Cards are made a few at a time as they come within reach.
+- **The file:** `~/.local/state/cybexos/shell/notes.json` is version 2 while no
+  note has a chosen colour or a pin, so the release before this design can read
+  it after a rollback. The first of either makes it version 3, with an optional
+  `color` and `pinned: true` per note; without them it is version 2 again. Any
+  other key or value blocks the file instead of being dropped
+  (`Common/NotesHelpers.js`).
+
 ## Notifications
 
 - **Card:** the same card in toasts and the Control Center's full list:
