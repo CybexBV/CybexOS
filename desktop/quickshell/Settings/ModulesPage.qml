@@ -71,6 +71,9 @@ Item {
         if (dragActive)
             return;
         presetsOpen = false;
+        // From one widget straight to another: the options of the first go
+        // before those of the second are made.
+        subPage = "";
         subPage = id;
         openedFromPreview = false;
         detailPage.contentY = 0;
