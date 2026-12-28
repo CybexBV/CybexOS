@@ -149,12 +149,15 @@ Singleton {
     readonly property color surfaceStrong: glassActive ? glassStrong : popBg
     readonly property color surfaceMenu: glassActive ? glassMenu : menuBg
     readonly property color panelSurface: glassActive ? glassPanel : background
-    // Full app canvases (Settings content pane, Software, Software Update):
-    // near-opaque studio finish like macOS System Settings so dense forms and
-    // copy stay razor-readable over scrolling terminals or bright browsers.
+    // The shell's own windows (Settings, Software, Software Update): the
+    // panels' glass, but nearly solid, so a page full of copy stays readable
+    // over a scrolling terminal or a bright browser.
     readonly property color appSurface: glassActive
-        ? Qt.rgba(background.r, background.g, background.b, dark ? 0.96 : 0.98)
+        ? Qt.rgba(background.r, background.g, background.b, dark ? 0.90 : 0.93)
         : background
+    // What is set back in such a window: Settings' list of pages.
+    readonly property color appRail: dark ? Qt.rgba(5 / 255, 8 / 255, 16 / 255, 0.34)
+        : Qt.rgba(lightInk.r, lightInk.g, lightInk.b, 0.055)
     // Drop shadow tint for detached solid surfaces (visible only when
     // !glassActive so compositor blur never smears the shadow margin).
     readonly property color shadowColor: dark
@@ -338,6 +341,7 @@ Singleton {
         textFaint.b, stateTokens.switchOffTrackAlpha)
     readonly property color switchOffBorder: textMid
     readonly property color switchOffKnob: textMid
+    readonly property color switchOnKnob: SettingsHelpers.contrastRatio("#ffffff", accent.toString()) >= 1.9 ? "#ffffff" : accentFg
 
     // ---- text -------------------------------------------------------------
     // The design's --txt3 lands at 3.2:1 over the panel reference, below the
@@ -609,6 +613,9 @@ Singleton {
     // geometry stays aligned with the Hug corners.
     readonly property int surfaceRadius: 16
     readonly property int hugCornerSize: surfaceRadius
+    // Its own windows are as round as its panels (owner's choice, 2026-12-28).
+    // Hyprland cuts them: the same number is in desktop/hypr/looknfeel.lua.
+    readonly property int appWindowRadius: 24
     // Inner gutter either side of the bar's content, and the gap between the
     // three sections.
     readonly property int barPadding: 8

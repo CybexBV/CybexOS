@@ -50,7 +50,9 @@ layer only for keyboard modality.
 ### Switches and disabled controls
 
 - An off switch has a quiet track (`switchOffTrack`), and a border and knob in
-  `textMid`, which carry the 3:1 boundary. An on switch has an accent track.
+  `textMid`, which carry the 3:1 boundary. An on switch has an accent track
+  and a white knob, or one in the accent's own ink where the accent is too
+  pale for white (`switchOnKnob`).
 - Every switch track is at least 24 px tall at about 1.7:1 proportions
   (`Theme.switchPopover`, `switchRow`, `switchCompact`; plugins'
   `Ui/ToggleSwitch`), and its pointer target reaches at least 32 px both ways
@@ -123,8 +125,16 @@ search, then closes it. A key is a `KeyCap`, progress a `ProgressLine`.
 Messages, Alt+Tab, the overview and the dock with its menu are drawn from the
 same tiles and tokens; a message's corner is `Theme.controlCardRadius`.
 
-Settings, Software and Software Update keep `ActionButton`, with the accent for
-their one action.
+**Settings, Software, Software Update and the launcher** are the same family
+too (owner's design, 2026-12-28). The three windows are the panels' glass,
+nearly solid (`Theme.appSurface`), and as round as a panel
+(`Theme.appWindowRadius`, which `desktop/hypr/looknfeel.lua` repeats). Their
+pieces are in `Panes/`: rows on a tile (`PaneGroup`, `PaneRow`), a quiet name
+over them (`PaneCaption`, never in capitals), a tile for one fact or one page
+further in (`PaneTile`), and the window's own answer (`PaneButton`). Buttons
+and switches are flat: no glow around them and no sheen over them. A level is
+the on-screen indicators' fader (`Indicators/IndicatorFader`), or a thin one
+with its number in it (`Common/HSlider`).
 
 Text on the accent is the theme's own background where that reads at 4.5:1
 (`Theme.accentFg`): the Prompt theme's charcoal on its pale grey.

@@ -6,7 +6,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
-const { shellDir, untranslated } = require("./shell.cjs");
+const { load, shellDir, untranslated } = require("./shell.cjs");
 
 function read(relative) {
     return untranslated(fs.readFileSync(path.join(shellDir, relative), "utf8"));
@@ -17,7 +17,7 @@ test("the shared switch draws off, on, focus and disabled apart", () => {
     assert.match(toggle, /color: root\.checked \? \(root\.enabled \? Theme\.accent : Theme\.textDisabled\)\s+: Theme\.switchOffTrack/);
     assert.match(toggle, /border\.width: root\.checked \? 0 : 1\s+border\.color: root\.enabled \? Theme\.switchOffBorder : Theme\.textDisabled/,
         "an off track carries its own 1 px boundary");
-    assert.match(toggle, /color: root\.checked \? \(root\.enabled \? Theme\.accentFg : Theme\.background\)\s+: root\.enabled \? Theme\.switchOffKnob : Theme\.textDisabled/);
+    assert.match(toggle, /color: root\.checked \? \(root\.enabled \? Theme\.switchOnKnob : Theme\.background\)\s+: root\.enabled \? Theme\.switchOffKnob : Theme\.textDisabled/);
     assert.doesNotMatch(toggle, /Qt\.rgba\(1, 1, 1, 0\.12\)/, "the off track comes from the pack's tokens");
     // Focus is a ring of its own, never the track's border or a tint on it.
     assert.match(toggle, /border\.width: Theme\.focusWidth\(root\.activeFocus\)\s+border\.color: Theme\.focusRing/);
@@ -31,6 +31,22 @@ test("the shared switch draws off, on, focus and disabled apart", () => {
     assert.doesNotMatch(read("Settings/PluginRow.qml"), /opacity: enabled \? 1 : 0\.45/);
     // A row inside a disabled group fades its control too; the reason stays.
     assert.match(read("Settings/SettingsRow.qml"), /controlOpacity: enabled \? 1 : 0\.45/);
+});
+
+test("an on switch's knob is white, except on an accent that would hide it", () => {
+    const { contrastRatio } = load("SettingsHelpers.js");
+    const theme = read("Common/Theme.qml");
+    assert.match(theme, /switchOnKnob: SettingsHelpers\.contrastRatio\("#ffffff", accent\.toString\(\)\) >= 1\.9 \? "#ffffff" : accentFg/);
+    assert.ok(contrastRatio("#ffffff", "#52b4ff") >= 1.9, "the brand's blue keeps it");
+    assert.ok(contrastRatio("#ffffff", "#d8dbe2") < 1.9, "the Prompt theme's pale grey does not");
+});
+
+test("the shell's own windows are cut as round as they are drawn", () => {
+    const radius = Number(read("Common/Theme.qml").match(/appWindowRadius: (\d+)/)[1]);
+    const rule = fs.readFileSync(path.join(shellDir, "../hypr/looknfeel.lua"), "utf8")
+        .match(/title = \[\[\^\(Cybex OS Settings\|Cybex OS Software\|Software Update\)\$\]\] \}, rounding = (\d+)/);
+    assert.equal(Number(rule[1]), radius);
+    assert.match(read("AppWindow.qml"), /OpticalRim \{[^}]*radius: Theme\.appWindowRadius/);
 });
 
 test("every shared switch is at least 24 px tall with a 32 px target", () => {
@@ -64,9 +80,12 @@ test("settings actions come in three tiers with a 32 px target", () => {
     assert.match(action, /property bool secondary: false/);
     assert.match(action, /readonly property bool accentFill: primary && enabled/);
     assert.match(action, /readonly property bool chipFill: secondary \|\| \(primary && !enabled\)/);
-    assert.match(action, /color: accentFill \? Theme\.accent : chipFill \? Theme\.chip : "transparent"/);
-    assert.match(action, /border\.width: ringShown \? Theme\.focusRingWidth : chipFill \? 1 : 0/);
-    assert.match(action, /border\.color: ringShown \? \(accentFill \? Theme\.textHi : Theme\.focusRing\) : Theme\.hairline/);
+    assert.match(action, /color: accentFill \? Theme\.accent : chipFill \? Theme\.controlTileHover/);
+    assert.match(action, /border\.width: ringShown \? Theme\.focusRingWidth : chipFill && !Theme\.dark \? Theme\.cardEdgeWidth : 0/);
+    assert.match(action, /border\.color: ringShown \? \(accentFill \? Theme\.textHi : Theme\.focusRing\) : Theme\.cardEdge/);
+    // No glow around a fill and no sheen over it (owner's choice, 2026-12-28).
+    for (const flat of ["Settings/SettingsAction.qml", "Common/Toggle.qml", "Common/HSlider.qml"])
+        assert.doesNotMatch(read(flat), /opticalEffects/, flat);
     // Disabled reads as unavailable but stays readable: the textDisabled
     // token (about 3:1), never a fade of the accent fill.
     assert.match(action, /readonly property color ink: !enabled \? Theme\.textDisabled/);

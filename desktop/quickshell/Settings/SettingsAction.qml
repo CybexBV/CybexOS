@@ -3,8 +3,7 @@ import "../Common"
 
 // A settings button in one of three tiers (2026-11, docs/shell-states.md).
 // Tertiary by default: copy and an icon on a hover layer. `secondary` gives
-// it the chip and a hairline, for an action that matters but is not the next
-// step. `primary` fills it with the accent for the one action a group, bar or
+// it a tile of its own, for an action that matters but is not the next step. `primary` fills it with the accent for the one action a group, bar or
 // dialog leads with (Apply, Keep changes, Add account); a group has at most
 // one. `danger` inks a tertiary action red.
 Rectangle {
@@ -16,9 +15,6 @@ Rectangle {
     property bool danger: false
     property bool primary: false
     property bool secondary: false
-    // Without the sheen and the glow around a fill: the password box, where
-    // the buttons stay quieter than the field.
-    property bool flat: false
     // The icon after the copy: a chevron that opens something below.
     property bool glyphAfter: false
     // An icon-only action names itself in a tip; a labeled one needs none.
@@ -33,7 +29,8 @@ Rectangle {
     readonly property bool accentFill: primary && enabled
     readonly property bool chipFill: secondary || (primary && !enabled)
     readonly property color ink: !enabled ? Theme.textDisabled
-        : primary ? Theme.textOnAccent : danger ? Theme.redText : Theme.textMid
+        : primary ? Theme.textOnAccent : danger ? Theme.redText
+        : secondary || mouse.containsMouse ? Theme.textHi : Theme.textMid
     // What the copy and the icon are drawn in, for a view that sets its own.
     property color labelInk: ink
     readonly property bool filled: primary || secondary
@@ -43,15 +40,16 @@ Rectangle {
     readonly property real hitInsetX: Math.min(0, (width - Theme.inlineActionHeight) / 2)
     readonly property real hitInsetY: Math.min(0, (height - Theme.inlineActionHeight) / 2)
 
-    property int sidePadding: filled ? 12 : 8
+    property int sidePadding: Theme.scaled(filled ? 10 : 7)
     width: compact ? Theme.chipHeight : actionRow.implicitWidth + 2 * sidePadding
     height: Theme.chipHeight
-    radius: Theme.chipRadius
-    color: accentFill ? Theme.accent : chipFill ? Theme.chip : "transparent"
-    // The keyboard ring replaces the secondary hairline while it shows. On the
+    radius: Theme.concentricRadius(Theme.controlRowRadius, 1)
+    color: accentFill ? Theme.accent : chipFill ? Theme.controlTileHover
+        : mouse.containsMouse && enabled ? Theme.controlTile : "transparent"
+    // By day a tile is white on white: an edge says where it is. On the
     // accent fill an accent ring would vanish, so a primary takes textHi.
-    border.width: ringShown ? Theme.focusRingWidth : chipFill ? 1 : 0
-    border.color: ringShown ? (accentFill ? Theme.textHi : Theme.focusRing) : Theme.hairline
+    border.width: ringShown ? Theme.focusRingWidth : chipFill && !Theme.dark ? Theme.cardEdgeWidth : 0
+    border.color: ringShown ? (accentFill ? Theme.textHi : Theme.focusRing) : Theme.cardEdge
     scale: mouse.pressed && enabled && !Theme.reducedMotion ? 0.965 : 1.0
     activeFocusOnTab: enabled && visible
 
@@ -63,34 +61,6 @@ Rectangle {
         }
     }
 
-    Rectangle {
-        visible: root.accentFill && !root.flat && Theme.opticalEffects
-        anchors.fill: parent
-        anchors.margins: -3
-        z: -1
-        radius: parent.radius + 3
-        color: Theme.accentAlpha(Theme.dark ? 0.22 : 0.16)
-    }
-
-    Rectangle {
-        visible: (root.accentFill || root.chipFill) && !root.flat && Theme.opticalEffects
-        anchors.fill: parent
-        radius: parent.radius
-        gradient: Gradient {
-            GradientStop {
-                position: 0.0
-                color: root.accentFill ? Qt.rgba(1, 1, 1, 0.34) : Theme.cardSheenTop
-            }
-            GradientStop {
-                position: 0.55
-                color: root.accentFill ? Qt.rgba(1, 1, 1, 0.04) : "transparent"
-            }
-            GradientStop {
-                position: 1.0
-                color: root.accentFill ? Qt.rgba(0, 0.08, 0.24, 0.22) : "transparent"
-            }
-        }
-    }
     Accessible.role: Accessible.Button
     Accessible.name: root.text
     Accessible.onPressAction: {
@@ -149,8 +119,8 @@ Rectangle {
             visible: !root.compact
             text: root.text
             font.family: Theme.fontMenu
-            font.pixelSize: Theme.typography.control
-            font.weight: root.primary ? Theme.weightSemibold : Theme.weightMedium
+            font.pixelSize: Theme.typography.secondary
+            font.weight: Theme.weightSemibold
             color: root.labelInk
         }
     }

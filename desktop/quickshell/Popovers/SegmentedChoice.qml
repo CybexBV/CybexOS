@@ -12,8 +12,8 @@ import "Drawer/DrawerFormat.js" as DrawerFormat
 Rectangle {
     id: root
 
-    // [{ value, label, glyph?, spoken? }]: `spoken` is its whole name, where
-    // the label is short to fit.
+    // [{ value, label, glyph?, spoken?, count? }]: `spoken` is its whole
+    // name, where the label is short to fit; `count` is how many wait there.
     property var model: []
     // What the segments are called for a test to find: this and their value.
     property string segmentName: ""
@@ -22,6 +22,9 @@ Rectangle {
     // Its segments as wide as their labels instead of sharing its width.
     property bool natural: false
     property real segmentHeight: Theme.scaled(29)
+    // On a window's own surface it is cut in, as a field beside it is.
+    property color trough: Theme.chip
+    property real labelPadding: Theme.scaled(14)
     signal chosen(var value)
 
     readonly property real inset: Theme.scaled(3)
@@ -50,7 +53,7 @@ Rectangle {
     width: natural ? naturalWidth : parent ? parent.width : 0
     height: row.implicitHeight + inset * 2
     radius: Theme.controlRowRadius
-    color: Theme.chip
+    color: trough
     Accessible.role: Accessible.Grouping
     Accessible.name: accessibleName
 
@@ -72,7 +75,7 @@ Rectangle {
                 required property var modelData
                 required property int index
                 readonly property bool on: root.current === modelData.value
-                readonly property real naturalWidth: content.implicitWidth + Theme.scaled(14)
+                readonly property real naturalWidth: content.implicitWidth + root.labelPadding
 
                 objectName: root.segmentName === "" ? "" : root.segmentName + modelData.value
                 width: root.natural ? naturalWidth
@@ -136,6 +139,26 @@ Rectangle {
                         font.weight: Theme.weightSemibold
                         color: segment.on ? Theme.textHi : Theme.textMid
                         Accessible.ignored: true
+                    }
+
+                    Rectangle {
+                        visible: (segment.modelData.count || 0) > 0
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: Math.max(height, countText.implicitWidth + Theme.scaled(10))
+                        height: Theme.scaled(16)
+                        radius: height / 2
+                        color: Theme.accent
+
+                        Text {
+                            id: countText
+                            anchors.centerIn: parent
+                            text: segment.modelData.count || ""
+                            font.family: Theme.fontMenu
+                            font.pixelSize: Theme.typography.metadata
+                            font.weight: Theme.weightSemibold
+                            color: Theme.textOnAccent
+                            Accessible.ignored: true
+                        }
                     }
                 }
 

@@ -10,7 +10,6 @@ AppWindow {
     title: "Cybex OS Settings" // i18n: untranslated (compositor identity)
     open: Settings.panelOpen
     openScreen: Screens.byName(Settings.panelScreenName) ?? Screens.focused
-    color: Theme.panelSurface
     // Short windows scroll the sidebar. Narrow windows put navigation above the page.
     implicitWidth: Math.min(Theme.scaled(960, Theme.contentScale),
         screen ? screen.width - Theme.panelPadding * 2 : 960)
@@ -78,15 +77,6 @@ AppWindow {
                 Settings.closePanel();
             event.accepted = true;
         }
-    }
-
-    OpticalRim {
-        anchors.fill: parent
-        z: 50
-        radius: Theme.surfaceRadius
-        trackPointer: false
-        rimStrength: 0.75
-        grainStrength: 0.5
     }
 
     // Pointer vs keyboard modality for focus rings (Common/FocusModality).
