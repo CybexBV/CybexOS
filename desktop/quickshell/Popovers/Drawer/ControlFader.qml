@@ -136,7 +136,7 @@ Item {
             x: Math.ceil(inset)
             width: parent.width - 2 * x
             height: 2
-            visible: !root.off && filled.height > 3
+            visible: !root.off && filled.height > 3 && root.level < 0.995
             color: Qt.rgba(1, 1, 1, 0.85)
         }
     }

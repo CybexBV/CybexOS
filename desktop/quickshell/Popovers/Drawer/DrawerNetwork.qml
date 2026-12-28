@@ -541,6 +541,7 @@ Column {
 
     LinkText {
         x: Theme.scaled(9)
+        topPadding: Theme.scaled(5)
         visible: root.emptyKind === "" && !Tailscale.missing && !Tailscale.connected
         text: Tailscale.needsApproval ? I18n.tr("View approval status")
             : Tailscale.authPending ? I18n.tr("Continue sign-in")
