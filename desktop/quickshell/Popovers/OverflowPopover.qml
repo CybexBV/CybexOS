@@ -106,6 +106,8 @@ Surface {
 
                 required property var modelData
                 readonly property var face: root.face(modelData.id)
+                // The device and its level are both here, not only the volume.
+                readonly property string label: modelData.id === "vol" ? I18n.tr("Sound") : modelData.label
 
                 function activate() {
                     root.openItem(modelData);
@@ -120,7 +122,7 @@ Surface {
                 border.width: Theme.focusWidth(activeFocus)
                 border.color: Theme.focusRing
                 Accessible.role: Accessible.Button
-                Accessible.name: modelData.label
+                Accessible.name: label
                 Accessible.description: tile.face[2] !== "" ? tile.face[2]
                     : modelData.panel === "" ? I18n.tr("Open widget settings") : I18n.tr("Open widget details")
                 Accessible.onPressAction: tile.activate()
@@ -157,7 +159,7 @@ Surface {
 
                     Text {
                         width: parent.width
-                        text: tile.modelData.label
+                        text: tile.label
                         textFormat: Text.PlainText
                         elide: Text.ElideRight
                         font.family: Theme.fontMenu

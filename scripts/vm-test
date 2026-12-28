@@ -109,8 +109,10 @@ COVERS = {
     'installer-disk': ('installer/cybexos-install',),
     # The lid policy's module and its guard's package, with real logind.
     'lid-guard': ('nix/modules/power.nix', 'nix/packages/lid-guard.nix'),
-    # The sudo rule directory, its Polkit action and real sudo.
-    'passwordless-sudo': ('nix/modules/sudo.nix',),
+    # The sudo rule directory, its Polkit action and real sudo; then changing
+    # the password as the shell's dialog does, through pkexec and the worker.
+    'passwordless-sudo': ('nix/modules/sudo.nix', 'nix/modules/security.nix', 'lifecycle/cybexos/password.py',
+                          'lifecycle/bin/cybexos-password-worker', 'desktop/quickshell/Common/PasswordHelpers.js'),
     # The lock screen's look and scaling, and kitty's fish prompt: its theme,
     # the Cybex OS mark's font and where the mark sits in its segment.
     'lock-terminal': ('assets/EDM115-newline2.omp.json', 'desktop/defaults/fish-config.fish',
