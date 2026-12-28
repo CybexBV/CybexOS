@@ -605,6 +605,31 @@ function extractMeetingUrl(event) {
     return "";
 }
 
+// The places people meet online. Any other link in an event is only a link.
+var MEETING_HOSTS = ["meet.google.com", "zoom.us", "zoomgov.com", "teams.microsoft.com", "teams.live.com", "teams.cloud.microsoft",
+    "webex.com", "whereby.com", "meet.jit.si", "bluejeans.com", "gotomeeting.com", "gotomeet.me", "chime.aws", "join.skype.com",
+    "facetime.apple.com"];
+
+function meetingHost(link) {
+    var host = link.slice("https://".length).split(/[\/?#:]/)[0].toLowerCase();
+    return MEETING_HOSTS.some(function(known) {
+        return host === known || host.slice(-known.length - 1) === "." + known;
+    });
+}
+
+// The event's link to an online meeting, or "".
+function meetingUrl(event) {
+    if (!event || typeof event !== "object")
+        return "";
+    var words = [event.url, event.location, event.description].join(" ").split(/[\s<>"')\]]+/);
+    for (var i = 0; i < words.length; i++) {
+        var at = words[i].toLowerCase().indexOf("https://");
+        if (at >= 0 && meetingHost(words[i].slice(at)))
+            return words[i].slice(at).replace(/[.,;:!?]+$/, "");
+    }
+    return "";
+}
+
 function validateDraft(draft) {
     if (!draft || typeof draft !== "object")
         return { ok: false, errorKey: "invalid" };
@@ -697,6 +722,7 @@ var exported = {
     defaultCalendarUid: defaultCalendarUid,
     recurrenceKind: recurrenceKind,
     extractMeetingUrl: extractMeetingUrl,
+    meetingUrl: meetingUrl,
     validateDraft: validateDraft
 };
 

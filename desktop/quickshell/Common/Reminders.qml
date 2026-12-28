@@ -48,6 +48,11 @@ Singleton {
         run(["add", String(minutes), message || ""]);
     }
 
+    // One for a time on the clock, in milliseconds.
+    function addAt(dueMs, message) {
+        run(["at", String(Math.round(dueMs / 1000)), message || ""]);
+    }
+
     function cancel(id) {
         run(["cancel", id]);
     }

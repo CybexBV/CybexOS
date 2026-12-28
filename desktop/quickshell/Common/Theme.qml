@@ -620,15 +620,10 @@ Singleton {
     readonly property int tooltipHeight: scaled(28)
 
     readonly property int popWidth: scaled(408, contentScale)
-    // The edge drawer and the Day sheet: attached surfaces from the 2026-09
-    // redesign. The drawer holds one width across all its tabs so switching
-    // never slides the surface; the sheet hangs under the clock.
+    // The Control Center and Today: each holds one width whatever is open in
+    // it, so nothing on it slides aside.
     readonly property int drawerWidth: scaled(Settings.drawerWidth, contentScale)
-    readonly property int daySheetWidth: scaled(680, contentScale)
-    // The two-pane popovers' shortest pane: the Day sheet and the weather
-    // (an hour strip and seven days) open at one size, so moving between
-    // the clock's two popovers doesn't change the panel.
-    readonly property int daySheetPaneHeight: scaled(408)
+    readonly property int todayWidth: scaled(634, contentScale)
     readonly property int surfacePadding: scaled(16)
     readonly property int controlHeight: scaled(46)
     // Inline action pills sit beside copy inside compact cards. They need a

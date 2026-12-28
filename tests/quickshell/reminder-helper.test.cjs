@@ -244,3 +244,18 @@ test("clear refreshes the shell once, not once per record", t => {
     assert.deepEqual(list(f), []);
     assert.deepEqual(shellCalls(f), ["ipc reminders refresh"]);
 });
+
+test("at keeps a clock time on the second and refuses one that has passed", () => {
+    const f = fixture();
+    const due = Math.floor(Date.now() / 1000) + 3000;
+    const added = run(f, ["at", String(due), "Call", "the garage"]);
+    assert.equal(added.status, 0, added.stderr);
+    const [record] = JSON.parse(run(f, ["list", "--json"]).stdout);
+    assert.equal(record.due, due);
+    assert.equal(record.minutes, 50);
+    assert.equal(record.message, "Call the garage");
+    assert.match(fs.readFileSync(f.env.MOCK_SYSTEMD_LOG, "utf8"), new RegExp(`--on-calendar=@${due}\\0`));
+    for (const bad of ["0", "soon", String(due - 6000), "9".repeat(20)])
+        assert.equal(run(f, ["at", bad, "x"]).status, 2, bad);
+    assert.equal(JSON.parse(run(f, ["list", "--json"]).stdout).length, 1);
+});

@@ -205,17 +205,6 @@ Item {
         }
     }
 
-    component HeadButton: DrawerIconButton {
-        property bool held: false
-        anchors.verticalCenter: parent ? parent.verticalCenter : undefined
-        width: Theme.scaled(34)
-        height: width
-        radius: Theme.controlMarkRadius
-        glyphSize: Theme.scaled(16, Theme.typeScale)
-        color: held ? Theme.controlTileHover : Theme.controlTile
-        tint: held ? Theme.textHi : Theme.textMid
-    }
-
     Row {
         id: buttons
         anchors.right: parent.right

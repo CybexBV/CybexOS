@@ -23,6 +23,7 @@ DrawerPopover DrawerPopover.qml
 DrawerPower DrawerPower.qml
 DrawerProcesses DrawerProcesses.qml
 DrawerSound DrawerSound.qml
+HeadButton HeadButton.qml
 NowTile NowTile.qml
 SessionTray SessionTray.qml
 SwitchTray SwitchTray.qml
