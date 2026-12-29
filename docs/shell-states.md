@@ -205,9 +205,10 @@ under **Settings → Bar & Control Center → Island**
   **Delete** and a pin for seven seconds, in place of Omasnap's preview in
   the corner. The picture can be dragged into a window. Then it goes to the
   shelf.
-- **The shelf** opens when files are dragged onto the island. It keeps where
-  they are, not a copy, and lets them be dragged out again. The last six
-  screenshots of the day are there as well.
+- **The shelf** opens when files are dragged onto the island. It remembers
+  their locations and lets you drag them out again. The last six screenshots
+  of the day are there as well. You can also [make a copy in another format
+  or put files in a ZIP](#file-actions-on-the-shelf).
 
 What goes first when two things happen at once is one list, `MOMENTS` in
 `Common/IslandHelpers.js`. A card and a line can show together. To see one
@@ -219,6 +220,31 @@ cybexos-runtime ipc island play headphones
 
 It takes `volume`, `brightness`, `headphones`, `output`, `charger`, `message`,
 `question`, `messages`, `critical`, `reminder` and `screenshot`.
+
+### File actions on the shelf
+
+Drop a file onto the island to see its actions. For a file already there,
+click the dots on its tile, right-click it or press Space when it has focus.
+A check marks the selection. Click the file itself or press Enter to open it.
+
+- **Pictures** can be converted to JPG, PNG or WebP. **Remove metadata**
+  writes a fresh JPG, PNG or WebP without the original tags, including
+  location data. The picture keeps its orientation. JPG is re-encoded and
+  transparent areas turn white. These actions work on still images.
+- **Videos** can be converted to MP4. **Extract audio** saves the first
+  audio track as an MP3. You can also convert audio files to MP3.
+- **Compress** makes a smaller WebP picture or MP4 video. If the result
+  would be as large or larger, the shelf tells you and discards the copy.
+- **Create ZIP** works on files and folders. Drop several items together,
+  or use Ctrl-click or Ctrl+Space to change the selection. The shelf holds
+  up to 40 items. A folder counts as one. A link or special file inside
+  stops the ZIP so you can check what to include.
+
+The original stays where it is. The [new copy](measurements/shelf-actions-2026-12-29/README.md)
+appears first on the shelf, ready to drag, and stays in Downloads even after
+you clear the shelf. If its name is taken it gets a number. The folder
+button opens Downloads. You can close the shelf while a copy is being
+made and reopen it to cancel.
 
 ### Standard layouts
 
