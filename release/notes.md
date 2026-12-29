@@ -1,25 +1,15 @@
-# Cybex OS 1.0.96
+# Cybex OS 1.0.97
 
-The desktop has a new look. Panels, windows and messages are glass with rounder corners and flat buttons, and most details now open in place instead of on another page.
+The desktop looks as it did in 1.0.95 again. The new look of 1.0.96 is taken back everywhere: in the Control Center, the menubar's panels, Ask Cybex, notifications, Settings, Software, Software Update and the launcher.
 
-The Control Center is one calm panel. Volume and brightness are two tall sliders, and Wi-Fi, sound and battery fold open right where you press them. Press Edit to choose what is on it.
+Wi-Fi, sound, Bluetooth and battery have their own pages in the Control Center again, and Software Update is a full window. The calendar, the weather, reminders and Notes have their own panels again.
 
-Today brings your calendar, the weather and reminders together. Type a line such as "Lunch with Eva tomorrow at 1" to add it. Notes and Music have the same new look.
+What came with the new look is gone too, such as replying inside a notification, the warnings at 20% and 5% battery, and the display for Caps Lock and the keyboard layout.
 
-Reply to a message in the notification itself. Codes are large enough to read at a glance, a screenshot shows as a picture you can open or throw away, and Cybex OS warns you when the battery reaches 20% and 5%.
+Your notes are all there. A colour or a pin you gave one in 1.0.96 stays saved, but doesn't show.
 
-Volume and brightness show in a slider at the bottom of the screen. You can drag it, and the microphone, keyboard layout, media keys and keyboard light now show there too.
+Some choices are back to how they started, because 1.0.96 no longer kept them: the tabs and the compact layout of the Control Center, and the time bar on notifications. Night light that followed the sun now stays on until you switch it off.
 
-Ask Cybex is one glass panel with a living orb. You ask, see it work and stop it in one line at its foot, and you can open the steps behind an answer.
-
-Settings tells you how things stand. Each page starts with a line such as "Locks after 5 minutes". Search from the field at the top left, and set each app's volume in Sound.
-
-Software lets you collect apps and install them together. Press Add on the ones you want, then install them all from the bar at the bottom. The ready-made sets are gone from Software.
-
-Software Update first shows what you'll notice, then the version numbers. Its window is only as large as it needs to be.
-
-The launcher, Capture, dictation history, Alt+Tab, the overview and the dock are redrawn too. So are the shortcuts, sharing Wi-Fi, the speed test and changing your password.
-
-Menus of tray icons now open. Labels under the menubar are no longer cut off, and the menubar no longer jumps while you record your screen.
+Menus of tray icons still open, buttons in glass panels still light up under the pointer, and the menubar still stays calm while you record your screen.
 
 This is a source update with no new ISO for download. Installation, boot, physical hardware and staged-updater qualification are separate from source tests and package builds.
