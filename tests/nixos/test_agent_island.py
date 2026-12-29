@@ -176,7 +176,8 @@ class Hook(unittest.TestCase):
 
     def test_it_brings_back_the_answer(self):
         self.shell(b'{"answer":"allow"}\n')
-        done = self.run_hook("claude", self.ask)
+        # Every desktop with Ask Cybex sets that one for its whole session.
+        done = self.run_hook("claude", self.ask, CYBEXOS_ASSISTANT="1")
         self.assertEqual(json.loads(done.stdout)["hookSpecificOutput"]["decision"], {"behavior": "allow"})
         self.assertEqual((self.told[0]["event"], self.told[0]["tool"], self.told[0]["ask"]["text"]), ("PermissionRequest", "Bash", "make"))
 
@@ -197,9 +198,14 @@ class Hook(unittest.TestCase):
             self.assertEqual((done.returncode, done.stdout, done.stderr), (0, "", ""), event)
         self.assertEqual(self.run_hook("codex", {"hook_event_name": "Stop"}).stdout, "{}\n", "Codex wants JSON there")
 
+    def test_the_shells_own_runs_are_marked(self):
+        for name in ("desktop/assistant/cybexos_assistant/server.py", "desktop/quickshell/scripts/note-title.py",
+                     "desktop/quickshell/scripts/dictation.py", "desktop/quickshell/scripts/agent-hook.py"):
+            self.assertIn('"CYBEXOS_BACKGROUND_AGENT"', (ROOT / name).read_text(), name)
+
     def test_the_assistants_own_runs_stay_out_of_it(self):
         self.shell(None)
-        self.assertEqual(self.run_hook("claude", self.ask, CYBEXOS_ASSISTANT="1").stdout, "")
+        self.assertEqual(self.run_hook("claude", self.ask, CYBEXOS_BACKGROUND_AGENT="1").stdout, "")
         self.assertEqual(self.told, [])
         self.run_hook("claude", {"hook_event_name": "SessionEnd"})
 

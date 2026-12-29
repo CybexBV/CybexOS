@@ -607,7 +607,8 @@ Item {
             }
         }
         Rectangle {
-            visible: !root.stacked
+            // Beside a lit button it would only be a second edge.
+            visible: !root.stacked && !root.host.popoutOpen("activity")
             opacity: pageClip.opacity
             width: 1
             height: root.step / 2

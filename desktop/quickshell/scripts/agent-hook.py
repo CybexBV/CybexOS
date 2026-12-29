@@ -223,7 +223,7 @@ def answered_there(state: dict[str, object], waited: bool) -> tuple[bool, bool]:
 def main() -> int:
     agent = sys.argv[1] if len(sys.argv) > 1 else ""
     # Ask Cybex, note titles and dictation run the same programs for the shell.
-    if agent not in AGENTS or os.environ.get("CYBEXOS_ASSISTANT"):
+    if agent not in AGENTS or os.environ.get("CYBEXOS_BACKGROUND_AGENT"):
         return 0
     data = json.loads(sys.stdin.buffer.read(MOST_INPUT))
     if not isinstance(data, dict) or data.get("hook_event_name") not in EVENTS:

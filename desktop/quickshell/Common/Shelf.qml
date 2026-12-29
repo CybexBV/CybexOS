@@ -142,8 +142,11 @@ Singleton {
             found.push(folder.get(i, "filePath"));
         }
         newest = last;
-        if (!found.length)
+        if (!found.length) {
+            // One may have been deleted.
+            check();
             return;
+        }
         keep(Helpers.add(items, found, "shot", Date.now()));
         fresh = found[0];
         moment.restart();

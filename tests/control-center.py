@@ -832,6 +832,146 @@ def island(session):
     session.open()
 
 
+def connect_agents(session):
+    """Claude Code and Codex tell the shell what they do, as after Connect in Settings."""
+    subprocess.run([sys.executable, "-B", session.shell / "scripts/agent-connect.py", "connect"], env=session.env, check=True,
+                   stdout=subprocess.DEVNULL)
+
+
+def moments(session):
+    """What happens now, in the island: a message, a level, what an agent asks, and files on the shelf."""
+    scripts = session.shell / "scripts"
+    home = Path(session.env["HOME"])
+
+    def tap(name):
+        item = session.place(name)
+        session.travel(item["x"] + item["width"] / 2, item["y"] + item["height"] / 2)
+        session.pointer.button(True)
+        session.pointer.button(False)
+
+    def away():
+        session.travel(60, 500)
+
+    def hook(agent, event, **data):
+        """An agent's own event, through the program Claude Code and Codex start."""
+        running = subprocess.Popen([sys.executable, "-B", scripts / "agent-hook.py", agent], env=session.env, stdin=subprocess.PIPE,
+                                   stdout=subprocess.PIPE, text=True)
+        running.stdin.write(json.dumps({"hook_event_name": event, "cwd": "/home/me/Code/" + data["session_id"], **data}))
+        running.stdin.close()
+        return running
+
+    def said(running):
+        assert running.wait(10) == 0
+        text = running.stdout.read()
+        return json.loads(text)["hookSpecificOutput"]["decision"] if text else None
+
+    def closed(what):
+        session.until(what, open=False, settled=True, depth=rest)
+
+    session.ask("control-center", "set", "wallDir", json.dumps(str(session.shell / "assets/alpine")))
+    session.ask("control-center", "set", "wall", '"aurora.jpg"')
+    session.ask("control-center", "set", "notifDuration", "3")
+    session.until("the island at rest", island=True, open=False, playing=True, settled=True)
+    time.sleep(1)
+    rest = session.look()["depth"]
+    session.place("islandMusic")
+    session.screenshot("music.png")
+
+    session.ask("control-center", "note", "Signal", "Sam", "Still on for lunch at 12:30?")
+    session.place("islandNotice")
+    notice = session.until("room for the message", depth=lambda depth: depth > 2 * rest)["depth"]
+    session.screenshot("notice.png")
+    session.ask("control-center", "press", "volume")
+    session.until("the volume in its place", key=True, depth=lambda depth: rest < depth < notice)
+    session.screenshot("level.png")
+    session.until("the message comes back", key=False, depth=lambda depth: depth > 2 * rest)
+    closed("the message folds away")
+    assert session.place("islandBell")["width"] > 0, "it waits under the bell"
+    session.ask("control-center", "battery", "true", "12", "false")
+    session.place("islandBattery")
+    time.sleep(0.5)
+    session.screenshot("busy.png")
+
+    # A page in use is never pushed away.
+    tap("islandBell")
+    session.until("the list", open=True, shown="notifications", settled=True)
+    session.ask("control-center", "note", "Mail", "Second", "With a page open.")
+    session.until("it joins the list", toasts=0, notes=2, open=True)
+    session.ask("popouts", "close")
+    away()
+    closed("the list closes")
+
+    ask = {"session_id": "webshop", "tool_name": "Bash",
+           "tool_input": {"command": "npm install --save-dev vite@7 && npm run build", "description": "Install the bundler and build the shop"}}
+    hook("claude", "UserPromptSubmit", session_id="webshop", prompt="Fix the login page").wait(10)
+    session.place("islandAgents")
+    asked = hook("claude", "PermissionRequest", **ask)
+    session.place("islandAskAllow")
+    session.until("room for the question", depth=lambda depth: depth > 3 * rest)
+    time.sleep(0.8)
+    session.screenshot("ask.png")
+    tap("islandAskAllow")
+    assert said(asked) == {"behavior": "allow"}
+    away()
+    closed("the answer closes it")
+    asked = hook("codex", "PermissionRequest", session_id="api", tool_name="Bash", tool_input={"command": "cargo test"})
+    session.place("islandAskDeny")
+    tap("islandAskDeny")
+    time.sleep(0.2)
+    assert asked.poll() is None, "a click in its first half second answers nothing"
+    time.sleep(0.6)
+    tap("islandAskLater")
+    away()
+    closed("answered later")
+    assert asked.poll() is None, "it still waits"
+    tap("islandAgents")
+    session.place("islandAskDeny")
+    time.sleep(0.8)
+    tap("islandAskDeny")
+    assert said(asked)["behavior"] == "deny"
+    away()
+    asked = hook("claude", "PermissionRequest", session_id="webshop", tool_name="AskUserQuestion", tool_input={"questions": [
+        {"question": "Which database should the shop use?", "header": "Database", "multiSelect": False, "options": [
+            {"label": "PostgreSQL", "description": "What the other services use"},
+            {"label": "SQLite", "description": "One file, nothing to run"}]}]})
+    session.place("islandAskOption1")
+    time.sleep(0.8)
+    session.screenshot("question.png")
+    tap("islandAskOption1")
+    assert said(asked)["updatedInput"]["answers"] == {"Which database should the shop use?": "SQLite"}
+    away()
+    closed("the choice closes it")
+    session.ask("popouts", "open", "activity")
+    session.until("everything that goes on", open=True, shown="activity", settled=True)
+    session.place("islandSession")
+    time.sleep(0.4)
+    session.screenshot("activity.png")
+    session.ask("popouts", "close")
+    closed("the activity closes")
+
+    shots = home / "Pictures/Screenshots"
+    for number in (1, 2):
+        shutil.copyfile(session.shell / "assets/alpine/aurora.jpg", shots / f"screenshot-{number}.jpg")
+        time.sleep(0.1)
+    session.place("islandShelf")
+    tap("islandShelf")
+    session.until("the shelf", open=True, shown="shelf", settled=True)
+    session.place("shelfFile1")
+    first = session.place("shelfFile0")
+    session.travel(first["x"] + first["width"] / 2, first["y"] + first["height"] / 2)
+    session.place("shelfRemove0")
+    time.sleep(0.6)
+    session.screenshot("shelf.png")
+    tap("shelfRemove0")
+    session.wait(lambda: not session.answer("item", "shelfFile1"), "one of them to leave")
+    assert session.answer("item", "shelfFile0") and len(list(shots.iterdir())) == 2, "the file itself stays"
+    (shots / "screenshot-1.jpg").unlink()
+    (shots / "screenshot-2.jpg").unlink()
+    session.wait(lambda: not session.answer("item", "shelfFile0"), "a file that is gone to leave the shelf")
+    tap("islandClock")
+    closed("the shelf closes")
+
+
 def install_widget(session):
     """Start the shell with a personal widget enabled, as on a reboot."""
     for key in ("CYBEXOS_PLUGIN_ROOT", "CYBEXOS_USER_CONFIG_ROOT"):
@@ -884,7 +1024,7 @@ def widgets(session):
 
 
 # Each in a session of its own, so they run side by side (main).
-PARTS = {part.__name__: part for part in (front, pages, tiles, ending, notes, states, icons, daylight, keys, fraction, island, widgets)}
+PARTS = {part.__name__: part for part in (front, pages, tiles, ending, notes, states, icons, daylight, keys, fraction, island, moments, widgets)}
 
 
 def main(parts=PARTS, session_type=ControlCenter, script=__file__, about=__doc__):
@@ -916,7 +1056,10 @@ def main(parts=PARTS, session_type=ControlCenter, script=__file__, about=__doc__
         session = session_type(Path(temporary), cover)
         if options.part == "widgets":
             install_widget(session)
-        if session_type is ControlCenter and options.part not in ("island", "widgets"):
+        if options.part == "moments":
+            connect_agents(session)
+            (Path(session.env["HOME"]) / "Pictures/Screenshots").mkdir(parents=True, exist_ok=True)
+        if session_type is ControlCenter and options.part not in ("island", "moments", "widgets"):
             # These parts drive the full bar's icons and their anchored panels.
             session.preferences.write_text(json.dumps({"v": 30, "barStyle": "hug"}) + "\n")
         if options.part == "island":
