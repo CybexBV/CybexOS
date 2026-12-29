@@ -58,5 +58,5 @@ test("volume and brightness have it everywhere, and nothing else does", () => {
         }
     };
     walk(".");
-    assert.deepEqual(users.sort(), ["OsdWindow.qml", "Popovers/Drawer/LevelRow.qml", "Settings/DesktopPreview.qml"]);
+    assert.deepEqual(users.sort(), ["Common/OsdLevel.qml", "Popovers/Drawer/LevelRow.qml", "Settings/DesktopPreview.qml"]);
 });

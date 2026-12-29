@@ -62,8 +62,11 @@ test("SysInfo reads and writes brightness through brightness-control", () => {
 test("the OSD wheel waits for a real reading before stepping brightness", () => {
     // Brightness is -1 until something reads it (nothing does at login), so
     // a step computed from it would set the display to about 4 %.
-    const osd = read("OsdWindow.qml");
-    const wheel = osd.slice(osd.indexOf("onWheel:"));
+    // The on-screen display and the island turn the same level.
+    for (const file of ["OsdWindow.qml", "Bar/IslandTray.qml"])
+        assert.match(read(file), /onWheel: wheel => level\.turn\(wheel\.angleDelta\.y \/ 120\)/, file);
+    const osd = read("Common/OsdLevel.qml");
+    const wheel = osd.slice(osd.indexOf("function turn("));
     const guard = wheel.indexOf("SysInfo.brightness < 0");
     assert.ok(guard > 0, "the wheel must check for an unread brightness");
     assert.ok(guard < wheel.indexOf("SysInfo.setBrightness("),

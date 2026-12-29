@@ -88,7 +88,8 @@ function service() {
         historyProcess: { running: false }, historyWrite: { stop() {} }, fingerprintImage: () => "",
         I18n: { tr: s => s }, queue,
         drawerState: { open: false, tab: "", screen: "", side: "right" },
-        unreadKeys: [], pinnedKeys: [], arrivalKey: "", overflow: [],
+        unreadKeys: [], pinnedKeys: [], missedKeys: [], arrivalKey: "", overflow: [],
+        NotificationCloseReason: { Expired: 1, Dismissed: 2, CloseRequested: 3 },
         arrivalLife: { restarts: 0, restart() { this.restarts++; }, stop() {} } };
     context.root = context;
     context.groupHoldQueue = Holds.create(context.Qt.callLater, groups => { context.heldGroups = groups; });
@@ -99,7 +100,7 @@ function service() {
     for (const name of ["describe", "remoteSource", "publish", "updateEntry", "removeEntry", "hideToast",
         "dismiss", "invoke", "defaultAction", "secondaryActions", "canActivate", "activate", "timeoutFor",
         "send", "queueHistory", "scheduleRetention", "routeToDrawer", "unpin", "noteOverflow",
-        "updateNotice", "primaryAction", "holdGroup"]) {
+        "updateNotice", "primaryAction", "holdGroup", "handled", "inIsland", "covers"]) {
         const match = source.match(new RegExp("^    function " + name + "\\([^]*?^    }", "m"));
         assert.ok(match, name);
         vm.runInContext(match[0], context);

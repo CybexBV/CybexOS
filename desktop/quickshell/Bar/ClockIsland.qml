@@ -1,7 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Effects
-import Quickshell
 import Quickshell.Widgets
 import "../Common"
 import "../Common/AgentHelpers.js" as AgentHelpers

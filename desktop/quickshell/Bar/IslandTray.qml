@@ -195,6 +195,7 @@ Item {
     IslandAsk {
         id: question
         objectName: "islandAsk"
+        host: root.host
         // Kept until the room has closed around it.
         property var kept: null
         readonly property var asked: root.ask
@@ -241,12 +242,16 @@ Item {
             font.pixelSize: Theme.typography.secondary
             font.weight: Theme.weightMedium
             font.features: Theme.tabularNumberFeatures
-            color: moreMouse.containsMouse ? Theme.textHi : Theme.textDim
+            color: pointed.over ? Theme.textHi : Theme.textDim
+        }
+        PointerCheck {
+            id: pointed
+            host: root.host
+            target: rest
+            hovered: true
         }
         MouseArea {
-            id: moreMouse
             anchors.fill: parent
-            hoverEnabled: true
             enabled: root.moment === "notice"
             cursorShape: Qt.PointingHandCursor
             onClicked: rest.open()

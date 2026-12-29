@@ -1,5 +1,7 @@
 import QtQuick
 import "../Common"
+import "../Common/AgentHelpers.js" as AgentHelpers
+import "../Popovers"
 
 // The bar's own layout, background and behavior, beneath the widget editor
 // on the Bar page.
@@ -31,6 +33,8 @@ Column {
     // unfolds it instead: the same wash SettingsRow draws for its own key.
     readonly property bool floatingRowSought: !floating
         && (Settings.highlightKey === "gap" || Settings.highlightKey === "barRadius")
+    readonly property bool island: Settings.barStyle === "island"
+    readonly property bool islandRowSought: !island && /^island[A-Z]/.test(Settings.highlightKey)
     component SearchWash: Rectangle {
         property bool active: false
         z: -1
@@ -81,6 +85,7 @@ Column {
             settingKey: "barStyle"
             resetKeys: ["barStyle", "gap", "barRadius"]
             hint: page.floatingRowSought ? "Edge gap and Corner radius appear for the Floating style"
+                : page.islandRowSought ? I18n.tr("This choice appears for the Island style")
                 : Settings.barStyle === "island" ? I18n.tr("Hover over the clock for music or the calendar. Click to keep it open.") : ""
             model: [
                 { value: "hug", label: I18n.tr("Hug") },
@@ -90,7 +95,7 @@ Column {
             ]
 
             SearchWash {
-                active: page.floatingRowSought
+                active: page.floatingRowSought || page.islandRowSought
             }
         }
 
@@ -158,6 +163,69 @@ Column {
                 resetLabel: "Height"
                 settingKey: "barHeight"
                 min: 28; max: 60; step: 1; unit: "px"
+            }
+        }
+    }
+
+    // What the clock's island does beside telling the time. Kept while another
+    // style is chosen, like the floating bar's gap.
+    SettingsGroup {
+        width: parent.width
+        visible: page.island
+        title: I18n.tr("Island")
+
+        SwitchRow {
+            width: parent.width
+            label: I18n.tr("Live information")
+            settingKey: "islandInfo"
+            description: I18n.tr("Shows music, updates, reminders and a low battery beside the clock, and who uses the camera or microphone")
+        }
+        SwitchRow {
+            width: parent.width
+            label: I18n.tr("Show notifications in the island")
+            settingKey: "islandNotices"
+            description: I18n.tr("Otherwise they appear in a corner of the screen")
+        }
+        SwitchRow {
+            width: parent.width
+            label: I18n.tr("Show volume and brightness in the island")
+            settingKey: "islandLevels"
+            description: I18n.tr("Otherwise they appear in a panel of their own")
+        }
+        SwitchRow {
+            width: parent.width
+            label: I18n.tr("Windows beside the island")
+            settingKey: "islandSpace"
+            description: Settings.position !== "top" ? I18n.tr("Only with the island at the top of the screen")
+                : Settings.autoHide || !Settings.exclusive ? I18n.tr("Windows already have this room, because the bar reserves none")
+                : I18n.tr("Windows run to the top of the screen where the island covers nothing in them. Tabs, titles and terminals always stay clear")
+        }
+        SwitchRow {
+            width: parent.width
+            label: I18n.tr("Screenshots on the shelf")
+            settingKey: "islandShots"
+            description: I18n.tr("Keeps the last six of today at hand, beside the files you drop on the island")
+        }
+        Repeater {
+            model: ["claude", "codex"].filter(agent => Agents.program(agent).installed)
+            delegate: ActionRow {
+                id: agentRow
+                required property string modelData
+                readonly property var program: Agents.program(modelData)
+                width: parent.width
+                label: I18n.format("Follow %1", [AgentHelpers.NAMES[modelData]])
+                hint: program.error || (!program.connected
+                    ? I18n.format("Shows when it works, asks or is done, and lets you answer. Adds a line for each event to %1",
+                        [modelData === "claude" ? "~/.claude/settings.json" : "~/.codex/hooks.json"])
+                    : modelData === "codex" && !Agents.heard.codex
+                        ? I18n.tr("Connected. Type /hooks in Codex and trust the ones from Cybex OS")
+                        : I18n.tr("Connected. Your conversations stay in its own window"))
+                ActionButton {
+                    enabled: Agents.busyWith === ""
+                    label: agentRow.program.connected ? I18n.tr("Disconnect") : I18n.tr("Connect")
+                    onTriggered: agentRow.program.connected ? Agents.disconnectFrom(agentRow.modelData)
+                        : Agents.connectTo(agentRow.modelData)
+                }
             }
         }
     }

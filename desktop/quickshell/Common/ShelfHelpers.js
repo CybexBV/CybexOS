@@ -109,7 +109,7 @@ function parse(text, now) {
     } catch (error) {
         return [];
     }
-    if (!data || !Array.isArray(data.items))
+    if (!data || !data.items || typeof data.items.filter !== "function")
         return [];
     return tidy(data.items.filter(function (item) {
         return item && typeof item.path === "string" && item.path[0] === "/" && typeof item.added === "number"

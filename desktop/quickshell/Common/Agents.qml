@@ -148,7 +148,7 @@ Singleton {
         } catch (error) {
             return;
         }
-        if (!message || !Helpers.NAMES[message.agent] || !Array.isArray(message.pids))
+        if (!message || !Helpers.NAMES[message.agent] || !(message.pids && message.pids.length >= 0))
             return;
         const key = Helpers.sessionKey(message);
         if (!heard[message.agent])

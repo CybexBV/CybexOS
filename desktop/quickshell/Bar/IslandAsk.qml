@@ -10,6 +10,7 @@ import "../Popovers"
 Item {
     id: root
 
+    required property Bar host
     required property var ask
     // How many there are, and whether this is the first of them.
     property int waiting: 1
@@ -228,7 +229,7 @@ Item {
                     width: parent.width
                     height: Math.max(Theme.listRowHeight, option.implicitHeight + Theme.px(12))
                     radius: Theme.px(9)
-                    color: on ? Theme.segmentSelected : area.containsMouse ? Theme.hoverFillStrong : Theme.tile
+                    color: on ? Theme.segmentSelected : pointed.over ? Theme.hoverFillStrong : Theme.tile
                     border.width: Theme.focusWidth(activeFocus) || (on ? 1 : Theme.cardEdgeWidth)
                     border.color: activeFocus ? Theme.focusRing : on ? Theme.accent : Theme.cardEdge
                     activeFocusOnTab: true
@@ -282,10 +283,14 @@ Item {
                             color: Theme.textLow
                         }
                     }
+                    PointerCheck {
+                        id: pointed
+                        host: root.host
+                        target: choice
+                        hovered: true
+                    }
                     MouseArea {
-                        id: area
                         anchors.fill: parent
-                        hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
                         onClicked: root.pick(choice.modelData)
                     }

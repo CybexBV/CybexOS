@@ -206,13 +206,13 @@ test("the volume keys and the shell agree on the events", () => {
 
 test("nothing loops: every one of these plays once, and none under Reduce motion", () => {
     for (const file of ["Bar/BarIcon.qml", "Bar/BarChip.qml", "Bar/Modules/Notifications.qml",
-        "Bar/Modules/Battery.qml", "Bar/Workspaces.qml", "OsdWindow.qml", "WindowSwitcherWindow.qml", "DockWindow.qml"])
+        "Bar/Modules/Battery.qml", "Bar/Workspaces.qml", "Common/OsdLevel.qml", "WindowSwitcherWindow.qml", "DockWindow.qml"])
         assert.doesNotMatch(read(file), /Animation\.Infinite/, file);
     assert.match(read("Bar/BarIcon.qml"), /function swing\(\) \{\s+if \(!Theme\.reducedMotion\)/);
     assert.match(read("Bar/BarChip.qml"), /function sweep\(\) \{\s+if \(!Theme\.opticalEffects\)\s+return;/);
     assert.match(read("Bar/BarChip.qml"), /onFinished: sweepLoader\.active = false/);
     assert.match(read("Bar/Workspaces.qml"), /urgent && !focused && !Theme\.reducedMotion/);
-    assert.match(read("OsdWindow.qml"), /if \(Theme\.reducedMotion \|\| limitNudge\.running\)\s+return;/);
+    assert.match(read("Common/OsdLevel.qml"), /if \(Theme\.reducedMotion \|\| limitNudge\.running\)\s+return;/);
     assert.match(read("DockWindow.qml"), /readonly property bool starting: root\.lift/);
     assert.match(read("WindowSwitcherWindow.qml"), /Spring \{\s+id: frame/, "which Reduce motion stops (spring.test.cjs)");
 });
