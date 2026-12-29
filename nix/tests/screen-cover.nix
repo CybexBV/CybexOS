@@ -56,7 +56,7 @@ in pkgs.testers.runNixOSTest {
       "d /home/tester/Pictures 0755 tester users -"
       "d /home/tester/Pictures/Wallpapers 0755 tester users -"
       "L /home/tester/Pictures/Wallpapers/lake.jpg - - - - ${../../desktop/quickshell/assets/alpine/lake.jpg}"
-      ''f /home/tester/.config/cybexos/shell.json 0600 tester users - {"v":30,"dock":true,"idleScreenOffMins":0}''
+      ''f /home/tester/.config/cybexos/shell.json 0600 tester users - {"v":30,"dock":true,"idleScreenOffMins":0,"drawerOverview":{"updates":false}}''
     ];
     virtualisation = {
       memorySize = 8192;
@@ -199,10 +199,12 @@ in pkgs.testers.runNixOSTest {
             ipc("popouts", "open", "control")
             time.sleep(1.5)
             dump(f"control-before-{mode}")
-            # The Dark mode tile: the first of the four round ones. The
-            # pointer comes from elsewhere, as a hand would bring it.
+            # The Dark mode tile: the first of the grid. The pointer comes
+            # from elsewhere, as a hand would bring it. The notice about
+            # updates is off above: it would come at its own moment and
+            # push the tiles down.
             move(700, 600, 0.2)
-            click(864, 245)
+            click(904, 223)
             paths = film(f"to-{mode}", 50)
             frames = [light("", path) for path in paths]
             assert wait(lambda: json.loads(ipc("settings", "values"))["themeMode"] == mode, 5), "the tile did not switch"
@@ -264,10 +266,11 @@ in pkgs.testers.runNixOSTest {
         ipc("popouts", "open", "notifications")
         time.sleep(2)
         dump("notifications")
-        click(1212, 407)
+        # The third one's cross; the fourth then takes its place.
+        click(1213, 326)
         film("dismissed", 16)
         time.sleep(1)
-        click(1212, 407)
+        click(1213, 326)
         time.sleep(1)
         dump("notifications-fewer")
 
@@ -320,7 +323,8 @@ in pkgs.testers.runNixOSTest {
     with subtest("Control Center and Settings turn theirs"):
         ipc("popouts", "open", "control")
         time.sleep(1.5)
-        click(1013, 160)
+        # The cable's half, beside its icon.
+        click(950, 86)
         film("page", 14, 0.03)
         time.sleep(1)
         ipc("popouts", "close")
