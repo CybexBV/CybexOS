@@ -129,6 +129,8 @@ test("the plugin offers the light, and the border no longer turns an invisible g
     const patch = fs.readFileSync(path.join(hypr, "titlebars-native-057.patch"), "utf8");
     assert.match(patch, /addLuaFunction\(OMARCHY_FLOATING_PHANDLE, "hyprbars", "light", ::cybexosLightLua\)/);
     assert.match(patch, /^\+set\(SRC [^)]*\bcybexosLight\.cpp\b/m);
+    // A window on its way in is drawn in a buffer that cuts the glow off square.
+    assert.match(patch, /hasActiveTransformers\(\)\)\n\+\s+m_glowFrom = m_progress->value\(\);/);
     // Finished, it draws nothing and asks for no frame.
     assert.match(patch, /if \(!m_progress \|\| !m_progress->isBeingAnimated\(\)\)\n\+    return;/);
     const look = fs.readFileSync(path.join(hypr, "looknfeel.lua"), "utf8");

@@ -243,7 +243,7 @@ Switching between dark and light also belongs to it: the whole screen melts from
 
 It also has two short lights:
 
-- **A new window.** A light runs once round its edge and a soft glow swells outside it, about a second in all. The titlebars plugin draws both in Hyprland and repaints only the window's edge while they play (`desktop/hypr/window_light.lua`). A window that asks for attention while you work in another breathes twice in amber on its edge, at most once every four seconds. **Game mode** turns both off too.
+- **A new window.** A light runs once round its edge, and once the window is in its place a soft glow swells outside it, about a second in all. The titlebars plugin draws both in Hyprland and repaints only the window's edge while they play (`desktop/hypr/window_light.lua`). A window that asks for attention while you work in another breathes twice in amber on its edge, at most once every four seconds. **Game mode** turns both off too.
 - **The charger.** One sweep of light crosses the battery chip when you plug it in.
 
 Small movements that say something happened stay on without Optical effects and stop with **Reduce motion**: the dock icon of an app that is starting, the bell and its dot for a new notification, the frame in Alt+Tab, a nudge of the volume level at its limit, and:

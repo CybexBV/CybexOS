@@ -1,9 +1,9 @@
 -- The light on a window's edge: one runs round a window as it opens, with a
--- soft glow outside it, and the edge breathes twice in amber when a window
--- that isn't in use asks for attention. The titlebars plugin draws both
--- (cybexosLight.cpp in titlebars-native-057.patch) for one to two seconds and
--- repaints only the edge while it does; at rest it costs nothing. This module
--- only decides when.
+-- soft glow outside it once it is in its place, and the edge breathes twice in
+-- amber when a window that isn't in use asks for attention. The titlebars
+-- plugin draws both (cybexosLight.cpp in titlebars-native-057.patch) for one to
+-- two seconds and repaints only the edge while it does; at rest it costs
+-- nothing. This module only decides when.
 --
 -- Off with Settings -> Appearance -> Optical effects or High contrast
 -- (cybexos_optical_effects in looknfeel.lua), and wherever animations are:
