@@ -31,3 +31,4 @@ RoundButton RoundButton.qml
 SessionPage SessionPage.qml
 StatusPopover StatusPopover.qml
 TileGrid TileGrid.qml
+ToolGrid ToolGrid.qml

@@ -60,7 +60,31 @@ PanelWindow {
     // Shared pointer truth for tooltips. Individual MouseAreas can miss an
     // exit when the pointer leaves this layer surface, while the full-window
     // handler below still reports that the bar itself is no longer hovered.
-    readonly property bool tooltipPointerInside: barHover.hovered
+    readonly property bool islandMode: Settings.barStyle === "island"
+    property bool islandHovered: false
+    readonly property bool tooltipPointerInside: islandMode ? islandHovered : barHover.hovered
+    onIslandModeChanged: {
+        if (popoutActive)
+            Popouts.close();
+        islandHovered = false;
+        scheduleFit();
+    }
+
+    function revealWorkspace() {
+        if (!Settings.autoHide)
+            return;
+        revealed = true;
+        hideTimer.restart();
+    }
+
+    onIslandHoveredChanged: {
+        if (islandHovered) {
+            hideTimer.stop();
+            revealed = true;
+        } else if (Settings.autoHide) {
+            hideTimer.restart();
+        }
+    }
     // Hovering the clock discloses its neighbouring quick actions. This is
     // resolved by the bar-wide pointer path so mapping a detached popout cannot
     // strand disclosure on a missed child enter/exit event.
@@ -184,7 +208,7 @@ PanelWindow {
         id: hideTimer
         interval: 1600
         onTriggered: {
-            if (Settings.autoHide && !barHover.hovered)
+            if (Settings.autoHide && !barWindow.tooltipPointerInside)
                 barWindow.revealed = false;
         }
     }
@@ -223,7 +247,9 @@ PanelWindow {
             hideTimer.restart();
     }
 
-    mask: Region { item: barWindow.hidden ? revealStrip : barStrip }
+    // Island uses the same popout window for both the clock and its pages.
+    // This strip keeps the reservation and idle inhibitor, and takes no input.
+    mask: Region { item: barWindow.islandMode ? null : barWindow.hidden ? revealStrip : barStrip }
 
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
     WlrLayershell.namespace: "qs-bar"
@@ -749,7 +775,7 @@ PanelWindow {
             // the module whose detached panel is open.
             // A panel no module owns (settings, tailscale) can never
             // fail this sweep honestly: moduleForPanel() is always null for it.
-            if (!barWindow.popoutActive
+            if (!barWindow.popoutActive || barWindow.islandMode
                 || PanelRegistry.ownerless(Popouts.currentName))
                 return;
             Qt.callLater(() => {
@@ -841,6 +867,8 @@ PanelWindow {
         target: Popouts
 
         function onChanged() {
+            if (barWindow.islandMode)
+                return;
             if (!barWindow.popoutActive)
                 return;
             Qt.callLater(() => {
@@ -922,6 +950,7 @@ PanelWindow {
     // the same selected menubar color at full opacity.
     Item {
         id: slabLayer
+        visible: !barWindow.islandMode
         x: Theme.barSideMargin
         y: barWindow.barY
         width: parent.width - 2 * Theme.barSideMargin
@@ -1013,6 +1042,7 @@ PanelWindow {
 
     Item {
         id: contentFrame
+        visible: !barWindow.islandMode
         x: Theme.barSideMargin
         y: barWindow.barY
         width: parent.width - 2 * Theme.barSideMargin
@@ -1086,6 +1116,7 @@ PanelWindow {
             UserWidgets {
                 id: leftPlugins
                 barHost: barWindow
+                loadWidgets: !barWindow.islandMode
                 section: "left"
                 screenName: barWindow.outputName
                 availableWidth: Math.max(0, barWindow.width * 0.15)
@@ -1231,6 +1262,7 @@ PanelWindow {
             UserWidgets {
                 id: centerPlugins
                 barHost: barWindow
+                loadWidgets: !barWindow.islandMode
                 section: "center"
                 screenName: barWindow.outputName
                 availableWidth: Math.max(0, barWindow.width * 0.15)
@@ -1258,6 +1290,7 @@ PanelWindow {
             UserWidgets {
                 id: rightPlugins
                 barHost: barWindow
+                loadWidgets: !barWindow.islandMode
                 screenName: barWindow.screen ? barWindow.screen.name : ""
                 availableWidth: Math.max(0, barWindow.width * 0.25)
                 onImplicitWidthChanged: barWindow.scheduleFit()

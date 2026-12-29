@@ -115,6 +115,8 @@ Rectangle {
     property string placedOn: ""
 
     function tellPlaces() {
+        if (host && host.islandMode)
+            return;
         if (placedOn !== "" && placedOn !== monitorName)
             WindowFlights.setBar(placedOn, null);
         placedOn = host ? monitorName : "";

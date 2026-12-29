@@ -6,10 +6,13 @@ const { load, shellDir } = require("./shell.cjs");
 
 const G = load("BarGeometry.js");
 
-test("hug and attached reserve exactly the bar while floating retains its gap", () => {
+test("hug, island and attached reserve exactly the bar while floating retains its gap", () => {
     const base = { height: 46, gap: 10, exclusive: true, autoHide: false };
     assert.equal(G.exclusiveZone({ ...base, style: "hug" }), 46);
     assert.equal(G.exclusiveZone({ ...base, style: "attached" }), 46);
+    assert.equal(G.styleIn("island"), "island");
+    assert.equal(G.exclusiveZone({ ...base, style: "island" }), 46);
+    assert.equal(G.exclusiveZone({ ...base, style: "island", autoHide: true }), 0);
     assert.equal(G.exclusiveZone({ ...base, style: "floating" }), 54);
     assert.equal(G.exclusiveZone({ ...base, style: "hug", autoHide: true }), 0);
     assert.equal(G.exclusiveZone({ ...base, style: "floating", exclusive: false }), 0);

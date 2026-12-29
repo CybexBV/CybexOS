@@ -152,7 +152,7 @@ test("panels no module owns are exactly the ones the bar sweep must skip", () =>
     // The Tailscale bug in one assertion: an ownerless panel left in the
     // sweep gets closed by any unrelated module change.
     assert.deepEqual(R.PANELS.filter(p => R.ownerless(p.name)).map(p => p.name).sort(),
-        ["overflow", "settings", "tailscale", "traymenu"]);
+        ["nowplaying", "overflow", "settings", "tailscale", "traymenu", "workspaces"]);
 });
 
 test("lookups answer for unknown panels instead of throwing", () => {

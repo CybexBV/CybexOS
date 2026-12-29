@@ -120,6 +120,7 @@ LauncherKeycap LauncherKeycap.qml
 LauncherPointerGate LauncherPointerGate.qml
 FocusModalityObserver FocusModalityObserver.qml
 HugCorner HugCorner.qml
+IslandOutline IslandOutline.qml
 OmarchyPluginApi OmarchyPluginApi.qml
 OmarchyEntryHost OmarchyEntryHost.qml
 singleton OmarchyPlugins OmarchyPlugins.qml

@@ -132,7 +132,8 @@ test("popout height cannot feed back into its own required envelope", () => {
     const host = read("Bar/PopoutHost.qml");
     const window = read("Bar/BarPopoutWindow.qml");
 
-    assert.match(window, /implicitHeight:\s*Math\.max\(1, popout\.requiredHeight\)/);
+    assert.match(window, /implicitHeight:\s*bar\.islandMode \? Math\.min\(screen \? screen\.height : 1, Theme\.px\(940\)\)\s*: Math\.max\(1, popout\.requiredHeight\)/,
+        "island keeps a fixed envelope and the detached host keeps its stable height");
     assert.doesNotMatch(host, /onHeightChanged:\s*retargetFront\(\)/,
         "requiredHeight drives native height, so native height cannot retarget requiredHeight");
     assert.match(host, /onOutputAvailableHeightChanged:\s*retargetFront\(\)/,

@@ -54,7 +54,9 @@ Item {
 
         Repeater {
             id: groupRepeater
-            model: root.groups
+            // Keep the entry map intact while the old delegates go away.
+            // A structural entry alone has no on/off flag for ModuleSlot.
+            model: root.host.islandMode ? [] : root.groups
 
             delegate: Item {
                 id: group

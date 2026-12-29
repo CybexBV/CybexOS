@@ -80,11 +80,13 @@ Column {
             label: I18n.tr("Style")
             settingKey: "barStyle"
             resetKeys: ["barStyle", "gap", "barRadius"]
-            hint: page.floatingRowSought ? "Edge gap and Corner radius appear for the Floating style" : ""
+            hint: page.floatingRowSought ? "Edge gap and Corner radius appear for the Floating style"
+                : Settings.barStyle === "island" ? I18n.tr("Hover over the clock for music or the calendar. Click to keep it open.") : ""
             model: [
                 { value: "hug", label: I18n.tr("Hug") },
                 { value: "floating", label: I18n.tr("Floating") },
-                { value: "attached", label: I18n.tr("Attached") }
+                { value: "attached", label: I18n.tr("Attached") },
+                { value: "island", label: I18n.tr("Island") }
             ]
 
             SearchWash {

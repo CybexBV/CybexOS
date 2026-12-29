@@ -31,6 +31,16 @@ Singleton {
     // Emitted once per state change, after every property has settled, so
     // the island hosts never observe a half-updated (name, island) pair.
     signal changed
+    signal captureRequested(var command)
+
+    function capture(command) {
+        if (open && Settings.barStyle === "island") {
+            captureRequested(command);
+        } else {
+            close();
+            CaptureStudio.runCapture(command);
+        }
+    }
 
     // Island a popout opens on when the caller does not say (IPC, bar
     // modules). Panels opened from inside another popout may override —

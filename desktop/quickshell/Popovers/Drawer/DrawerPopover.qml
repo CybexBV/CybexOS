@@ -29,7 +29,7 @@ Surface {
     readonly property bool busiest: DrawerViewState.busiest
 
     readonly property int inset: Theme.px(20)
-    readonly property bool music: Settings.drawerOverview.media === true && Media.hasTrack
+    readonly property bool music: Settings.barStyle !== "island" && Settings.drawerOverview.media === true && Media.hasTrack
 
     padding: 0
     spacing: 0
@@ -374,6 +374,15 @@ Surface {
                                 visible: Settings.drawerOverview.tiles === true && ids.length > 0
                             }
 
+                            PanelRow {
+                                visible: Settings.barStyle === "island"
+                                objectName: "islandMore"
+                                glyph: "widgets"
+                                label: I18n.tr("More tools")
+                                endGlyph: "chevron_right"
+                                onPressed: root.show("tools")
+                            }
+
                             // ---- how the computer is doing ------------------
                             ControlReadings {
                                 objectName: "controlReadings"
@@ -585,12 +594,12 @@ Surface {
                         readonly property var titles: ({
                             sound: I18n.tr("Sound"), network: I18n.tr("Wi-Fi"), bluetooth: I18n.tr("Bluetooth"),
                             power: Battery.isLaptop ? I18n.tr("Battery") : I18n.tr("Power mode"),
-                            session: I18n.tr("Power")
+                            session: I18n.tr("Power"), tools: I18n.tr("More tools")
                         })
                         x: root.inset
                         width: pageFlick.width - 2 * x
                         active: sub.visible && root.visible
-                        sourceComponent: shown === "network" ? networkPage : shown === "bluetooth" ? bluetoothPage
+                        sourceComponent: shown === "tools" ? toolsPage : shown === "network" ? networkPage : shown === "bluetooth" ? bluetoothPage
                             : shown === "power" ? powerPage : shown === "session" ? sessionPage : soundPage
 
                         Binding on shown {
@@ -641,6 +650,7 @@ Surface {
         }
     }
 
+    Component { id: toolsPage; ToolGrid {} }
     Component { id: soundPage; DrawerSound {} }
     Component { id: networkPage; DrawerNetwork {} }
     Component { id: bluetoothPage; DrawerBluetooth {} }

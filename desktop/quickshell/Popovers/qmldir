@@ -13,6 +13,7 @@ HDivider HDivider.qml
 IconButton IconButton.qml
 IslandAgenda IslandAgenda.qml
 IslandPlayer IslandPlayer.qml
+IslandTools IslandTools.qml
 LinkText LinkText.qml
 MediaPopover MediaPopover.qml
 MonthGrid MonthGrid.qml
