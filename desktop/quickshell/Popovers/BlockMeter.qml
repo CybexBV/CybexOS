@@ -4,9 +4,9 @@ import QtQuick.Effects
 import "../Common"
 import "../Common/Format.js" as Format
 
-// Shared "blocked" meter (Lumen language): a strip of fixed-width blocks
-// with the filled fraction overlaid in color. One component for every
-// level in the shell — usage windows, volume/brightness, CPU/RAM/temp.
+// A meter of narrow blocks with the filled part in colour: how loud the
+// microphone hears you, in Dictation. How loud the sound and how bright the
+// screen is have the blocked bar of their own (Common/LevelBlocks).
 Item {
     id: root
 
@@ -18,9 +18,6 @@ Item {
     property bool interactive: false
     property bool dimmed: false
     property bool backlit: false
-    // Smooth Liquid Glass pill bar mode (used by the floating volume/brightness
-    // OSD so it visually matches the unified pill sliders).
-    property bool pillMode: false
     property real step: 0.05
     property string accessibleName: I18n.tr("Level")
     signal moved(real value)
@@ -98,7 +95,7 @@ Item {
         y: 0
         width: Math.max(0, root.fillWidth)
         height: root.height
-        radius: root.pillMode ? root.height / 2 : 2
+        radius: 2
         blur: 14
         spread: 1
         color: Qt.rgba(glowColor.r, glowColor.g, glowColor.b, Theme.dark ? 0.34 : 0.20)
@@ -106,7 +103,7 @@ Item {
 
     RectangularShadow {
         readonly property color tipColor: Qt.lighter(root.fillColor, 1.32)
-        visible: !root.pillMode && root.backlit && root.activeIndex >= 0 && root.GraphicsInfo.api !== GraphicsInfo.Software
+        visible: root.backlit && root.activeIndex >= 0 && root.GraphicsInfo.api !== GraphicsInfo.Software
         x: Math.max(0, Math.min(root.width - root.blockWidth,
             root.activeCenterX - root.blockWidth * 0.5))
         y: 0
@@ -126,53 +123,14 @@ Item {
     Rectangle {
         anchors.fill: parent
         anchors.margins: -4
-        radius: root.pillMode ? root.height / 2 + 4 : 3
+        radius: 3
         color: "transparent"
         border.width: Theme.focusWidth(root.activeFocus)
         border.color: Theme.focusRing
     }
 
-    // Smooth Liquid Glass pill bar mode (OSD).
-    Rectangle {
-        visible: root.pillMode
-        anchors.fill: parent
-        radius: height / 2
-        clip: true
-        color: Theme.dark ? Qt.rgba(0.03, 0.05, 0.09, 0.44) : Qt.rgba(0.08, 0.11, 0.18, 0.09)
-        border.width: 1
-        border.color: Theme.cardEdge
-
-        Rectangle {
-            visible: root.fillWidth > 0
-            width: Math.min(parent.width, Math.max(parent.height, root.fillWidth))
-            height: parent.height
-            radius: height / 2
-            color: root.fillColor
-
-            Rectangle {
-                visible: Theme.opticalEffects
-                anchors.fill: parent
-                radius: parent.radius
-                gradient: Gradient {
-                    GradientStop { position: 0.0; color: Qt.rgba(1, 1, 1, 0.38) }
-                    GradientStop { position: 0.48; color: Qt.rgba(1, 1, 1, 0.08) }
-                    GradientStop { position: 1.0; color: Qt.rgba(0, 0.08, 0.24, 0.24) }
-                }
-            }
-
-            Rectangle {
-                visible: Theme.opticalEffects && parent.width > parent.height
-                x: parent.radius
-                y: 1
-                width: Math.max(0, parent.width - parent.radius * 2)
-                height: 1
-                color: Qt.rgba(1, 1, 1, 0.42)
-            }
-        }
-    }
-
     Repeater {
-        model: root.pillMode ? 0 : root.blocks
+        model: root.blocks
 
         Rectangle {
             id: block
@@ -191,7 +149,7 @@ Item {
     }
 
     Rectangle {
-        visible: !root.pillMode && root.partialWidth > 0
+        visible: root.partialWidth > 0
         x: root.fillWidth - root.partialWidth
         width: root.partialWidth
         height: root.height

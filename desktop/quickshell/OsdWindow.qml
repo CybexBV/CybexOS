@@ -3,24 +3,26 @@ import QtQuick.Effects
 import Quickshell
 import Quickshell.Wayland
 import "Common"
-import "Popovers"
 import "Common/Format.js" as Format
 
-// Volume / brightness OSD (design t3, shape 3a): a bottom-center pill —
-// icon · blocked meter · mono % — on the overlay layer, no focus steal.
-// The meter is the shared BlockMeter and fills block-by-block; mute goes
-// red; the scroll wheel on the pill adjusts the value directly.
+// The bar that answers the volume and brightness keys (owner's design,
+// 2026-12-29): a mark, twenty square blocks and the number, on the overlay
+// layer, above the dock where there is one. It never takes the focus. Muted,
+// the blocks go quiet and the number says so. The scroll wheel over it sets
+// the level.
 PanelWindow {
     id: root
 
     // Stay mapped through the fade-out; unmap once the pill is gone.
     visible: Osd.active || pill.opacity > 0.001
     screen: Screens.focused
-    // Placement follows Cybex OS Settings; when pill and bar share an edge the
-    // margin clears the bar zone instead of hugging the screen edge.
+    // Placement follows Cybex OS Settings. The compositor keeps it clear of
+    // the menubar and the dock where they reserve their room; a menubar that
+    // doesn't is cleared here.
     readonly property bool atTop: Settings.osd === "top"
-    readonly property int barClearance: Theme.barTopMargin + Theme.barHeight + 12
-    readonly property bool sharesBarScreen: Screens.hasBar(root.screen)
+    readonly property int clearance: Theme.px(32)
+    readonly property bool overBar: !Settings.exclusive && !Settings.autoHide && Screens.hasBar(root.screen)
+    readonly property int barClearance: clearance + Theme.barTopMargin + Theme.barHeight
     anchors {
         top: atTop
         bottom: !atTop
@@ -28,15 +30,16 @@ PanelWindow {
     // PanelWindow.margins is a Quickshell group qmllint cannot resolve.
     // qmllint disable unqualified
     margins {
-        top: atTop && Settings.position === "top" && sharesBarScreen ? barClearance : 12
-        bottom: !atTop && Settings.position === "bottom" && sharesBarScreen ? barClearance : 12
+        top: (atTop && Settings.position === "top" && overBar ? barClearance : clearance) - pad
+        bottom: (!atTop && Settings.position === "bottom" && overBar ? barClearance : clearance) - pad
     }
     // qmllint enable unqualified
     // Breathing room around the pill for the drop shadow and exit slide.
     readonly property int pad: 48
     implicitWidth: pill.implicitWidth + pad * 2
     implicitHeight: pill.implicitHeight + pad * 2
-    exclusionMode: ExclusionMode.Ignore
+    exclusionMode: ExclusionMode.Normal
+    exclusiveZone: 0
     color: "transparent"
 
     WlrLayershell.layer: WlrLayer.Overlay
@@ -57,18 +60,6 @@ PanelWindow {
         ? (audio ? audio.volume : 0)
         : playerKind ? Media.volume
         : Math.max(0, SysInfo.brightness) / 100
-
-    // Smooth the level, then snap the meter to whole blocks below so the
-    // fill advances block-by-block rather than sliding.
-    property real shown: value
-
-    // The level has to keep up with a held key.
-    Behavior on shown {
-        NumberAnimation {
-            duration: Theme.reducedMotion ? 0 : Theme.brief
-            easing.type: Easing.OutCubic
-        }
-    }
 
     // At the end of the volume range the pill gives 3 px in the direction
     // pushed and settles, once per key press.
@@ -103,9 +94,9 @@ PanelWindow {
         height: pill.height
         radius: pill.radius
         opacity: pill.opacity
-        blur: Theme.scaled(16)
+        blur: Theme.px(16)
         spread: 0
-        offset.y: Theme.scaled(4)
+        offset.y: Theme.px(4)
         color: Theme.shadowColor
     }
 
@@ -119,13 +110,12 @@ PanelWindow {
         // starts with a jump.
         y: root.pad + (Osd.active || Theme.reducedMotion ? 0 : root.atTop ? -16 : 16)
         opacity: Osd.active ? 1 : 0
-        implicitWidth: row.implicitWidth + Theme.scaled(10) + Theme.panelPadding
-        implicitHeight: Math.max(Theme.controlHeight, row.implicitHeight + Theme.scaled(18))
+        implicitWidth: row.implicitWidth + Theme.px(20) + Theme.px(22)
+        implicitHeight: Theme.px(56)
         radius: height / 2
         color: Theme.panelSurface
         border.width: Math.max(1, Theme.surfaceBorderWidth)
-        border.color: root.muted ? Theme.redBorder
-            : Theme.surfaceBorderWidth > 0 ? Theme.surfaceBorderColor : Theme.popBorder
+        border.color: Theme.surfaceBorderWidth > 0 ? Theme.surfaceBorderColor : Theme.popBorder
 
         // The OSD answers a key press, so it keeps the launcher's brisk
         // timing rather than a panel's (2026-11-24 review): a quick fade
@@ -146,101 +136,74 @@ PanelWindow {
             }
         }
 
-        // Delicate top glass skylight catch inside the floating OSD capsule.
-        Rectangle {
-            visible: Theme.glassActive
-            anchors.fill: parent
-            radius: parent.radius
-            gradient: Gradient {
-                GradientStop { position: 0.0; color: Theme.cardSheenTop }
-                GradientStop { position: 0.55; color: "transparent" }
-            }
-        }
-
         Row {
             id: row
-            x: Theme.scaled(10)
+            x: Theme.px(20)
             anchors.verticalCenter: parent.verticalCenter
-            spacing: Theme.scaled(10)
+            spacing: Theme.px(16)
 
-            Rectangle {
+            Sym {
                 anchors.verticalCenter: parent.verticalCenter
-                width: Theme.scaled(30)
-                height: Theme.scaled(30)
-                radius: width / 2
-                color: root.muted ? Theme.redBgSoft
-                    : Theme.accentAlpha(Theme.dark ? 0.16 : 0.12)
-                border.width: Theme.glassActive ? 1 : 0
-                border.color: root.muted ? Theme.redBorder
-                    : Theme.accentAlpha(Theme.dark ? 0.34 : 0.24)
-
-                Sym {
-                    anchors.centerIn: parent
-                    width: Theme.iconMedium
-                    horizontalAlignment: Text.AlignHCenter
-                    name: root.playerKind ? (root.muted ? "volume_off" : "music_note")
-                        : root.volumeKind
-                        ? (root.muted || root.value === 0 ? "volume_off" : root.value < 0.5 ? "volume_down" : "volume_up")
-                        : "light_mode"
-                    size: Theme.iconMedium
-                    color: root.muted ? Theme.redText : Theme.accentText
-                    // From the volume to the brightness is another display,
-                    // not a change of this one.
-                    blend: root.volumeKind || root.playerKind
-                }
+                width: Theme.px(22)
+                horizontalAlignment: Text.AlignHCenter
+                name: root.playerKind ? (root.muted ? "volume_off" : "music_note")
+                    : root.volumeKind
+                    ? (root.muted || root.value === 0 ? "volume_off" : root.value < 0.5 ? "volume_down" : "volume_up")
+                    : "light_mode"
+                size: Theme.type(22)
+                color: Theme.textHi
+                // From the volume to the brightness is another display,
+                // not a change of this one.
+                blend: root.volumeKind || root.playerKind
             }
 
             // Whose volume this is: the output's is unnamed, a player's is not.
             Text {
                 visible: root.playerKind
                 anchors.verticalCenter: parent.verticalCenter
-                width: Math.min(implicitWidth, Theme.scaled(140))
+                width: Math.min(implicitWidth, Theme.px(140))
                 text: Media.player ? Media.player.identity : ""
+                textFormat: Text.PlainText
                 elide: Text.ElideRight
                 font.family: Theme.fontMenu
                 font.pixelSize: Theme.typography.primary
-                font.weight: Theme.weightSemibold
+                font.weight: Theme.weightMedium
                 color: Theme.textMid
             }
 
-            BlockMeter {
+            LevelBlocks {
+                objectName: "osdBlocks"
                 anchors.verticalCenter: parent.verticalCenter
-                width: Theme.scaled(180)
-                height: Theme.scaled(16)
-                pillMode: true
-                backlit: Theme.opticalEffects && !root.muted
-                fillColor: root.muted ? Qt.rgba(232 / 255, 131 / 255, 122 / 255, 0.45) : Theme.accent
-                value: root.shown
+                block: Theme.px(14)
+                value: root.value
+                dimmed: root.muted
             }
 
             Item {
                 anchors.verticalCenter: parent.verticalCenter
-                width: Math.max(Theme.scaled(48), pct.implicitWidth + unit.implicitWidth, muteLabel.implicitWidth)
-                height: Math.max(pct.implicitHeight, muteLabel.implicitHeight)
+                width: Math.max(Theme.px(40), most.advanceWidth, muteLabel.implicitWidth)
+                height: Math.max(number.implicitHeight, muteLabel.implicitHeight)
+
+                // The widest number, so nothing moves on the way to it.
+                TextMetrics {
+                    id: most
+                    font: number.font
+                    text: "100"
+                }
 
                 RollingText {
-                    id: pct
+                    id: number
                     visible: !root.muted
-                    anchors.right: unit.left
+                    anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
                     text: root.volumeKind || root.playerKind
                         ? String(Math.round(root.value * 100))
-                        : (SysInfo.brightness >= 0 ? String(SysInfo.brightness) : "--")
-                    font.family: Theme.fontMono
-                    font.pixelSize: Theme.typography.osd
-                    font.weight: Theme.weightSemibold
+                        : (SysInfo.brightness >= 0 ? String(SysInfo.brightness) : "–")
+                    font.family: Theme.fontMenu
+                    font.pixelSize: Theme.type(20)
+                    font.weight: Theme.weightBold
+                    font.features: Theme.tabularNumberFeatures
                     color: Theme.textHi
-                }
-
-                Text {
-                    id: unit
-                    visible: !root.muted
-                    anchors.right: parent.right
-                    anchors.baseline: pct.baseline
-                    text: "%"
-                    font.family: Theme.fontMono
-                    font.pixelSize: Theme.typography.osd
-                    color: Theme.textLow
                 }
 
                 Text {
@@ -248,11 +211,11 @@ PanelWindow {
                     visible: root.muted
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
-                    text: I18n.tr("MUTE")
-                    font.family: Theme.fontMono
-                    font.pixelSize: Theme.typography.osd
-                    font.weight: Theme.weightSemibold
-                    color: Theme.redText
+                    text: I18n.tr("Muted")
+                    font.family: Theme.fontMenu
+                    font.pixelSize: Theme.typography.primary
+                    font.weight: Theme.weightMedium
+                    color: Theme.textMid
                 }
             }
         }
@@ -279,13 +242,6 @@ PanelWindow {
                     Osd.show("brightness");
                 }
             }
-        }
-        OpticalRim {
-            anchors.fill: parent
-            z: 50
-            radius: pill.radius
-            trackPointer: false
-            rimStrength: 0.9
         }
     }
 }
