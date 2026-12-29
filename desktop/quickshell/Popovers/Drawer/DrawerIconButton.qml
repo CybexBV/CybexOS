@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls as Controls
 import "../../Common"
 
 // A 32px glyph button for the drawer's footers and inline actions. A glyph
@@ -13,6 +14,10 @@ Rectangle {
     property color tint: Theme.textMid
     property string accessibleName: ""
     signal clicked()
+    // Focus shows the name only for keyboard modality: the latched drawer
+    // keeps its last focus, and reopening it must not wake a stale tooltip.
+    Controls.ToolTip.visible: mouse.containsMouse || (activeFocus && FocusModality.keyboard)
+    Controls.ToolTip.text: accessibleName
 
     readonly property int ringWidth: Theme.focusWidth(activeFocus)
 
@@ -70,13 +75,6 @@ Rectangle {
         name: root.glyph
         size: root.glyphSize
         color: mouse.containsMouse ? Theme.textHi : root.tint
-    }
-
-    // Focus shows the name only for keyboard modality: the latched drawer
-    // keeps its last focus, and reopening it must not wake a stale tooltip.
-    ControlTip {
-        text: root.accessibleName
-        wanted: mouse.containsMouse || (root.activeFocus && FocusModality.keyboard)
     }
 
     MouseArea {

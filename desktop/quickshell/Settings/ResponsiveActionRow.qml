@@ -10,14 +10,12 @@ Item {
     property string description: ""
     property bool descriptionMono: false
     property bool actionsFirst: false
-    property int breakpoint: Theme.scaled(400, Theme.typeScale)
+    property int breakpoint: 460
     property int maximumLines: 2
     readonly property bool stacked: width < breakpoint
     readonly property int gap: description === "" ? 0 : Theme.settingsContentSpacing
     readonly property real contentInset: Theme.settingsMarkInset
-    readonly property real availableWidth: Math.max(0, width - contentInset - Theme.settingsEndInset)
-    // The air of any other row on a tile.
-    readonly property real air: Theme.scaled(6)
+    readonly property real availableWidth: Math.max(0, width - contentInset)
     readonly property real naturalActionWidth: {
         let total = 0;
         let count = 0;
@@ -31,21 +29,21 @@ Item {
     }
 
     implicitHeight: stacked
-        ? actionRow.implicitHeight + descriptionText.implicitHeight + gap + air * 2
-        : Math.max(Theme.scaled(40), Math.max(actionRow.implicitHeight, descriptionText.implicitHeight) + air * 2)
+        ? actionRow.implicitHeight + descriptionText.implicitHeight + gap
+        : Math.max(actionRow.implicitHeight, descriptionText.implicitHeight)
     height: implicitHeight
 
     Text {
         id: descriptionText
         x: root.contentInset + (root.stacked || !root.actionsFirst ? 0 : actionRow.width + root.gap)
-        y: root.stacked ? root.air + (root.actionsFirst ? actionRow.height + root.gap : 0)
+        y: root.stacked ? (root.actionsFirst ? actionRow.height + root.gap : 0)
             : (root.height - height) / 2
         width: root.stacked ? root.availableWidth
             : Math.max(0, root.availableWidth - actionRow.width - root.gap)
         text: root.description
         font.family: root.descriptionMono ? Theme.fontMono : Theme.fontMenu
         font.pixelSize: Theme.typography.secondary
-        color: Theme.textMid
+        color: Theme.textFaint
         wrapMode: root.stacked ? Text.Wrap : Text.NoWrap
         maximumLineCount: root.maximumLines
         elide: Text.ElideMiddle
@@ -54,8 +52,8 @@ Item {
     Flow {
         id: actionRow
         width: Math.min(root.availableWidth, root.naturalActionWidth)
-        x: root.stacked || root.actionsFirst ? root.contentInset : parent.width - Theme.settingsEndInset - width
-        y: root.stacked ? root.air + (!root.actionsFirst ? descriptionText.implicitHeight + root.gap : 0)
+        x: root.stacked || root.actionsFirst ? root.contentInset : parent.width - width
+        y: root.stacked ? (!root.actionsFirst ? descriptionText.implicitHeight + root.gap : 0)
             : (root.height - height) / 2
         spacing: Theme.iconTextSpacing
     }

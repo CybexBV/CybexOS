@@ -40,16 +40,6 @@ Item {
         grower.scale = smallest;
     }
 
-    // In its place at once, as when it was there all along.
-    function place() {
-        entering.stop();
-        leaving.stop();
-        inward = true;
-        mover.y = 0;
-        mover.opacity = 1;
-        grower.scale = 1;
-    }
-
     function open() {
         if (inward)
             return;
@@ -60,10 +50,8 @@ Item {
     function close() {
         if (!inward)
             return;
-        // Under way first: `present` must not be false in between, or whoever
-        // shows this lets go of it in the middle of here.
-        turn(entering, leaving);
         inward = false;
+        turn(entering, leaving);
     }
 
     // The next movement goes on from where the last one was on screen. One

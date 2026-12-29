@@ -213,13 +213,14 @@ test("indicator settings cover ordering, display, actions, and feature defaults"
 
 test("all shared toggles use one persisted write path", () => {
     const sys = read("Common/SysInfo.qml");
+    const control = read("Popovers/Drawer/DrawerOverview.qml");
     assert.match(sys, /readonly property bool nightLight:\s*Settings\.nightLight/);
     assert.match(sys,
         /readonly property bool idleInhibited:\s*idleInhibitMode !== "off"/);
     assert.match(sys, /readonly property string idleInhibitMode:\s*Settings\.idleInhibitMode/);
     assert.match(sys, /readonly property double idleInhibitUntilMs:\s*Settings\.idleInhibitUntilMs/);
     assert.match(sys, /function setIdleInhibitMode\(mode\)/);
-    assert.match(sys, /\["off", "30m", "1h", "2h", "unplugged", "always"\]/);
+    assert.match(sys, /\["off", "30m", "1h", "unplugged", "always"\]/);
     assert.match(sys, /idleInhibitUntilMs/);
     assert.match(sys, /onPluggedInChanged/);
     assert.match(sys, /function setNightLight\(value\)/);
@@ -242,6 +243,12 @@ test("all shared toggles use one persisted write path", () => {
         /nightLightLifecycle = "error"[\s\S]*nightLightRetry\.restart\(\)/);
     assert.match(sys,
         /idleInhibitLifecycle = "error"[\s\S]*idleInhibitRetry\.restart\(\)/);
+    // The drawer's tiles show the process reality, and a press on a tile
+    // whose start failed retries it instead of withdrawing the request.
+    assert.match(control, /on:\s*SysInfo\.nightLightEffective\s*requested:\s*SysInfo\.nightLight\s*pending:\s*SysInfo\.nightLightPending\s*error:\s*SysInfo\.nightLightError/);
+    assert.match(control, /onToggled:\s*nightTile\.target === SysInfo\.nightLight\s*\? SysInfo\.syncNightLight\(\) : SysInfo\.toggleNightLight\(\)/);
+    assert.match(control, /on:\s*SysInfo\.idleInhibitEffective\s*requested:\s*SysInfo\.idleInhibited\s*pending:\s*SysInfo\.idleInhibitPending\s*error:\s*SysInfo\.idleInhibitError/);
+    assert.match(control, /onToggled:\s*awakeTile\.target === SysInfo\.idleInhibited\s*\? SysInfo\.syncIdleInhibit\(\) : SysInfo\.toggleIdleInhibited\(\)/);
     assert.match(sys, /function syncNightLight\(\)/);
     assert.match(sys, /function syncIdleInhibit\(\)/);
     const systemPage = read("Settings/PowerPage.qml");
@@ -268,14 +275,67 @@ test("all shared toggles use one persisted write path", () => {
         "permission and IO failures must not be mistaken for a fresh login");
 });
 
-test("the reminder action opens Today, and the helper can refresh the shell", () => {
+test("reminder manager and shell-wide refresh IPC are wired to the action", () => {
+    const registry = read("Common/PanelRegistryData.js");
+    const shell = read("shell.qml");
+    const manager = read("Popovers/ReminderPopover.qml");
     assert.match(indicators, /panelName:\s*"reminders"/);
-    assert.match(read("Common/PanelRegistryData.js"),
-        /name:\s*"reminders"[^\n]+moduleId:\s*"indicators"[^\n]+TODAY_SOURCE/);
-    assert.match(read("shell.qml"), /target:\s*"reminders"[\s\S]{0,120}?Reminders\.refresh\(\)/);
-    // A reminder typed without a time takes the length the indicator uses.
-    assert.match(read("Popovers/Today/QuickAdd.qml"),
-        /QuickEntry\.dueFor\(found, nowMs, Settings\.modOpts\.indicators\.reminderMinutes\)/);
+    assert.match(registry,
+        /name:\s*"reminders"[^\n]+moduleId:\s*"indicators"[^\n]+ReminderPopover\.qml/);
+    assert.match(shell, /target:\s*"reminders"[\s\S]{0,120}?Reminders\.refresh\(\)/);
+    // The presets are the lengths Settings offers as the indicator's default,
+    // so the default always lands on one of them.
+    const countdown = load("CountdownHelpers.js");
+    assert.deepEqual([...countdown.PRESET_MINUTES], [5, 15, 30, 60]);
     assert.match(read("Common/SettingsHelpers.js"),
         /reminderMinutes: function\(v, d\) \{ return enumIn\(v, \[5, 15, 30, 60\], d\); \}/);
+    assert.match(manager, /model:\s*Countdown\.PRESET_MINUTES/);
+    assert.match(manager,
+        /Countdown\.initialReminderChoice\(Settings\.modOpts\.indicators\.reminderMinutes\)/);
+    assert.match(manager, /Countdown\.reminderChoice\(lastPreset, otherInput\.text\)/);
+    assert.match(manager, /validator:\s*IntValidator \{ bottom: 1 \}/);
+    assert.match(manager, /What for\? \(optional\)/);
+    assert.match(manager, /root\.clearArmed \? "Confirm clear all" : "Clear all"/);
+    assert.match(manager, /Reminders\.cancel\(reminderRow\.modelData\.id\)/);
+    assert.match(manager, /"Cancel %1", \[reminderRow\.message\]/);
+});
+
+test("the reminders popover follows the shared popover rules", () => {
+    const manager = read("Popovers/ReminderPopover.qml");
+    // One header, Clear all on its right.
+    assert.match(manager,
+        /PopoverHeader \{\s*glyph: "notifications_active"\s*glyphColor: Reminders\.count > 0 \? Theme\.accentText : Theme\.textMid\s*title: "Reminders"\s*ActionButton \{\s*id: clearAction\s*visible: Reminders\.count > 0/);
+    // The chosen time is a raised segment, never an accent fill, and the
+    // group is a radio group the arrow keys move through.
+    const preset = manager.match(/delegate: Rectangle \{\s*id: preset[\s\S]*?\n {20}\}\n/)[0];
+    assert.match(preset, /color: on \? Theme\.segmentSelected : "transparent"/);
+    assert.doesNotMatch(preset, /Theme\.accent\b/);
+    assert.match(preset, /Accessible\.role: Accessible\.RadioButton/);
+    assert.match(preset, /Accessible\.checked: on/);
+    assert.match(preset, /DrawerFormat\.segmentTarget\(event\.key, index,/);
+    assert.match(preset, /font\.family: Theme\.fontMenu/);
+    assert.match(manager, /radius: Theme\.concentricRadius\(presetTrack\.radius, presetTrack\.inset\)/);
+    // The one primary action, sized from its label like every other.
+    assert.match(manager,
+        /ActionButton \{\s*id: addButton\s*anchors\.right: parent\.right\s*primary: true\s*glyph: "add"\s*label: "Add"\s*enabled: root\.selectedMinutes > 0/);
+    assert.doesNotMatch(manager, /width:\s*56\b/, "no fixed-width Add pill");
+    // Side-by-side controls share the row's height and corner.
+    assert.match(manager,
+        /component Field: Rectangle \{[\s\S]*?height: Theme\.inlineActionHeight\s*radius: Theme\.chipRadius/);
+    assert.match(manager, /border\.color: invalid \? Theme\.red : focused \? Theme\.focusRing : Theme\.cardEdge/);
+    // Enter in either field adds.
+    for (const field of ["otherInput", "messageInput"]) {
+        const body = manager.match(new RegExp(`id: ${field}[\\s\\S]*?Keys\\.onEnterPressed: root\\.addReminder\\(\\)`));
+        assert.ok(body, `${field} adds on Enter`);
+        assert.match(body[0], /Keys\.onReturnPressed: root\.addReminder\(\)/);
+    }
+    // The next reminder's pill is the accent; the × is quiet until hovered.
+    assert.match(manager, /color: reminderRow\.soonest \? Theme\.accent : Theme\.tile/);
+    assert.match(manager, /color: reminderRow\.soonest \? Theme\.textOnAccent : Theme\.textMid/);
+    assert.match(manager, /color: hot \? Theme\.redBg : "transparent"/);
+    assert.match(manager, /color: cancelButton\.hot \? Theme\.redText : Theme\.textLow/);
+    // Nothing pending reads as a quiet dashed box.
+    assert.match(manager, /visible: Reminders\.count === 0[\s\S]*?strokeStyle: ShapePath\.DashLine/);
+    assert.match(manager, /"Nothing scheduled"/);
+    assert.match(manager, /"Pick a time and press Add\."/);
 });

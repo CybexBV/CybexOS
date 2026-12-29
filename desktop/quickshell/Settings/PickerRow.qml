@@ -13,6 +13,7 @@ SettingsRow {
     property alias current: pills.current
     property alias mono: pills.mono
     property string caption: ""
+    property bool captionMono: true
     readonly property real captionWidth: caption === "" ? 0
         : Math.min(Theme.scaled(180), captionText.implicitWidth)
     readonly property real captionGap: captionWidth > 0 ? Theme.controlSpacing : 0
@@ -29,7 +30,7 @@ SettingsRow {
         pills.implicitHeight) + (caption === "" ? Theme.settingsRowSpacing
             : Theme.settingsContentSpacing + captionText.implicitHeight)
     wideHeight: Math.max(Theme.panelRowHeight, pills.implicitHeight) + rowPad * 2
-    narrowLabelInset: root.endInset
+    narrowLabelInset: root.undoWidth
     controlLeft: root.narrow ? root.labelWidth
         : Math.min(pills.x, captionText.visible ? captionText.x : pills.x)
 
@@ -38,7 +39,7 @@ SettingsRow {
         width: root.narrow ? Math.max(0, root.contentRight - root.markInset)
             : Math.min(naturalWidth, root.wideRoom)
         x: root.narrow ? root.markInset : root.contentRight - width
-        y: root.narrow ? root.stackTop : (root.lineHeight - height) / 2
+        y: root.narrow ? Theme.settingsStackOffset : (root.lineHeight - height) / 2
         opacity: root.controlOpacity
         current: root.stored
         onPicked: value => {
@@ -50,7 +51,8 @@ SettingsRow {
     Text {
         id: captionText
         visible: root.caption !== ""
-        y: root.narrow ? root.stackTop + Math.max(Theme.settingsControlHeight, pills.implicitHeight)
+        y: root.narrow ? Theme.settingsStackOffset
+            + Math.max(Theme.settingsControlHeight, pills.implicitHeight)
             + Theme.settingsContentSpacing : (root.lineHeight - height) / 2
         x: root.narrow ? root.markInset : pills.x - root.captionGap - width
         width: root.narrow ? Math.max(0, root.contentRight - x) : root.captionWidth
@@ -58,10 +60,9 @@ SettingsRow {
         wrapMode: root.narrow ? Text.Wrap : Text.NoWrap
         maximumLineCount: root.narrow ? 2 : 1
         text: root.caption
-        font.family: Theme.fontMenu
-        font.features: Theme.tabularNumberFeatures
-        font.pixelSize: Theme.typography.secondary
-        color: Theme.textMid
+        font.family: root.captionMono ? Theme.fontMono : Theme.fontMenu
+        font.pixelSize: Theme.typography.control
+        color: Theme.textFaint
         elide: root.narrow ? Text.ElideRight : Text.ElideLeft
     }
 }

@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import QtQuick.Controls as Controls
 import "../Common"
 
 // One installed plugin on the Omarchy plugins page: its name, what it is and
@@ -58,7 +59,7 @@ RowCluster {
         resetKeys: []
         narrowHeight: Theme.settingsControlHeight
         narrowLabelY: Math.max(0, Math.round((Theme.settingsControlHeight - row.labelTextHeight) / 2))
-        narrowLabelInset: controls.width + row.endInset + Theme.controlSpacing
+        narrowLabelInset: controls.width + row.undoWidth + Theme.controlSpacing
         controlLeft: controls.x
 
         Row {
@@ -84,28 +85,43 @@ RowCluster {
                 tooltip: I18n.tr("More actions")
                 onTriggered: menu.popup(more.width - menu.width, more.height + Theme.scaled(4))
 
-                SettingsMenu {
+                Controls.Menu {
                     id: menu
+                    popupType: Controls.Popup.Item
+                    focus: true
+                    font.family: Theme.fontMenu
+                    font.pixelSize: Theme.typography.control
+                    palette.window: Theme.popBg
+                    palette.base: Theme.popBg
+                    palette.text: Theme.textHi
+                    palette.windowText: Theme.textHi
+                    palette.buttonText: Theme.textHi
+                    palette.highlight: Theme.chipHover
+                    palette.highlightedText: Theme.textHi
 
-                    SettingsMenuItem {
+                    Controls.MenuItem {
                         text: I18n.tr("Update")
                         enabled: !UserPlugins.busy
                         onTriggered: root.run(["update", root.plugin.id])
                     }
-                    SettingsMenuItem {
+                    Controls.MenuItem {
                         text: I18n.tr("Preview update")
                         enabled: !UserPlugins.busy
                         onTriggered: root.run(["update", root.plugin.id, "--preview"])
                     }
-                    SettingsMenuItem {
+                    Controls.MenuItem {
                         text: I18n.tr("Clone as a custom copy…")
                         enabled: !UserPlugins.busy
                         onTriggered: root.startClone()
                     }
-                    SettingsMenuItem {
+                    Controls.MenuSeparator {}
+                    Controls.MenuItem {
                         text: I18n.tr("Remove…")
                         enabled: !UserPlugins.busy
-                        danger: true
+                        palette.text: Theme.redText
+                        palette.windowText: Theme.redText
+                        palette.buttonText: Theme.redText
+                        palette.highlightedText: Theme.redText
                         onTriggered: {
                             root.cloning = false;
                             root.confirmRemoval = true;
@@ -138,6 +154,7 @@ RowCluster {
     FieldRow {
         id: cloneRow
         width: parent.width
+        divider: false
         visible: root.cloning
         label: I18n.tr("New ID")
         placeholder: root.plugin.id + "-custom"
@@ -171,6 +188,7 @@ RowCluster {
 
     ValueRow {
         width: parent.width
+        divider: false
         visible: root.confirmRemoval
         label: I18n.tr("Remove this plugin?")
         hint: I18n.tr("Deletes its files. Its settings and data stay, so installing it again restores them.")

@@ -17,7 +17,7 @@ import "../Common/PanelRegistryData.js" as PanelRegistry
 //
 // Two content slots stay alive so a switch can cross-fade rather than blink.
 // The slots are keyed by the view's source, not the opening name: names that
-// share one view (the Control Center's names, Today's three) keep the
+// share one view (the drawer tabs, the Day sheet's two triggers) keep the
 // front slot and swap in place, so those switches never fade at all.
 Item {
     id: host
@@ -128,7 +128,7 @@ Item {
         return slot === 0 ? loaderA : loaderB;
     }
 
-    // Different names can present the same view: Today's three triggers,
+    // Different names can present the same view: the two Day-sheet triggers,
     // every drawer tab. For slot reuse the view is what matters — switching
     // between two such names must not incubate a second identical instance
     // and cross-fade to it, which reads as the panel blinking off and on.
@@ -528,7 +528,7 @@ Item {
                 && sameSource(nameFor(frontSlot), Popouts.currentName)) {
             const loader = loaderFor(frontSlot);
             // A sibling name presenting the view already in front — clock to
-            // weather on Today, one tray of the Control Center to another — takes
+            // weather on the Day sheet, one drawer tab to another — takes
             // over the slot in place. The switch is then at most a geometry
             // morph: no second instance, no cross-fade, no blink. The serial
             // bump orphans any pending present from a superseded request.
@@ -741,11 +741,12 @@ Item {
         Rectangle {
             id: surface
 
+            // Every panel uses the same corners, including edge drawers.
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.top: parent.top
             height: Math.max(1, slabH.value)
-            radius: host.activePanel ? host.activePanel.cornerRadius : Theme.popRadius
+            radius: Theme.popRadius
             color: host.activePanel ? host.activePanel.surfaceColor : Theme.popoutSurface
             border.width: Theme.surfaceBorderWidth
             border.color: host.activePanel
@@ -757,10 +758,6 @@ Item {
 
             Behavior on border.color {
                 ColorAnimation { duration: Theme.surfaceDuration }
-            }
-
-            Behavior on radius {
-                NumberAnimation { duration: Theme.surfaceDuration }
             }
         }
 

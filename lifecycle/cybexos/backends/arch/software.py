@@ -1006,6 +1006,7 @@ def catalogue(
         'icons': str(src / 'icons'),
         'allowUnfree': allow_unfree,
         'categories': data['categories'],
+        'profiles': data['profiles'],
         'featured': [name for name in data['featured'] if isinstance(name, str)],
         'apps': merged_apps,
         'packages': [row | {'owner': nix_software.owner(row)} for row in installed_rows],

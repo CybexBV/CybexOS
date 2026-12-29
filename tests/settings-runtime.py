@@ -956,13 +956,22 @@ class Audit:
             self.evaluate('Settings.openWidgetSettings("control")')
             drawer='shell.auditItems().find(item=>/^DrawerPage_/.test(String(item)))'
             self.wait(drawer+' !== undefined')
-            for tile in self.evaluate(drawer+'.tiles'):
-                control='shell.auditItems().find(item=>item.objectName==='+json.dumps('controlTile-'+tile)+')'
-                for enabled in [tile not in before['controlTiles'],tile in before['controlTiles']]:
+            labels=self.evaluate(drawer+'.tabMeta')
+            for tab in before['drawerTabs']:
+                label='Show the '+labels[tab['id']]['label']+' tab'
+                control='shell.auditItems().find(item=>/^Toggle_/.test(String(item)) && item.accessibleName==='+json.dumps(label)+')'
+                if tab['id']=='overview':
+                    assert self.evaluate(control+'.enabled') is False
+                    continue
+                for enabled in [False,True]:
                     self.evaluate(control+'.toggled('+json.dumps(enabled)+')')
-                    assert (tile in self.saved().get('controlTiles',before['controlTiles']))==enabled, tile
-            self.evaluate('Settings.placeControlTile("night",0)')
-            assert self.evaluate('Settings.controlTiles')[0]=='night'
+                    assert next(t for t in self.saved()['drawerTabs'] if t['id']==tab['id'])['on']==enabled
+            order=[t['id'] for t in self.evaluate('Settings.drawerTabs')]
+            self.evaluate(drawer+'.beginDrag(1);'+drawer+'.moveDrop(1);'+drawer+'.commitTabDrag()')
+            changed=self.evaluate('Settings.drawerTabs.map(t=>t.id)')
+            assert changed[2]==order[1] and changed[1]==order[2]
+            self.evaluate(drawer+'.beginDrag(1);'+drawer+'.moveDrop(-1);'+drawer+'.cancelTabDrag()')
+            assert self.evaluate('Settings.drawerTabs.map(t=>t.id)')==changed
             for row in self.evaluate('shell.auditRows()'):
                 if row.get('module')!='control' or not row.get('control') or not row['visible'] or row['reason']:continue
                 if row['control'].startswith('Toggle_'):
@@ -971,7 +980,8 @@ class Audit:
                     for value in [row['min'],row['max'],row['value']]:self.edit(value,label=row['label'])
                 self.saved()
             self.evaluate('shell.auditItems().find(item=>/^ModulesPage_/.test(String(item))).closeSubPage()')
-            return {'allTileToggles':True,'tileOrder':True,'contentsHoverWidth':True}
+            return {'allTabToggles':True,'overviewProtected':True,'reorderCommitCancel':True,
+                    'overviewSectionsHoverWidth':True}
         finally:
             self.evaluate('Settings.applyValues('+json.dumps(before)+',"Audit restore","")')
             self.saved()

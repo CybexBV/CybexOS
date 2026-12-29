@@ -14,25 +14,20 @@ var VERSION = 36;
 var BAR_STYLES = ["hug", "floating", "attached"];
 var PALETTE_MODES = ["wallpaper", "fixed"];
 
-// The Control Center's switches a person can put on it, in the order its
-// Edit offers them (Popovers/Drawer/ControlTiles.js says what each does), and
-// those it starts with.
-var CONTROL_TILE_IDS = ["dark", "focus", "night", "awake", "screenshot", "record",
-    "game", "dictate", "colour", "ocr", "shortcuts"];
-var DEFAULT_CONTROL_TILES = ["dark", "focus", "night", "awake"];
+// The edge drawer's tabs, in default strip order. Overview is the drawer's
+// front door — the Cybex OS button and the session footer live there — so it
+// can be reordered but never disabled.
+var DRAWER_TAB_IDS = ["overview", "sound", "network", "bluetooth", "power",
+    "notifications"];
 
-// When Night light warms the screen while it is on: always, or only between
-// the sun's setting and rising (SunHelpers.js).
-var NIGHT_LIGHT_SCHEDULES = ["always", "sunset"];
-
-// How hovering a status glyph treats the Control Center. "open" is the
-// desktop-menu default: a click latches the session, then crossing another
-// glyph opens what that one is for.
+// How hovering a status glyph treats the drawer. "open" is the desktop-menu
+// default: a click latches the session, then crossing switches tabs in place.
 var DRAWER_HOVER_MODES = ["off", "open", "always"];
 
-// The Control Center's optional sections; its header is fixed. A section
-// added later needs no schema change: normalization fills a missing one in, on.
-var DRAWER_OVERVIEW_KEYS = ["media", "sliders", "tiles", "updates", "notifications", "system"];
+// The Overview tab's optional sections; machine stats and the session footer
+// are fixed. A section added later (`processes`, Top processes) needs no
+// schema change: normalization fills a missing section in, on.
+var DRAWER_OVERVIEW_KEYS = ["media", "sliders", "tiles", "updates", "processes"];
 // Idle timeout choices in minutes, 0 meaning never. scripts/hypridle-config.py
 // accepts exactly these values when it renders the idle configuration.
 var IDLE_LOCK_MINS = [0, 1, 2, 5, 10, 15, 30];
@@ -253,12 +248,8 @@ var ASSISTANT_HISTORY = ["month", "forever", "session"];
 var ASSISTANT_NOTIFY = ["closed", "always", "never"];
 // What the retired desktop character kept in shell.json: its size, hover,
 // fade, tuck, position, workspace and whether it was out. Ask Cybex is a
-// panel with none of these; a save drops them from the file. So does the
-// Control Center's tab strip and the choice between it and the compact
-// layout (`drawerTabs`, `compactControls`): it has one layout since 2026-12.
-// And a message no longer counts down the time it has left (`notifProgress`).
-var RETIRED_KEYS = ["drawerTabs", "compactControls", "notifProgress",
-    "assistantSize", "assistantHover", "assistantFade", "assistantTuck",
+// panel with none of these; a save drops them from the file.
+var RETIRED_KEYS = ["assistantSize", "assistantHover", "assistantFade", "assistantTuck",
     "assistantTuckHintSeen", "assistantShown", "assistantScreen", "assistantX", "assistantY",
     "assistantWorkspace", "assistantAllWorkspaces"];
 
@@ -353,21 +344,48 @@ function defaultModOpts() {
     };
 }
 
+function defaultDrawerTabs() {
+    return DRAWER_TAB_IDS.map(function(id) {
+        return { id: id, on: true };
+    });
+}
+
 function defaultDrawerOverview() {
     var out = {};
     DRAWER_OVERVIEW_KEYS.forEach(function(key) { out[key] = true; });
     return out;
 }
 
-// The switches on the Control Center, in the person's order: known ids, each
-// once. An empty list is a choice too; only a value that is no list at all
-// falls back to the defaults.
-function normalizeControlTiles(raw) {
-    if (!(Array.isArray(raw) || raw instanceof Array))
-        return DEFAULT_CONTROL_TILES.slice();
-    return raw.filter(function(id, index) {
-        return CONTROL_TILE_IDS.indexOf(id) !== -1 && raw.indexOf(id) === index;
+// Sanitize the persisted drawer tab strip: known ids only, first occurrence
+// wins, ids the file has never seen are appended in default order, and
+// Overview can never be switched off.
+function normalizeDrawerTabs(raw) {
+    var list = (Array.isArray(raw) || raw instanceof Array) ? raw : [];
+    var seen = {};
+    var next = [];
+    list.forEach(function(entry) {
+        var id = entry ? entry.id : undefined;
+        if (DRAWER_TAB_IDS.indexOf(id) === -1 || seen[id])
+            return;
+        seen[id] = true;
+        next.push({
+            id: id,
+            on: id === "overview" ? true
+                : typeof entry.on === "boolean" ? entry.on : true
+        });
     });
+    DRAWER_TAB_IDS.forEach(function(id) {
+        if (!seen[id]) {
+            // Introduce Bluetooth beside Network without disturbing saved order
+            // or visibility. An explicitly positioned Bluetooth stays put.
+            var networkIndex = next.findIndex(function(tab) { return tab.id === "network"; });
+            if (id === "bluetooth" && networkIndex !== -1)
+                next.splice(networkIndex + 1, 0, { id: id, on: true });
+            else
+                next.push({ id: id, on: true });
+        }
+    });
+    return next;
 }
 
 function normalizeDrawerOverview(raw) {
@@ -438,7 +456,6 @@ function defaults() {
         osd: "bottom",
         scrollFactor: 1.0,
         nightLight: false,
-        nightLightSchedule: "always",
         // Idle timeouts in minutes; 0 disables that step. The defaults match
         // the vendor hypridle.conf, which the idle service falls back to.
         idleLockMins: 5,
@@ -460,6 +477,7 @@ function defaults() {
         notifPosition: "top-right",
         notifDensity: "default",
         notifIcons: true,
+        notifProgress: true,
         notifBodyLines: 2,
         // History remains in memory unless the user explicitly opts in.
         notifHistoryPersist: false,
@@ -471,9 +489,10 @@ function defaults() {
         notifPopupGroups: 3,
         notifPopupPerGroup: 3,
         notifFullscreen: "away",
-        controlTiles: DEFAULT_CONTROL_TILES.slice(),
+        drawerTabs: defaultDrawerTabs(),
         drawerOverview: defaultDrawerOverview(),
         drawerHover: "open",
+        compactControls: true,
         drawerWidth: 410,
         // The Control Center button's icon, and whether the fish prompt
         // shows it too (off: the prompt keeps the operating system's icon).
@@ -1071,11 +1090,11 @@ function merge(raw) {
         return d;
     var parsed = raw;
     var idleMode = enumIn(parsed.idleInhibitMode,
-        ["off", "30m", "1h", "2h", "unplugged", "always"],
+        ["off", "30m", "1h", "unplugged", "always"],
         parsed.idleInhibited === true ? "always" : d.idleInhibitMode);
     var idleUntil = timestampIn(parsed.idleInhibitUntilMs,
         d.idleInhibitUntilMs);
-    if (["30m", "1h", "2h"].indexOf(idleMode) === -1)
+    if (idleMode !== "30m" && idleMode !== "1h")
         idleUntil = 0;
     var dnd = boolIn(parsed.notifDnd, d.notifDnd);
     var dndUntil = dnd
@@ -1134,8 +1153,6 @@ function merge(raw) {
         osd: enumIn(parsed.osd, ["top", "bottom"], d.osd),
         scrollFactor: realIn(parsed.scrollFactor, 0.2, 2.0, 0.1, d.scrollFactor),
         nightLight: boolIn(parsed.nightLight, d.nightLight),
-        nightLightSchedule: enumIn(parsed.nightLightSchedule, NIGHT_LIGHT_SCHEDULES,
-            d.nightLightSchedule),
         idleLockMins: enumIn(parsed.idleLockMins, IDLE_LOCK_MINS, d.idleLockMins),
         idleScreenOffMins: enumIn(parsed.idleScreenOffMins, IDLE_SCREEN_OFF_MINS,
             d.idleScreenOffMins),
@@ -1156,6 +1173,7 @@ function merge(raw) {
         notifDensity: enumIn(parsed.notifDensity,
             ["compact", "default", "roomy"], d.notifDensity),
         notifIcons: boolIn(parsed.notifIcons, d.notifIcons),
+        notifProgress: boolIn(parsed.notifProgress, d.notifProgress),
         notifBodyLines: intIn(parsed.notifBodyLines, 0, 3, 1, d.notifBodyLines),
         notifHistoryPersist: boolIn(parsed.notifHistoryPersist, d.notifHistoryPersist),
         notifHistoryCount: intIn(parsed.notifHistoryCount, 10, 200, 1, d.notifHistoryCount),
@@ -1166,9 +1184,10 @@ function merge(raw) {
         notifPopupGroups: intIn(parsed.notifPopupGroups, 1, 5, 1, d.notifPopupGroups),
         notifPopupPerGroup: intIn(parsed.notifPopupPerGroup, 1, 5, 1, d.notifPopupPerGroup),
         notifFullscreen: enumIn(parsed.notifFullscreen, ["away", "show"], d.notifFullscreen),
-        controlTiles: normalizeControlTiles(parsed.controlTiles),
+        drawerTabs: normalizeDrawerTabs(parsed.drawerTabs),
         drawerOverview: normalizeDrawerOverview(parsed.drawerOverview),
         drawerHover: enumIn(parsed.drawerHover, DRAWER_HOVER_MODES, d.drawerHover),
+        compactControls: boolIn(parsed.compactControls, d.compactControls),
         drawerWidth: intIn(parsed.drawerWidth, 320, 480, 10, d.drawerWidth),
         controlIcon: controlIconIn(parsed.controlIcon, d.controlIcon),
         controlIconPrompt: boolIn(parsed.controlIconPrompt, d.controlIconPrompt),
@@ -1366,9 +1385,7 @@ var exported = {
     BAR_COLOR_CHOICES: BAR_COLOR_CHOICES,
     BAR_COLOR_IDS: BAR_COLOR_IDS,
     BAR_COLOR_PRESETS: BAR_COLOR_PRESETS,
-    CONTROL_TILE_IDS: CONTROL_TILE_IDS,
-    DEFAULT_CONTROL_TILES: DEFAULT_CONTROL_TILES,
-    NIGHT_LIGHT_SCHEDULES: NIGHT_LIGHT_SCHEDULES,
+    DRAWER_TAB_IDS: DRAWER_TAB_IDS,
     DRAWER_HOVER_MODES: DRAWER_HOVER_MODES,
     DRAWER_OVERVIEW_KEYS: DRAWER_OVERVIEW_KEYS,
     IDLE_LOCK_MINS: IDLE_LOCK_MINS,
@@ -1382,8 +1399,9 @@ var exported = {
     defaults: defaults,
     defaultMods: defaultMods,
     defaultModOpts: defaultModOpts,
+    defaultDrawerTabs: defaultDrawerTabs,
     defaultDrawerOverview: defaultDrawerOverview,
-    normalizeControlTiles: normalizeControlTiles,
+    normalizeDrawerTabs: normalizeDrawerTabs,
     normalizeDrawerOverview: normalizeDrawerOverview,
     normalizeMods: normalizeMods,
     normalizeModOpts: normalizeModOpts,

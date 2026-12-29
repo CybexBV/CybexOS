@@ -87,8 +87,8 @@ Column {
                 visible: !entry.rule
                 width: parent.width
                 height: Math.max(Theme.scaled(31), label.implicitHeight + Theme.scaled(10))
-                radius: Theme.controlRowRadius
-                color: mouse.containsMouse || entry.unfolded ? Theme.controlTile : "transparent"
+                radius: Theme.rowRadius
+                color: mouse.containsMouse || entry.unfolded ? Theme.hoverFill : "transparent"
                 border.width: Theme.focusWidth(activeFocus)
                 border.color: Theme.focusRing
                 activeFocusOnTab: entry.takesFocus
@@ -183,8 +183,8 @@ Column {
                 visible: entry.unfolded && nested.item !== null
                 width: parent.width
                 height: visible ? nested.implicitHeight + Theme.scaled(6) : 0
-                radius: Theme.controlMarkRadius
-                color: Theme.controlWell
+                radius: Theme.cardRadius
+                color: Theme.cardFill
 
                 // By its address: a file can't hold itself.
                 Loader {

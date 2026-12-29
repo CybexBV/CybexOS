@@ -26,9 +26,6 @@ Controls.ComboBox {
     property int maximumWidth: Theme.scaled(280, Theme.typeScale)
     property int minimumWidth: Theme.scaled(96, Theme.typeScale)
     property string accessibleName: ""
-    // Words with an arrow until the pointer is there: beside the control that
-    // counts.
-    property bool quiet: false
     signal picked(var value)
 
     readonly property real naturalWidth: {
@@ -44,9 +41,9 @@ Controls.ComboBox {
     valueRole: "value"
     currentIndex: (model || []).findIndex(choice => choice.value === combo.current)
     implicitWidth: naturalWidth
-    implicitHeight: Math.max(Theme.chipHeight, Theme.typography.secondary + Theme.scaled(12))
-    leftPadding: Theme.scaled(11)
-    rightPadding: Theme.scaled(27)
+    implicitHeight: Theme.settingsControlHeight
+    leftPadding: Theme.controlSpacing + Theme.scaled(3)
+    rightPadding: Theme.settingsControlHeight
     Accessible.name: accessibleName
     onActivated: index => combo.picked(combo.model[index].value)
 
@@ -74,19 +71,17 @@ Controls.ComboBox {
     FontMetrics {
         id: metrics
         font.family: Theme.fontMenu
-        font.pixelSize: Theme.typography.secondary
-        font.weight: Theme.weightSemibold
+        font.pixelSize: Theme.typography.control
     }
 
     contentItem: Text {
         text: I18n.tr(combo.displayText)
         textFormat: Text.PlainText
         leftPadding: combo.swatchInset
-        color: combo.quiet ? Theme.textMid : Theme.textHi
+        color: Theme.textHi
         font.family: combo.fontFor && combo.currentIndex >= 0
             ? combo.fontFor(combo.model[combo.currentIndex].value) : Theme.fontMenu
-        font.pixelSize: Theme.typography.secondary
-        font.weight: Theme.weightSemibold
+        font.pixelSize: Theme.typography.control
         verticalAlignment: Text.AlignVCenter
         elide: Text.ElideRight
 
@@ -103,21 +98,13 @@ Controls.ComboBox {
         y: (combo.height - height) / 2
         name: "expand_more"
         size: Theme.iconSmall
-        color: Theme.textMid
+        color: Theme.textDim
     }
     background: Rectangle {
-        readonly property int ringWidth: Theme.focusWidth(combo.activeFocus)
-        color: !combo.quiet ? Theme.controlTileHover : combo.hovered || combo.popup.visible ? Theme.controlTile : "transparent"
-        radius: Theme.concentricRadius(Theme.controlRowRadius, 1)
-        border.width: ringWidth > 0 ? ringWidth : Theme.dark || combo.quiet ? 0 : Theme.cardEdgeWidth
-        border.color: ringWidth > 0 ? Theme.focusRing : Theme.cardEdge
-
-        Rectangle {
-            anchors.fill: parent
-            radius: parent.radius
-            color: Theme.textHi
-            opacity: !combo.quiet && (combo.hovered || combo.popup.visible) ? Theme.stateHoverOpacity : 0
-        }
+        color: combo.hovered || combo.popup.visible ? Theme.hoverFillStrong : Theme.cardFill
+        radius: Theme.chipRadius
+        border.width: 1
+        border.color: combo.activeFocus ? Theme.accentText : Theme.stroke
     }
     delegate: Controls.ItemDelegate {
         id: option
@@ -163,8 +150,8 @@ Controls.ComboBox {
             }
         }
         background: Rectangle {
-            radius: Theme.concentricRadius(Theme.controlMarkRadius, Theme.scaled(4))
-            color: option.highlighted || option.hovered ? Theme.controlTileHover : "transparent"
+            radius: Theme.chipRadius
+            color: option.highlighted || option.hovered ? Theme.hoverFillStrong : "transparent"
         }
     }
     popup: Controls.Popup {
@@ -172,8 +159,8 @@ Controls.ComboBox {
         width: Math.max(combo.width, Math.min(combo.maximumWidth + Theme.scaled(60),
             combo.naturalWidth + Theme.scaled(40)))
         x: combo.width - width
-        padding: Theme.scaled(4)
-        implicitHeight: Math.min(contentItem.implicitHeight + padding * 2, Theme.scaled(300))
+        padding: 4
+        implicitHeight: Math.min(contentItem.implicitHeight + 8, Theme.scaled(300))
         contentItem: ListView {
             clip: true
             implicitHeight: contentHeight
@@ -182,8 +169,8 @@ Controls.ComboBox {
             Controls.ScrollIndicator.vertical: Controls.ScrollIndicator {}
         }
         background: Rectangle {
-            color: Theme.menuBg
-            radius: Theme.controlMarkRadius
+            color: Theme.surfaceMenu
+            radius: Theme.chipRadius + 3
             border.width: 1
             border.color: Theme.cardEdge
         }

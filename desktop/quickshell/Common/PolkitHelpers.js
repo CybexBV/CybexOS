@@ -98,12 +98,6 @@ var SOME_PROGRAM = { title: "Let a program control this computer?", verb: "Allow
     detail: "Only continue if you just opened it yourself." };
 var UNKNOWN = { title: "An app needs your permission", verb: "Allow", glyph: "security", message: true };
 
-// The mark's colour goes with what it shows, as on the Settings sidebar.
-var TINTS = { apps: "#3169d7", language: "#08848f", "delete": "#b86b12", history: "#627389", key: "#0d8185",
-    terminal: "#67788e", "public": "#1178ce", settings: "#627389", schedule: "#625dc1", account_circle: "#306cbd",
-    database: "#b86b12", devices: "#286dd7", security: "#0d8185" };
-var WARNING = "#c2740c";
-
 // pkexec's sentence for a program without a description of its own holds the
 // whole command line, in the session's language. The name is the program's
 // file, without what a Nix wrapper adds and without characters that could
@@ -132,7 +126,6 @@ function describe(actionId, message, changeKind) {
     }
     return {
         title: found.title, argument: program, verb: found.verb, glyph: found.glyph || "", brand: !!found.brand,
-        tint: found.warn ? WARNING : TINTS[found.glyph] || TINTS.security,
         warn: !!found.warn, detail: found.detail || "", message: found.message ? String(message || "").trim() : ""
     };
 }

@@ -27,14 +27,11 @@ Item {
     // app, the hero shows the cover.
     property bool markOnly: false
     property color markHighlightColor: Theme.barTextHi
-    // The app's own icon rather than the site's, for a view that names the
-    // site beside it.
-    property bool appIcon: false
 
     readonly property string artUrl: player ? player.trackArtUrl : ""
     readonly property bool hasArt: !markOnly && artUrl !== "" && cover.status === Image.Ready
-    readonly property string iconSource: Media.resolvePlayerIcon(player, appIcon)
-    readonly property string brand: appIcon && iconSource !== "" ? "" : Media.brandFor(player)
+    readonly property string brand: Media.brandFor(player)
+    readonly property string iconSource: Media.resolvePlayerIcon(player)
 
     property real drain: dimmed ? 1 : 0
     Behavior on drain {

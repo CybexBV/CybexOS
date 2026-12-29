@@ -400,7 +400,7 @@ hl.animation({ leaf = "monitorAdded", enabled = false })
 -- instantaneous so the menubar itself never replays a layer animation.
 hl.layer_rule({
   name = "quickshell-no-animation",
-  match = { namespace = [[^(qs-(bar|bar-popout|launcher|notifications|osd|shortcuts|wallpaper|overview|switcher|capture-studio|dock|dock-menu|assistant|screen-corners|welcome|welcome-resume|dictation|dictation-offer|dictation-history|network-overlay|password|webcam|polkit|recovery|cover)|omarchy-(keyboard-panel|keyboard-panel-dismiss|speed-test))$]] },
+  match = { namespace = [[^(qs-(bar|bar-popout|launcher|notifications|osd|shortcuts|wallpaper|overview|switcher|capture-studio|dock|assistant|screen-corners|welcome|welcome-resume|dictation|dictation-offer|dictation-history|network-overlay|webcam|polkit|recovery|cover)|omarchy-(keyboard-panel|keyboard-panel-dismiss|speed-test))$]] },
   no_anim = true,
 })
 
@@ -445,7 +445,7 @@ hl.layer_rule({
 quickshell_blur_rule = hl.layer_rule({
   name = "quickshell-blur",
   enabled = persisted_glass_enabled(),
-  match = { namespace = [[^qs-(bar|bar-popout|launcher|notifications|osd|shortcuts|dock|dock-menu|assistant|switcher|capture-studio|dictation-offer|dictation-history|network-overlay|password|polkit)$]] },
+  match = { namespace = [[^qs-(bar|bar-popout|launcher|notifications|osd|shortcuts|dock|switcher|capture-studio|dictation-offer|dictation-history|network-overlay|polkit)$]] },
   blur = true,
   ignore_alpha = 0.1,
 })
@@ -536,8 +536,6 @@ if power_saver.restore then hl.config(power_saver_config) end
 
 hl.window_rule({ match = { title = [[^Cybex OS Settings$]] }, float = true, center = true })
 hl.window_rule({ match = { title = [[^Software Update$]] }, float = true, center = true })
--- The shell's own windows are as round as its panels (Theme.appWindowRadius).
-hl.window_rule({ match = { title = [[^(Cybex OS Settings|Cybex OS Software|Software Update)$]] }, rounding = 24 })
 hl.window_rule({ match = { class = [[xdg-desktop-portal-gtk]] }, float = true, dim_around = true })
 -- GNOME Online Accounts' sign-in dialog, opened by Settings
 -- (cybexos-goa-account): small and floating in the top-right corner, so it

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Persistent reminders for the Quickshell menubar.
+# Persistent minute-based reminders for the Quickshell menubar.
 
 set -euo pipefail
 
@@ -10,7 +10,6 @@ usage() {
   cat >&2 <<'EOF'
 usage:
   quickshell-reminder add MINUTES [MESSAGE]
-  quickshell-reminder at EPOCH_SECONDS [MESSAGE]
   quickshell-reminder list --json
   quickshell-reminder cancel ID
   quickshell-reminder clear
@@ -81,32 +80,22 @@ list_json() {
 }
 
 add_reminder() {
-  local minutes=${1:-} message=${2:-} now
+  local minutes=${1:-} message=${2:-}
   [[ $minutes =~ ^[1-9][0-9]*$ ]] || {
     printf 'quickshell-reminder: MINUTES must be a positive integer\n' >&2
     exit 2
   }
-  now=$(date +%s)
-  save_reminder "$now" "$((now + minutes * 60))" "$minutes" "${message:-Your $minutes minutes are up.}"
-}
 
-# One for a time on the clock, on the second.
-add_reminder_at() {
-  local due=${1:-} message=${2:-} now
-  now=$(date +%s)
-  if [[ ! $due =~ ^[1-9][0-9]{0,11}$ ]] || ((due <= now)); then
-    printf 'quickshell-reminder: EPOCH_SECONDS must be in the future\n' >&2
-    exit 2
-  fi
-  save_reminder "$now" "$due" "$(((due - now + 59) / 60))" "${message:-It is $(date -d "@$due" +%H:%M).}"
-}
-
-save_reminder() {
-  local now=$1 due=$2 minutes=$3 message=$4 id path temporary
   ensure_state_dir
+  local now due id path temporary
+  now=$(date +%s)
+  due=$((now + minutes * 60))
   id="${now}-$$-${RANDOM}"
   path=$(record_path "$id")
   temporary=$(mktemp "$state_dir/.${id}.XXXXXX")
+  if [[ -z $message ]]; then
+    message="Your $minutes minutes are up."
+  fi
 
   jq -n --arg id "$id" --argjson minutes "$minutes" --arg message "$message" \
     --argjson created "$now" --argjson due "$due" \
@@ -168,7 +157,8 @@ fire_reminder() {
 
   # notify-send returns nonzero when no notification server is available.
   # Keep the canonical record in that case so restore can retry it later.
-  if ! notify-send --app-name="Reminders" --icon=alarm -- "$message"; then
+  if ! notify-send --app-name="Quickshell Reminders" --icon=alarm \
+      "Reminder" "$message"; then
     printf 'quickshell-reminder: notification delivery failed; reminder retained\n' >&2
     return 1
   fi
@@ -227,12 +217,6 @@ case $command in
     minutes=$2
     shift 2
     add_reminder "$minutes" "$*"
-    ;;
-  at)
-    (($# >= 2)) || usage
-    due=$2
-    shift 2
-    add_reminder_at "$due" "$*"
     ;;
   list)
     [[ $# == 2 && $2 == --json ]] || usage

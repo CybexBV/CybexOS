@@ -184,10 +184,10 @@ test("a launched app waits in the dock only until its first window", () => {
     }
 });
 
-test("the keys and the shell agree on the events", () => {
+test("the volume keys and the shell agree on the events", () => {
     const bindings = fs.readFileSync(path.join(hypr, "bindings.lua"), "utf8");
     const osd = read("Common/Osd.qml");
-    for (const event of ["cybexos-volume-up", "cybexos-volume-down", "cybexos-media-key", "cybexos-caps-lock"]) {
+    for (const event of ["cybexos-volume-up", "cybexos-volume-down"]) {
         assert.ok(bindings.includes(`"${event}"`), event);
         assert.ok(osd.includes(`"${event}"`), event);
     }

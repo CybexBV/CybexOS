@@ -4,11 +4,6 @@ import "../Common"
 
 SettingsPage {
     id: page
-    summary: {
-        const role = DefaultApplications.roles.browser || ({});
-        const chosen = (role.choices || []).find(choice => choice.value === role.selected);
-        return chosen ? I18n.format("The web opens in %1", [chosen.label]) : "";
-    }
     Component.onCompleted: DefaultApplications.refresh()
     // Keep external default changes visible in Settings without enumerating
     // every installed application while this page is closed.

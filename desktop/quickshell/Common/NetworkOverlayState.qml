@@ -27,7 +27,6 @@ Singleton {
     }
 
     function openQr(screen, interfaceName) {
-        close();
         Popouts.close();
         Launcher.close();
         root.screen = screen ?? Screens.focused;
@@ -52,7 +51,6 @@ Singleton {
     // The hotspot's join card: the QR page for the hotspot's own profile,
     // which also shows the password for devices that cannot scan.
     function openHotspot(screen, ssid, uuid) {
-        close();
         Popouts.close();
         Launcher.close();
         root.screen = screen ?? Screens.focused;
@@ -64,7 +62,6 @@ Singleton {
     }
 
     function openSpeedTest(screen, interfaceName) {
-        close();
         Popouts.close();
         Launcher.close();
         root.screen = screen ?? Screens.focused;
@@ -86,21 +83,30 @@ Singleton {
         root.speedDevices = connected.map(device => {
             const type = NetworkHelpers.physicalType(device);
             const name = NetworkHelpers.interfaceName(device);
-            const baseLabel = type === "ethernet" ? I18n.tr("Cable") : I18n.tr("Wi-Fi");
-            const cable = NetworkHelpers.linkSpeed(device.speedMbps);
+            const baseLabel = type === "ethernet" ? "Ethernet" : "Wi-Fi";
+            const details = [name];
+            if (type === "wifi") {
+                if (device.ssid)
+                    details.push(device.ssid);
+                if (Number(device.signal) >= 0)
+                    details.push(I18n.format("%1% signal", [Math.round(Number(device.signal))]));
+            } else {
+                if (device.connection)
+                    details.push(device.connection);
+                if (device.speed)
+                    details.push(device.speed);
+            }
             return {
                 interfaceName: name,
                 type: type,
-                // Two of a kind are told apart by the name the system gives them.
                 label: typeCounts[type] > 1 ? baseLabel + " · " + name : baseLabel,
-                place: type !== "wifi" ? cable !== "" ? I18n.format("Cable, %1", [cable]) : I18n.tr("On a cable")
-                    : device.ssid ? I18n.format(NetworkHelpers.signalWords(device.ssid, device.signal), [device.ssid]) : I18n.tr("Wi-Fi")
+                detail: details.join(" · ")
             };
         });
         const requested = interfaceName || "";
         if (root.speedDevices.length === 0 && requested !== "")
             root.speedDevices = [{ interfaceName: requested, type: "",
-                label: requested, place: requested }];
+                label: requested, detail: requested }];
         const preferred = root.speedDevices.find(device =>
             device.interfaceName === requested);
         root.interfaceName = preferred ? preferred.interfaceName

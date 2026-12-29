@@ -22,10 +22,6 @@ Singleton {
     // while a panel is open leaves it where it was drawn.
     property rect anchorRect: Qt.rect(0, 0, 0, 0)
 
-    // Whether the Control Center is showing its notifications, whichever name
-    // opened it: what arrives then needs no toast (Notifs.drawerTab).
-    property bool notesInView: false
-
     // Emitted once per state change, after every property has settled, so
     // the island hosts never observe a half-updated (name, island) pair.
     signal changed

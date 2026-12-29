@@ -22,7 +22,7 @@ test("popover action primitives are keyboard and assistive-technology operable",
     assert.match(link, /font\.underline:\s*activeFocus/,
         "a keyboard-focused text action needs a visible focus state");
 
-    // The shell's one long slider.
+    // The shell's one slider (DrawerSliderRow, the Sound tab's streams).
     const slider = read("Common/HSlider.qml");
     assert.match(slider, /Accessible\.role:\s*Accessible\.Slider/);
     assert.match(slider, /Accessible\.onIncreaseAction:\s*applyValue/);
@@ -33,19 +33,23 @@ test("popover action primitives are keyboard and assistive-technology operable",
 
 test("every overflowed widget remains keyboard reachable with visible focus", () => {
     const overflow = read("Popovers/OverflowPopover.qml");
-    assert.match(overflow, /activeFocusOnTab:\s*true/, "every tile must participate in sequential Tab focus");
-    assert.match(overflow, /border\.width:\s*Theme\.focusWidth\(activeFocus\)/, "the keyboard's place needs a ring");
-    assert.match(overflow, /Accessible\.role:\s*Accessible\.Button[\s\S]*Accessible\.name:\s*label\s/);
-    assert.match(overflow, /Qt\.Key_Return[\s\S]*Qt\.Key_Enter[\s\S]*Qt\.Key_Space/);
-    // What a widget says now, for who can't see it.
-    assert.match(overflow, /Accessible\.description:\s*tile\.face\[2\] !== ""/);
+    assert.match(overflow, /activeFocusOnTab:\s*true/,
+        "every repeated row must participate in sequential Tab focus");
+    assert.match(overflow,
+        /color:\s*rowMouse\.containsMouse \|\| activeFocus[\s\S]{0,100}?Theme\.hoverFill/,
+        "keyboard focus needs the same visible highlight as pointer hover");
+    assert.match(overflow,
+        /Accessible\.role:\s*Accessible\.Button[\s\S]*Accessible\.name:\s*modelData\.label/);
+    assert.match(overflow,
+        /Qt\.Key_Return[\s\S]*Qt\.Key_Enter[\s\S]*Qt\.Key_Space/);
 });
 
 test("notification history exposes primary, action, disclosure, dismiss, and clear paths", () => {
     const card = read("Common/NotifCard.qml");
     const actions = read("Common/NotifActions.qml");
     const centre = read("Popovers/Drawer/DrawerNotifications.qml");
-    const notes = read("Popovers/Drawer/ControlNotes.qml");
+    const drawer = read("Popovers/Drawer/DrawerPopover.qml");
+    const footer = read("Popovers/Drawer/DrawerFooter.qml");
 
     assert.match(card, /activeFocusOnTab:\s*keyboardEnabled\s*\n/,
         "nonactivatable cards still need a keyboard entry point for code, links and snooze actions");
@@ -53,19 +57,22 @@ test("notification history exposes primary, action, disclosure, dismiss, and cle
     assert.match(card, /Qt\.Key_Delete[\s\S]*card\.closeRequested\(\)/);
     // A card standing for a folded group says its × clears them all.
     assert.match(card,
-        /id:\s*closeButton[\s\S]{0,400}"Dismiss %1 notifications from %2"[\s\S]{0,200}"Dismiss notification from %1"/);
-    assert.match(card, /id:\s*moreButton[\s\S]{0,300}accessibleName:\s*card\.moreOpen \? "Show less"/);
-    assert.match(card, /component CornerButton:[\s\S]*activeFocusOnTab:\s*card\.keyboardEnabled && visible[\s\S]*Accessible\.name: accessibleName/);
-    assert.match(actions, /activeFocusOnTab:\s*root\.keyboardEnabled && visible/);
-    assert.match(card, /holdsFocus:[\s\S]{0,120}actions\.hasFocusedAction/,
-        "focus on a button counts as being at the card");
+        /id:\s*closeButton[\s\S]*activeFocusOnTab:\s*card\.keyboardEnabled[\s\S]*Accessible\.name:\s*card\.groupCount > 1[\s\S]{0,240}"Dismiss %1 notifications from %2"[\s\S]{0,400}"Dismiss notification from %1"/);
+    assert.match(card,
+        /id:\s*textDisclosure[\s\S]*activeFocusOnTab:\s*visible && card\.keyboardEnabled[\s\S]*Accessible\.name:/);
+    assert.match(actions,
+        /activeFocusOnTab:\s*root\.keyboardEnabled && root\.reveal[\s\S]*Accessible\.name:\s*pillText\.text/);
+    assert.match(actions, /hasFocusedAction:\s*focusedActions > 0/,
+        "focus must keep contextual actions revealed after the pointer leaves");
 
+    assert.match(drawer, /id: notificationsTab[\s\S]*DrawerNotifications \{/);
     assert.match(centre, /keyboardEnabled:\s*true/);
-    // The two newest on the Control Center, and all of them behind "more".
-    assert.match(notes, /objectName: "notesClear"[\s\S]{0,400}onClicked: Notifs\.clearAll\(\)/);
-    assert.match(notes, /sourceComponent: DrawerNotifications \{\}/);
-    assert.match(notes, /activeFocusOnTab: true\s*Accessible\.role: Accessible\.Button\s*Accessible\.name: title/);
-    assert.match(notes, /Qt\.Key_Delete\)\s*Notifs\.dismiss\(note\.modelData\)/);
+    assert.match(centre, /DrawerFooter \{[\s\S]*actionText: Notifs\.count > 0[\s\S]*onActionClicked: Notifs\.clearAll\(\)/);
+    assert.match(footer, /onClicked: root\.actionClicked\(\)/);
+    // The On | Focus segment became one labelled Focus switch (2026-11): the
+    // same Focus the Overview's tile toggles, named the same everywhere.
+    assert.match(centre, /Toggle \{[\s\S]*?id: focusSwitch[\s\S]*?checked: Notifs\.dnd[\s\S]*?onToggled: value => Notifs\.setDnd\(value\)/);
+    assert.match(centre, /accessibleName: "Focus: silences notifications"/);
     const primitive = read("Popovers/ActionButton.qml");
     assert.match(primitive, /activeFocusOnTab: enabled && visible && revealed/);
     assert.match(primitive, /Accessible\.onPressAction:/);
@@ -77,26 +84,22 @@ test("notification history exposes primary, action, disclosure, dismiss, and cle
 test("Bluetooth and media panels announce state and expose one focusable action per control", () => {
     const bluetooth = read("Popovers/Drawer/DrawerBluetooth.qml");
     assert.match(bluetooth,
-        /delegate: TrayRow \{[\s\S]*accessibleName: busy \?[\s\S]*onPressed: root\.activate\(modelData\)/);
-    const row = read("Popovers/Drawer/TrayRow.qml");
-    assert.match(row, /activeFocusOnTab: pressable\s*Accessible\.role: pressable \? Accessible\.Button : Accessible\.StaticText\s*Accessible\.name: accessibleName/);
+        /activeFocusOnTab:\s*enabled\s*Accessible\.role:\s*Accessible\.Button\s*Accessible\.name:\s*actionName/);
     // The action and the device are one translatable sentence, not glued.
     for (const sentence of ["Working on %1…", "Disconnect %1", "Connect %1", "Pair %1"])
         assert.ok(bluetooth.includes(`I18n.format("${sentence}", [deviceName])`), sentence);
-    assert.match(row, /Qt\.Key_Down \|\| event\.key === Qt\.Key_Up[\s\S]*nextItemInFocusChain\(event\.key === Qt\.Key_Down\)/);
+    assert.match(bluetooth, /Qt\.Key_Down \|\| event\.key === Qt\.Key_Up[\s\S]*nextItemInFocusChain\(event\.key === Qt\.Key_Down\)/);
     assert.match(bluetooth, /Accessible\.role:\s*Accessible\.AlertMessage/);
 
     const media = read("Popovers/MediaPopover.qml");
-    assert.match(media, /function focusInitial\(\)[\s\S]*if \(!cover\.focusPlay\(\)\)\s*root\.forceActiveFocus\(\)/);
-    assert.match(read("Popovers/Drawer/CoverKey.qml"),
-        /activeFocusOnTab:\s*enabled[\s\S]*Accessible\.role:\s*toggle \? Accessible\.CheckBox : Accessible\.Button[\s\S]*Accessible\.checked:\s*toggle && on/);
+    assert.match(media, /function focusInitial\(\)[\s\S]*playButton\.forceActiveFocus/);
+    assert.match(media,
+        /component TransportButton:[\s\S]*activeFocusOnTab:\s*shown && available[\s\S]*Accessible\.checked:\s*toggle && active/);
     // Arrows act on playback wherever focus is: seek, skip with Shift, volume.
     assert.match(media, /Keys\.onPressed:[\s\S]*Qt\.Key_Right[\s\S]*Qt\.ShiftModifier[\s\S]*Media\.seekBy[\s\S]*Media\.stepVolume/);
     // The other players are a list of focusable rows, not a cycling switch.
-    assert.match(read("Popovers/Music/MusicRow.qml"),
-        /activeFocusOnTab:\s*true\s*Accessible\.role:\s*Accessible\.Button\s*Accessible\.name: accessibleName\s*Accessible\.description: accessibleDetail\s*Accessible\.onPressAction:\s*root\.pressed\(\)/);
-    assert.match(read("Popovers/Music/OtherPlayer.qml"),
-        /accessibleName:[^\n]*\n\s*accessibleDetail: title\s*onPressed: Media\.pin\(modelData\)\s*Keys\.onSpacePressed: root\.toggle\(\)/);
+    assert.match(media,
+        /id:\s*otherRow[\s\S]*activeFocusOnTab:\s*true[\s\S]*Accessible\.onPressAction:\s*Media\.pin\(otherRow\.modelData\)/);
     assert.match(media, /Accessible\.role:\s*Accessible\.AlertMessage/);
     const chip = read("Bar/Modules/Media.qml");
     assert.match(chip, /id:\s*playButton[\s\S]*Accessible\.role:\s*Accessible\.Button[\s\S]*Accessible\.onPressAction/);

@@ -1,8 +1,8 @@
 import QtQuick
 import "../Common"
 
-// Settings that belong together, on one tile. The heading and what a change
-// asks for (an administrator, a restart) stay outside it.
+// Group related controls on one surface. Headings and permission notices
+// stay outside the surface, and row dividers align with the labels.
 Item {
     id: root
 
@@ -12,15 +12,16 @@ Item {
     // builds a system change that applies after a restart. Said on the
     // heading before anything is touched, not discovered after an edit.
     property string changeTag: ""
-    property int rowSpacing: 0
+    property int rowSpacing: Theme.settingsRowSpacing
 
-    property int inset: Theme.scaled(3)
-    property int padY: Theme.scaled(3)
+    property int inset: Theme.scaled(8)
+    property int padY: Theme.scaled(6)
     property string detailId: ""
     readonly property real headingHeight: title === "" ? 0 : heading.height
+    readonly property int headingGap: title === "" ? 0 : Theme.settingsContentSpacing
 
     // Positioner height excludes hidden rows; childrenRect keeps their stale bounds.
-    implicitHeight: headingHeight + contentColumn.implicitHeight + 2 * padY
+    implicitHeight: headingHeight + headingGap + contentColumn.implicitHeight + 2 * padY
 
     SectionHeader {
         id: heading
@@ -32,13 +33,13 @@ Item {
 
     Rectangle {
         id: surface
-        y: root.headingHeight
+        y: root.headingHeight + root.headingGap
         width: root.width
         height: contentColumn.implicitHeight + root.padY * 2
-        radius: Theme.controlTileRadius
-        color: Theme.controlTile
-        border.color: Settings.highContrast ? Theme.textMid : Theme.cardEdge
-        border.width: Settings.highContrast ? 1 : Theme.dark ? 0 : Theme.cardEdgeWidth
+        radius: Theme.scaled(12)
+        color: Theme.dark ? Theme.popBg : Theme.menuBg
+        border.color: Settings.highContrast ? Theme.textMid : Theme.hairlineSoft
+        border.width: 1
     }
 
     Column {

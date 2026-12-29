@@ -1,14 +1,14 @@
 // Pure helpers for the Open-Meteo answer Common/Weather.qml asks for: reading
 // it into the shell's shape, the next hours, the week's temperature scale and
-// what they change. Keep this file free of Qt APIs so Node can test it.
+// the rain summary. Keep this file free of Qt APIs so Node can test it.
 //
 // Every time in the answer is local to the place (`timezone=auto`), written
 // "2026-12-17T13:00" without an offset. The machine running the shell may be
 // in another time zone, so these strings are compared and cut as text and
 // never turned into Date objects here.
 
-var HOURS_SHOWN = 12;
-// A chance this high makes an hour a wet one ("Rain until 12").
+var HOURS_SHOWN = 8;
+// A chance this high in the next hours earns the "Rain from 14:00" summary.
 var RAIN_SUMMARY_AT = 40;
 // Below these the hours and the days leave the chance out.
 var HOUR_RAIN_SHOWN_AT = 30;
@@ -168,66 +168,52 @@ function parse(answer) {
     };
 }
 
+// One scale for the whole week's bars: the lowest low to the highest high,
+// stretched to take in the current reading, and never narrower than one
+// degree so a flat week still draws.
+function weekRange(days, current) {
+    var min = Infinity;
+    var max = -Infinity;
+    for (var i = 0; i < (days || []).length; i++) {
+        if (finite(days[i].lo))
+            min = Math.min(min, days[i].lo);
+        if (finite(days[i].hi))
+            max = Math.max(max, days[i].hi);
+    }
+    if (finite(current)) {
+        min = Math.min(min, current);
+        max = Math.max(max, current);
+    }
+    if (!isFinite(min) || !isFinite(max))
+        return { min: 0, max: 1 };
+    if (max - min < 1)
+        max = min + 1;
+    return { min: min, max: max };
+}
+
+// Where `value` sits on the week's scale, from 0 to 1.
+function rangeFraction(range, value) {
+    if (!range || !finite(value))
+        return 0;
+    var span = range.max - range.min;
+    return span > 0 ? Math.max(0, Math.min(1, (value - range.min) / span)) : 0;
+}
+
 // Snow codes, so the summary says what will fall.
 function snowy(code) {
     return (code >= 71 && code <= 77) || code === 85 || code === 86;
 }
 
-// A whole hour on a narrow row: "13" on a 24-hour clock, "1 PM" otherwise.
-function hourLabel(hour, clock24) {
-    return clock24 ? (hour < 10 ? "0" : "") + hour : (hour % 12 || 12) + (hour < 12 ? " AM" : " PM");
-}
-
-function wetCode(code) {
-    return code >= 51 && code <= 99;
-}
-
-// What the next hours bring, for one line about them:
-//   "until" it is wet now and dry from hour `index` on, "all" it stays wet,
-//   "from" it is dry now and wet from hour `index`, "dry" it stays dry.
-// `snow` says what falls. This hour counts as wet when it is falling now,
-// the others when their chance reaches RAIN_SUMMARY_AT.
-function turn(hours) {
-    var list = hours || [];
-    function wet(hour, now) {
-        return now && wetCode(hour.code) || finite(hour.rain) && hour.rain >= RAIN_SUMMARY_AT;
+// The first hour in the window whose chance reaches `threshold`, as
+// { index, time, hour, snow }, or null when none does.
+function rainSummary(hours, threshold) {
+    var at = threshold === undefined ? RAIN_SUMMARY_AT : threshold;
+    for (var i = 0; i < (hours || []).length; i++) {
+        var hour = hours[i];
+        if (finite(hour.rain) && hour.rain >= at)
+            return { index: i, time: hour.time, hour: hour.hour, snow: snowy(hour.code) };
     }
-    if (list.length === 0)
-        return { kind: "dry", index: -1, snow: false };
-    var wetNow = wet(list[0], true);
-    for (var i = 1; i < list.length; i++) {
-        if (wet(list[i], false) !== wetNow)
-            return { kind: wetNow ? "until" : "from", index: i, snow: snowy(list[wetNow ? 0 : i].code) };
-    }
-    return { kind: wetNow ? "all" : "dry", index: -1, snow: wetNow && snowy(list[0].code) };
-}
-
-// The sky a code is drawn as, numbered as Shaders/weather_sky.frag has them:
-// clear, clouds, fog, rain, snow, thunder.
-function skyKind(code) {
-    if (code === 45 || code === 48)
-        return 2;
-    if (code >= 95)
-        return 5;
-    if (code >= 71 && code <= 77 || code === 85 || code === 86)
-        return 4;
-    return code >= 51 ? 3 : code >= 2 ? 1 : 0;
-}
-
-// The colours of the sky's tile from top to foot, by day and by night, each
-// dark enough for white text (weather.test.cjs holds them to 4.5:1).
-var SKIES = [
-    { day: ["#1f5fa6", "#3271b3", "#42739f"], night: ["#0f1733", "#1d2a55", "#33416f"] },
-    { day: ["#44566e", "#53667f", "#5b6f86"], night: ["#1a2233", "#2a3448", "#3f4b61"] },
-    { day: ["#4f5b68", "#5b6773", "#646f7b"], night: ["#232a33", "#333c47", "#48525e"] },
-    { day: ["#2f4666", "#47637f", "#5a7288"], night: ["#16202f", "#26384f", "#3b5066"] },
-    { day: ["#4a617d", "#556d88", "#5f748a"], night: ["#1f2a40", "#33445e", "#4a5d78"] },
-    { day: ["#2c2749", "#403a5f", "#565071"], night: ["#1a1730", "#2b2745", "#433e5e"] }
-];
-
-function skyColours(code, day) {
-    var sky = SKIES[skyKind(code)];
-    return day ? sky.day : sky.night;
+    return null;
 }
 
 var exported = {
@@ -242,12 +228,10 @@ var exported = {
     hourWindow: hourWindow,
     parseDays: parseDays,
     parse: parse,
+    weekRange: weekRange,
+    rangeFraction: rangeFraction,
     snowy: snowy,
-    hourLabel: hourLabel,
-    turn: turn,
-    skyKind: skyKind,
-    skyColours: skyColours,
-    SKIES: SKIES
+    rainSummary: rainSummary
 };
 
 if (typeof module !== "undefined" && module.exports)

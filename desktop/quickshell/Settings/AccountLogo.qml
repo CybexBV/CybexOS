@@ -46,8 +46,8 @@ Item {
     Rectangle {
         visible: !root.branded
         anchors.fill: parent
-        radius: Math.round(root.size * 0.31)
-        color: Theme.chipHover
+        radius: Theme.chipRadius
+        color: Theme.chip
 
         Sym {
             anchors.centerIn: parent

@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import QtQuick.Controls as Controls
 import Quickshell.Services.SystemTray
 import "../Common"
 import "../Common/LayoutHelpers.js" as LayoutHelpers
@@ -21,15 +22,10 @@ Item {
         return entries.map(entry => entry.plugin ? entry
             : Object.assign({}, entry, { enabled: ids.indexOf(entry.id) !== -1 }));
     }
-    // Said on the window's first line.
-    readonly property string summary: {
-        const count = entries.filter(entry => entry.enabled).length;
-        return I18n.format(Settings.position === "bottom" ? I18n.tr("At the bottom, %1 widgets") : I18n.tr("At the top, %1 widgets"), [count]);
-    }
     readonly property bool subPageActive: subPage !== "" || presetsOpen
     // What the header's breadcrumb names after "Bar & Control Center".
     readonly property string subPageTitle: presetsOpen ? I18n.tr("Presets")
-        : subPage !== "" ? (selected ? nameOf(selected) : I18n.tr(WidgetCatalog.widgetName(subPage)))
+        : subPage !== "" ? ((entries.find(entry => entry.id === subPage) || {}).name || WidgetCatalog.widgetName(subPage))
         : ""
     property var dragMod: null
     property var dropAt: null
@@ -65,22 +61,17 @@ Item {
         updates: Updates.showIndicator,
         tray: SystemTray.items.values.length > 0 })
 
-    // A plugin names itself; ours are translated.
-    function nameOf(entry) { return entry.plugin ? entry.name : I18n.tr(entry.name); }
     function openSubPage(id) {
         if (dragActive)
             return;
         presetsOpen = false;
-        // From one widget straight to another: the options of the first go
-        // before those of the second are made.
-        subPage = "";
         subPage = id;
         openedFromPreview = false;
         detailPage.contentY = 0;
-        Qt.callLater(() => detailPage.forceActiveFocus());
+        widgetDialog.open();
     }
-    // The pinned preview is a pointer shortcut to the same options. Leaving
-    // them then keeps the page where it was, instead of scrolling up to the
+    // The pinned preview is a pointer shortcut to the same dialog. Closing it
+    // then leaves the page where it was, instead of scrolling up to the
     // widget's pill to hand it focus.
     property bool openedFromPreview: false
     function openFromPreview(id) {
@@ -105,11 +96,9 @@ Item {
         page.checkBuilt();
     }
     function closeSubPage() {
-        const key = subPage;
-        presetsOpen = false;
-        subPage = "";
-        if (key === "" || openedFromPreview) moreAction.forceActiveFocus();
-        else Qt.callLater(() => focusEntry(key));
+        if (presetsOpen) presetsOpen = false;
+        else widgetDialog.close();
+        moreAction.forceActiveFocus();
     }
     function cancelDrag() { dragMod = null; dropAt = null; dragRow = null; }
     function sectionEntries(section) { return Editor.sectionEntries(entries, section); }
@@ -119,7 +108,7 @@ Item {
             : section === "right" ? I18n.tr("Right") : section;
     }
     function status(entry) { return Editor.status(entry, runtimeState); }
-    // Under a widget's "Show on bar" switch, the status minus what the
+    // Under the sheet's "Show on bar" switch, the status minus what the
     // switch already says: "Show on bar" over "On your bar" said it twice
     // (2026-11-24 review). What is left ("needs a location") keeps its line.
     function switchStatus(entry) {
@@ -190,7 +179,7 @@ Item {
         onTriggered: {
             const trayIndex = page.trayFocusIndex;
             page.trayFocusIndex = -1;
-            if (page.subPage !== "") return;
+            if (widgetDialog.visible) return;
             if (available) page.focusSection(section);
             else if (!page.focusTray(trayIndex)) page.focusEntry(key);
         }
@@ -349,7 +338,8 @@ Item {
 
     // One section of the bar as a settings row: the section's name in the
     // label column and its widgets, in bar order, where a row's control goes.
-    // The lane a widget would land in lights up while it is dragged.
+    // No card around it (2026-09 redesign): lanes are separated by the same
+    // hairline as every other row, and a drop target lights up instead.
     component ArrangementSection: Item {
         id: group
         required property string modelData
@@ -357,7 +347,7 @@ Item {
         readonly property var widgets: page.sectionEntries(section)
         readonly property string title: page.sectionTitle(section)
         readonly property bool narrow: width < Theme.settingsNarrowWidth
-        readonly property int pad: Theme.scaled(6)
+        readonly property int pad: narrow ? 0 : Theme.scaled(4)
         readonly property real laneX: narrow ? Theme.settingsMarkInset
             : Theme.settingsMarkInset + Theme.settingsLabelWidth
         readonly property bool dropTarget: page.dragActive && page.dropAt !== null
@@ -399,10 +389,21 @@ Item {
                 Math.floor(index / widgetGrid.columns) * (widgetGrid.cellHeight + widgetGrid.spacing));
         }
 
+        // The rule between lanes, where SettingsRow draws its own.
+        Rectangle {
+            visible: group.y > 0
+            x: Theme.settingsMarkInset
+            y: -Math.ceil(Theme.settingsRowSpacing / 2) - 1
+            width: Math.max(0, group.width - x)
+            height: 1
+            color: Theme.hairlineSoft
+        }
         Rectangle {
             anchors.fill: parent
-            radius: Theme.concentricRadius(Theme.controlTileRadius, Theme.scaled(3))
-            color: Theme.accentAlpha(0.14)
+            anchors.leftMargin: -6
+            anchors.rightMargin: -6
+            radius: Theme.rowRadius
+            color: Theme.accentAlpha(0.10)
             opacity: group.dropTarget ? 1 : 0
             Behavior on opacity { NumberAnimation { duration: Theme.chipFadeDuration } }
         }
@@ -414,8 +415,7 @@ Item {
             text: group.title
             font.family: Theme.fontMenu
             font.pixelSize: Theme.typography.control
-            font.weight: Theme.weightSemibold
-            color: Theme.textHi
+            color: group.dropTarget ? Theme.textHi : Theme.textMid
             elide: Text.ElideRight
         }
         Item {
@@ -423,7 +423,7 @@ Item {
             x: group.laneX
             y: group.narrow ? sectionLabel.y + sectionLabel.height + Theme.settingsContentSpacing : group.pad
             // Ends on the page's control edge, clear of the reset column.
-            width: Math.max(0, group.width - Theme.settingsEndInset - x)
+            width: Math.max(0, group.width - Theme.chipHeight - x)
             height: group.widgets.length ? widgetGrid.height : emptyHint.height
             Grid {
                 id: widgetGrid
@@ -465,7 +465,7 @@ Item {
                 height: visible ? Math.max(Theme.settingsControlHeight, implicitHeight) : 0
                 verticalAlignment: Text.AlignVCenter
                 visible: group.widgets.length === 0
-                color: Theme.textMid
+                color: Theme.textFaint
                 text: I18n.tr("Empty. Drag a widget here, or add one from the widgets below.")
             }
             Rectangle {
@@ -475,7 +475,7 @@ Item {
                 y: position.y
                 width: 3
                 height: widgetGrid.cellHeight
-                radius: width / 2
+                radius: 1
                 visible: group.dropTarget
                 color: Theme.accentText
             }
@@ -488,6 +488,13 @@ Item {
         color: Theme.textDim
         wrapMode: Text.Wrap
     }
+    component Heading: Text {
+        font.family: Theme.fontMenu
+        font.pixelSize: Theme.typography.primary
+        font.weight: Theme.weightSemibold
+        color: Theme.textHi
+    }
+
     // Where the scrolling column sits, so the pinned header lines up with it.
     readonly property real columnX: Math.max(0,
         Math.floor((arrangement.width - arrangement.scrollGutter - arrangement.columnWidth) / 2))
@@ -505,7 +512,9 @@ Item {
 
         BarPreview {
             id: preview
-            width: parent.width
+            // From the label edge to the control edge, like every row.
+            x: Theme.settingsMarkInset
+            width: Math.max(0, parent.width - x - Theme.chipHeight)
             entries: page.presetsOpen ? page.presetEntries : page.entries
             draggingKey: page.dragMod ? page.dragMod.key : ""
             interactive: !page.presetsOpen
@@ -517,11 +526,10 @@ Item {
 
         Item {
             id: toolbar
-            visible: page.subPage === ""
-            x: Theme.scaled(5)
-            y: visible ? preview.height + Theme.scaled(4) : preview.height
-            width: preview.width - x
-            height: visible ? Math.max(moreAction.height, toolbarCaption.implicitHeight) : 0
+            x: preview.x
+            y: preview.height + Theme.settingsContentSpacing
+            width: preview.width
+            height: Math.max(moreAction.height, toolbarCaption.implicitHeight)
             Caption {
                 id: toolbarCaption
                 anchors.verticalCenter: parent.verticalCenter
@@ -540,22 +548,33 @@ Item {
                 glyph: "more_horiz"
                 compact: true
                 enabled: !page.dragActive && !page.membershipBusy
-                onTriggered: moreMenu.popup(moreAction, moreAction.width - moreMenu.width, moreAction.height + Theme.scaled(4))
-                SettingsMenu {
+                onTriggered: moreMenu.popup(moreAction, 0, moreAction.height)
+                Controls.Menu {
                     id: moreMenu
-                    SettingsMenuItem {
+                    popupType: Controls.Popup.Item
+                    focus: true
+                    font.family: Theme.fontMenu
+                    font.pixelSize: Theme.typography.control
+                    palette.window: Theme.popBg
+                    palette.base: Theme.popBg
+                    palette.text: Theme.textHi
+                    palette.windowText: Theme.textHi
+                    palette.buttonText: Theme.textHi
+                    palette.highlight: Theme.chipHover
+                    palette.highlightedText: Theme.textHi
+                    Controls.MenuItem {
                         text: I18n.tr("Presets…")
                         onTriggered: page.presetsOpen = true
                     }
-                    SettingsMenuItem {
+                    Controls.MenuItem {
                         text: I18n.tr("Manage Omarchy plugins…")
                         onTriggered: Settings.page = "plugins"
                     }
-                    SettingsMenuItem {
+                    Controls.MenuItem {
                         text: I18n.tr("Restore default built-in layout")
                         onTriggered: Settings.resetKeys(["mods"], "Widgets")
                     }
-                    SettingsMenuItem {
+                    Controls.MenuItem {
                         text: I18n.tr("Undo layout change")
                         enabled: Settings.undoAvailable && (Settings.resetLabel === "Widget profile" || Settings.resetLabel === "Widgets")
                         onTriggered: Settings.undoReset()
@@ -563,6 +582,16 @@ Item {
                 }
             }
         }
+    }
+
+    // A rule under the header once the page has scrolled beneath it.
+    Rectangle {
+        x: header.x + Theme.settingsMarkInset
+        y: header.y + header.height + Math.round(Theme.settingsContentSpacing / 2)
+        width: Math.max(0, header.width - Theme.settingsMarkInset)
+        height: 1
+        color: Theme.hairlineSoft
+        visible: arrangement.visible && arrangement.contentY > 0
     }
 
     function presetLabel(value) {
@@ -577,12 +606,12 @@ Item {
     SettingsPage {
         id: arrangement
         anchors.top: header.bottom
-        anchors.topMargin: Theme.controlGap
+        anchors.topMargin: Theme.settingsContentSpacing
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: noticeBar.visible ? noticeBar.top : parent.bottom
-        anchors.bottomMargin: noticeBar.visible ? Theme.controlGap : 0
-        visible: !page.subPageActive
+        anchors.bottomMargin: 8
+        visible: !page.presetsOpen
         interactive: !page.dragActive && contentHeight > height
         pageReset: true
         resetSection: "bar"
@@ -607,9 +636,8 @@ Item {
                 Flow {
                     id: availableFlow
                     x: Theme.settingsMarkInset
-                    width: Math.max(0, parent.width - x - Theme.settingsEndInset)
-                    topPadding: Theme.scaled(7)
-                    spacing: Theme.scaled(6)
+                    width: Math.max(0, parent.width - x - Theme.chipHeight)
+                    spacing: Theme.controlSpacing
                     visible: page.availableEntries.length > 0
                     Repeater {
                         id: availableRows
@@ -659,12 +687,12 @@ Item {
         y: arrangement.y + page.dragViewportPoint.y - height / 2
         width: Math.min(Theme.scaled(190, Theme.typeScale), page.width)
         height: Theme.settingsControlHeight
-        radius: Theme.concentricRadius(Theme.controlRowRadius, 1)
+        radius: Theme.chipRadius
         visible: page.dragActive
-        color: Theme.menuBg
-        border.width: Settings.highContrast ? 2 : 1
-        border.color: Settings.highContrast ? Theme.textHi : Theme.cardEdge
-        opacity: 0.94
+        color: Theme.popBg
+        border.width: 1
+        border.color: Theme.accentText
+        opacity: 0.9
         z: 10
         Row {
             anchors.fill: parent
@@ -680,7 +708,7 @@ Item {
             Text {
                 anchors.verticalCenter: parent.verticalCenter
                 width: parent.width - Theme.iconSmall - parent.spacing
-                text: page.dragMod ? page.nameOf(page.dragMod) : ""
+                text: page.dragMod ? page.dragMod.name : ""
                 font.family: Theme.fontMenu
                 font.pixelSize: Theme.typography.control
                 font.weight: Theme.weightMedium
@@ -690,47 +718,49 @@ Item {
         }
     }
 
-    // One widget's own options, under the preview they show on. The window's
-    // head names it and leads back.
-    SettingsPage {
-        id: detailPage
-        anchors.fill: arrangement
-        visible: page.subPage !== "" && !page.presetsOpen
-        Column {
-            width: parent.width
-            spacing: Theme.settingsGroupSpacing
-            SettingsGroup {
+    Controls.Popup {
+        id: widgetDialog
+        parent: Controls.Overlay.overlay
+        anchors.centerIn: parent
+        width: Math.min(Theme.scaled(620, Theme.typeScale), parent ? parent.width - 32 : 620)
+        height: Math.min(660, parent ? parent.height - 32 : 660,
+            Math.max(180, detailPage.contentHeight + dialogHeader.height + padding * 2 + 16))
+        padding: 20
+        modal: true
+        focus: true
+        popupType: Controls.Popup.Item
+        closePolicy: Controls.Popup.CloseOnEscape
+        onClosed: {
+            const key = page.subPage;
+            page.subPage = "";
+            if (page.openedFromPreview) moreAction.forceActiveFocus();
+            else Qt.callLater(() => page.focusEntry(key));
+        }
+        background: Rectangle {
+            color: Theme.popBg
+            radius: Theme.panelRadius
+            border.width: 1
+            border.color: Theme.stroke
+        }
+        contentItem: Item {
+            Row {
+                id: dialogHeader
                 width: parent.width
-                // Whether it is on the bar, and whether the bar is drawing it
-                // right now, on one row.
-                SwitchRow {
-                    width: parent.width
-                    label: I18n.tr("Show on bar")
-                    description: {
-                        const now = page.selected ? page.switchStatus(page.selected) : "";
-                        return now !== "" ? now : !page.selected ? "" : page.selected.plugin ? page.selected.description : I18n.tr(page.selected.description);
-                    }
-                    checked: page.selected !== null && page.selected.enabled
-                    enabled: page.selected !== null && !page.membershipBusy
-                    onToggled: value => page.setEnabled(page.selected, value)
+                spacing: 4
+                Heading {
+                    width: parent.width - closeAction.width - parent.spacing
+                        - (resetWidgetAction.visible ? resetWidgetAction.width + parent.spacing : 0)
+                    text: page.selected ? page.selected.name : I18n.tr("Widget settings")
+                    wrapMode: Text.Wrap
+                    anchors.verticalCenter: parent.verticalCenter
                 }
-            }
-            Loader {
-                id: optionsLoader
-                width: parent.width
-                active: page.subPage !== ""
-                sourceComponent: !page.selected ? null : page.selected.plugin ? pluginOptions : builtinOptions
-            }
-            // One widget's options back to defaults. The page's own reset
-            // would take the whole bar layout with it.
-            Item {
-                width: parent.width
-                height: resetWidgetAction.visible ? resetWidgetAction.height : 0
+                // One widget's options back to defaults. The header's Reset
+                // page would take the whole bar layout with it.
                 SettingsAction {
                     id: resetWidgetAction
                     visible: page.selected !== null && !page.selected.plugin
                         && Settings.revision >= 0 && Settings.moduleDirty(page.selected.id)
-                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
                     text: I18n.tr("Reset widget")
                     glyph: "undo"
                     Accessible.name: page.selected ? I18n.format("Reset %1 options", [page.selected.name])
@@ -738,8 +768,54 @@ Item {
                     // The action hides once the widget is clean; hand focus
                     // on first so it and its tooltip are not stranded.
                     onTriggered: {
-                        detailPage.forceActiveFocus();
+                        closeAction.forceActiveFocus();
                         Settings.resetModule(page.selected.id, page.selected.name);
+                    }
+                }
+                SettingsAction {
+                    id: closeAction
+                    text: I18n.tr("Close widget settings")
+                    glyph: "close"
+                    compact: true
+                    onTriggered: widgetDialog.close()
+                }
+            }
+            // The sheet's one scroll: the options inside are embedded
+            // pages that grow to their content (SettingsPage.embedded).
+            SettingsPage {
+                id: detailPage
+                edgeColor: Theme.popBg
+                anchors.top: dialogHeader.bottom
+                anchors.topMargin: 16
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                Column {
+                    width: parent.width
+                    spacing: Theme.settingsGroupSpacing
+                    Column {
+                        width: parent.width
+                        spacing: Theme.settingsContentSpacing
+                        SettingsHint {
+                            width: parent.width
+                            text: page.selected ? page.selected.description : ""
+                        }
+                        // Whether it is on the bar, and whether the bar is
+                        // drawing it right now, on one row.
+                        SwitchRow {
+                            width: parent.width
+                            label: I18n.tr("Show on bar")
+                            description: page.selected ? page.switchStatus(page.selected) : ""
+                            checked: page.selected !== null && page.selected.enabled
+                            enabled: page.selected !== null && !page.membershipBusy
+                            onToggled: value => page.setEnabled(page.selected, value)
+                        }
+                    }
+                    Loader {
+                        id: optionsLoader
+                        width: parent.width
+                        active: widgetDialog.visible
+                        sourceComponent: !page.selected ? null : page.selected.plugin ? pluginOptions : builtinOptions
                     }
                 }
             }
@@ -752,7 +828,9 @@ Item {
             width: optionsLoader.width
             height: contentHeight
             embedded: true
+            inlineMode: true
             moduleId: page.selected ? page.selected.id : "clock"
+            moduleName: page.selected ? page.selected.name : ""
             hasDetail: page.selected ? page.selected.detail : false
         }
     }
@@ -766,20 +844,17 @@ Item {
 
     Rectangle {
         id: noticeBar
-        x: page.columnX
-        width: arrangement.columnWidth
+        anchors.left: parent.left
+        anchors.right: parent.right
         anchors.bottom: parent.bottom
-        anchors.bottomMargin: Theme.scaled(11)
-        height: Math.max(Theme.scaled(40), noticeText.implicitHeight + Theme.scaled(12))
+        height: Math.max(40, noticeText.implicitHeight + 16)
         visible: page.notice !== ""
-        color: Theme.controlTile
-        radius: Theme.controlTileRadius
-        border.width: Settings.highContrast ? 1 : Theme.dark ? 0 : Theme.cardEdgeWidth
-        border.color: Settings.highContrast ? Theme.textMid : Theme.cardEdge
+        color: Theme.chip
+        radius: Theme.rowRadius
         Caption {
             id: noticeText
             anchors.left: parent.left
-            anchors.leftMargin: Theme.scaled(13)
+            anchors.leftMargin: 10
             anchors.right: undoAction.left
             anchors.verticalCenter: parent.verticalCenter
             text: page.notice
@@ -801,7 +876,6 @@ Item {
         SettingsAction {
             id: dismissAction
             anchors.right: parent.right
-            anchors.rightMargin: Theme.scaled(7)
             anchors.verticalCenter: parent.verticalCenter
             text: I18n.tr("Dismiss")
             glyph: "close"
@@ -812,11 +886,21 @@ Item {
 
     // Presets, previewed on the bar above before they are applied.
     SettingsPage {
-        anchors.fill: arrangement
+        anchors.top: header.bottom
+        anchors.topMargin: Theme.settingsContentSpacing
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
         visible: page.presetsOpen
         Column {
             width: parent.width
             spacing: Theme.settingsGroupSpacing
+            SettingsAction {
+                x: Theme.settingsMarkInset - Theme.scaled(4)
+                text: I18n.tr("Back to widgets")
+                glyph: "arrow_back"
+                onTriggered: page.closeSubPage()
+            }
             SettingsGroup {
                 width: parent.width
                 title: I18n.tr("Presets")
@@ -834,12 +918,11 @@ Item {
                 }
                 Item {
                     width: parent.width
-                    height: applyPreset.height + Theme.scaled(12)
+                    height: applyPreset.height
                     SettingsAction {
                         id: applyPreset
                         anchors.right: parent.right
-                        anchors.rightMargin: Theme.settingsEndInset
-                        y: Theme.scaled(4)
+                        anchors.rightMargin: Theme.chipHeight
                         text: I18n.tr("Apply preset")
                         glyph: "check"
                         primary: true

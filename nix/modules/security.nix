@@ -9,8 +9,7 @@ in {
   config = lib.mkIf cfg.enable {
     security.sudo.wheelNeedsPassword = lib.mkDefault true;
     security.polkit.enable = true;
-    environment.systemPackages = [
-      # The shell's dialog (PasswordPage.qml) hands both passwords to this one worker.
+    environment.systemPackages = [ (pkgs.callPackage ../packages/password.nix { source = ../..; updater = cfg.updaterPackage; })
       (pkgs.writeTextDir "share/polkit-1/actions/org.cybexos.password.policy" ''
       <?xml version="1.0" encoding="UTF-8"?>
       <!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN" "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">

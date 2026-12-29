@@ -222,16 +222,8 @@ FRAME_COUNTER = '''
         enabled: shell.testCounting
         function onFrameSwapped() { shell.testFrames++; }
     }
-    // How much of an item is left to see: every opacity over it.
-    function testSeen(node) {
-        let seen = 1;
-        for (let item = node; item; item = item.parent)
-            seen *= item.opacity;
-        return Math.round(seen * 100) / 100;
-    }
     // Where an item of the assistant's window is, by objectName, in output
-    // coordinates (the layer is only as large as the panel gets); a shown one
-    // before a hidden one of the same name.
+    // coordinates; a shown one before a hidden one of the same name.
     function testItem(name) {
         const window = assistantLoader.item;
         let found = null;
@@ -249,12 +241,11 @@ FRAME_COUNTER = '''
         if (!found)
             return "{}";
         const at = found.mapToItem(null, 0, 0);
-        const left = window.margins.left, top = window.screen.height - window.height - window.margins.bottom;
         // A menu's rows, by their entries' ids, top to bottom.
         const rows = (found.children || []).filter(kid => kid.modelData && kid.modelData.id !== undefined)
             .map(kid => kid.modelData.id);
-        return JSON.stringify({ x: left + at.x, y: top + at.y, width: found.width, height: found.height,
-            visible: found.visible && window.visible, seen: shell.testSeen(found), mood: found.mood, text: found.text, focus: found.activeFocus, localFocus: found.focus, rows: rows });
+        return JSON.stringify({ x: at.x, y: at.y, width: found.width, height: found.height,
+            visible: found.visible, focus: found.activeFocus, localFocus: found.focus, rows: rows });
     }
 '''
 
@@ -335,14 +326,6 @@ class VirtualPointer:
     def button(self, pressed, button=0x110):
         """BTN_LEFT by default; 0x111 is BTN_RIGHT."""
         self.send(5, 2, int(time.monotonic() * 1000) & 0xffffffff, button, int(pressed))
-        self.send(5, 4)
-        time.sleep(0.04)
-
-    def scroll(self, clicks):
-        """One detent of a wheel for each click: up above zero, down below."""
-        when = int(time.monotonic() * 1000) & 0xffffffff
-        self.send(5, 5, 0)  # axis_source: wheel
-        self.frame(5, 7, struct.pack('IIii', when, 0, -15 * 256 * clicks, -clicks))  # axis_discrete, vertical
         self.send(5, 4)
         time.sleep(0.04)
 
@@ -651,27 +634,12 @@ home = Path(os.environ["HOME"])
         except (json.JSONDecodeError, subprocess.TimeoutExpired):
             return {}
 
-    def still(self, *names):
-        """Those items once the panel has arrived and stopped growing: two looks alike."""
-        seen = [None]
-
-        def same():
-            now = [self.item(name) for name in names]
-            alike, seen[0] = now == seen[0], now
-            return now if alike and all(item.get("visible") and item.get("seen") == 1 for item in now) else None
-        try:
-            found = self.wait(same, f"{', '.join(names)} to stand still")
-        except AssertionError as error:
-            raise AssertionError(f"last seen as {seen[0]}, {self.item('assistantPanel')}\n{error}") from None
-        return found[0] if len(found) == 1 else found
-
     def click_item(self, name):
         """A real pointer click in the middle of a shown item."""
         seen = []
         try:
             found = self.wait(lambda: (lambda i: seen.append(i) or (i if i.get("visible") else None))(
                 self.item(name)), f"{name} on screen")
-            found = self.still(name)
         except AssertionError as error:
             raise AssertionError(f"{name} last seen as {seen[-1:]}\n{error}") from None
         self.pointer.move(found["x"] + found["width"] / 2, found["y"] + found["height"] / 2)
@@ -797,24 +765,19 @@ def main():
             assert 800 <= panel["y"] + panel["height"] < 900, panel
             session.ipc("toast", "Backup finished")
             session.wait(lambda: session.ipc("toasts") == "1", "the toast")
-            session.wait(lambda: session.item("assistantIdea_4").get("visible"), "the notification to ask about")
-            session.click_item("assistantField")
+            session.click_item("assistantComposerField")
             assert session.ipc("toasts") == "1", "the click reached the toast"
             session.ipc("clearNotifications")
             session.wait(lambda: session.ipc("toasts") == "0", "the toast cleared")
-            # The notification was offered as something to ask about; without
-            # it the panel is as it was.
-            ready, panel = session.still("assistantOrb", "assistantPanel")
-            assert ready["visible"] and ready["width"] == ready["height"] > 0 and ready["mood"] == "ready", ready
-            assert abs(ready["x"] - panel["x"]) < 40 and abs(ready["y"] - panel["y"]) < 40, (ready, panel)
+            ready = session.item("assistantReadyOrb")
+            assert ready["visible"] and ready["width"] == ready["height"] > 0, ready
             session.screenshot("assistant-typing.png")
             session.ipc("record")
             session.wait(lambda: session.ipc("preview") == "I need an app to edit my podcast.", "live voice preview")
-            # The one orb travels to the middle of the panel and grows there.
-            orb = session.wait(lambda: (lambda o: o if o["mood"] == "listening" and o["width"] > ready["width"] * 3
-                                        and abs(o["x"] + o["width"] / 2 - 720) <= 1 else None)(
-                session.item("assistantOrb")), "the orb in the middle")
-            assert orb["visible"] and orb["width"] == orb["height"], orb
+            orb = session.item("assistantListeningOrb")
+            assert orb["visible"] and orb["width"] == orb["height"] > ready["width"], orb
+            assert abs(orb["x"] + orb["width"] / 2 - 720) <= 1, orb
+            assert not session.item("assistantReadyOrb")["visible"]
             assert not session.ipc("draft") and not session.turn(), "partial words were committed"
             session.screenshot("assistant-listening.png")
             session.ipc("setting", "themeMode", '"light"')
@@ -822,16 +785,15 @@ def main():
             voice_path = Path((session.runtime / "voxtype/target").read_text())
             Path(str(voice_path) + ".live").write_text("I have a long question. " * 12 + "Here is the end.")
             session.wait(lambda: session.ipc("preview").endswith("Here is the end."), "long preview")
-            viewport, text = session.still("assistantPreviewViewport", "assistantPreview")
+            viewport, text = session.item("assistantPreviewViewport"), session.item("assistantPreview")
             assert text["height"] > viewport["height"] and abs(
                 text["y"] + text["height"] - viewport["y"] - viewport["height"]) < 2, (viewport, text)
             session.screenshot("assistant-long-voice.png")
             session.ipc("setting", "themeMode", '"dark"')
             session.ipc("stopVoice")
             session.wait(lambda: session.ipc("draft") == "Edit my podcast.", "the final words for review")
-            assert not session.ipc("preview")
-            session.wait(lambda: (lambda o: o["mood"] == "ready" and abs(o["width"] - ready["width"]) < 1)(
-                session.item("assistantOrb")), "the orb back in its place")
+            assert not session.item("assistantListeningOrb")["visible"] and not session.ipc("preview")
+            assert session.item("assistantReadyOrb")["visible"]
             assert not session.turn(), "reviewing text must not submit it"
             session.ipc("clearDraft")
             session.ipc("record")
@@ -850,7 +812,7 @@ def main():
             assert not session.ipc("preview") and not session.ipc("draft") and not session.turn()
             session.ipc("hide")
             session.wait(lambda: not session.shell_state().get("shown"), "assistant dismissed")
-            session.wait(lambda: not session.item("assistantPanel").get("visible"), "the panel gone")
+            assert not session.item("assistantPanel").get("visible")
 
             # The shell's own desktop tools: values are checked as Settings
             # checks them, and the assistant's own settings are refused.
@@ -902,8 +864,8 @@ def main():
             # Answered from the reply's own field: a click gives it the
             # keyboard, Enter continues the same conversation, and the
             # composer never opens.
-            session.click_item("assistantField")
-            session.wait(lambda: session.item("assistantField").get("focus"), "the reply field's keyboard")
+            session.click_item("assistantReplyField")
+            session.wait(lambda: session.item("assistantReplyField").get("focus"), "the reply field's keyboard")
             session.press("And what about the clock")
             session.press("-k", "Return")
             followed = session.finished("And what about the clock")
@@ -920,8 +882,8 @@ def main():
             session.screenshot("assistant-picker-light.png")
             session.ipc('setting', 'themeMode', '"dark"')
             session.click_item("assistantEffort_high")
-            session.click_item("assistantField")
-            session.wait(lambda: session.item("assistantField").get("focus"), "the reply field's keyboard again")
+            session.click_item("assistantReplyField")
+            session.wait(lambda: session.item("assistantReplyField").get("focus"), "the reply field's keyboard again")
             session.press("-k", "Escape")
             session.wait(lambda: not session.item("assistantModelPicker").get("visible"), "the picker to close")
             assert session.shell_state().get("turn") == "completed", session.shell_state()
@@ -940,8 +902,8 @@ def main():
             # agent as PNG images with the question, in the same conversation.
             picture = tiny_png()
             session.copy_picture(picture)
-            session.click_item("assistantField")
-            session.wait(lambda: session.item("assistantField").get("focus"), "the reply field's keyboard for a paste")
+            session.click_item("assistantReplyField")
+            session.wait(lambda: session.item("assistantReplyField").get("focus"), "the reply field's keyboard for a paste")
             session.press("What is in this picture")
             for count, keys in enumerate((("-M", "ctrl", "v", "-m", "ctrl"),
                                           ("-M", "shift", "-k", "Insert", "-m", "shift")), 1):
@@ -964,7 +926,7 @@ def main():
             session.ipc("compose")
             session.wait(lambda: (lambda s: s.get("composing") and s.get("continuing") == "")(session.shell_state()),
                          "a new question for a paste")
-            session.wait(lambda: session.item("assistantField").get("focus"), "the new question's keyboard")
+            session.wait(lambda: session.item("assistantComposerField").get("focus"), "the new question's keyboard")
             session.press("-M", "shift", "-k", "Insert", "-m", "shift")
             [pasted] = session.wait(lambda: session.pasted_pictures(1), "the picture pasted into a new question")
             assert Path(pasted["path"]).read_bytes() == picture, pasted
@@ -1024,7 +986,7 @@ def main():
             session.ipc("ask", "Show me your steps again")
             session.wait(lambda: (session.turn() or {}).get("stepKind") == "read", "an active step")
             session.wait(lambda: session.item("assistantWorking").get("visible"), "progress in the panel")
-            assert session.item("assistantOrb")["mood"] == "thinking"
+            assert session.item("assistantThinkingOrb")["visible"]
             session.screenshot("assistant-thinking.png")
             session.ipc("setting", "reducedMotion", "true")
             time.sleep(0.6)
@@ -1033,7 +995,6 @@ def main():
             session.ipc("setting", "reducedMotion", "false")
             session.click_item("assistantMinimise")
             session.wait(lambda: not session.shell_state().get("shown"), "minimised to the clock")
-            session.wait(lambda: not session.item("assistantPanel").get("visible"), "the panel in the clock")
             assert session.shell_state()["busy"]
             assert session.frames(1) == 0, "a minimised panel drew a frame"
             session.ipc("work")
@@ -1047,9 +1008,10 @@ def main():
             assert not session.shell_state()["shown"]
             session.ipc("work")
             session.wait(lambda: session.item("assistantReply").get("visible"), "read reply from clock")
-            assert session.item("assistantOrb")["mood"] == "ready"
+            assert session.item("assistantReplyOrb")["visible"]
+            assert not session.item("assistantThinkingOrb")["visible"]
             assert not session.shell_state()["unread"]
-            session.wait(lambda: session.item("assistantField").get("focus"), "keyboard on restored reply")
+            session.wait(lambda: session.item("assistantReplyField").get("focus"), "keyboard on restored reply")
             session.press("-k", "Escape")
             session.wait(lambda: not session.shell_state().get("shown"), "Esc closes restored reply")
 
@@ -1065,7 +1027,7 @@ def main():
             assert card["command"] == "rm -rf ~/Downloads/old-isos", card
             session.wait(lambda: session.shell_state().get("turn") == "waiting", "the shell to show the card")
             session.wait(lambda: session.item("assistantWorking").get("visible"), "the pending decision")
-            assert session.item("assistantOrb")["mood"] == "waiting"
+            assert not session.item("assistantThinkingOrb")["visible"]
             session.screenshot("assistant-approval.png")
             assert session.call("approval.respond", {"id": card["id"], "decision": "deny"})["result"] == {"ok": True}
             denied = session.finished("Clean up my old downloads")
@@ -1148,9 +1110,10 @@ def main():
             session.wait(lambda: session.shell_state().get("turn") == "completed", "the continued answer")
             # A refused answer, asked from the reply's field: the reply's red
             # block and its picker, then the conversation with it as the
-            # latest answer and the picker under its answers.
-            session.click_item("assistantField")
-            session.wait(lambda: session.item("assistantField").get("focus"), "the reply field's keyboard")
+            # latest answer, the conversation's ••• menu and the picker over
+            # its answers.
+            session.click_item("assistantReplyField")
+            session.wait(lambda: session.item("assistantReplyField").get("focus"), "the reply field's keyboard")
             session.press("What's new in 1.0.35?")
             session.press("-k", "Return")
             refused = session.finished("What's new in 1.0.35?")
@@ -1175,6 +1138,15 @@ def main():
             session.ipc('setting', 'themeMode', '"light"')
             session.screenshot("assistant-conversation-failed-light.png")
             session.ipc('setting', 'themeMode', '"dark"')
+            session.click_item("assistantConversationMore")
+            session.wait(lambda: session.item("assistantConversationMenu").get("visible"), "the conversation's menu")
+            session.screenshot("assistant-conversation-menu.png")
+            session.ipc('setting', 'themeMode', '"light"')
+            session.screenshot("assistant-conversation-menu-light.png")
+            session.ipc('setting', 'themeMode', '"dark"')
+            session.press("-k", "Escape")
+            session.wait(lambda: not session.item("assistantConversationMenu").get("visible"), "the menu to close")
+            assert session.shell_state().get("composing"), "Esc closed the menu, not the box"
             session.click_item("assistantModelButton")
             session.wait(lambda: session.item("assistantModelPicker").get("visible"), "the conversation's picker")
             session.screenshot("assistant-conversation-picker.png")
@@ -1252,13 +1224,13 @@ def main():
                 call = pool.submit(session.call, "desktop.call", {"lane": "main", "tool": "flatpak_install",
                     "arguments": {"id": "org.audacityteam.Audacity", "reason": "Trim pauses, mix in music and export an MP3."}})
                 session.wait(lambda: session.item("assistantInstallApprove").get("visible"), "install review")
-                for name in ("Reason", "Source", "Name", "Details"):
+                for name in ("Question", "Reason", "Source", "Name"):
                     assert session.item("assistantInstall" + name)["visible"], name
                 session.screenshot("assistant-review.png")
-                session.click_item("assistantClose")
+                session.click_item("assistantReviewMinimise")
                 session.wait(lambda: not session.shell_state()["shown"], "parked review")
                 session.ipc("work")
-                session.wait(lambda: session.item("assistantCalm").get("focus"), "safe focus on review")
+                session.wait(lambda: session.item("assistantWorking").get("focus"), "safe focus on review")
                 session.press("-k", "Return")
                 worker = session.base / "flathub.json"
                 state = json.loads(worker.read_text())
@@ -1268,15 +1240,16 @@ def main():
                 session.click_item("assistantInstallApprove")
                 session.wait(lambda: session.item("assistantInstallMeter").get("visible"), "install progress")
                 session.screenshot("assistant-installing.png")
-                session.click_item("assistantField")
-                session.wait(lambda: session.item("assistantField").get("focus"), "focus on another question")
+                session.click_item("assistantInstallAside")
+                session.wait(lambda: session.item("assistantAsideInput").get("focus"), "focus on another question")
                 session.press("x")
                 assert session.ipc("asideDraft") == "x"
+                assert not session.item("assistantMinimise").get("visible"), "install regained the Stop header"
                 session.press("-k", "BackSpace")
                 assert session.ipc("asideDraft") == ""
                 # wtype disconnects its virtual keyboard on exit. Sway can
                 # deactivate the window, so check focus inside its scope.
-                field = session.item("assistantField")
+                field = session.item("assistantAsideInput")
                 assert field["visible"] and field["localFocus"], field
                 session.screenshot("assistant-install-aside.png")
                 result = call.result(timeout=10)
@@ -1288,7 +1261,7 @@ def main():
             session.screenshot("assistant-install-failed.png")
             session.click_item("assistantInstallRetry")
             session.wait(lambda: session.shell_state()["busy"], "retry in progress")
-            session.wait(lambda: session.item("assistantCalm").get("focus"), "retry takes focus")
+            session.wait(lambda: session.item("assistantWorking").get("focus"), "retry takes focus")
             session.press("-k", "Escape")
             session.wait(lambda: not session.shell_state()["shown"] and session.shell_state()["busy"], "parked retry")
             session.wait(lambda: session.shell_state()["unread"], "retry completion reaches clock")

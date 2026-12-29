@@ -37,13 +37,13 @@ SettingsGroup {
             : barColorControls.barColorLabel + " · " + Settings.effectiveBarColor.toUpperCase()
         narrowHeight: Theme.settingsStackOffset + swatches.height
         wideHeight: Math.max(Theme.panelRowHeight, swatches.height) + barColorRow.rowPad * 2
-        narrowLabelInset: barColorRow.endInset
+        narrowLabelInset: barColorRow.undoWidth
         controlLeft: swatches.x
 
         Row {
             id: swatches
             x: barColorRow.narrow ? barColorRow.markInset : barColorRow.contentRight - width
-            y: barColorRow.narrow ? barColorRow.stackTop : (barColorRow.lineHeight - height) / 2
+            y: barColorRow.narrow ? Theme.settingsStackOffset : (barColorRow.lineHeight - height) / 2
             opacity: barColorRow.controlOpacity
             spacing: Theme.scaled(2)
             Accessible.role: Accessible.Grouping
@@ -91,12 +91,12 @@ SettingsGroup {
                         anchors.fill: parent
                         radius: width / 2
                         color: "transparent"
-                        border.width: Math.max(colorChoice.selected ? Theme.selectedBorderWidth : 0, Theme.focusWidth(colorChoice.activeFocus))
-                        border.color: Theme.focusWidth(colorChoice.activeFocus) > 0 ? Theme.focusRing : Theme.selectedMark
+                        border.width: colorChoice.selected ? 2 : colorChoice.activeFocus ? 1 : 0
+                        border.color: colorChoice.selected ? Theme.accentText : Theme.textHi
                     }
                     Rectangle {
                         anchors.centerIn: parent
-                        width: Math.round(parent.width * 0.7); height: width; radius: width / 2
+                        width: Math.round(parent.width * 0.68); height: width; radius: width / 2
                         color: colorChoice.previewHex
                         border.width: 1
                         border.color: Theme.stroke
@@ -126,6 +126,7 @@ SettingsGroup {
         reveal: Settings.barColorMode === "custom"
         Column {
             width: customColorReveal.width
+            spacing: Theme.settingsRowSpacing
             SliderRow {
                 width: parent.width
                 label: I18n.tr("Hue")

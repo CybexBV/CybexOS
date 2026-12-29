@@ -7,17 +7,16 @@ import "../../Common"
 import "../../Common/BluetoothHelpers.js" as BluetoothHelpers
 import ".."
 
-// The tray under Bluetooth: the devices this computer knows, connected ones
-// first, each with its battery and one button. "Pair a device" looks for new
-// ones and lists them here while it looks. Without a usable adapter it says
-// why in the Control Center's one empty-state pattern (DrawerEmptyState): no
-// adapter, the Bluetooth service not running, a blocking switch, or Bluetooth
-// turned off — the last with "Turn on".
+// The drawer's Bluetooth tab: the adapter's switch, then connected, paired
+// and nearby devices, discovered while the tab is open. Without a usable
+// adapter it says why in the drawer's one empty-state pattern
+// (DrawerEmptyState): no adapter, the Bluetooth service not running, a
+// blocking switch, or Bluetooth turned off — the last with "Turn on".
 Column {
     id: root
 
     width: parent ? parent.width : 0
-    spacing: Theme.scaled(2)
+    spacing: Theme.scaled(14)
 
     readonly property var adapter: BluetoothState.adapter
     readonly property bool powered: BluetoothState.enabled
@@ -104,12 +103,6 @@ Column {
         send({ action: action, device: busyDevice });
     }
 
-    function look(on) {
-        showNearby = true;
-        scanBusy = true;
-        send({ action: "scan", enabled: on });
-    }
-
     function reply(accept) {
         send({ action: "reply", accept: accept, value: pin.text });
     }
@@ -119,9 +112,13 @@ Column {
         try { event = JSON.parse(data); } catch (_) { return; }
         if (event.ready !== undefined) {
             ready = event.ready;
-            // With nothing paired there is nothing else to come here for.
-            if (ready && visible && powered && connectedDevices.length === 0 && pairedDevices.length === 0)
-                look(true);
+            // Each visible, powered session discovers immediately, including
+            // returning to the tab or turning Bluetooth on while it is open.
+            if (ready && visible && powered) {
+                showNearby = true;
+                scanBusy = true;
+                send({ action: "scan", enabled: true });
+            }
         }
         if (event.scanning !== undefined) scanning = event.scanning;
         if (event.scanBusy !== undefined) scanBusy = event.scanBusy;
@@ -199,9 +196,52 @@ Column {
         onAction: BluetoothState.setEnabled(true)
     }
 
+    Item {
+        visible: root.emptyKind === ""
+        width: parent.width
+        height: 40
+        Column {
+            anchors.left: parent.left
+            anchors.leftMargin: 4
+            anchors.right: bluetoothToggle.left
+            anchors.rightMargin: 10
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: 2
+            Text {
+                text: I18n.tr("Bluetooth")
+                font.family: Theme.fontMenu
+                font.pixelSize: Theme.typography.title
+                font.weight: Theme.weightSemibold
+                color: Theme.textHi
+            }
+            Text {
+                width: parent.width
+                // The states without controls are the empty state's to say.
+                text: root.powerBusy ? I18n.tr("Changing power…")
+                    : root.connectedDevices.length > 0
+                    ? I18n.format("%1 connected", [root.connectedDevices.length])
+                    : I18n.tr("Not connected")
+                font.family: Theme.fontMenu
+                font.pixelSize: Theme.typography.secondary
+                color: Theme.textFaint
+                elide: Text.ElideRight
+            }
+        }
+        Toggle {
+            id: bluetoothToggle
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            metrics: Theme.switchCompact
+            checked: root.powered
+            enabled: root.adapter !== null && !root.blocked && !root.powerBusy
+            accessibleName: I18n.tr("Bluetooth")
+            onToggled: value => BluetoothState.setEnabled(value)
+        }
+    }
+
     // Fixed sections, and rows diffed by device identity. An array literal of
     // the live lists was a new model on every BlueZ add, rename or expiry —
-    // continuous while it looks for new ones — and rebuilt every row, which
+    // continuous during the automatic discovery — and rebuilt every row, which
     // dropped keyboard focus and any click that straddled the rebuild. Now a
     // section only gains or loses the rows that changed.
     Repeater {
@@ -212,25 +252,23 @@ Column {
             readonly property var devices: modelData === "connected" ? root.connectedDevices
                 : modelData === "paired" ? root.pairedDevices : root.nearbyDevices
             width: root.width
-            spacing: Theme.scaled(2)
+            spacing: 2
             visible: root.powered
                 && (modelData === "nearby" ? root.showNearby : devices.length > 0)
             Text {
-                visible: section.modelData === "nearby"
-                leftPadding: Theme.scaled(9)
-                topPadding: Theme.scaled(6)
-                bottomPadding: Theme.scaled(2)
-                text: I18n.tr("Nearby")
+                x: 8
+                text: section.modelData === "connected" ? "Connected devices"
+                    : section.modelData === "paired" ? "Paired devices" : "Nearby devices"
                 font.family: Theme.fontMenu
                 font.pixelSize: Theme.typography.metadata
-                font.weight: Theme.weightSemibold
-                color: Theme.textDim
+                color: Theme.textFaint
+                bottomPadding: 4
             }
             Repeater {
                 model: ScriptModel {
                     values: section.devices
                 }
-                delegate: TrayRow {
+                delegate: Rectangle {
                     id: deviceRow
                     required property var modelData
                     readonly property bool busy: root.busyDevice === modelData.dbusPath
@@ -239,53 +277,121 @@ Column {
                     readonly property string actionLabel: busy ? I18n.tr("Working…")
                         : modelData.connected ? I18n.tr("Disconnect") : modelData.paired ? I18n.tr("Connect") : I18n.tr("Pair")
                     readonly property string deviceName: BluetoothHelpers.deviceLabel(modelData) || modelData.address
-                    glyph: {
-                        const icon = modelData.icon || "";
-                        if (/headset|headphone|audio/.test(icon)) return "headphones";
-                        if (icon.includes("gaming")) return "sports_esports";
-                        if (icon.includes("mouse")) return "mouse";
-                        if (icon.includes("keyboard")) return "keyboard";
-                        if (icon.includes("phone")) return "devices";
-                        return "bluetooth";
-                    }
-                    label: deviceName
-                    detail: modelData.batteryAvailable ? Math.round(modelData.battery * 100) + "%" : ""
-                    selected: modelData.connected
-                    ticked: false
-                    spinning: busy
                     // The whole action as one sentence, so a translation can order it.
-                    accessibleName: busy ? I18n.format("Working on %1…", [deviceName])
+                    readonly property string actionName: busy ? I18n.format("Working on %1…", [deviceName])
                         : modelData.connected ? I18n.format("Disconnect %1", [deviceName])
                         : modelData.paired ? I18n.format("Connect %1", [deviceName])
                         : I18n.format("Pair %1", [deviceName])
+                    width: section.width
+                    height: Theme.scaled(44)
+                    radius: Theme.rowRadius
+                    // Connected: the selected list row; hover keeps the chip
+                    // fill and focus is the ring alone.
+                    color: modelData.connected ? Theme.selectedFill
+                        : mouse.containsMouse ? Theme.chip : "transparent"
+                    border.width: Theme.focusWidth(activeFocus)
+                    border.color: Theme.focusRing
                     enabled: root.ready && root.busyDevice === "" && !busy
-                    onPressed: root.activate(modelData)
-
-                    // What a press does, drawn as a secondary button
-                    // (docs/shell-states.md); the whole row is its target.
+                    activeFocusOnTab: enabled
+                    Accessible.role: Accessible.Button
+                    Accessible.name: actionName
+                    Accessible.description: modelData.connected ? I18n.tr("Connected")
+                        : modelData.paired ? I18n.tr("Paired") : I18n.tr("Nearby device")
+                    Accessible.onPressAction: root.activate(modelData)
+                    Keys.onPressed: event => {
+                        if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space) {
+                            root.activate(modelData);
+                            event.accepted = true;
+                        } else if (event.key === Qt.Key_Down || event.key === Qt.Key_Up) {
+                            const next = nextItemInFocusChain(event.key === Qt.Key_Down);
+                            if (next) next.forceActiveFocus();
+                            event.accepted = true;
+                        }
+                    }
+                    DrawerSelectedMark { shown: deviceRow.modelData.connected }
+                    Sym {
+                        id: deviceIcon
+                        anchors.left: parent.left
+                        anchors.leftMargin: 8
+                        anchors.verticalCenter: parent.verticalCenter
+                        name: {
+                            const icon = deviceRow.modelData.icon || "";
+                            if (/headset|headphone|audio/.test(icon)) return "headphones";
+                            if (icon.includes("gaming")) return "sports_esports";
+                            if (icon.includes("mouse")) return "mouse";
+                            if (icon.includes("keyboard")) return "keyboard";
+                            if (icon.includes("phone")) return "devices";
+                            return "bluetooth";
+                        }
+                        size: 16
+                        color: deviceRow.modelData.connected ? Theme.accentText : Theme.textMid
+                    }
+                    Column {
+                        anchors.left: deviceIcon.right
+                        anchors.leftMargin: 12
+                        anchors.right: deviceAction.left
+                        anchors.rightMargin: 8
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 2
+                        Text {
+                            width: parent.width
+                            text: BluetoothHelpers.deviceLabel(deviceRow.modelData) || I18n.tr("Unknown device")
+                            elide: Text.ElideRight
+                            font.family: Theme.fontMenu
+                            font.pixelSize: Theme.typography.primary
+                            font.weight: deviceRow.modelData.connected ? Theme.weightSemibold : Theme.weightMedium
+                            color: deviceRow.modelData.connected ? Theme.textHi : Theme.textMid
+                        }
+                        Text {
+                            width: parent.width
+                            // A named device says what it is ready for; the
+                            // address is only for one that has no name.
+                            text: (deviceRow.modelData.connected ? I18n.tr("Connected")
+                                    : deviceRow.modelData.paired ? I18n.tr("Paired")
+                                    : BluetoothHelpers.deviceLabel(deviceRow.modelData) ? I18n.tr("Ready to pair")
+                                    : deviceRow.modelData.address)
+                                + (deviceRow.modelData.batteryAvailable ? " · " + Math.round(deviceRow.modelData.battery * 100) + "%" : "")
+                            elide: Text.ElideRight
+                            font.family: Theme.fontMenu
+                            font.pixelSize: Theme.typography.metadata
+                            color: Theme.textFaint
+                        }
+                    }
+                    // What a press does, drawn as a secondary button (the
+                    // quiet chip fill, no outline, docs/shell-states.md) so it
+                    // reads as one; the whole row stays the target. While the action
+                    // runs it says so in place.
                     Rectangle {
-                        width: deviceActionLabel.implicitWidth + Theme.scaled(18)
-                        height: Theme.scaled(26)
-                        radius: Theme.controlRowRadius
-                        color: deviceRow.busy ? "transparent" : Theme.chipHover
+                        id: deviceAction
+                        anchors.right: parent.right
+                        anchors.rightMargin: Theme.scaled(6)
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: deviceActionLabel.implicitWidth + Theme.controlSpacing * 2
+                        height: Theme.chipHeight
+                        radius: Theme.chipRadius
+                        color: deviceRow.busy ? "transparent"
+                            : mouse.containsMouse ? Theme.chipHover : Theme.hoverFill
                         Text {
                             id: deviceActionLabel
                             anchors.centerIn: parent
                             text: deviceRow.actionLabel
                             font.family: Theme.fontMenu
-                            font.pixelSize: Theme.typography.secondary
-                            font.weight: Theme.weightSemibold
-                            color: deviceRow.busy ? Theme.textDim : Theme.textHi
-                            Accessible.ignored: true
+                            font.pixelSize: Theme.typography.metadata
+                            font.weight: Theme.weightMedium
+                            color: deviceRow.busy ? Theme.textFaint : Theme.textHi
                         }
+                    }
+                    MouseArea {
+                        id: mouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: { deviceRow.forceActiveFocus(); root.activate(deviceRow.modelData); }
                     }
                 }
             }
             Text {
                 visible: section.devices.length === 0
-                leftPadding: Theme.scaled(9)
-                rightPadding: Theme.scaled(9)
-                bottomPadding: Theme.scaled(4)
                 width: parent.width
                 text: root.scanning ? I18n.tr("Searching… Put your device in pairing mode.")
                     : I18n.tr("No nearby devices found. Try scanning again.")
@@ -300,7 +406,6 @@ Column {
     Text {
         visible: root.emptyKind === "" && root.powered && root.connectedDevices.length === 0
             && root.pairedDevices.length === 0 && !root.showNearby
-        padding: Theme.scaled(9)
         width: parent.width
         text: I18n.tr("Preparing Bluetooth controls…")
         wrapMode: Text.WordWrap
@@ -313,7 +418,7 @@ Column {
         visible: root.prompt !== null || (root.busyDevice !== "" && root.action === "pair")
         width: parent.width
         height: pairingContent.implicitHeight + 24
-        radius: Theme.controlRowRadius
+        radius: Theme.rowRadius
         color: Theme.chip
         Column {
             id: pairingContent
@@ -389,7 +494,6 @@ Column {
 
     Text {
         visible: root.error !== ""
-        padding: Theme.scaled(9)
         width: parent.width
         text: root.error
         wrapMode: Text.WordWrap
@@ -400,16 +504,14 @@ Column {
         Accessible.name: text
     }
 
-    TrayFoot {
+    DrawerFooter {
         visible: root.emptyKind === ""
-
-        LinkText {
-            objectName: "bluetoothPair"
-            anchors.verticalCenter: parent.verticalCenter
-            visible: root.powered && root.ready && !root.scanBusy
-            text: root.scanning ? I18n.tr("Stop looking") : I18n.tr("Pair a device")
-            font.weight: Theme.weightSemibold
-            onClicked: root.look(!root.scanning)
+        info: root.scanning ? I18n.tr("Searching for devices…") : ""
+        actionText: !root.powered || !root.ready || root.scanBusy ? ""
+            : root.scanning ? I18n.tr("Stop scan") : I18n.tr("Scan again")
+        onActionClicked: {
+            root.showNearby = true;
+            root.send({ action: "scan", enabled: !root.scanning });
         }
     }
 

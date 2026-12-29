@@ -31,14 +31,14 @@ SettingsRow {
     narrowHeight: Theme.settingsStackOffset + Math.max(Theme.settingsControlHeight,
         chips.implicitHeight) + Theme.settingsRowSpacing
     wideHeight: Math.max(Theme.panelRowHeight, chips.implicitHeight) + root.rowPad * 2
-    narrowLabelInset: root.endInset
+    narrowLabelInset: root.undoWidth
     controlLeft: chips.x
 
     FontMetrics {
         id: metrics
         font.family: Theme.fontMenu
-        font.pixelSize: Theme.typography.secondary
-        font.weight: Theme.weightSemibold
+        font.pixelSize: Theme.typography.control
+        font.weight: Theme.weightMedium
     }
 
     Flow {
@@ -46,9 +46,9 @@ SettingsRow {
         width: root.narrow ? Math.max(0, root.contentRight - root.markInset)
             : Math.min(root.naturalWidth, Math.max(0, root.contentRight - root.labelWidth))
         x: root.narrow ? root.markInset : root.contentRight - width
-        y: root.narrow ? root.stackTop : (root.lineHeight - height) / 2
+        y: root.narrow ? Theme.settingsStackOffset : (root.lineHeight - height) / 2
         opacity: root.controlOpacity
-        spacing: Theme.scaled(4)
+        spacing: Theme.panelRowSpacing
 
         Repeater {
             id: chipRepeater
@@ -62,12 +62,11 @@ SettingsRow {
                 readonly property bool on: root.chosen.indexOf(modelData.value) >= 0
 
                 width: Math.min(chips.width, chipRow.implicitWidth + root.chipPadding)
-                height: Theme.scaled(25)
-                radius: Theme.concentricRadius(Theme.controlRowRadius, 1)
-                color: chip.on ? Theme.controlTileHover : Theme.controlWell
-                readonly property int ringWidth: Theme.focusWidth(activeFocus)
-                border.width: ringWidth > 0 ? ringWidth : chip.on && !Theme.dark ? Theme.cardEdgeWidth : 0
-                border.color: ringWidth > 0 ? Theme.focusRing : Theme.cardEdge
+                height: Theme.chipInnerHeight
+                radius: Theme.chipRadius
+                color: chip.on ? Theme.chipHover : "transparent"
+                border.width: Theme.focusWidth(activeFocus)
+                border.color: Theme.focusRing
                 activeFocusOnTab: true
                 Accessible.role: Accessible.CheckBox
                 Accessible.name: chip.modelData.label
@@ -104,7 +103,7 @@ SettingsRow {
                     hovered: chipMouse.containsMouse
                     pressed: chipMouse.pressed
                     focused: chip.activeFocus
-                    tint: Theme.textHi
+                    tint: chip.on ? Theme.accent : Theme.textHi
                     pressPoint: Qt.point(chipMouse.mouseX, chipMouse.mouseY)
                 }
 
@@ -117,7 +116,7 @@ SettingsRow {
                         anchors.verticalCenter: parent.verticalCenter
                         name: chip.on ? "check" : "add"
                         size: Theme.iconSmall
-                        color: chip.on ? Theme.textHi : Theme.textMid
+                        color: chip.on ? Theme.textHi : Theme.textLow
                     }
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
@@ -125,9 +124,9 @@ SettingsRow {
                         elide: Text.ElideRight
                         text: chip.modelData.label
                         font.family: Theme.fontMenu
-                        font.pixelSize: Theme.typography.secondary
-                        font.weight: Theme.weightSemibold
-                        color: chip.on ? Theme.textHi : Theme.textMid
+                        font.pixelSize: Theme.typography.control
+                        font.weight: Theme.weightMedium
+                        color: chip.on ? Theme.textHi : Theme.textLow
                     }
                 }
 

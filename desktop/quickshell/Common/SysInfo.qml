@@ -75,15 +75,6 @@ Singleton {
     // Night light: hyprsunset warms the screen while enabled and restores
     // neutral gamma when the process is killed.
     readonly property bool nightLight: Settings.nightLight
-    // "Sunset to sunrise" keeps it on and lets it rest while the sun is up.
-    readonly property bool nightLightBySun: Settings.nightLightSchedule === "sunset"
-    readonly property bool nightLightWaiting: nightLight && nightLightBySun && !Sun.night
-    readonly property bool nightLightWanted: nightLight && !nightLightWaiting
-    // What it does and until when: "Off", "On", "Until 08:50", "From 16:33".
-    readonly property string nightLightStatus: !nightLight ? I18n.tr("Off")
-        : !nightLightBySun || Sun.untilText === "" ? I18n.tr("On")
-        : nightLightWaiting ? I18n.format("From %1", [Sun.untilText])
-        : I18n.format("Until %1", [Sun.untilText])
     property string nightLightLifecycle: "stopped"
     property bool nightLightPending: false
     property bool nightLightEffective: false
@@ -159,11 +150,11 @@ Singleton {
             }
             nightLightConfirm.stop();
             root.nightLightEffective = false;
-            if (root.nightLightLifecycle === "restarting" && root.nightLightWanted) {
+            if (root.nightLightLifecycle === "restarting" && root.nightLight) {
                 root.nightLightLifecycle = "starting";
                 sunsetProc.command = ["hyprsunset", "--temperature", String(Settings.warmth)];
                 sunsetProc.running = true;
-            } else if (root.nightLightLifecycle === "stopping" || !root.nightLightWanted) {
+            } else if (root.nightLightLifecycle === "stopping" || !root.nightLight) {
                 root.nightLightLifecycle = "stopped";
                 root.nightLightPending = false;
             } else {
@@ -208,7 +199,7 @@ Singleton {
 
     function syncNightLight() {
         nightLightRetry.stop();
-        if (nightLightWanted) {
+        if (nightLight) {
             if (sunsetProc.running)
                 return;
             nightLightPending = true;
@@ -240,13 +231,12 @@ Singleton {
     }
 
     function setIdleInhibitMode(mode) {
-        const accepted = ["off", "30m", "1h", "2h", "unplugged", "always"];
+        const accepted = ["off", "30m", "1h", "unplugged", "always"];
         if (accepted.indexOf(mode) === -1)
             mode = "off";
 
         const until = mode === "30m" ? Date.now() + 30 * 60000
-            : mode === "1h" ? Date.now() + 60 * 60000
-            : mode === "2h" ? Date.now() + 120 * 60000 : 0;
+            : mode === "1h" ? Date.now() + 60 * 60000 : 0;
         // Publish a deadline before enabling its timed mode. Readers can see
         // either endpoint during the two synchronous notifications, but never
         // an enabled timed request with a stale or zero deadline.
@@ -294,7 +284,7 @@ Singleton {
         // A remembered deadline may have elapsed while the shell or the whole
         // session was down. Never turn that into a fresh request.
         idleInhibitClockMs = Date.now();
-        if (["30m", "1h", "2h"].indexOf(idleInhibitMode) !== -1
+        if ((idleInhibitMode === "30m" || idleInhibitMode === "1h")
                 && idleInhibitUntilMs <= idleInhibitClockMs)
             setIdleInhibitMode("off");
         else if (idleInhibitMode === "unplugged" && Battery.isLaptop
@@ -305,7 +295,7 @@ Singleton {
         syncNightLight();
     }
 
-    onNightLightWantedChanged: {
+    onNightLightChanged: {
         if (startupApplied)
             syncNightLight();
     }
@@ -389,7 +379,7 @@ Singleton {
         id: nightLightConfirm
         interval: 300
         onTriggered: {
-            if (!sunsetProc.running || !root.nightLightWanted)
+            if (!sunsetProc.running || !root.nightLight)
                 return;
             root.nightLightEffective = true;
             root.nightLightPending = false;
@@ -402,7 +392,7 @@ Singleton {
     Timer {
         id: nightLightRetry
         onTriggered: {
-            if (root.nightLightWanted)
+            if (root.nightLight)
                 root.syncNightLight();
         }
     }
@@ -413,12 +403,12 @@ Singleton {
         id: warmthRestart
         interval: 300
         onTriggered: {
-            if (root.nightLightWanted && sunsetProc.running) {
+            if (root.nightLight && sunsetProc.running) {
                 nightLightRetry.stop();
                 root.nightLightPending = true;
                 root.nightLightLifecycle = "restarting";
                 sunsetProc.running = false;
-            } else if (root.nightLightWanted)
+            } else if (root.nightLight)
                 root.syncNightLight();
         }
     }

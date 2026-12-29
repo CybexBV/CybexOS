@@ -3,7 +3,6 @@ import QtQuick
 import Quickshell.Widgets
 import Quickshell.Hyprland
 import "../Common"
-import "../Common/ControlTiles.js" as ControlTiles
 import "../Common/Typography.js" as Typography
 import "../Common/WidgetCatalog.js" as WidgetCatalog
 import "../Common/WidgetEditor.js" as Editor
@@ -94,43 +93,35 @@ PreviewFrame {
         }
     }
 
-    component Level: Rectangle {
+    component Level: Row {
         id: level
+        required property int percent
         required property string glyph
-        required property real percent
-        required property color fill
-        width: 30 * preview.unit
-        height: 60 * preview.unit
-        radius: 9 * preview.unit
-        color: Theme.controlWell
-        Item {
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.bottom: parent.bottom
-            height: parent.height * Math.min(1, Math.max(0, level.percent / 100))
-            clip: true
-            Rectangle {
-                anchors.bottom: parent.bottom
-                width: parent.width
-                height: level.height
-                radius: level.radius
-                color: level.fill
-            }
-        }
+        spacing: 9 * preview.unit
         Sym {
-            anchors.horizontalCenter: parent.horizontalCenter
-            anchors.bottom: parent.bottom
-            anchors.bottomMargin: 5 * preview.unit
             name: level.glyph
-            size: 14 * preview.unit
-            color: level.percent > 30 ? "#17131f" : Theme.textHi
+            size: 15 * preview.unit
+            color: Theme.textHi
+        }
+        Rectangle {
+            anchors.verticalCenter: parent.verticalCenter
+            width: Math.max(0, parent.width - 24 * preview.unit)
+            height: 5 * preview.unit
+            radius: height / 2
+            color: Theme.chipHover
+            Rectangle {
+                height: parent.height
+                width: parent.width * Math.min(1, Math.max(0, level.percent / 100))
+                radius: parent.radius
+                color: Theme.accent
+            }
         }
     }
 
     Rectangle {
         id: controls
         objectName: "desktopPreviewControls"
-        width: parent.width * 0.29
+        width: parent.width * (Settings.compactControls ? 0.29 : 0.33)
         height: body.implicitHeight + 20 * preview.unit
         x: parent.width - width - parent.width * 0.03
         y: preview.barAtTop ? preview.desktopTop + 10 * preview.unit
@@ -140,43 +131,30 @@ PreviewFrame {
         color: Theme.glassActive ? Qt.rgba(Theme.popBg.r, Theme.popBg.g, Theme.popBg.b, 0.86) : Theme.popBg
         border.width: Settings.highContrast ? 2 : 1
         border.color: Theme.opticalEffects ? Theme.cardSheenEdge : Theme.hairline
-        // The Control Center in small: the connection, and the two upright
-        // levels beside it (Popovers/Drawer/DrawerPopover.qml).
-        Row {
+        Column {
             id: body
             anchors.centerIn: parent
-            width: Math.max(0, parent.width - 18 * preview.unit)
-            height: implicitHeight
-            spacing: 6 * preview.unit
-
-            Rectangle {
-                width: parent.width - levels.width - parent.spacing
-                height: levels.height
-                radius: 9 * preview.unit
-                color: Theme.chip
-
+            width: Math.max(0, parent.width - 22 * preview.unit)
+            spacing: 8 * preview.unit
+            Row {
+                width: parent.width
+                spacing: 8 * preview.unit
                 Rectangle {
                     id: net
-                    x: 7 * preview.unit
-                    y: 7 * preview.unit
                     width: 24 * preview.unit
                     height: width
-                    radius: 7 * preview.unit
-                    color: ControlTiles.CONNECTIONS.wifi
+                    radius: width / 2
+                    color: Theme.accent
                     Sym {
                         anchors.centerIn: parent
                         name: WifiState.connected ? "wifi" : "network"
                         size: 15 * preview.unit
-                        color: "#ffffff"
+                        color: Theme.textOnAccent
                     }
                 }
                 Text {
-                    anchors.left: parent.left
-                    anchors.leftMargin: 8 * preview.unit
-                    anchors.right: parent.right
-                    anchors.rightMargin: 4 * preview.unit
-                    anchors.bottom: parent.bottom
-                    anchors.bottomMargin: 6 * preview.unit
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: Math.max(0, parent.width - net.width - 30 * preview.unit)
                     text: preview.network
                     textFormat: Text.PlainText
                     color: Theme.textHi
@@ -184,21 +162,23 @@ PreviewFrame {
                     font.pixelSize: preview.type.metadata
                     elide: Text.ElideRight
                 }
+                Sym {
+                    anchors.verticalCenter: parent.verticalCenter
+                    name: "chevron-right"
+                    size: 14 * preview.unit
+                    color: Theme.textMid
+                }
             }
-            Row {
-                id: levels
-                spacing: 6 * preview.unit
-                Level {
-                    visible: SysInfo.brightness >= 0
-                    glyph: "sun"
-                    percent: SysInfo.brightness
-                    fill: "#fff0cb"
-                }
-                Level {
-                    glyph: Audio.muted ? "volume-off" : "volume"
-                    percent: Audio.muted ? 0 : Audio.volume
-                    fill: Theme.accent
-                }
+            Level {
+                width: parent.width
+                visible: SysInfo.brightness >= 0
+                glyph: "sun"
+                percent: SysInfo.brightness
+            }
+            Level {
+                width: parent.width
+                glyph: Audio.muted ? "volume-off" : "volume"
+                percent: Audio.muted ? 0 : Audio.volume
             }
         }
     }

@@ -322,6 +322,6 @@ test("the Power page shows the idle timeline above three idle dropdowns", () => 
     assert.match(timeline, /Model\.assessment\(values, Settings\.idleSuspendBatteryOnly, axisValues\)/);
     assert.match(timeline, /SettingsHelpers\.IDLE_SCREEN_OFF_MINS/);
     assert.match(timeline, /tone: root\.overridden \? "info" : root\.verdict\.tone/);
-    assert.match(timeline, /visible: root\.verdict\.band !== null[\s\S]{0,420}?color: Theme\.amber\n/,
+    assert.match(timeline, /color: Theme\.amberBg[\s\S]{0,80}?border\.color: Theme\.amber/,
         "the unlocked stretch is shaded in the warning colour");
 });

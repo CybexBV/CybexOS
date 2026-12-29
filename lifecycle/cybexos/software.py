@@ -226,7 +226,7 @@ def unavailable(meta, allow_unfree):
 def shipped_catalogue(source):
     data = read(Path(source) / 'catalogue.json')
     if (not isinstance(data, dict) or data.get('schema') != 1
-            or not all(isinstance(data.get(key), list) for key in ('categories', 'featured', 'apps'))):
+            or not all(isinstance(data.get(key), list) for key in ('categories', 'profiles', 'featured', 'apps'))):
         raise Failure("The app catalogue that ships with Cybex OS is missing or unsupported.")
     apps = [app for app in data['apps'] if isinstance(app, dict) and isinstance(app.get('id'), str)
             and APP_ID.fullmatch(app['id']) and isinstance(app.get('attribute'), str)
@@ -329,7 +329,7 @@ def catalogue(*, config='/etc/nixos', installed='/etc/cybexos/software.json', so
         for option in role['options']]} for role in roles]
     return {'schema': 1, 'identity': before, 'nixpkgs': data.get('nixpkgs', ''),
             'icons': str(Path(source) / 'icons'), 'allowUnfree': allow_unfree,
-            'categories': data['categories'],
+            'categories': data['categories'], 'profiles': data['profiles'],
             'featured': [name for name in data['featured'] if isinstance(name, str)],
             'apps': merged, 'packages': rows, 'roles': choices,
             'selected': current['selected'], 'desired': current['desired'],

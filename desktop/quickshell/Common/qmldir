@@ -30,9 +30,7 @@ singleton Launcher Launcher.qml
 singleton LauncherProviders LauncherProviders.qml
 singleton Notifs Notifs.qml
 singleton SysInfo SysInfo.qml
-singleton Sun Sun.qml
 singleton Osd Osd.qml
-singleton KeyboardLight KeyboardLight.qml
 singleton TrayMenu TrayMenu.qml
 singleton Weather Weather.qml
 singleton Calendar Calendar.qml
@@ -44,13 +42,10 @@ singleton Audio Audio.qml
 singleton NetworkStatus NetworkStatus.qml
 singleton NetworkDetails NetworkDetails.qml
 singleton NetworkOverlayState NetworkOverlayState.qml
-singleton NetworkSpeed NetworkSpeed.qml
-singleton PasswordChange PasswordChange.qml
 singleton WifiState WifiState.qml
 singleton EthernetState EthernetState.qml
 singleton BluetoothState BluetoothState.qml
 singleton Battery Battery.qml
-singleton BatteryWarning BatteryWarning.qml
 singleton BatteryHealth BatteryHealth.qml
 singleton BatteryHistory BatteryHistory.qml
 singleton BarOverflow BarOverflow.qml
@@ -97,8 +92,6 @@ NotifActions NotifActions.qml
 NotifButton NotifButton.qml
 NotifSnoozes NotifSnoozes.qml
 NotifCard NotifCard.qml
-NotifPicture NotifPicture.qml
-NotifReply NotifReply.qml
 NotifIcon NotifIcon.qml
 Revealer Revealer.qml
 PageEnter PageEnter.qml
@@ -113,8 +106,6 @@ OpticalRim OpticalRim.qml
 VoiceOrb VoiceOrb.qml
 AssistantOrb AssistantOrb.qml
 WallpaperMorph WallpaperMorph.qml
-KeyboardClaim KeyboardClaim.qml
-KeyCap KeyCap.qml
 LauncherPreviewPane LauncherPreviewPane.qml
 LauncherTiles LauncherTiles.qml
 LauncherAppTile LauncherAppTile.qml
@@ -123,6 +114,7 @@ LauncherEmojiGroups LauncherEmojiGroups.qml
 LauncherEmojiInfo LauncherEmojiInfo.qml
 LauncherMenu LauncherMenu.qml
 LauncherHeading LauncherHeading.qml
+LauncherKeycap LauncherKeycap.qml
 LauncherPointerGate LauncherPointerGate.qml
 FocusModalityObserver FocusModalityObserver.qml
 HugCorner HugCorner.qml

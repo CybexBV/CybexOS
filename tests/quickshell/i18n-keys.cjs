@@ -105,24 +105,15 @@ function dataKeys() {
     // Bar widget names: the overflow menu and the drag proxy (Bar.qml).
     for (const widget of Object.values(load("WidgetCatalog.js").WIDGETS))
         add(widget.name);
-    // A note's colours (NoteEditor.qml).
-    for (const color of load("NotesHelpers.js").COLORS)
-        add(color.label);
-    // What Cybex OS's own tools say, and the battery (Notifs.qml, BatteryWarning.qml).
-    for (const text of load("NotifOwn.js").texts().concat(load("BatteryWarning.js").texts()))
-        add(text);
+    // Compact ages and countdowns, formatted whole by the views that show them
+    // (NotesPopover.qml, ReminderPopover.qml).
+    for (const template of load("NotesHelpers.js").RELATIVE_TIME_FORMATS)
+        keys.add(template);
+    for (const template of load("CountdownHelpers.js").REMAINING_FORMATS)
+        keys.add(template);
     // The password box's titles, buttons and touch cues (PolkitPrompt.qml).
     for (const text of load("PolkitHelpers.js").texts())
         add(text);
-    // What became of a password change (PasswordPage.qml).
-    for (const text of load("PasswordHelpers.js").texts())
-        add(text);
-    // How well a Wi-Fi comes in (NetworkOverlayState.qml).
-    for (const signal of [90, 60, 40, 10])
-        add(load("NetworkHelpers.js").signalWords("", signal));
-    // The names the shortcut sheet and Settings give the groups.
-    for (const face of Object.values(load("KeybindHelpers.js").GROUP_FACES))
-        add(face.name);
     // Tailscale.qml translates the helper's fixed error sentences.
     const tailscale = load("TailscaleHelpers.js");
     for (const [code, message, privileged] of [[126, "", true], [1, "connection refused", false],
@@ -150,8 +141,9 @@ function dataKeys() {
     const settings = fs.readFileSync(path.join(shellDir, "Common/Settings.qml"), "utf8");
     for (const match of settings.matchAll(/\{ id: "[a-z]+", group: "([^"]+)"/g))
         add(match[1]);
-    for (const tile of Object.values(load("ControlTiles.js").TILES))
-        add(tile.label);
+    const drawer = fs.readFileSync(path.join(shellDir, "Popovers/Drawer/DrawerTabs.qml"), "utf8");
+    for (const match of drawer.matchAll(/label: "([^"]+)"/g))
+        add(match[1]);
     add("move");
     // Shortcut sheet rows come from bindings.lua descriptions, "Group: Label".
     const bindings = fs.readFileSync(path.join(shellDir, "../hypr/bindings.lua"), "utf8");

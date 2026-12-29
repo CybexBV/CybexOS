@@ -9,18 +9,9 @@ SettingsPage {
     readonly property var service: editState.service
     readonly property var draft: editState.draft
     readonly property bool dirty: editState.dirty
-    summary: {
-        const now = service.loaded ? service.snapshot.keyboard : null;
-        const names = now ? (now.active || []).map(device => device.layout).filter(name => name !== "") : [];
-        if (names.length === 0)
-            return "";
-        const others = now.layouts.length - 1;
-        return others < 1 ? names[0] : others === 1 ? I18n.format("%1, and 1 other layout", [names[0]])
-            : I18n.format("%1, and %2 other layouts", [names[0], others]);
-    }
     property string query: ""
     readonly property var catalog: service.snapshot.catalog || []
-    readonly property string disabledReason: service.busy ? I18n.tr("Applying…") : !service.loaded ? I18n.tr("Loading…") : ""
+    readonly property string disabledReason: service.busy ? "Applying…" : !service.loaded ? "Loading…" : ""
     bottomInset: applyBar.reservedHeight
 
     function editLayouts(value) { editState.draft = Object.assign({}, draft, {layouts: value}); }
@@ -56,6 +47,7 @@ SettingsPage {
                 width: parent.width
                 label: I18n.tr("Find a layout")
                 value: page.query
+                mono: false
                 placeholder: I18n.tr("Language or country")
                 onEdited: text => page.query = text
             }

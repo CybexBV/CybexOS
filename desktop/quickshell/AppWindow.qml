@@ -30,18 +30,8 @@ FloatingWindow {
     property var openScreen: Screens.focused
 
     visible: false
-    color: Theme.appSurface
     onOpenChanged: window.sync()
     Component.onCompleted: window.sync()
-
-    OpticalRim {
-        anchors.fill: parent
-        z: 50
-        radius: Theme.appWindowRadius
-        trackPointer: false
-        rimStrength: 0.75
-        grainStrength: 0.5
-    }
 
     // A window counts only while Qt shows it on an output that still exists.
     readonly property bool mapped: visible && Screens.hasBar(screen)

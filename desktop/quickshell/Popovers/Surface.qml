@@ -16,6 +16,11 @@ PopoutPanel {
 
     property int padding: Theme.panelPadding
     property alias backdrop: backdropLayer.data
+    // The corner the backdrop is clipped to is the panel's own. A panel whose
+    // field also has to end somewhere paints that falloff into the same mask,
+    // rather than stacking a second masked layer inside it.
+    property alias backdropMaskGradient: backdropMask.gradient
+    readonly property Item backdropMaskItem: backdropMask
     property alias spacing: column.spacing
     default property alias content: column.data
 
@@ -27,7 +32,7 @@ PopoutPanel {
         id: bg
         visible: root.drawBackground
         anchors.fill: parent
-        radius: root.cornerRadius
+        radius: Theme.panelRadius
         color: root.surfaceColor
         border.width: Theme.surfaceBorderWidth
         border.color: root.surfaceBorderColor
@@ -37,9 +42,9 @@ PopoutPanel {
         }
     }
 
-    // A field painted behind every section, for a panel whose content sits on
-    // something other than the flat surface: the weather's sky, the light a
-    // cover throws. It is a sibling of the column rather than its first
+    // A field painted behind every section, for the one panel that wants its
+    // content to sit on something other than the flat surface — the media
+    // view's artwork wash. It is a sibling of the column rather than its first
     // item, so it spans the whole panel instead of taking a slot in the
     // layout, and the panel's own corner is what clips it.
     Item {
@@ -49,14 +54,14 @@ PopoutPanel {
         layer.enabled: backdropLayer.visible
         layer.effect: MultiEffect {
             maskEnabled: true
-            maskSource: backdropMask
+            maskSource: root.backdropMaskItem
         }
     }
 
     Rectangle {
         id: backdropMask
         anchors.fill: parent
-        radius: root.cornerRadius
+        radius: Theme.panelRadius
         color: "white"
         visible: false
         layer.enabled: backdropLayer.visible

@@ -3,7 +3,6 @@ import QtQuick
 import Quickshell
 import "../Common"
 import "../Common/ShortcutEditor.js" as Helpers
-import "../Popovers"
 
 // Settings → Keyboard → Shortcuts. Every row is a Keybindings action, in the
 // Super+K sheet's group order: search by name or keys, filter what changed,
@@ -51,11 +50,6 @@ SettingsPage {
     // (with the parser's detail beneath).
     readonly property string message: Keybindings.error !== "" && Keybindings.error !== Keybindings.preferencesError
         ? Keybindings.error : page.problem
-    summary: !Keybindings.loaded ? ""
-        : page.counts.conflicts > 0 ? (page.counts.conflicts === 1 ? I18n.tr("1 shortcut shares a key") : I18n.format("%1 shortcuts share a key", [page.counts.conflicts]))
-        : page.counts.changed === 0 ? I18n.format("%1 shortcuts, as they came", [Keybindings.actions.length])
-        : page.counts.changed === 1 ? I18n.format("%1 shortcuts, 1 changed", [Keybindings.actions.length])
-        : I18n.format("%1 shortcuts, %2 changed", [Keybindings.actions.length, page.counts.changed])
     bottomInset: applyBar.reservedHeight
 
     Claim {
@@ -192,8 +186,9 @@ SettingsPage {
         // The toolbar: the view and Add, then search and filters.
         Column {
             id: toolbar
-            width: parent.width
-            spacing: Theme.controlGap
+            x: Theme.settingsMarkInset
+            width: parent.width - Theme.settingsMarkInset - Theme.chipHeight
+            spacing: Theme.controlSpacing
 
             Item {
                 width: parent.width
@@ -230,22 +225,21 @@ SettingsPage {
                 id: findLine
                 visible: page.view === "list"
                 width: parent.width
-                spacing: Theme.controlGap
+                spacing: Theme.controlSpacing
                 readonly property real besideWidth: filterPicker.naturalWidth
                     + (countText.visible ? countText.implicitWidth + spacing : 0) + spacing
                 readonly property bool oneLine: width - besideWidth >= Theme.scaled(240, Theme.typeScale)
 
-                WellField {
+                SettingsField {
                     id: searchField
+                    objectName: "shortcutsSearch"
                     width: findLine.oneLine ? findLine.width - findLine.besideWidth : findLine.width
-                    height: filterPicker.height
-                    glyph: "search"
+                    font.family: Theme.fontMenu
                     text: page.query
-                    placeholder: I18n.tr("Search by action or keys, such as Super+B")
-                    accessibleName: I18n.tr("Search shortcuts")
-                    input.objectName: "shortcutsSearch"
-                    input.inputMethodHints: Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
-                    onEdited: page.query = text
+                    placeholderText: I18n.tr("Search by action or keys, such as Super+B")
+                    inputMethodHints: Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
+                    Accessible.name: I18n.tr("Search shortcuts")
+                    onTextEdited: page.query = text
                 }
                 PillRow {
                     id: filterPicker
@@ -264,7 +258,7 @@ SettingsPage {
                     text: I18n.format("%1 shown", [page.counts[page.filter]])
                     font.family: Theme.fontMenu
                     font.pixelSize: Theme.typography.secondary
-                    color: Theme.textMid
+                    color: Theme.textFaint
                 }
             }
         }
@@ -291,8 +285,7 @@ SettingsPage {
             ShortcutKeyboardMap {
                 objectName: "settingsShortcutMap"
                 x: Theme.settingsMarkInset
-                width: parent.width - x * 2
-                bottomPadding: Theme.scaled(8)
+                width: parent.width - Theme.settingsMarkInset
                 onEditRequested: id => page.edit(id)
                 onAddRequested: (combo, type) => page.add(combo, type)
             }
@@ -317,7 +310,7 @@ SettingsPage {
                 id: group
                 required property var modelData
                 width: parent.width
-                title: I18n.tr(Helpers.groupName(modelData.title))
+                title: I18n.tr(modelData.title)
 
                 Repeater {
                     model: ScriptModel {
@@ -329,7 +322,7 @@ SettingsPage {
                         id: shortcut
                         required property var modelData
                         entry: modelData
-                        width: parent ? parent.width : 0
+                        width: group.width
                         current: page.currentId === modelData.id
                             || (page.order.indexOf(page.currentId) < 0 && page.order[0] === modelData.id)
                         onFocused: page.currentId = modelData.id
@@ -374,44 +367,42 @@ SettingsPage {
     // search jump lands on whichever shows.
     component ResetRows: Column {
         property string searchAnchor: visible ? "shortcuts-reset" : ""
+        spacing: Theme.settingsRowSpacing
 
-        SettingsGroup {
+        ValueRow {
             width: parent.width
-            ValueRow {
-                width: parent.width
-                label: I18n.tr("All shortcuts")
-                hint: page.readOnly ? I18n.tr("Replace the unreadable keybindings.json with the defaults.")
-                    : I18n.tr("Return every shortcut to its default and remove your own.")
-                visible: !page.confirmingReset
+            label: I18n.tr("All shortcuts")
+            hint: page.readOnly ? I18n.tr("Replace the unreadable keybindings.json with the defaults.")
+                : I18n.tr("Return every shortcut to its default and remove your own.")
+            visible: !page.confirmingReset
 
-                SettingsAction {
-                    text: I18n.tr("Reset all…")
-                    glyph: "undo"
-                    enabled: Keybindings.loaded && (page.anyChanged || page.readOnly) && !page.recovering
-                    onTriggered: page.confirmingReset = true
+            SettingsAction {
+                text: I18n.tr("Reset all…")
+                glyph: "undo"
+                enabled: Keybindings.loaded && (page.anyChanged || page.readOnly) && !page.recovering
+                onTriggered: page.confirmingReset = true
+            }
+        }
+        ValueRow {
+            width: parent.width
+            visible: page.confirmingReset
+            label: I18n.tr("Reset all shortcuts?")
+            hint: page.readOnly
+                ? I18n.tr("When you apply, keybindings.json is replaced with the defaults. The broken file is kept beside it as keybindings.json.invalid-<time>, so nothing is lost. Your user.lua is not touched.")
+                : I18n.tr("Every change and custom shortcut goes when you apply. Your user.lua is not touched.")
+            hintTone: "warning"
+
+            SettingsAction {
+                text: I18n.tr("Reset all")
+                danger: true
+                onTriggered: {
+                    Keybindings.resetAll();
+                    page.confirmingReset = false;
                 }
             }
-            ValueRow {
-                width: parent.width
-                visible: page.confirmingReset
-                label: I18n.tr("Reset all shortcuts?")
-                hint: page.readOnly
-                    ? I18n.tr("When you apply, keybindings.json is replaced with the defaults. The broken file is kept beside it as keybindings.json.invalid-<time>, so nothing is lost. Your user.lua is not touched.")
-                    : I18n.tr("Every change and custom shortcut goes when you apply. Your user.lua is not touched.")
-                hintTone: "warning"
-
-                SettingsAction {
-                    text: I18n.tr("Reset all")
-                    danger: true
-                    onTriggered: {
-                        Keybindings.resetAll();
-                        page.confirmingReset = false;
-                    }
-                }
-                SettingsAction {
-                    text: I18n.tr("Cancel")
-                    onTriggered: page.confirmingReset = false
-                }
+            SettingsAction {
+                text: I18n.tr("Cancel")
+                onTriggered: page.confirmingReset = false
             }
         }
     }

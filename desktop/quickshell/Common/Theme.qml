@@ -149,15 +149,12 @@ Singleton {
     readonly property color surfaceStrong: glassActive ? glassStrong : popBg
     readonly property color surfaceMenu: glassActive ? glassMenu : menuBg
     readonly property color panelSurface: glassActive ? glassPanel : background
-    // The shell's own windows (Settings, Software, Software Update): the
-    // panels' glass, but nearly solid, so a page full of copy stays readable
-    // over a scrolling terminal or a bright browser.
+    // Full app canvases (Settings content pane, Software, Software Update):
+    // near-opaque studio finish like macOS System Settings so dense forms and
+    // copy stay razor-readable over scrolling terminals or bright browsers.
     readonly property color appSurface: glassActive
-        ? Qt.rgba(background.r, background.g, background.b, dark ? 0.90 : 0.93)
+        ? Qt.rgba(background.r, background.g, background.b, dark ? 0.96 : 0.98)
         : background
-    // What is set back in such a window: Settings' list of pages.
-    readonly property color appRail: dark ? Qt.rgba(5 / 255, 8 / 255, 16 / 255, 0.34)
-        : Qt.rgba(lightInk.r, lightInk.g, lightInk.b, 0.055)
     // Drop shadow tint for detached solid surfaces (visible only when
     // !glassActive so compositor blur never smears the shadow margin).
     readonly property color shadowColor: dark
@@ -341,7 +338,6 @@ Singleton {
         textFaint.b, stateTokens.switchOffTrackAlpha)
     readonly property color switchOffBorder: textMid
     readonly property color switchOffKnob: textMid
-    readonly property color switchOnKnob: SettingsHelpers.contrastRatio("#ffffff", accent.toString()) >= 1.9 ? "#ffffff" : accentFg
 
     // ---- text -------------------------------------------------------------
     // The design's --txt3 lands at 3.2:1 over the panel reference, below the
@@ -561,12 +557,6 @@ Singleton {
     readonly property int fontProminent: typography.title
     readonly property int fontDisplay: typography.display
     readonly property int fontHero: typography.displayLarge
-    // The day of the month where a date is all a tile has to say.
-    readonly property int fontDayNumber: Typography.pixels(fontBaseSize, 3.3)
-    // The track on the Music panel's cover, read from across the desk.
-    readonly property int fontTrack: Typography.pixels(fontBaseSize, 1.5)
-    // The one number a dialog is about: what the speed test measured.
-    readonly property int fontReading: Typography.pixels(fontBaseSize, 2.57)
     // Monospaced faces set wider than they are tall, so a measure that reads
     // comfortably at 1.45 in the proportional faces runs together in JetBrains
     // Mono. Space Grotesk's large x-height and tight default leading want a
@@ -613,9 +603,6 @@ Singleton {
     // geometry stays aligned with the Hug corners.
     readonly property int surfaceRadius: 16
     readonly property int hugCornerSize: surfaceRadius
-    // Its own windows are as round as its panels (owner's choice, 2026-12-28).
-    // Hyprland cuts them: the same number is in desktop/hypr/looknfeel.lua.
-    readonly property int appWindowRadius: 24
     // Inner gutter either side of the bar's content, and the gap between the
     // three sections.
     readonly property int barPadding: 8
@@ -631,10 +618,15 @@ Singleton {
     readonly property int tooltipHeight: scaled(28)
 
     readonly property int popWidth: scaled(408, contentScale)
-    // The Control Center and Today: each holds one width whatever is open in
-    // it, so nothing on it slides aside.
+    // The edge drawer and the Day sheet: attached surfaces from the 2026-09
+    // redesign. The drawer holds one width across all its tabs so switching
+    // never slides the surface; the sheet hangs under the clock.
     readonly property int drawerWidth: scaled(Settings.drawerWidth, contentScale)
-    readonly property int todayWidth: scaled(634, contentScale)
+    readonly property int daySheetWidth: scaled(680, contentScale)
+    // The two-pane popovers' shortest pane: the Day sheet and the weather
+    // (an hour strip and seven days) open at one size, so moving between
+    // the clock's two popovers doesn't change the panel.
+    readonly property int daySheetPaneHeight: scaled(408)
     readonly property int surfacePadding: scaled(16)
     readonly property int controlHeight: scaled(46)
     // Inline action pills sit beside copy inside compact cards. They need a
@@ -658,35 +650,16 @@ Singleton {
     }
     readonly property int cardRadius: chipRadius
     readonly property int rowRadius: chipRadius
-    // Corners rounder than the concentric rule gives (John, 2026-11-27), from
-    // Ask Cybex's first mockup: the password box's blocks, small chips on a
-    // line, and a bubble's corner towards the person. They follow Panel
-    // corners, so square panels square them too.
+    // the assistant panel keeps its approved mockup's rounder corners instead of the
+    // concentric rule (John, 2026-11-27): popups and question bubbles 14,
+    // blocks across the box 12, segment tracks 10, rows and buttons 8, a
+    // bubble's corner towards its speaker 4. They follow Panel corners (these
+    // are for its default, 16), so square panels square the box throughout.
+    readonly property int assistantPopupRadius: Math.round(panelRadius * 0.875)
     readonly property int assistantBlockRadius: Math.round(panelRadius * 0.75)
+    readonly property int assistantTrackRadius: Math.round(panelRadius * 0.625)
     readonly property int assistantRowRadius: Math.round(panelRadius * 0.5)
     readonly property int assistantPointRadius: Math.round(panelRadius * 0.25)
-    // The Control Center's own family (owner's choice, 2026-12-28): rounder
-    // than the panels beside it, and one tile shape for everything on it.
-    readonly property int controlPanelRadius: Math.round(panelRadius * 1.5)
-    readonly property int controlTileRadius: Math.round(panelRadius * 1.125)
-    // A message over the desktop: a panel of one card.
-    readonly property int controlCardRadius: Math.round(panelRadius * 1.25)
-    readonly property int controlMarkRadius: Math.round(panelRadius * 0.8)
-    readonly property int controlRowRadius: Math.round(panelRadius * 0.7)
-    readonly property int controlGap: scaled(7)
-    // Its tiles: the resting chip in the dark, and white cards in daylight,
-    // where a tint of ink over a pale surface only looks grey.
-    readonly property color controlTile: dark ? chip : Qt.rgba(1, 1, 1, 0.66)
-    readonly property color controlTileHover: dark ? chipHover : Qt.rgba(1, 1, 1, 0.96)
-    // What is cut into the Control Center rather than laid on it: the faders'
-    // empty part and the trays.
-    readonly property color controlWell: dark ? Qt.rgba(3 / 255, 6 / 255, 14 / 255, 0.38)
-        : Qt.rgba(lightInk.r, lightInk.g, lightInk.b, 0.075)
-    // A chosen row or tile is raised (controlTileHover): by day it has a card's
-    // edge, and with high contrast a line that says it.
-    readonly property int chosenEdge: Settings.highContrast ? 2 : dark ? 0 : cardEdgeWidth
-    readonly property color chosenInk: Settings.highContrast ? focusRing : cardEdge
-
     // Gap between the bar's inner edge and the top of a panel hanging from it.
     readonly property int popGap: 6
 
@@ -746,21 +719,22 @@ Singleton {
     // stack below their labels only when the page itself becomes narrow.
     // Settings distinguish compact rows, related content, subsections and
     // groups. A subsection owns its leading space, including inside revealers.
-    // Groups are tiles, as far apart as any two tiles; a heading brings the
-    // air above it itself (Settings/SectionHeader.qml).
+    // A settings page is read top to bottom rather than glanced at like a
+    // popover, so it spaces its groups wider than the panels do: the gap alone
+    // separates them, and a heading sits visibly closer to its own rows than
+    // to the group above.
     readonly property int settingsRowSpacing: scaled(4)
     readonly property int settingsContentSpacing: scaled(8)
-    readonly property int settingsSubsectionSpacing: scaled(12)
-    readonly property int settingsGroupSpacing: controlGap
+    readonly property int settingsSubsectionSpacing: scaled(20)
+    readonly property int settingsGroupSpacing: scaled(28)
     readonly property int controlSpacing: scaled(8)
     readonly property int iconTextSpacing: scaled(6)
     readonly property int settingsStackOffset: typography.control + settingsContentSpacing
 
     readonly property int settingsLabelWidth: scaled(132, typeScale)
-    // What a row keeps free on a tile: before its label, where the small
-    // mark of a changed setting stands, and after its control.
-    readonly property int settingsMarkInset: scaled(10)
-    readonly property int settingsEndInset: scaled(6)
+    // The modified-mark gutter in front of every settings row: a 6px dot and
+    // its gap, reserved so a row changing state never shifts its label.
+    readonly property int settingsMarkInset: scaled(18)
     readonly property int settingsNarrowWidth: scaled(520, typeScale)
 
     // Switch geometry per surface, for Common/Toggle.qml: `box` is the space

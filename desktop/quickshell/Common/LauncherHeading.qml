@@ -1,59 +1,37 @@
-pragma ComponentBehavior: Bound
 import QtQuick
 
-// The quiet name over a group of the launcher's results, with a note or the
-// keys that reach it at its end.
+// The small heading over a group of the launcher's results, and a quiet note
+// at its right.
 Item {
-    id: root
-
     property string text: ""
     property string note: ""
-    property var keys: []
 
     Accessible.role: Accessible.Heading
     Accessible.name: text
 
     Text {
-        id: caption
         anchors.left: parent.left
-        anchors.leftMargin: Theme.scaled(5)
-        anchors.right: end.left
+        anchors.leftMargin: Theme.scaled(8)
+        anchors.right: noteText.left
         anchors.rightMargin: Theme.scaled(8)
-        anchors.bottom: parent.bottom
-        anchors.bottomMargin: Theme.scaled(5)
-        text: root.text
-        font.family: Theme.fontMenu
-        font.pixelSize: Theme.typography.secondary
+        anchors.verticalCenter: parent.verticalCenter
+        text: parent.text.toUpperCase()
+        font.family: Theme.fontLabel
+        font.pixelSize: Theme.typography.section
         font.weight: Theme.weightSemibold
+        font.letterSpacing: 0.8
         color: Theme.textDim
         elide: Text.ElideRight
-        Accessible.ignored: true
     }
 
-    Row {
-        id: end
+    Text {
+        id: noteText
         anchors.right: parent.right
-        anchors.rightMargin: Theme.scaled(5)
-        anchors.verticalCenter: caption.verticalCenter
-        spacing: Theme.scaled(3)
-
-        Text {
-            visible: text !== ""
-            text: root.note
-            textFormat: Text.PlainText
-            font.family: Theme.fontMenu
-            font.pixelSize: Theme.typography.secondary
-            color: Theme.textDim
-        }
-
-        Repeater {
-            model: root.keys
-
-            delegate: KeyCap {
-                required property string modelData
-                anchors.verticalCenter: end.verticalCenter
-                label: modelData
-            }
-        }
+        anchors.rightMargin: Theme.scaled(8)
+        anchors.verticalCenter: parent.verticalCenter
+        text: parent.note
+        font.family: Theme.fontNumeric
+        font.pixelSize: Theme.typography.metadata
+        color: Theme.textDim
     }
 }

@@ -20,7 +20,8 @@ function read(relative) {
 const EXPECTED_SHADERS = [
     "bar_sheen",
     "biometric_halo",
-    "rounded_picture",
+    "dock_caustic",
+    "media_aura",
     "specular_rim",
     "voice_orb",
     "wallpaper_morph",
@@ -95,7 +96,9 @@ test("every GPU ShaderEffect is gated on opticalEffects, GPU availability and ac
         "Bar/BarSheen.qml",
         "Common/OpticalRim.qml",
         "Common/WallpaperMorph.qml",
-        "Popovers/Today/SkyTile.qml",
+        "Popovers/MediaPopover.qml",
+        "Popovers/WeatherPopover.qml",
+        "DockWindow.qml",
         "Common/VoiceOrb.qml",
         "PolkitPrompt.qml"
     ];
@@ -112,11 +115,12 @@ test("every GPU ShaderEffect is gated on opticalEffects, GPU availability and ac
     const orb = read("Common/VoiceOrb.qml");
     assert.match(orb, /glassActive: Theme\.opticalEffects && gpuReady && visible/);
     assert.match(orb, /active: orb\.glassActive/);
-    assert.match(read("Assistant/AssistantLight.qml"), /moving: orb\.glassActive && live/);
+    assert.match(read("Assistant/AssistantVisualizer.qml"), /FrameAnimation \{\s*running: orb\.glassActive/);
 
     // Infinite UniformAnimators must run only while visible and active (0 fps at rest).
     const loopingHolders = [
-        ["Popovers/Today/SkyTile.qml", /running:\s*root\.lively/],
+        ["Popovers/MediaPopover.qml", /running:\s*root\.visible && root\.playing && Theme\.opticalEffects/],
+        ["Popovers/WeatherPopover.qml", /running:\s*skyBackdrop\.activeSky/],
         ["PolkitPrompt.qml", /running:\s*root\.waitingHalo && root\.visible && Theme\.opticalEffects/]
     ];
     for (const [rel, pattern] of loopingHolders) {
@@ -127,14 +131,17 @@ test("every GPU ShaderEffect is gated on opticalEffects, GPU availability and ac
 
 });
 
-test("optical enhancements stay wired to every target surface", () => {
+test("optical enhancements stay wired to all nine target surfaces", () => {
     for (const rel of ["Bar/PopoutHost.qml", "Popovers/Surface.qml", "LauncherWindow.qml",
-        "Assistant/AssistantPanel.qml", "PolkitWindow.qml", "OsdWindow.qml",
-        "DockWindow.qml", "DictationOrb.qml", "DictationOffer.qml", "DictationHistory.qml", "CaptureStudioWindow.qml",
-        "NotificationToasts.qml", "OverviewView.qml"])
+        "Assistant/AssistantSurface.qml", "PolkitWindow.qml", "OsdWindow.qml",
+        "DockWindow.qml", "DictationOrb.qml", "NotificationToasts.qml", "OverviewView.qml"])
         assert.match(read(rel), /OpticalRim\s*\{/, `${rel} attaches OpticalRim`);
 
+    assert.match(read("OsdWindow.qml"), /backlit:\s*Theme\.opticalEffects && !root\.muted/);
+    assert.match(read("Popovers/BlockMeter.qml"), /property bool backlit:\s*false/);
     assert.match(read("LauncherView.qml"), /id:\s*glassLens/);
+    assert.match(read("NotificationToasts.qml"), /id:\s*arrivalSheen/);
+    assert.match(read("OverviewView.qml"), /readonly property bool opticalActive:/);
 });
 
 test("the rim watches the pointer from its card, so what lies under it still lights up", () => {

@@ -95,9 +95,11 @@ test("the drawer's VPN switch exists only for people with a VPN profile", () => 
         /onToggled: value => NetworkDetails\.runVpnAction\(\{\s*action: value \? "connect" : "disconnect", uuid: vpnRow\.uuid/);
     assert.match(drawer, /enabled: NetworkDetails\.vpnBusyUuid === ""/);
     assert.match(drawer, /text: vpnRow\.failure/, "a failed connect says why under the row");
-    // Under the networks and above what is behind "Details".
+    // Below Tailscale and above DNS, inside the existing section.
+    const tailscale = drawer.indexOf("Tailscale.showSetup()");
     const vpn = drawer.indexOf("id: vpnRow");
-    assert.ok(drawer.indexOf("model: root.networkSsids") < vpn && vpn < drawer.indexOf("id: dnsChoice"));
+    const dns = drawer.indexOf("id: dnsMark");
+    assert.ok(tailscale > 0 && tailscale < vpn && vpn < dns);
     assert.doesNotMatch(drawer, /Repeater \{\s*model: NetworkDetails\.vpnProfiles/, "one compact row, not a list");
 
     const details = read("Common/NetworkDetails.qml");
@@ -151,24 +153,20 @@ test("the hotspot group is one switch, a name and a join card", () => {
 
     const state = read("Common/NetworkOverlayState.qml");
     assert.match(state, /function openHotspot\(screen, ssid, uuid\)[\s\S]{0,400}?hotspot: true[\s\S]{0,80}?root\.page = "qr";/);
-    const share = read("Dialogs/WifiShare.qml");
-    assert.match(share, /hidden: Boolean\(info\.hidden\),\s*reveal: security\.password/);
-    assert.match(share, /root\.password = root\.security\.password && typeof result\.password === "string" \? result\.password : "";/);
-    assert.match(share, /Component\.onDestruction: \{[\s\S]{0,160}?password = "";/,
+    const overlay = read("NetworkOverlayWindow.qml");
+    assert.match(overlay, /readonly property bool reveal: info\.hotspot === true/);
+    assert.match(overlay, /hidden: Boolean\(info\.hidden\),\s*reveal: reveal/);
+    assert.match(overlay, /qr\.password = qr\.reveal && typeof result\.password === "string" \? result\.password : "";/);
+    assert.match(overlay, /Component\.onDestruction: \{[\s\S]{0,160}?password = "";/,
         "the password goes with the card, like the matrix");
-    assert.match(share, /root\.hotspot \? "Your hotspot\. Scan it to join"/);
-    const secret = read("Dialogs/SecretTile.qml");
-    assert.match(secret, /text: root\.revealed \? root\.secret : "•"\.repeat\(12\)/, "hidden, and not saying how long it is");
-    assert.match(secret, /wl-copy --sensitive/, "the clipboard's history leaves it out");
-    assert.match(secret, /onStarted: write\(root\.secret \+ "\\n"\)/, "over stdin, never on a command line");
-    assert.doesNotMatch(secret, /command:[^\n]*root\.secret/);
+    assert.match(overlay, /qrInfo\.hotspot \? "Join the hotspot" : "Share Wi-Fi"/);
 });
 
 test("the folder dialog can choose one file for an import", () => {
     const dialog = read("Settings/FolderDialog.qml");
     assert.match(dialog, /signal fileChosen\(string path\)/);
     assert.match(dialog, /showFiles: root\.chooseFile\s*nameFilters: root\.nameFilters/);
-    assert.match(dialog, /enabled: !root\.chooseFile \|\| root\.selectedIsFile\s+onTriggered: root\.accept\(\)/);
+    assert.match(dialog, /openButton\.enabled = Qt\.binding\(\(\) => !root\.chooseFile \|\| root\.selectedIsFile\)/);
     assert.match(dialog, /if \(chooseFile\) \{\s*if \(selectedIsFile\)\s*fileChosen\(selectedPath\);\s*return;\s*\}/);
     assert.match(dialog, /onDoubleClicked: folderRow\.open\(\)/);
     // Folder mode is unchanged for the wallpaper page.

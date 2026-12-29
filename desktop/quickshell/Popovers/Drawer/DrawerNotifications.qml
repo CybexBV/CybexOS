@@ -7,14 +7,15 @@ import "../../Common"
 import "../../Common/MotionHelpers.js" as MotionHelpers
 import "../../Common/NotifPolicy.js" as NotifPolicy
 
-// All the notifications, on the Control Center (ControlNotes draws the two
-// newest and the line above): the recent hour's cards, then an EARLIER block
-// for the rest, newest first. Cards are the ones the toasts draw (NotifCard),
-// on the Control Center's own tiles, with a picture as small as an icon. An
-// arrival while they are showing lands at the top, briefly lit; one that came
-// while a tray covered them was shown above it instead (DrawerArrival,
-// NotifPolicy.drawerRoute). Dismissing a card from the keyboard hands focus
-// to its neighbour.
+// The drawer's Notifications tab: the recent hour's cards, an EARLIER block
+// for the rest, newest first, and the Focus switch — the same Focus as the
+// Overview's tile. Cards reuse the shared NotifCard anatomy the toasts draw,
+// app on each card's meta line; its expand and dismiss buttons are drawn at
+// 24 px and answer to a 32 px target (NotifCard's hitInset). An arrival
+// while the tab is showing lands at the top, briefly lit; one that came
+// while another tab was showing was counted on the tab instead
+// (DrawerArrival, NotifPolicy.drawerRoute). Dismissing a card from the
+// keyboard hands focus to its neighbour.
 //
 // Repeated notifications from one app fold into one row (2026-11-24 review),
 // as the toast stack groups them: the newest card with the count, and a
@@ -160,6 +161,22 @@ Column {
             Qt.callLater(() => { deferredReady = true; });
     }
 
+    readonly property var cardStyle: ({
+        face: Theme.fontMenu,
+        header: Theme.typography.notification,
+        body: Theme.typography.notification,
+        bodyColor: Theme.textMid,
+        bodyLines: 3,
+        bodyLeading: 1.25,
+        stampFace: Theme.fontNumeric,
+        stampSize: Theme.fontCaption,
+        target: Theme.scaled(24),
+        closeAlways: true,
+        close: Theme.iconMedium,
+        closeColor: Theme.textMid,
+        pill: Theme.fontCaption
+    })
+
     // The cards on show, top to bottom: folded cards are not among them.
     function shownCards() {
         const cards = [];
@@ -173,13 +190,15 @@ Column {
         return cards;
     }
 
-    // The card at `index` in the list as it now stands: the one after a
-    // dismissed card, or the last.
+    // The card at `index` in the list as it now stands — the one after a
+    // dismissed card, or the last — else the Focus switch.
     function focusCardAt(index) {
         const cards = shownCards().filter(Boolean);
         const card = index < 0 ? null : cards[Math.min(index, cards.length - 1)];
         if (card)
             card.forceActiveFocus();
+        else
+            focusSwitch.forceActiveFocus();
     }
 
     // A folded row's × clears its whole group, as the toast stack's does.
@@ -211,7 +230,7 @@ Column {
     }
 
     width: parent ? parent.width : 0
-    spacing: Theme.scaled(8)
+    spacing: Theme.scaled(14)
 
     Timer {
         interval: 30000
@@ -350,17 +369,24 @@ Column {
                 id: cardItem
 
                 entry: row.modelData
+                style: root.cardStyle
                 nowMs: root.nowMs
                 groupCount: row.folded ? row.fold.count : 1
+                allowTextExpansion: true
                 keyboardEnabled: true
+                showIcon: true
+                framedIcon: true
+                iconWell: row.older ? Theme.chip : Theme.chipHover
+                iconExtent: Theme.scaled(32)
+                iconSize: Theme.scaled(22, Theme.typeScale)
                 width: rowCard.width
-                radius: Theme.controlTileRadius
+                radius: 10
                 opacity: row.older ? 0.75 : 1
                 padV: row.older ? 8 : 12
                 color: cardItem.urgent && !row.older ? Theme.redBgSoft
                     : row.fresh ? Theme.selectedFill
-                    : cardItem.hovered ? Theme.controlTileHover
-                    : row.older ? "transparent" : Theme.controlTile
+                    : cardItem.hovered ? Theme.chipHover
+                    : row.older ? "transparent" : Theme.chip
                 // A new arrival keeps its accent hairline; resting cards take
                 // light mode's card edge so they do not melt into the drawer.
                 border.width: row.fresh ? 1 : row.older ? 0 : Theme.cardEdgeWidth
@@ -382,11 +408,102 @@ Column {
         }
     }
 
+    // ---- header ----------------------------------------------------------
+    Item {
+        width: parent.width
+        height: Math.max(Theme.scaled(28), focusRow.implicitHeight)
+
+        Row {
+            anchors.left: parent.left
+            anchors.leftMargin: 4
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: 8
+
+            // One message per state (2026-11-24 review): how many are new,
+            // or "Nothing new" over older ones. An empty list says it once,
+            // in its empty state, so the header stays quiet.
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                visible: text !== ""
+                text: root.recent.length > 0
+                    ? I18n.format("%1 new", [root.recent.length])
+                    : Notifs.count > 0 ? I18n.tr("Nothing new") : ""
+                font.family: Theme.fontMenu
+                font.pixelSize: Theme.typography.title
+                font.weight: Theme.weightSemibold
+                color: Theme.textHi
+            }
+
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                visible: root.earlier.length > 0
+                text: I18n.format("%1 earlier", [root.earlier.length])
+                font.family: Theme.fontMenu
+                font.pixelSize: Theme.typography.secondary
+                color: Theme.textFaint
+            }
+        }
+
+        // Focus, labelled, as a switch: the Overview's tile and the bar's
+        // indicators read the same Notifs.dnd.
+        Row {
+            id: focusRow
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: Theme.controlSpacing + 2
+
+            // The label toggles too, as a settings row's does.
+            Item {
+                anchors.verticalCenter: parent.verticalCenter
+                width: focusLabels.implicitWidth
+                height: focusLabels.implicitHeight
+
+                Column {
+                    id: focusLabels
+
+                    Text {
+                        anchors.right: parent.right
+                        text: I18n.tr("Focus")
+                        font.family: Theme.fontMenu
+                        font.pixelSize: Theme.typography.control
+                        font.weight: Theme.weightSemibold
+                        color: Theme.textHi
+                    }
+
+                    Text {
+                        anchors.right: parent.right
+                        text: I18n.tr("Silences notifications")
+                        font.family: Theme.fontMenu
+                        font.pixelSize: Theme.typography.metadata
+                        color: Theme.textMid
+                    }
+                }
+
+                MouseArea {
+                    anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: Notifs.setDnd(!Notifs.dnd)
+                }
+            }
+
+            Toggle {
+                id: focusSwitch
+                anchors.verticalCenter: parent.verticalCenter
+                metrics: Theme.switchCompact
+                checked: Notifs.dnd
+                accessibleName: I18n.tr("Focus: silences notifications")
+                onToggled: value => Notifs.setDnd(value)
+            }
+        }
+    }
+
     NotifSnoozes { width: parent.width }
 
     // ---- cards -----------------------------------------------------------
     Column {
         width: parent.width
+        // Without the last row's own gap.
+        height: Math.max(0, implicitHeight - (Notifs.count > 0 ? 4 : 0))
 
         Repeater {
             id: recentCards
@@ -396,6 +513,48 @@ Column {
             }
 
             delegate: HistoryRow {}
+        }
+
+        // Nothing kept at all: the drawer's one empty state (DrawerEmptyState)
+        // where the cards would be. With Focus on, it says new ones arrive
+        // quietly and offers to turn Focus off.
+        // After the last dismissed card it takes their place as they close.
+        DrawerEmptyState {
+            id: emptyState
+            objectName: "notificationsEmpty"
+            visible: Notifs.count === 0
+            property real shown: 1
+            height: implicitHeight * shown
+            opacity: shown
+            transform: Translate { y: (1 - emptyState.shown) * Theme.scaled(6) }
+            onVisibleChanged: {
+                emptyArrives.stop();
+                shown = 1;
+                if (visible && root.anyLeaving) {
+                    shown = 0;
+                    emptyArrives.start();
+                }
+            }
+
+            SequentialAnimation {
+                id: emptyArrives
+                PauseAnimation {
+                    duration: Math.max(0, ...Object.values(root.leaving).map(row => row.close))
+                }
+                NumberAnimation {
+                    target: emptyState
+                    property: "shown"
+                    to: 1
+                    duration: Theme.closeUpDuration
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: Theme.easeOutCurve
+                }
+            }
+            glyph: Notifs.dnd ? "notifications_off" : "notifications"
+            title: I18n.tr("You're all caught up.")
+            detail: Notifs.dnd ? I18n.tr("Focus is on. New notifications arrive quietly.") : ""
+            actionText: Notifs.dnd ? I18n.tr("Turn off Focus") : ""
+            onAction: Notifs.setDnd(false)
         }
 
         Item {
@@ -428,5 +587,20 @@ Column {
                 older: true
             }
         }
+    }
+
+    // Nothing kept, nothing to say or clear: the empty state ends the tab.
+    DrawerFooter {
+        visible: opacity > 0
+        opacity: Notifs.count > 0 ? 1 : 0
+        Behavior on opacity {
+            enabled: root.anyLeaving
+            NumberAnimation { duration: Theme.chipFadeDuration }
+        }
+        info: Notifs.count === 0 ? ""
+            : Notifs.count === 1 ? I18n.tr("1 notification kept")
+            : I18n.format("%1 notifications kept", [Notifs.count])
+        actionText: Notifs.count > 0 ? I18n.tr("Clear all") : ""
+        onActionClicked: Notifs.clearAll()
     }
 }

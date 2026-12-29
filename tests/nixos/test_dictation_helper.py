@@ -720,6 +720,7 @@ class DeliverTests(HelperTest):
         self.assertEqual(self.aimed("hello there friend", "hold\n", history="session"), MODULE.HELD)
         self.assertEqual((self.typed, self.events[-1]["status"], self.events[-1]["app"]), ([], "held", ""))
         self.assertEqual([(e["status"], e["text"]) for e in MODULE.load_entries()], [("held", "Hello there friend.")])
+        self.assertEqual(MODULE.history_list("session")["weekWords"], 0)
         self.assertEqual(self.again("hold\n", history="session"), MODULE.HELD)
         self.assertEqual(self.typed, [])
         self.assertEqual(self.again(history="session"), 0)
@@ -802,6 +803,7 @@ class HistoryTests(HelperTest):
         MODULE.save_entries([fresh, failed, old])
         listed = MODULE.history_list("month")
         self.assertEqual([e["text"] for e in listed["entries"]], ["new", "lost"])
+        self.assertEqual(listed["weekWords"], 1)
         self.assertEqual(len(MODULE.history_list("forever")["entries"]), 2, "the old one is gone for good")
 
     def test_the_same_fix_twice_becomes_a_suggestion_until_answered(self) -> None:

@@ -460,16 +460,16 @@ test("dock activates named windows, avoids unsupported minimize, and minimizes a
         activeAddress: "", pins: [], DesktopWorkspaces: desktop, DockHelpers: load("DockHelpers.js"),
         Hyprland: desktop.Hyprland, I18n: { tr: text => text } };
     vm.createContext(dock);
-    for (const name of ["isLive", "activate", "minimize"])
+    for (const name of ["isLive", "activate", "menuActions"])
         vm.runInContext(functionSource(read("Common/Dock.qml"), name), dock);
     dock.activate("editor");
     assert.deepEqual(desktop.sent, [W.focusWindow("abc")]);
-    dock.minimize("abc");
-    assert.deepEqual(desktop.sent, [W.focusWindow("abc")], "a named workspace keeps its windows");
+    assert.ok(!dock.menuActions("editor").some(action => action.id === "minimize"));
     dock.activeAddress = "abc";
     dock.activate("editor");
     assert.equal(desktop.commandProc.command, undefined);
     desktop.Hyprland.toplevels.values[0].workspace = { id: 8, name: "8" };
+    assert.ok(dock.menuActions("editor").some(action => action.id === "minimize"));
     dock.activate("editor");
     assert.equal(desktop.commandProc.command[2], W.desktopMinimize("abc"));
 });

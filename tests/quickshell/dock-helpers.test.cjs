@@ -231,10 +231,12 @@ test("pinned and running groups are separated, and the menu fits the item", () =
     assert.deepEqual(D.displayKeys([]), []);
 
     const [kitty, firefox, tool] = apps;
-    assert.deepEqual(D.menuActions(kitty, ["kitty"]), ["launch", "unpin", "close"]);
-    assert.deepEqual(D.menuActions(firefox, ["kitty"]), ["launch", "pin", "close"]);
-    assert.deepEqual(D.menuActions({ ...firefox, windows: [] }, []), ["launch", "pin"], "nothing to close");
-    assert.deepEqual(D.menuActions(tool, []), ["close"],
+    assert.deepEqual(D.menuActions(kitty, ["kitty"]).map(action => action.label),
+        ["New window", "Unpin from dock", "Close 2 windows"]);
+    assert.deepEqual(D.menuActions(firefox, ["kitty"]).map(action => action.id),
+        ["launch", "pin", "close"]);
+    assert.equal(D.menuActions(firefox, ["kitty"])[2].label, "Close window");
+    assert.deepEqual(D.menuActions(tool, []).map(action => action.id), ["close"],
         "without a desktop entry there is nothing to launch or pin");
     assert.deepEqual(D.menuActions(null, []), []);
 });
@@ -261,8 +263,8 @@ test("the settings schema defaults to automatic floating docks and normalizes pi
     const legacy = S.merge({ v: S.VERSION, position: "bottom" });
     assert.equal(legacy.position, "bottom");
     assert.equal(legacy.dock, false);
-    assert.equal(legacy.drawerOverview.system, true);
-    assert.equal(S.merge({ v: S.VERSION, drawerOverview: { system: false } }).drawerOverview.system, false);
+    assert.equal(legacy.drawerOverview.processes, true);
+    assert.equal(S.merge({ v: S.VERSION, drawerOverview: { processes: false } }).drawerOverview.processes, false);
     assert.equal(S.merge({ v: 28, dock: false }).dock, false,
         "migrating a prior shell schema keeps the dock opt-out");
 });

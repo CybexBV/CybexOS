@@ -62,28 +62,6 @@ Singleton {
         return target && StatusHelpers.playerBrand(target) === "youtube" ? "youtube" : "";
     }
 
-    // What a person calls the player: the site where its brand is known,
-    // else the app.
-    function nameFor(target) {
-        return brandFor(target) !== "" ? "YouTube" : target && target.identity ? target.identity : "";
-    }
-
-    // ---- the cover's colour ------------------------------------------------------
-    // What the cover on the menubar is remembered by (Bar/Modules/Media.qml),
-    // for what has to wear it at once: the volume indicator.
-    property string colourOf: ""
-    property color colourSeen: "transparent"
-    readonly property bool coverKnown: player !== null && colourOf !== "" && colourOf === String(player.trackArtUrl || "")
-
-    function rememberColour(source, colour) {
-        colourOf = String(source);
-        colourSeen = colour;
-    }
-
-    function coverColour(otherwise) {
-        return coverKnown ? colourSeen : otherwise;
-    }
-
     // ---- position -----------------------------------------------------------
     // MprisPlayer.position is read on demand: nothing announces that time
     // passed. One tick a second while something plays keeps the chip's ring
@@ -142,9 +120,10 @@ Singleton {
         objects: root.trackedStreams
     }
 
-    // The one its level is read from and heard on (SoundLevel).
-    readonly property var stream: playerStreams.find(node => node && node.audio) ?? null
-    readonly property var streamAudio: stream ? stream.audio : null
+    readonly property var streamAudio: {
+        const stream = playerStreams.find(node => node && node.audio);
+        return stream ? stream.audio : null;
+    }
     readonly property bool mprisVolume: streamAudio === null && player !== null
         && player.volumeSupported && player.canControl
     readonly property bool volumeAvailable: streamAudio !== null || mprisVolume
@@ -227,25 +206,14 @@ Singleton {
         return Icons.path(value);
     }
 
-    // The icon of the app a stream belongs to, by the names the stream carries.
-    function streamIcon(node) {
-        const player = root.players.find(item => AudioHelpers.streamsForPlayer(item, [node], root.players).length > 0);
-        if (player)
-            return root.resolvePlayerIcon(player);
-        const properties = node && node.properties ? node.properties : ({});
-        return root.resolvedIcon(properties["application.icon-name"]
-            || properties["application.process.binary"] || "");
-    }
-
-    // `app` asks for the app itself, also for one that shows a known site.
-    function resolvePlayerIcon(target, app = false) {
+    function resolvePlayerIcon(target) {
         if (!target)
             return "";
 
         // The YouTube shortcut is a browser --app window (Chrome's, or Brave's),
         // so it has no desktop entry of its own. Its MPRIS URL is classified
         // in the pure helper.
-        if (!app && StatusHelpers.playerBrand(target) === "youtube")
+        if (StatusHelpers.playerBrand(target) === "youtube")
             return "";
 
         const candidates = StatusHelpers.playerIconCandidates(target);

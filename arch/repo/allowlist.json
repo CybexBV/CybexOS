@@ -4,7 +4,7 @@
     "cybexos-keyring", "cybexos-desktop", "cybexos-assistant", "cybexos-lifecycle",
     "cybexos-system", "cybexos-plymouth", "cybexos-sddm-theme", "cybexos-boot-theme",
     "cybexos-symbols-font", "cybexos-goa-account", "cybexos-encryption-check",
-    "cybexos-lid-guard", "cybexos-micmute-led", "cybexos-titlebars",
+    "cybexos-password", "cybexos-lid-guard", "cybexos-micmute-led", "cybexos-titlebars",
     "cybexos-fonts", "folio", "omasnap", "omawrite", "voxtype-cybexos", "mdview",
     "t3code-desktop", "codex", "bibata-cursors", "wayfreeze", "oh-my-posh",
     "quickshell-cybexos",

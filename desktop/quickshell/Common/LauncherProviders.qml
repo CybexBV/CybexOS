@@ -728,7 +728,12 @@ Singleton {
                 ? DockHelpers.unpin(Dock.pins, row.app.id) : DockHelpers.pin(Dock.pins, row.app.id));
             break;
         case "show-in-files":
-            AppEnvironment.showInFiles(row.path);
+            // The file manager marks the file; one that can't opens its folder.
+            AppEnvironment.run(["sh", "-c",
+                'gdbus call --session --dest org.freedesktop.FileManager1 --object-path /org/freedesktop/FileManager1'
+                + ' --method org.freedesktop.FileManager1.ShowItems "[\'$1\']" "" >/dev/null 2>&1 || gio open -- "$2"',
+                "show", ProviderHelpers.fileUrl(row.path).replace(/'/g, "%27"),
+                row.path.replace(/\/$/, "").split("/").slice(0, -1).join("/") || "/"]);
             Launcher.close();
             break;
         case "copy-path":

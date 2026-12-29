@@ -12,15 +12,22 @@ function legacyNote(id, body, createdAt, updatedAt) {
     return { id, body, createdAt, updatedAt };
 }
 
-test("a card says the day its note was changed, by the calendar", () => {
-    const at = (month, day, hour, year = 2026) => new Date(year, month - 1, day, hour).getTime();
-    const now = at(12, 28, 10);
-    for (const [when, said] of [[at(12, 28, 0), "today"], [at(12, 29, 9), "today"], [at(12, 27, 23), "yesterday"],
-        [at(12, 26, 23), "weekday"], [at(12, 22, 0), "weekday"], [at(12, 21, 23), "date"], [at(1, 1, 0), "date"],
-        [at(12, 31, 23, 2025), "year"]])
-        assert.equal(H.changedWhen(when, now), said, new Date(when).toString());
-    assert.equal(H.changedWhen(at(10, 24, 12), at(10, 25, 12)), "yesterday", "a day of 25 hours is one day");
-    assert.equal(H.changedWhen(undefined, now), "");
+test("a note's age reads in compact whole units a view can translate", () => {
+    const now = Date.UTC(2026, 10, 29, 12);
+    const minute = 60000, hour = 60 * minute, day = 24 * hour;
+    const ages = [[30000, "now"], [5 * minute, "5m"], [3 * hour, "3h"], [4 * day, "4d"],
+        [62 * day, "2mo"], [800 * day, "2y"]];
+    for (const [age, label] of ages)
+        assert.equal(H.relativeTimeLabel(now - age, now), label, label);
+    assert.equal(H.relativeTimeLabel(undefined, now), "");
+    const seen = [];
+    const fill = (template, values) => {
+        seen.push(template);
+        return `<${template}|${values.join(",")}>`;
+    };
+    assert.deepEqual(ages.map(([age]) => H.relativeTimeLabel(now - age, now, fill)),
+        ["<now|>", "<%1m|5>", "<%1h|3>", "<%1d|4>", "<%1mo|2>", "<%1y|2>"]);
+    assert.deepEqual(seen, H.RELATIVE_TIME_FORMATS, "every template is listed for the catalog");
 });
 
 test("Notes state parsing is strict and preserves raw Markdown", () => {
@@ -45,6 +52,10 @@ test("malformed, duplicate, and invalid records block the complete state", () =>
         "{broken",
         JSON.stringify([]),
         JSON.stringify({ v: 4, notes: [] }),
+        JSON.stringify({ v: 2, notes: [{ ...valid, pinned: true }] }),
+        JSON.stringify({ v: 3, notes: [{ ...valid, pinned: 1 }] }),
+        JSON.stringify({ v: 3, notes: [{ ...valid, color: null }] }),
+        JSON.stringify({ v: 3, notes: [{ ...valid, archived: true }] }),
         JSON.stringify({ v: 2 }),
         JSON.stringify({ v: 2, notes: [], extra: true }),
         JSON.stringify({ v: 2, notes: "not-an-array" }),
@@ -67,133 +78,21 @@ test("malformed, duplicate, and invalid records block the complete state", () =>
     })).status, "ok");
 });
 
-test("a colour and a pin make the file version 3, and only while there is one", () => {
-    const plain = note("one", "body", 1, 2), other = note("two", "more", 1, 3);
-    const two = H.serializeState([plain, other]);
-    assert.equal(JSON.parse(two).v, 2, "the previous release still reads it");
-
-    const pinned = H.styleRecord([plain, other], "one", { pinned: true });
-    assert.equal(pinned.changed, true);
-    assert.deepEqual(pinned.record, { ...plain, pinned: true }, "a pin is not an edit: the times stay");
-    const chosen = H.COLORS.map(color => color.name).find(name => name !== H.ownColor("two"));
-    const both = H.styleRecord(pinned.records, "two", { color: chosen });
-    const three = H.serializeState(both.records);
-    assert.equal(three, JSON.stringify({ v: 3, notes: [{ ...other, color: chosen }, { ...plain, pinned: true }] }, null, 2) + "\n");
-    const parsed = H.parseState(three);
+test("notes coloured or pinned in 1.0.96 open, and keep that through every change", () => {
+    const styled = { ...note("one", "body", 1, 2), color: "amber", pinned: true };
+    const plain = note("two", "other", 1, 3);
+    const text = JSON.stringify({ v: 3, notes: [plain, styled] }, null, 2) + "\n";
+    const parsed = H.parseState(text);
     assert.equal(parsed.status, "ok");
-    assert.equal(parsed.migrated, false, "reading it changes nothing");
-    assert.deepEqual(parsed.records, both.records);
-    assert.equal(H.serializeState(parsed.records), three, "it comes back byte for byte");
-
-    const unpinned = H.styleRecord(parsed.records, "one", { pinned: false });
-    assert.equal(JSON.parse(H.serializeState(unpinned.records)).v, 3, "a colour is left");
-    const back = H.styleRecord(unpinned.records, "two", { color: H.ownColor("two") });
-    assert.equal(H.serializeState(back.records), two, "its own colour is not a choice, so nothing is left to store");
-    assert.equal(H.serializeState(H.removeRecord(H.removeRecord(both.records, "one").records, "two").records),
-        H.serializeState([]), "nor after the notes that had one are gone");
-});
-
-test("colours and pins are read as strictly as the rest", () => {
-    const plain = note("one", "body", 1, 2);
-    const read = (v, styled) => H.parseState(JSON.stringify({ v, notes: [{ ...plain, ...styled }] })).status;
-    for (const styled of [{ color: "blue" }, { pinned: true }, { color: "amber", pinned: true }, {}])
-        assert.equal(read(3, styled), "ok", JSON.stringify(styled));
-    for (const styled of [{ color: "red" }, { color: "#5b9df5" }, { color: "" }, { color: null }, { color: "toString" }, { color: ["blue"] },
-        { pinned: false }, { pinned: 1 }, { pinned: "true" }, { pinned: null }, { colour: "blue" }, { archived: true }])
-        assert.equal(read(3, styled), "corrupt", JSON.stringify(styled));
-    for (const styled of [{ color: "blue" }, { pinned: true }])
-        assert.equal(read(2, styled), "corrupt", "version 2 has neither");
-    assert.equal(H.styleRecord([plain], "one", { color: "red" }).changed, false);
-    assert.equal(H.styleRecord([plain], "two", { pinned: true }).changed, false);
-    assert.equal(H.styleRecord([plain], "one", { pinned: false }).changed, false);
-});
-
-test("a note keeps its colour and pin through edits, titles and Undo", () => {
-    const styled = { ...note("one", "body", 1, 2), color: H.ownColor("one") === "blue" ? "pink" : "blue", pinned: true };
+    assert.equal(H.serializeState(parsed.records), text, "nothing in the file changes by opening it");
     const style = record => [record.color, record.pinned];
-    let records = [styled];
-    for (const step of [
-        list => H.updateRecord(list, "one", "edited", 5), list => H.updateTitleRecord(list, "one", "Named", 6),
-        list => H.applyGeneratedTitle(list, "one", "By the helper"), list => {
-            const gone = H.removeRecord(list, "one");
-            return H.restoreDeleted(gone.records, gone.deleted);
-        }]) {
-        const next = step(records);
-        assert.equal(next.changed, true);
-        assert.deepEqual(style(next.records[0]), style(styled));
-        records = next.records;
-    }
-    assert.equal(H.parseState(H.serializeState(records)).status, "ok");
-});
-
-test("a note nobody coloured has one of the five by its id, always the same", () => {
-    assert.deepEqual(H.COLORS.map(color => color.hex), ["#e8b04a", "#4fb286", "#5b9df5", "#e0699a", "#9a86ea"]);
-    const seen = new Set();
-    for (let i = 0; i < 200; i++) {
-        const id = `note-mb5k2${i.toString(36)}-${i.toString(36)}-x`;
-        assert.equal(H.ownColor(id), H.ownColor(id));
-        seen.add(H.noteColor({ id }));
-    }
-    assert.equal(seen.size, 5);
-    assert.equal(H.noteColor({ id: "one", color: "violet" }), "violet");
-});
-
-test("the write box: the first of several lines is the title when it can be one", () => {
-    for (const [typed, title, body] of [
-        ["Bread", "", "Bread"], ["  Bread \n", "", "Bread"], ["", "", ""], [" \n ", "", ""],
-        ["Paint\nAsk for the code\n\nRAL 7016", "Paint", "Ask for the code\n\nRAL 7016"],
-        ["\nPaint\n\n  indented\n", "Paint", "  indented"],
-        ["## Paint **now**\nx", "Paint now", "x"],
-        ["- [ ] milk\n- [ ] eggs", "", "- [ ] milk\n- [ ] eggs"], ["- milk\n- eggs", "", "- milk\n- eggs"],
-        ["1. one\n2. two", "", "1. one\n2. two"], ["> said\nx", "", "> said\nx"], ["```\ncode\n```", "", "```\ncode\n```"],
-        ["---\nx", "", "---\nx"],
-        [`${"x".repeat(50)}\ny`, "x".repeat(50), "y"], [`${"x".repeat(51)}\ny`, "", `${"x".repeat(51)}\ny`]
-    ])
-        assert.deepEqual(H.splitDraft(typed), { title, body }, JSON.stringify(typed));
-});
-
-test("a card shows the text without its Markdown signs, and what only looks like them", () => {
-    for (const [line, plain] of [["**bold** and _it_ and ***both***", "bold and it and both"], ["~~old~~ *new*", "old new"],
-        ["[docs](https://x.org) and <https://nixos.org/a_b_c>", "docs and https://nixos.org/a_b_c"], ["`a*b*` is code", "a*b* is code"],
-        ["2 * 3 * 4, a*b*c, snake_case_name", "2 * 3 * 4, a*b*c, snake_case_name"], ["\\*kept\\*", "*kept*"]])
-        assert.equal(H.plainText(line), plain);
-});
-
-test("a card's parts: text in one run, checkboxes with their line, about five lines", () => {
-    const parts = (body, title) => H.cardParts(body, title || H.UNTITLED_TITLE);
-    assert.deepEqual(parts("# Trip\n\npack **this**\n---\n- [x] tent\n* [ ] _stove_\n- [ ]\n- maps"), { more: 0, parts: [
-        { kind: "text", text: "Trip\npack this", lines: 5 },
-        { kind: "check", text: "tent", line: 4, done: true, lines: 3 },
-        { kind: "check", text: "stove", line: 5, done: false, lines: 2 },
-        { kind: "text", text: "• maps", lines: 1 }] });
-    const list = parts(Array.from({ length: 8 }, (_, i) => `- [ ] ${i}`).join("\n"));
-    assert.equal(list.parts.length, 5);
-    assert.equal(list.more, 3, "what there was no room for is counted");
-    assert.deepEqual(parts("```\n- [ ] not a box\n```").parts.map(part => [part.kind, part.text]), [["text", "- [ ] not a box"]]);
-    assert.deepEqual(parts("Project Atlas\nsecond", "Project Atlas").parts.map(part => part.text), ["second"],
-        "a note named after its first line says it once");
-    assert.ok(parts("x".repeat(20) + "\n".repeat(3) + "y\n".repeat(5000)).parts[0].text.length < 1000, "a long note is not laid out whole");
-});
-
-test("ticking a box changes that box and nothing else", () => {
-    const body = "Intro\r\n- [ ] one\r\n  * [X] two  \n- three";
-    assert.equal(H.toggleCheck(body, 1), "Intro\r\n- [x] one\r\n  * [X] two  \n- three");
-    assert.equal(H.toggleCheck(body, 2), "Intro\r\n- [ ] one\r\n  * [ ] two  \n- three");
-    assert.equal(H.toggleCheck(H.toggleCheck(body, 1), 1), body);
-    for (const line of [0, 3, 9, -1])
-        assert.equal(H.toggleCheck(body, line), body);
-});
-
-test("cards: pinned first, then newest, a ticked one stays, and search takes every word", () => {
-    const records = H.sortRecords([note("a", "Café au lait", 1, 10, "Coffee"), note("b", "milk", 1, 20, H.UNTITLED_TITLE),
-        { ...note("c", "old but kept", 1, 5, "Pinned"), pinned: true }]);
-    assert.deepEqual(H.cardOrder(records, {}, ""), ["c", "b", "a"]);
-    const ticked = H.updateRecord(records, "a", "Café au lait!", 30).records;
-    assert.deepEqual(H.cardOrder(ticked, {}, ""), ["c", "a", "b"]);
-    assert.deepEqual(H.cardOrder(ticked, { a: 10 }, ""), ["c", "b", "a"], "it keeps the place it had");
-    assert.deepEqual(H.cardOrder(records, {}, "cafe COFFEE"), ["a"], "title and text, without accents or case");
-    assert.deepEqual(H.cardOrder(records, {}, "coffee milk"), []);
-    assert.deepEqual(H.cardOrder(records, {}, "untitled"), [], "the label nobody sees is not found");
+    assert.deepEqual(style(H.updateRecord(parsed.records, "one", "edited", 9).record), ["amber", true]);
+    assert.deepEqual(style(H.updateTitleRecord(parsed.records, "one", "Title", 9).record), ["amber", true]);
+    assert.deepEqual(style(H.applyGeneratedTitle(parsed.records, "one", "Named").record), ["amber", true]);
+    const removed = H.removeRecord(parsed.records, "one");
+    assert.equal(JSON.parse(H.serializeState(removed.records)).v, 2, "no colour or pin is left");
+    assert.deepEqual(style(H.restoreDeleted(removed.records, removed.deleted).records.find(one => one.id === "one")),
+        ["amber", true]);
 });
 
 test("schema-v1 notes migrate locally with exact content and timestamps", () => {
@@ -225,14 +124,11 @@ test("new notes never copy body text into their title", () => {
     assert.equal(edited.record.title, H.UNTITLED_TITLE);
 });
 
-test("only an untitled note with something to name asks a configured provider", () => {
-    const long = "Ask the installer for the paint code, it was something like RAL 7016";
-    assert.equal(H.shouldAutoGenerateTitle("", "codex", long), true);
-    assert.equal(H.shouldAutoGenerateTitle("  \n", "claude", "two\nlines"), true);
-    assert.equal(H.shouldAutoGenerateTitle(H.UNTITLED_TITLE, "claude", long), true);
-    assert.equal(H.shouldAutoGenerateTitle("Written title", "codex", long), false);
-    assert.equal(H.shouldAutoGenerateTitle("", "off", long), false);
-    assert.equal(H.shouldAutoGenerateTitle("", "codex", "Bread and milk\n"), false, "it is its own title");
+test("only an empty title with a configured provider auto-generates", () => {
+    assert.equal(H.shouldAutoGenerateTitle("", "codex"), true);
+    assert.equal(H.shouldAutoGenerateTitle("  \n", "claude"), true);
+    assert.equal(H.shouldAutoGenerateTitle("Written title", "codex"), false);
+    assert.equal(H.shouldAutoGenerateTitle("", "off"), false);
 });
 
 test("serialization has fixed keys and deterministic timestamp ordering", () => {

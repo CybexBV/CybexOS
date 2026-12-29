@@ -15,20 +15,16 @@ GridView {
     property string selectedKey: ""
     property bool online: false
     signal selected(var item)
-    readonly property int gap: Theme.controlGap
     readonly property int columnCount: width >= 300 ? 3 : width >= 190 ? 2 : 1
-    // The last picture in a row ends on the view's own edge.
-    cellWidth: Math.floor((width + gap) / columnCount)
-    rightMargin: -gap
+    cellWidth: Math.floor(width / columnCount)
     // Rows share the viewport out whole: the 16:10 height a cell would like,
     // stretched or squeezed (the thumbnails crop to fit) so the rows at rest
     // end on the view's edge. A third row cut through its middle read as a
     // broken layout (2026-11 council review); the "Show more" or page edge
     // below already says there is more.
-    readonly property int naturalCellHeight: Math.floor((cellWidth - gap) * 10 / 16) + gap
+    readonly property int naturalCellHeight: Math.floor((cellWidth - 8) * 10 / 16) + 8
     readonly property int wholeRows: Math.max(1, Math.round(height / Math.max(1, naturalCellHeight)))
-    // Rounded up: the gap under the last row takes what that is too much.
-    cellHeight: height >= naturalCellHeight ? Math.ceil(height / wholeRows) : naturalCellHeight
+    cellHeight: height >= naturalCellHeight ? Math.floor(height / wholeRows) : naturalCellHeight
     clip: true
     boundsBehavior: Flickable.StopAtBounds
     model: ScriptModel { values: root.items }
@@ -82,17 +78,19 @@ GridView {
                 event.accepted = true;
             }
         }
-        PreviewFrame {
+        // Qt's rectangle clipping also draws in the software renderer used
+        // by isolated real-engine checks; native rounded clipping does not.
+        Rectangle {
             id: tile
             anchors.fill: parent
-            anchors.rightMargin: root.gap
-            anchors.bottomMargin: root.gap
-            radius: Theme.controlRowRadius
-            color: Theme.controlTile
-            surround: Theme.background
-            outline: Settings.highContrast ? Theme.textMid : Theme.cardEdge
+            anchors.rightMargin: 8
+            anchors.bottomMargin: 8
+            radius: Theme.chipRadius
+            color: Theme.cardFill
+            clip: true
             Image {
                 anchors.fill: parent
+                anchors.margins: 2
                 source: root.online ? cell.modelData.thumb : Wallpaper.thumbnailFor(cell.modelData.path)
                 asynchronous: true
                 fillMode: Image.PreserveAspectCrop
@@ -101,7 +99,6 @@ GridView {
             // The size or name badge shows whole or not at all: an elided
             // "256…440" reads as a different size. The preview names it too.
             Rectangle {
-                id: badgeBox
                 anchors.left: parent.left
                 anchors.leftMargin: 6
                 anchors.bottom: parent.bottom
@@ -109,7 +106,7 @@ GridView {
                 visible: width <= parent.width - 12 && height <= parent.height - 12
                 width: badge.implicitWidth + 10
                 height: badge.implicitHeight + 6
-                radius: Theme.concentricRadius(tile.radius, 6)
+                radius: 4
                 color: Qt.rgba(0, 0, 0, 0.65)
                 Text {
                     id: badge
@@ -126,7 +123,7 @@ GridView {
                 id: paletteDots
                 readonly property var dots: (cell.modelData && (Array.isArray(cell.modelData.colors) || cell.modelData.colors instanceof Array))
                     ? cell.modelData.colors.slice(0, 4) : []
-                visible: dots.length > 0 && width + badgeBox.width + 18 <= parent.width
+                visible: dots.length > 0 && parent.width >= 120
                 anchors.right: parent.right
                 anchors.rightMargin: 6
                 anchors.bottom: parent.bottom
@@ -171,9 +168,9 @@ GridView {
                 width: parent.width * OnlineWallpapers.downloadProgress / 100
                 color: Theme.accent
             }
-            // The previewed picture's ring.
+            // The previewed picture: drawn over the image, which fills the
+            // tile to its 2 px margin.
             Rectangle {
-                z: 2
                 anchors.fill: parent
                 radius: tile.radius
                 color: "transparent"
@@ -183,7 +180,6 @@ GridView {
             }
             Rectangle {
                 id: focusRing
-                z: 2
                 readonly property int inset: cell.chosen ? Theme.selectedBorderWidth + 1 : 0
                 anchors.fill: parent
                 anchors.margins: inset

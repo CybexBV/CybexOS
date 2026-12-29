@@ -221,21 +221,6 @@ function playbackStreams(nodes) {
     });
 }
 
-// Streams that take sound in: who hears the microphone. The shell's own level
-// meters and its dictation are not somebody listening.
-function listeningStreams(nodes) {
-    return values(nodes).filter(function(node) {
-        return node && node.isStream && !isPlaybackStream(node) && node.audio
-            && !isQuickshellCapture(node) && !isTuningNode(node)
-            && !/quickshell|voxtype|cybexos/i.test(nodeName(node));
-    });
-}
-
-// "Google Chrome input" is what Chrome calls its own microphone stream.
-function listenerLabel(node) {
-    return node ? friendlyStreamLabel(rawStreamLabel(node).replace(/\s+input$/i, "")) : "";
-}
-
 function friendlyStreamLabel(label) {
     label = text(label).trim();
     if (!label)
@@ -440,22 +425,6 @@ function sinkGlyph(node) {
     return "speaker";
 }
 
-// The Bluetooth device an output plays through, from the address PipeWire
-// gives the node ("api.bluez5.address", or in its name with other marks
-// between the digits).
-function bluetoothDevice(node, devices) {
-    if (!node)
-        return null;
-    function digits(value) {
-        return text(value).toUpperCase().replace(/[^0-9A-Z]/g, "");
-    }
-    var known = digits(nodeProps(node)["api.bluez5.address"]) || digits(nodeName(node));
-    return values(devices).find(function(device) {
-        var address = digits(device && device.address);
-        return address.length === 12 && known.indexOf(address) !== -1;
-    }) || null;
-}
-
 function sourceGlyph(node) {
     if (!node)
         return "mic";
@@ -492,8 +461,6 @@ var exported = {
     isPlaybackStream: isPlaybackStream,
     isTuningNode: isTuningNode,
     playbackStreams: playbackStreams,
-    listeningStreams: listeningStreams,
-    listenerLabel: listenerLabel,
     friendlyStreamLabel: friendlyStreamLabel,
     streamLabelIsGeneric: streamLabelIsGeneric,
     rawStreamLabel: rawStreamLabel,
@@ -510,7 +477,6 @@ var exported = {
     anyAudible: anyAudible,
     outputGlyph: outputGlyph,
     sinkGlyph: sinkGlyph,
-    bluetoothDevice: bluetoothDevice,
     sourceGlyph: sourceGlyph
 };
 

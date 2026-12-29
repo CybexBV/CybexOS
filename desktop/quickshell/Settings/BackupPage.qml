@@ -38,22 +38,6 @@ SettingsPage {
     readonly property bool chooseStep: choosing && !keyStep
     readonly property bool statusShown: Backup.configured && !chooseStep && !keyStep
     readonly property real nowMs: clock.date.getTime()
-    summary: {
-        if (!Backup.status.valid)
-            return "";
-        if (!Backup.configured)
-            return I18n.tr("Not backed up");
-        if (Backup.running)
-            return I18n.tr("Backing up…");
-        const last = LocalTime.parse(Backup.status.lastSuccess);
-        if (!isFinite(last))
-            return I18n.tr("No backup yet");
-        const days = LocalTime.daysBetween(last, nowMs);
-        const time = LocalTime.clock(new Date(last), Settings.clock24);
-        return days <= 0 ? I18n.format("Backed up today at %1", [time])
-            : days === 1 ? I18n.format("Backed up yesterday at %1", [time])
-            : I18n.format("Backed up %1 days ago", [days]);
-    }
     readonly property bool canContinue: Backup.needsRecoveryKey ? recoveryText.trim() !== ""
         : kind === "local" ? folder !== ""
         : BackupHelpers.validHost(host) && BackupHelpers.validRemotePath(remoteFolder)
@@ -74,12 +58,7 @@ SettingsPage {
         const time = LocalTime.clock(new Date(ms), Settings.clock24);
         return days <= 0 ? I18n.format("today after %1", [time])
             : days === 1 ? I18n.format("tomorrow after %1", [time])
-            : WallClock.moment(ms, page.nowMs, time);
-    }
-
-    function when(stored) {
-        const ms = LocalTime.parse(stored);
-        return isFinite(ms) ? WallClock.moment(ms, page.nowMs, LocalTime.clock(new Date(ms), Settings.clock24)) : "";
+            : LocalTime.label(ms, page.nowMs, Settings.clock24);
     }
 
     function startChoosing() {
@@ -113,7 +92,7 @@ SettingsPage {
     function snapshotChoices() {
         return Backup.snapshots.map(snapshot => ({
             value: snapshot.id,
-            label: (page.when(snapshot.time) || snapshot.time)
+            label: LocalTime.fromText(snapshot.time, page.nowMs, Settings.clock24, snapshot.time)
                 + " · " + BackupHelpers.formatBytes(snapshot.bytes)
         }));
     }
@@ -172,6 +151,7 @@ SettingsPage {
         SettingsGroup {
             id: backups
             width: parent.width
+            title: I18n.tr("Backups")
 
             SettingsHint {
                 width: parent.width
@@ -189,7 +169,7 @@ SettingsPage {
                 width: parent.width
                 visible: !Backup.status.valid
                 label: I18n.tr("Personal files")
-                value: Backup.statusError !== "" ? I18n.tr("Unavailable") : I18n.tr("Checking…")
+                value: Backup.statusError !== "" ? "Unavailable" : "Checking…"
                 hint: Backup.statusError
                 hintTone: "error"
             }
@@ -197,7 +177,7 @@ SettingsPage {
                 width: parent.width
                 visible: Backup.status.valid && !Backup.configured && !page.chooseStep && !page.keyStep
                 label: I18n.tr("Personal files")
-                value: I18n.tr("Not backed up")
+                value: "Not backed up"
                 hint: I18n.tr("Encrypted copies of your home folder on an external drive or another computer.")
 
                 SettingsAction {
@@ -230,7 +210,8 @@ SettingsPage {
                 width: parent.width
                 visible: page.chooseStep && !Backup.needsRecoveryKey && page.kind === "local"
                 label: I18n.tr("Folder")
-                value: page.folder === "" ? I18n.tr("None chosen") : page.folder
+                value: page.folder === "" ? "None chosen" : page.folder
+                valueMono: page.folder !== ""
                 hint: I18n.tr("An external drive is best. Backups go into a cybexos-backup folder inside it.")
 
                 SettingsAction {
@@ -258,7 +239,7 @@ SettingsPage {
                 value: page.remoteFolder
                 placeholder: BackupHelpers.DEFAULT_REMOTE_PATH
                 invalid: !BackupHelpers.validRemotePath(page.remoteFolder)
-                hint: invalid ? I18n.tr("Enter a plain path, such as backups/laptop.") : ""
+                hint: invalid ? "Enter a plain path, such as backups/laptop." : ""
                 onEdited: text => page.remoteFolder = text
             }
             DraftFieldRow {
@@ -280,7 +261,7 @@ SettingsPage {
                     onTriggered: page.cancelChoosing()
                 }
                 SettingsAction {
-                    text: Backup.busy ? I18n.tr("Preparing…") : Backup.needsRecoveryKey ? I18n.tr("Connect") : I18n.tr("Continue")
+                    text: Backup.busy ? "Preparing…" : Backup.needsRecoveryKey ? "Connect" : "Continue"
                     primary: true
                     enabled: page.canContinue && !Backup.busy
                     onTriggered: page.continueSetup()
@@ -298,14 +279,11 @@ SettingsPage {
                 id: keyText
                 visible: page.keyStep
                 x: Theme.settingsMarkInset
-                width: parent.width - x * 2
-                topPadding: Theme.scaled(4)
-                bottomPadding: Theme.scaled(4)
+                width: parent.width - x
                 text: Backup.pendingKey
                 readOnly: true
                 selectByMouse: true
                 wrapMode: TextEdit.WrapAnywhere
-                // A key is copied by hand: its letters must not be mistaken.
                 font.family: Theme.fontMono
                 font.pixelSize: Theme.typography.title
                 font.letterSpacing: 1
@@ -360,7 +338,7 @@ SettingsPage {
                 label: I18n.tr("Last backup")
                 dotColor: page.dotColor
                 value: Backup.running ? BackupHelpers.progressLabel(Backup.status.progress)
-                    : page.when(Backup.status.lastSuccess) || I18n.tr("Never")
+                    : LocalTime.fromText(Backup.status.lastSuccess, page.nowMs, Settings.clock24, "Never")
                 valueColor: Theme.textHi
                 hint: Backup.error !== "" ? Backup.error
                     : BackupHelpers.statusHint(Backup.status, LocalTime.parse(Backup.status.nextDue),
@@ -402,7 +380,7 @@ SettingsPage {
                 width: parent.width
                 visible: page.statusShown && !Backup.status.recoveryKeyConfirmed
                 label: I18n.tr("Recovery key")
-                value: I18n.tr("Not saved")
+                value: "Not saved"
                 valueColor: Theme.amber
                 hint: I18n.tr("Without it the backups cannot be opened on another computer. A new key replaces the one from setup.")
                 hintTone: "warning"
@@ -419,7 +397,7 @@ SettingsPage {
                 visible: page.statusShown
                 label: I18n.tr("Restore files")
                 hint: page.restoreOpen ? ""
-                    : I18n.tr("Files come back in a new folder in Restored; nothing in your home folder is replaced.")
+                    : "Files come back in a new folder in Restored; nothing in your home folder is replaced."
 
                 SettingsAction {
                     text: page.restoreOpen ? I18n.tr("Close") : I18n.tr("Restore…")
@@ -440,10 +418,11 @@ SettingsPage {
                 width: parent.width
                 visible: page.statusShown && page.restoreOpen && Backup.snapshots.length > 0
                 label: I18n.tr("File or folder")
+                mono: false
                 value: page.restorePath
                 placeholder: I18n.tr("Everything, or a path such as Documents/Taxes")
                 invalid: !BackupHelpers.validRestorePath(page.restorePath)
-                hint: invalid ? I18n.tr("Enter a plain path inside your home folder.") : ""
+                hint: invalid ? "Enter a plain path inside your home folder." : ""
                 onEdited: text => page.restorePath = text
             }
             ValueRow {

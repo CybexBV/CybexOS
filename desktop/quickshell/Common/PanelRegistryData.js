@@ -28,7 +28,7 @@
 //                        being laid out inside the standard padding
 //   attached             the surface sits flush against the bar with no gap,
 //                        retaining shared rounded corners (the edge drawer,
-//                        Today)
+//                        the Day sheet)
 //   edge                 "right" pins the surface to a screen edge instead
 //                        of centring it on its trigger (the edge drawer):
 //                        the right edge, or the left one when it opens from
@@ -39,7 +39,8 @@
 //                        show
 
 var DRAWER_SOURCE = "Popovers/Drawer/DrawerPopover.qml";
-var TODAY_SOURCE = "Popovers/Today/TodayPopover.qml";
+var DAY_SHEET_SOURCE = "Popovers/DaySheetPopover.qml";
+var WEATHER_SOURCE = "Popovers/WeatherPopover.qml";
 
 var PANELS = [
     // The Control Dashboard. One surface, six tabs; each established status
@@ -52,14 +53,14 @@ var PANELS = [
     { name: "battery", island: "right", moduleId: "batt", source: DRAWER_SOURCE, attached: true, edge: "right", tab: "power" },
     { name: "notifications", island: "right", moduleId: "notifications", source: DRAWER_SOURCE, attached: true, edge: "right", tab: "notifications" },
 
-    // Today: the clock opens it on the day, the optional weather pill with
-    // the forecast out, and the reminders with the line to add one ready. All
-    // three stay centred under the bar.
-    { name: "calendar", island: "center", moduleId: "clock", source: TODAY_SOURCE, attached: true, centerAnchored: true },
-    { name: "weather", island: "center", moduleId: "weather", source: TODAY_SOURCE, attached: true, centerAnchored: true },
-    { name: "reminders", island: "center", moduleId: "indicators", source: TODAY_SOURCE, attached: true, centerAnchored: true },
+    // The clock opens the calendar sheet; the optional weather pill opens its
+    // own compact weather sheet. Both stay centred under the bar.
+    { name: "calendar", island: "center", moduleId: "clock", source: DAY_SHEET_SOURCE, attached: true, centerAnchored: true },
+    { name: "weather", island: "center", moduleId: "weather", source: WEATHER_SOURCE, attached: true, centerAnchored: true },
 
     { name: "notes", island: "center", moduleId: "notes", source: "Popovers/NotesPopover.qml" },
+
+    { name: "reminders", island: "center", moduleId: "indicators", source: "Popovers/ReminderPopover.qml" },
     { name: "media", island: "left", moduleId: "media", source: "Popovers/MediaPopover.qml" },
     { name: "overflow", island: "right", moduleId: "", source: "Popovers/OverflowPopover.qml" },
     // The menu of a tray icon, whichever was asked for (Common/TrayMenu.qml).

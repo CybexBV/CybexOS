@@ -8,17 +8,13 @@ Flickable {
     id: root
 
     default property alias content: column.data
-    property real margin: Theme.scaled(10)
-    // Captions bring the air over a group; tiles in one stand
-    // Theme.controlGap apart in a Column or CardGrid of their own.
-    property real spacing: 0
-    // What the bar floating over the page's foot covers.
-    property real tail: 0
+    property real margin: Theme.scaled(26)
+    property real spacing: Theme.scaled(14)
     readonly property real innerWidth: column.width
     readonly property Item focusedItem: Window.activeFocusItem
 
     contentWidth: width
-    contentHeight: column.implicitHeight + Theme.scaled(12) + tail
+    contentHeight: column.implicitHeight + Theme.scaled(22) * 2
     clip: true
     boundsBehavior: Flickable.StopAtBounds
     flickableDirection: Flickable.VerticalFlick
@@ -28,8 +24,8 @@ Flickable {
         for (let node = item; node; node = node.parent) {
             if (node === column) {
                 const point = item.mapToItem(column, 0, 0);
-                const top = point.y - Theme.scaled(12);
-                const bottom = point.y + item.height + Theme.scaled(12) + tail;
+                const top = point.y + column.y - Theme.scaled(12);
+                const bottom = point.y + column.y + item.height + Theme.scaled(12);
                 if (top < contentY)
                     contentY = Math.max(0, top);
                 else if (bottom > contentY + height)
@@ -46,6 +42,7 @@ Flickable {
     Column {
         id: column
         x: root.margin
+        y: Theme.scaled(22)
         width: root.width - root.margin * 2
         spacing: root.spacing
     }

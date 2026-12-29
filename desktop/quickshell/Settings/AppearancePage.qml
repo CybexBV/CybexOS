@@ -5,8 +5,7 @@ import "../Common" as Common
 import "../Common/SettingsHelpers.js" as SettingsHelpers
 import "../Common/ThemeHelpers.js" as ThemeHelpers
 import "../Common/PointerHelpers.js" as PointerHelpers
-import "../Common/PageColours.js" as PageColours
-import "../Panes"
+import "../Common/WallpaperNames.js" as WallpaperNames
 
 // The overview is also the destination for direct mode, glass and accent
 // changes. Detail groups stay mounted so drafts and pending downloads
@@ -20,17 +19,15 @@ SettingsPage {
     property real overviewY: 0
     readonly property var labels: ({
         alpine: I18n.tr("Alpine desktop"), themes: I18n.tr("Colour themes"),
-        colours: I18n.tr("More colours"), text: I18n.tr("Text and size"),
-        pointer: I18n.tr("Pointer"), access: I18n.tr("Easier to see"),
+        colours: I18n.tr("Colours"), text: I18n.tr("Text & size"),
+        pointer: I18n.tr("Pointer"), access: I18n.tr("Accessibility"),
         effects: I18n.tr("Motion & effects")
     })
     readonly property string detailTitle: labels[detail] || ""
-    readonly property string modeName: Theme.dark ? I18n.tr("Dark") : I18n.tr("Light")
-    summary: Theme.glassActive ? I18n.format("%1, with glass on", [modeName]) : I18n.format("%1, with glass off", [modeName])
 
     component Destination: AppearanceLink {
         id: entry
-        width: destinations.tileWidth
+        width: parent.width
         label: page.labels[destination] || ""
         onActivated: page.openDetail(destination, entry)
     }
@@ -239,7 +236,7 @@ SettingsPage {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: parent.top
-        spacing: Theme.settingsGroupSpacing
+        spacing: page.detail === "" ? Theme.scaled(12) : Theme.settingsGroupSpacing
 
         // A prewarmed or closed page must not start desktop services just
         // to draw a preview. The narrow layout has its own sample below.
@@ -254,6 +251,8 @@ SettingsPage {
             id: quick
             width: parent.width
             visible: page.detail === ""
+            rowSpacing: accentRow.narrow ? Theme.scaled(6) : 0
+            padY: Theme.scaled(accentRow.narrow ? 6 : 3)
 
             Item {
                 width: parent.width
@@ -310,6 +309,7 @@ SettingsPage {
                     label: I18n.tr("Mode")
                     settingKey: "themeMode"
                     offerUndo: true
+                    divider: false
                     model: [
                         { value: "light", label: I18n.tr("Light") },
                         { value: "dark", label: I18n.tr("Dark") },
@@ -325,17 +325,28 @@ SettingsPage {
                 readonly property real swatchesWidth: page.swatches.length * swatchSize
                     + (page.swatches.length - 1) * swatchFlow.spacing
                 width: parent.width
-                label: I18n.tr("Accent")
+                label: I18n.tr("Accent colour")
                 settingKey: "accent"
                 resetLabel: "Accent"
                 resetKeys: ["paletteMode", "accent"]
                 dirty: Settings.accent !== Settings.defaults.accent || Settings.paletteMode !== Settings.defaults.paletteMode
                 wideHeight: Math.max(Theme.panelRowHeight, swatchFlow.implicitHeight) + rowPad * 2
                 narrowHeight: Theme.settingsStackOffset + swatchFlow.implicitHeight + Theme.scaled(4)
-                narrowLabelInset: accentRow.endInset
+                narrowLabelInset: accentRow.undoWidth + coloursLink.width
                 controlLeft: accentRow.narrow ? accentRow.labelWidth : swatchFlow.x
                 hint: !page.fixedPalette && Common.Palette.error !== "" ? page.paletteStatus : ""
                 hintTone: "error"
+
+                SettingsAction {
+                    id: coloursLink
+                    objectName: "appearanceLink-colours"
+                    x: accentRow.contentRight - width
+                    y: accentRow.narrow ? 0 : (accentRow.lineHeight - height) / 2
+                    compact: true
+                    glyph: "dots"
+                    text: I18n.tr("More colours")
+                    onTriggered: page.openDetail("colours", coloursLink)
+                }
 
                 // One tab stop, including when a theme supplied a custom hue.
                 Flow {
@@ -343,9 +354,9 @@ SettingsPage {
                     width: accentRow.narrow
                         ? Math.max(0, accentRow.contentRight - accentRow.markInset)
                         : Math.min(accentRow.swatchesWidth, Math.max(0,
-                            accentRow.contentRight - accentRow.labelWidth))
-                    x: accentRow.narrow ? accentRow.markInset : accentRow.contentRight - width
-                    y: accentRow.narrow ? accentRow.stackTop : (accentRow.lineHeight - height) / 2
+                            coloursLink.x - accentRow.labelWidth - Theme.controlSpacing))
+                    x: accentRow.narrow ? accentRow.markInset : coloursLink.x - width - Theme.controlSpacing
+                    y: accentRow.narrow ? Theme.settingsStackOffset : (accentRow.lineHeight - height) / 2
                     spacing: Theme.scaled(3)
 
                     Repeater {
@@ -397,9 +408,9 @@ SettingsPage {
                                 width: parent.width - Theme.scaled(9)
                                 height: width
                                 radius: width / 2
-                                color: swatch.wallpaper || !swatch.modelData ? Theme.controlTileHover : swatch.modelData
+                                color: swatch.wallpaper || !swatch.modelData ? Theme.chip : swatch.modelData
                                 border.width: 1
-                                border.color: Theme.cardEdge
+                                border.color: Theme.hairlineSoft
                                 Common.Sym {
                                     anchors.centerIn: parent
                                     visible: swatch.wallpaper || swatch.selected
@@ -435,86 +446,99 @@ SettingsPage {
                     }
                 }
             }
-
-            SwitchRow {
-                width: parent.width
-                label: I18n.tr("Glass")
-                accessibleName: I18n.tr("Glass effect")
-                settingKey: "glassEnabled"
-                resetLabel: "Glass effect"
-                offerUndo: true
-                description: Settings.glassApplyError
-                    ? I18n.tr("Panels changed, but the compositor blur could not be updated")
-                    : I18n.tr("See the wallpaper through every panel")
-                hintTone: Settings.glassApplyError ? "error" : "info"
-                disabledReason: Settings.highContrast ? I18n.tr("Off while High contrast is on") : ""
-            }
         }
 
         Grid {
             id: destinations
             visible: page.detail === ""
             width: parent.width
-            columns: page.columnWidth < Theme.scaled(330, Theme.typeScale) ? 1 : 2
-            spacing: Theme.controlGap
-            readonly property real tileWidth: (width - (columns - 1) * spacing) / columns
+            columns: page.compactLayout || page.compact ? 1 : 2
+            spacing: Theme.scaled(12)
+            readonly property int groupWidth: Math.floor((width - (columns - 1) * spacing) / columns)
 
-            AppearanceLink {
-                width: destinations.tileWidth
-                glyph: "wallpaper"
-                tint: PageColours.of("wallpaper")
-                label: I18n.tr("Wallpaper")
-                destination: "wallpaper"
-                value: Wallpaper.nameOf(Settings.wall)
-                onActivated: Settings.page = "wallpaper"
+            SettingsGroup {
+                width: destinations.groupWidth
+                padY: Theme.scaled(3)
+                rowSpacing: 0
+                AppearanceLink {
+                    width: parent.width
+                    glyph: "photo"
+                    label: I18n.tr("Wallpaper")
+                    destination: "wallpaper"
+                    value: Settings.wall === "" ? I18n.tr("Cybex OS default")
+                        : Settings.wall === "theme-alpine-lake.jpg" ? I18n.tr("Alpine lake")
+                        : Settings.wall === "theme-alpine-aurora.jpg" ? I18n.tr("Aurora")
+                        : WallpaperNames.label(Settings.wall)
+                    onActivated: Settings.page = "wallpaper"
+                }
+                Destination {
+                    destination: "alpine"
+                    glyph: "sunset"
+                }
+                Destination {
+                    destination: "themes"
+                    glyph: "palette"
+                    value: page.themeState.label
+                }
+                SwitchRow {
+                    width: parent.width
+                    label: I18n.tr("Glass effect")
+                    settingKey: "glassEnabled"
+                    offerUndo: true
+                    markInset: Theme.scaled(8) + Theme.iconMedium + Theme.controlSpacing
+                    Common.Sym {
+                        x: Theme.scaled(8)
+                        y: (parent.lineHeight - height) / 2
+                        name: "droplet-half-2"
+                        size: Theme.iconMedium
+                        color: Theme.icon
+                    }
+                    narrowHeight: Math.max(Theme.inlineActionHeight, Theme.panelRowHeight + Theme.scaled(10))
+                    narrowLabelY: (lineHeight - labelTextHeight) / 2
+                    labelColor: Theme.textHi
+                    Rectangle {
+                        visible: parent.narrow
+                        x: Theme.scaled(8)
+                        width: Math.max(0, parent.width - x * 2)
+                        height: 1
+                        color: Theme.hairlineSoft
+                    }
+                    description: Settings.glassApplyError
+                        ? I18n.tr("Panels changed, but the compositor blur could not be updated") : ""
+                    hintTone: Settings.glassApplyError ? "error" : "info"
+                    disabledReason: Settings.highContrast ? I18n.tr("Off while High contrast is on") : ""
+                }
             }
-            Destination {
-                destination: "text"
-                glyph: "heading"
-                tint: PageColours.of("bar")
-                value: I18n.format("%1, %2", [Theme.fontMenu, Theme.metrics.fontBase])
-            }
-            Destination {
-                destination: "themes"
-                glyph: "palette"
-                tint: "#c97a14"
-                value: page.themeState.label
-            }
-            Destination {
-                destination: "pointer"
-                glyph: "mouse"
-                tint: PageColours.of("touchpad")
-                value: I18n.format("%1, %2", [page.pointerName, Pointer.resolved.size])
-            }
-            Destination {
-                destination: "colours"
-                glyph: "droplet"
-                tint: PageColours.of("notifications")
-                value: page.fixedPalette ? page.accentName(Settings.accent) : I18n.tr("From the wallpaper")
-            }
-            Destination {
-                destination: "alpine"
-                glyph: "sunset"
-                tint: PageColours.of("region")
-                value: I18n.tr("A whole look at once")
-            }
-            Destination {
-                destination: "access"
-                glyph: "eye"
-                tint: PageColours.of("security")
-                value: Settings.highContrast ? I18n.tr("High contrast")
-                    : Theme.reducedMotion ? I18n.tr("Less movement") : I18n.tr("Contrast and movement")
-            }
-            Destination {
-                destination: "effects"
-                glyph: "sparkles"
-                tint: PageColours.of("assistant")
-                value: Theme.opticalEffects ? I18n.tr("Everything on") : I18n.tr("Some of it off")
+            SettingsGroup {
+                width: destinations.groupWidth
+                rowSpacing: 0
+                padY: Theme.scaled(3)
+                Destination {
+                    destination: "text"
+                    glyph: "heading"
+                    value: Theme.fontMenu + " · " + I18n.format("%1 px", [Theme.metrics.fontBase])
+                }
+                Destination {
+                    destination: "pointer"
+                    glyph: "mouse"
+                    value: page.pointerName
+                }
+                Destination {
+                    destination: "access"
+                    glyph: "eye"
+                    value: Settings.highContrast ? I18n.tr("High contrast")
+                        : Theme.reducedMotion ? I18n.tr("Reduce motion") : ""
+                }
+                Destination {
+                    destination: "effects"
+                    glyph: "sparkles"
+                }
             }
         }
 
         SettingsGroup {
             width: parent.width
+            title: I18n.tr("Alpine desktop")
             detailId: "alpine"
             visible: page.detail === detailId
 
@@ -525,6 +549,7 @@ SettingsPage {
 
         SettingsGroup {
             width: parent.width
+            title: I18n.tr("Motion & effects")
             detailId: "effects"
             visible: page.detail === detailId
 
@@ -544,6 +569,7 @@ SettingsPage {
 
         SettingsGroup {
             width: parent.width
+            title: I18n.tr("Accessibility")
             detailId: "access"
             visible: page.detail === detailId
 
@@ -568,6 +594,7 @@ SettingsPage {
 
         SettingsGroup {
             width: parent.width
+            title: I18n.tr("Colour themes")
             detailId: "themes"
             visible: page.detail === detailId
 
@@ -597,13 +624,12 @@ SettingsPage {
                     : Themes.message !== "" ? Themes.message
                     : page.themeState.label + " · " + I18n.tr("sets mode, colours, bar and font together")
                 hintTone: Themes.error !== "" ? "error" : "info"
-                disabledReason: !Themes.loaded && Themes.busy ? I18n.tr("Loading themes…") : ""
+                disabledReason: !Themes.loaded && Themes.busy ? "Loading themes…" : ""
                 // Saving the current look is the gallery's last tile; a second
                 // "Save current as theme…" button here said the same thing
                 // twice (2026-11-24 review). With no control of its own, the
                 // narrow row needs no control line under its label.
                 narrowHeight: Theme.panelRowHeight
-                controlLeft: contentRight
             }
             Common.Revealer {
                 id: saveThemeReveal
@@ -641,6 +667,7 @@ SettingsPage {
 
         SettingsGroup {
             width: parent.width
+            title: I18n.tr("Text & size")
             detailId: "text"
             visible: page.detail === detailId
 
@@ -716,6 +743,7 @@ SettingsPage {
 
         SettingsGroup {
             width: parent.width
+            title: I18n.tr("Colours")
             detailId: "colours"
             visible: page.detail === detailId
 
@@ -728,7 +756,7 @@ SettingsPage {
                 // a changed value out of sight.
                 resetKeys: ["paletteMode", "accent"]
                 hint: Settings.paletteMode === "wallpaper"
-                    ? I18n.tr("Follows the current wallpaper") : I18n.tr("Stays the same when the wallpaper changes")
+                    ? "Follows the current wallpaper" : "Stays the same when the wallpaper changes"
                 model: [
                     { value: "wallpaper", label: I18n.tr("Wallpaper") },
                     { value: "fixed", label: I18n.tr("Fixed") }
@@ -749,6 +777,7 @@ SettingsPage {
 
                 Column {
                     width: fixedColorReveal.width
+                    spacing: Theme.settingsRowSpacing
 
                     SliderRow {
                         id: accentHueRow
@@ -785,14 +814,14 @@ SettingsPage {
                         label: I18n.tr("Wallpaper palette")
                         hint: page.paletteStatus
                         hintTone: Common.Palette.error !== "" ? "error" : "info"
-                        narrowLabelInset: paletteRow.endInset
+                        narrowLabelInset: paletteRow.undoWidth
                         controlLeft: paletteRow.narrow ? paletteRow.labelWidth : paletteContent.x
 
                         Row {
                             id: paletteContent
                             x: paletteRow.narrow ? paletteRow.markInset : paletteRow.contentRight - width
                             y: paletteRow.narrow
-                                ? paletteRow.stackTop + (Theme.settingsControlHeight - height) / 2
+                                ? Theme.settingsStackOffset + (Theme.settingsControlHeight - height) / 2
                                 : (paletteRow.lineHeight - height) / 2
                             spacing: Theme.scaled(5)
 
@@ -805,7 +834,7 @@ SettingsPage {
                                     radius: Theme.scaled(5)
                                     color: modelData.color
                                     border.width: 1
-                                    border.color: Theme.cardEdge
+                                    border.color: Theme.stroke
                                     Accessible.role: Accessible.StaticText
                                     Accessible.name: I18n.format("%1 palette colour", [modelData.label])
 
@@ -831,6 +860,7 @@ SettingsPage {
         SettingsGroup {
             id: pointerGroup
             width: parent.width
+            title: I18n.tr("Pointer")
             detailId: "pointer"
             visible: page.detail === detailId
 
@@ -841,18 +871,27 @@ SettingsPage {
                 onClaimed: Pointer.refresh()
             }
 
-            PaneCaption {
-                first: true
+            Text {
+                width: parent.width
                 text: I18n.tr("On this computer")
+                font.family: Theme.fontMenu
+                font.pixelSize: Theme.typography.secondary
+                font.weight: Theme.weightMedium
+                color: Theme.textLow
             }
             PointerGallery {
                 width: parent.width
                 entries: page.pointerInstalled
             }
-            PaneCaption {
+            Text {
                 visible: page.pointerDownloads.length > 0
-                first: true
+                width: parent.width
+                topPadding: Theme.scaled(6)
                 text: I18n.tr("Download")
+                font.family: Theme.fontMenu
+                font.pixelSize: Theme.typography.secondary
+                font.weight: Theme.weightMedium
+                color: Theme.textLow
             }
             PointerGallery {
                 visible: page.pointerDownloads.length > 0
@@ -863,19 +902,21 @@ SettingsPage {
                 width: parent.width
                 label: I18n.tr("Pointer style")
                 settingKey: "pointerTheme"
-                narrowHeight: Theme.panelRowHeight
-                controlLeft: contentRight
                 hint: page.pointerStatus
                 hintDetail: Pointer.downloading === "" && Pointer.failure !== "" ? Pointer.failureDetail : ""
                 hintTone: page.pointerStatusTone
             }
-            SettingsHint {
+            Text {
                 width: parent.width
+                topPadding: Theme.scaled(4)
+                leftPadding: Theme.settingsMarkInset
                 text: I18n.tr("Try it: each place asks for its own pointer.")
+                font.family: Theme.fontMenu
+                font.pixelSize: Theme.typography.secondary
+                color: Theme.textFaint
             }
             PointerTryPad {
-                x: Theme.settingsMarkInset - Theme.scaled(3)
-                width: parent.width - x * 2
+                width: parent.width
                 theme: page.pointerEntry
                 mirrored: Settings.pointerLeftHanded && Pointer.resolved.leftAvailable
             }
@@ -978,7 +1019,7 @@ SettingsPage {
                 settingKey: "surfaceBorderOpacity"
                 resetLabel: "Panel border opacity"
                 min: 0; max: 100; step: 5; unit: "%"
-                disabledReason: Settings.surfaceBorderWidth === 0 ? I18n.tr("No border at width 0") : ""
+                disabledReason: Settings.surfaceBorderWidth === 0 ? "No border at width 0" : ""
             }
             SliderRow {
                 width: parent.width

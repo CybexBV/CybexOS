@@ -18,12 +18,10 @@ test('responsive controls and focus scrolling respect their content bounds', () 
     assert.match(read('Settings/SliderRow.qml'), /Math\.min\(root\.trackWidth,/,
         'a slider keeps a bounded track instead of stretching across the page');
     // A switch keeps its own line beside the label; its description is the
-    // shared quiet line under the name, which wraps instead of eliding, and
-    // makes the row higher.
+    // shared hint line underneath, which wraps instead of eliding.
     assert.match(read('Settings/SwitchRow.qml'), /hint: description/);
     assert.match(read('Settings/SettingsRow.qml'),
-        /height: lineHeight \+ \(hintLine\.visible && !hintBeside\s+\? hintLine\.height/);
-    assert.match(read('Settings/SettingsRow.qml'), /Math\.max\(Theme\.scaled\(40\), wideHeight, wordsHeight \+ Theme\.scaled\(12\)\)/);
+        /height: lineHeight \+ \(hintLine\.visible \? hintLine\.height/);
     assert.match(read('Settings/ResponsiveActionRow.qml'), /Flow \{/);
     assert.match(read('Settings/SettingsPage.qml'), /while \(ancestor && ancestor !== contentRoot/);
     assert.match(read('Settings/SettingsRow.qml'),
@@ -35,24 +33,23 @@ test('notification actions wrap and image captions retain independent contrast',
     const wallpaper = read('Settings/WallpaperGrid.qml');
     const caption = wallpaper.slice(wallpaper.indexOf('id: badge'), wallpaper.indexOf('visible: cell.chosen'));
     assert.match(caption, /color: "#ffffff"/);
-});
-
-test('the shortcuts take two columns, and three only on a wide screen with many of them', () => {
-    const overlay = read('ShortcutsOverlay.qml');
-    assert.match(overlay, /cardWidth: Theme\.scaled\(root\.columns > 2 \? 948 : 634\)/);
-    assert.match(overlay, /root\.columns = longest > root\.listRoom \* 1\.5 && root\.outputWidth >= Theme\.scaled\(948\) \* 1\.5 \? 3 : 2;/);
-    // Searching changes neither the columns nor where the line you type in is.
-    assert.match(read('Dialogs/DialogWindow.qml'), /y: Math\.round\(\(parent\.height - Math\.min\(root\.room, root\.steadyHeight\)\) \/ 2\)/);
-    assert.match(read('Dialogs/ShortcutGroup.qml'), /width: Math\.min\(row\.width, across\)/,
-        'stacked keys wrap inside the tile instead of running past its edge');
+    assert.match(read('ShortcutsOverlay.qml'), /contentHeight: body.implicitHeight/);
+    const shortcuts = read('ShortcutsOverlay.qml');
+    assert.match(shortcuts, /width: Math\.min\(Theme\.scaled\(1180\), root\.width - 96\)/,
+        'the shortcut sheet uses the width of a wide screen');
+    assert.match(shortcuts,
+        /count: Math\.max\(1, Math\.min\(3,\s*Math\.floor\(\(width \+ spacing\) \/ \(minimumColumnWidth \+ spacing\)\)\)\)/,
+        'columns follow the available width, one to three');
+    assert.match(shortcuts, /width: shortcut\.stacked \? parent\.width\s*: Math\.min\(parent\.width, naturalWidth\)/,
+        'stacked keys wrap inside the column instead of overflowing its left edge');
 });
 
 test('shortcut rows size from their column, not a parent that closing unsets', () => {
     // Closing the sheet clears the group model; each row is unparented
     // before its bindings are torn down, so `parent.width` threw once per row.
-    const group = read('Dialogs/ShortcutGroup.qml');
-    const row = group.slice(group.indexOf('id: row\n'), group.indexOf('id: words'));
-    assert.match(row, /width: body\.width/);
+    const sheet = read('ShortcutsOverlay.qml');
+    const row = sheet.slice(sheet.indexOf('id: shortcut\n'), sheet.indexOf('id: label'));
+    assert.match(row, /width: rows\.width/);
     assert.doesNotMatch(row, /width: parent\.width/);
 });
 
@@ -70,7 +67,7 @@ test('accent ink remains readable without changing the chosen fill', () => {
     assert.match(read('Settings/SettingsHint.qml'), /tone === "active" \? Theme\.accentText/);
 });
 
-test('native forms share field chrome', () => {
+test('native forms share field chrome and drawer tabs expose keyboard selection', () => {
     assert.match(read('Settings/SettingsTextRow.qml'), /SettingsField \{/);
     // Plugin install and clone fields are FieldRows: the shared field chrome
     // on a labeled row, ending with their action on the control edge.
@@ -79,6 +76,13 @@ test('native forms share field chrome', () => {
     assert.match(read('Settings/PluginRow.qml'), /FieldRow \{/);
     for (const file of ['PluginsPage', 'PluginRow', 'FieldRow'])
         assert.doesNotMatch(read(`Settings/${file}.qml`), /Controls.TextField/);
+    const tabs = read('Popovers/Drawer/DrawerTabs.qml');
+    assert.match(tabs, /activeFocusOnTab: on/);
+    assert.match(tabs, /Accessible.selected: on/);
+    for (const key of ['Left', 'Right', 'Home', 'End'])
+        assert.match(tabs, new RegExp(`Qt.Key_${key}`));
+    // Every tab keeps its label; the strip wraps rather than hiding one.
+    assert.match(tabs, /layout: DrawerFormat.tabLayout\(/);
 });
 
 test('bar preview workspace pips survive losing their strip during teardown', () => {

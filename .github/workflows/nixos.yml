@@ -90,8 +90,6 @@ jobs:
       - if: ${{ !cancelled() && steps.capacity.outcome == 'success' }}
         run: scripts/once-more nix develop -c python3 -B tests/launcher.py
       - if: ${{ !cancelled() && steps.capacity.outcome == 'success' }}
-        run: scripts/once-more nix develop -c python3 -B tests/control-center.py
-      - if: ${{ !cancelled() && steps.capacity.outcome == 'success' }}
         run: scripts/once-more nix develop -c python3 -B tests/nixos-native
       # Omasnap's smoke suite waits at most 5 s for each step; under other
       # builds' load it once missed one. Folio's suite times folder reads

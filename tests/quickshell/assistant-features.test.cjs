@@ -122,12 +122,13 @@ test("the first paragraph leads with its first sentence", () => {
     assert.deepEqual(A.leadParts("Version 96.6 is out! Update now."), { first: "Version 96.6 is out!", rest: "Update now." });
     assert.equal(A.leadParts("x".repeat(A.LEAD_SENTENCE_MAX + 1) + ". More."), null, "a long sentence is no headline");
     assert.equal(A.leadParts(""), null);
+    assert.equal(A.leadHtml("Passed `x`. The rest.", { rest: "#c3c0b7" }),
+        "<span style=\"font-weight:600;\">Passed <span style=\"white-space:pre-wrap;\"> x </span>.</span> "
+        + "<span style=\"color:#c3c0b7;\">The rest.</span>");
     const markdown = read("Assistant/AssistantMarkdown.qml");
     assert.match(markdown, /property bool lead: false/);
-    // Its first sentence is the headline, and the rest of that paragraph an
-    // ordinary one under it.
-    assert.match(markdown, /root\.lead && block\.index === 0 && modelData\.kind === "text"\s*\? AssistantHelpers\.leadParts\(block\.source\)/);
-    assert.match(markdown, /objectName: "assistantHeadline"[\s\S]*?block\.headline\.first[\s\S]*?Theme\.typography\.heading[\s\S]*?block\.headline\.rest/);
+    assert.match(markdown, /root\.lead && block\.index === 0/);
+    assert.match(markdown, /font\.pixelSize: headline !== "" \? Theme\.typography\.title/);
 });
 
 test("a change reads as what it is, with its old and new value", () => {
@@ -157,18 +158,13 @@ test("a setting change is named as Settings names it, with its resolved values",
     assert.deepEqual([undone.before, undone.after], ["On", "Off"], "a value taken back to its default");
     const unknown = A.changeRow({ kind: "setting", key: "mystery", hadBefore: false, after: 2 }, rows, { glassEnabled: false });
     assert.deepEqual([unknown.place, unknown.before], ["", "default"], "an unknown default still says so");
-    // It wears its page's own mark and colour, as the Settings sidebar does.
-    assert.equal(A.changeRow({ kind: "setting", key: "glassEnabled" },
-        [{ key: "glassEnabled", label: "Glass effect", page: "appearance" }]).page, "appearance");
     const changes = read("Assistant/AssistantChanges.qml");
-    assert.match(changes, /Settings\.pageInfo\(modelData\.page\)\.glyph/);
-    assert.match(changes, /PageColours\.of\(row\.page\)/);
     assert.match(changes, /AssistantHelpers\.changeRow\(change, SettingsSearchData\.ROWS,\s*Settings\.defaults\)/);
     const assistant = read("Common/Assistant.qml");
     assert.match(assistant, /function changeValueWord\(text\)[\s\S]*?case "On": return I18n\.tr\("On"\);/,
         "values read in the person's language");
     assert.match(assistant, /function undoVerb\(row\)[\s\S]*?case "delete": return I18n\.tr\("Delete"\);/);
-    assert.match(changes, /Assistant\.changeValueWord\(modelData\.before\)/);
+    assert.match(changes, /Assistant\.changeValueWord\(row\.modelData\.before\)/);
     assert.match(changes, /label: Assistant\.undoVerb\(row\.modelData\)/);
     assert.doesNotMatch(changes, /function (value|verb)\(/, "one wording, in Assistant.qml");
     // Settings → Assistant lists the same changes, with the same defaults:
@@ -201,54 +197,39 @@ test("one suggestion fits the moment: a failure, then a kept update, then a repe
 
 test("Send is offered exactly when Enter would send, and while the assistant works too", () => {
     const assistant = read("Common/Assistant.qml");
-    const line = read("Assistant/AssistantLine.qml");
+    const composer = read("Assistant/AssistantComposer.qml");
     // Send and Enter both wait for a retry or Undo, or when a question already
     // waits Up next beside one asked alongside.
     assert.match(assistant, /function startTurn\(prompt, how\) \{[\s\S]*?if \(appOnly \|\| prompt === "" \|\| \(busy && queue !== null && sideBusy\)\)\s*return;/);
-    assert.match(line, /Assistant\.draft\.trim\(\) !== "" && Assistant\.connected && Assistant\.attachmentsReady\s*&& !Assistant\.appOnly && !\(Assistant\.busy && Assistant\.queue !== null && Assistant\.sideBusy\)/);
-    const send = /objectName: "assistantSend"[\s\S]*?onTriggered: root\.submitted\(\)/.exec(line)[0];
-    assert.match(send, /enabled: root\.sendable/);
-    assert.match(line, /Qt\.Key_Enter\) \{[\s\S]*?root\.submitted\(\);\s*event\.accepted = true;/, "Enter sends through the same function");
-    const panel = read("Assistant/AssistantPanel.qml");
-    assert.match(panel, /onSubmitted: root\.submit\(\)/);
-    // A question asked meanwhile is one of its own.
-    assert.match(panel, /case "aside": \{[\s\S]*?Assistant\.asideDraft = "";\s*Assistant\.send\(words, true\);/);
+    const send = /objectName: "assistantComposerSend"[\s\S]*?onTriggered: Assistant\.send\(\)/.exec(composer)[0];
+    assert.match(send, /enabled: Assistant\.draft\.trim\(\) !== "" && Assistant\.connected && Assistant\.attachmentsReady\s*&& !Assistant\.appOnly && !\(Assistant\.busy && Assistant\.queue !== null && Assistant\.sideBusy\)/);
+    assert.doesNotMatch(send, /&& !Assistant\.busy\b/, "being busy alone does not disable it");
+    assert.match(composer, /Assistant\.send\(\);\s*event\.accepted = true;/, "Enter sends through the same function");
 });
 
 test("the first suggestions show what the assistant does here, and change nothing until asked", () => {
-    const start = read("Assistant/AssistantStart.qml");
-    const block = /readonly property var suggestions: \{[\s\S]*?\n    \}/.exec(start)[0];
-    const texts = [...block.matchAll(/text: (?:[^,?]*\? )?I18n\.tr\("([^"]+)"\)/g)].map(match => match[1]);
-    assert.deepEqual(texts, ["Explain the latest notification", "Check this computer", "Find an app", "Change a setting",
-        "Ask about this page", "Show me where"]);
-    // Each is something his tools do (desktop.py).
+    const composer = read("Assistant/AssistantComposer.qml");
+    const block = /readonly property var suggestions: \{[\s\S]*?\n    \}/.exec(composer)[0];
+    const texts = [...block.matchAll(/I18n\.tr\("([^"]+)"\)/g)].map(match => match[1]);
+    assert.deepEqual(texts, ["Show me where to change the wallpaper", "Explain the latest notification",
+        "Check this computer", "Find an app for editing photos", "Explain what is on my screen"]);
+    assert.ok(!texts.includes("What can you do?"));
+    // Each is something his tools do (desktop.py): settings_show, doctor_run, software_search.
     const tools = repo("desktop/assistant/cybexos_assistant/desktop.py");
-    for (const tool of ["settings_show", "settings_set", "doctor_run", "software_search"])
+    for (const tool of ["settings_show", "doctor_run", "software_search"])
         assert.match(tools, new RegExp(`"${tool}": \\{`), tool);
-    // One goes first and wide: what fits the moment, else the newest
-    // notification, sent with it attached.
-    assert.match(block, /if \(root\.situational\)\s*list\.push\([\s\S]*?else if \(root\.lastNotification\)\s*list\.push\(\{ wide: true, notification: true/);
-    // The screen goes only when Settings allows it.
-    assert.match(block, /if \(Settings\.assistantScreenContext\)\s*list\.push\(\{ screen: true/);
+    // The notification one only when there is one, sent with it attached.
+    assert.match(block, /if \(root\.lastNotification\)\s*list\.push\(\{ text: I18n\.tr\("Explain the latest notification"\), notification: true \}\)/);
     // The newest one that is not his own: his finished-answer notice must not hide it.
-    assert.match(start, /readonly property var lastNotification: \{[\s\S]*?\.find\(entry => !AssistantHelpers\.ownNotification\(entry\.appName\)[\s\S]*?AssistantHelpers\.SITUATION_MS/);
-    assert.match(start, /function explainNotification\(\) \{[\s\S]*?const attached = Assistant\.attach\(\{ kind: "text"[\s\S]*?if \(attached === ""\)\s*return;\s*Assistant\.send\(/);
-    assert.match(start, /else if \(idea\.notification\)\s*root\.explainNotification\(\);/);
-});
-
-test("the window in front is named without its app's name twice", () => {
-    assert.equal(A.windowTitle("Hotels in Lisbon — Mozilla Firefox", "Firefox"), "Hotels in Lisbon");
-    assert.equal(A.windowTitle("notes.md - cybex - Visual Studio Code", "Visual Studio Code"), "notes.md - cybex");
-    assert.equal(A.windowTitle("Paris - Lyon", "Maps"), "Paris - Lyon", "another tail stays");
-    assert.equal(A.windowTitle("Firefox", "Firefox"), "Firefox");
-    assert.equal(A.windowTitle("A page", ""), "A page");
-    assert.equal(A.isBrowser(["Network", "WebBrowser"], "x"), true);
-    assert.equal(A.isBrowser([], "org.mozilla.firefox"), true);
-    assert.equal(A.isBrowser(undefined, "kitty"), false);
+    assert.match(composer, /readonly property var lastNotification: \{[\s\S]*?\.find\(entry => !AssistantHelpers\.ownNotification\(entry\.appName\)[\s\S]*?AssistantHelpers\.SITUATION_MS/);
+    assert.match(composer, /function explainNotification\(\) \{[\s\S]*?const attached = Assistant\.attach\(\{ kind: "text"[\s\S]*?if \(attached === ""\)\s*return;\s*Assistant\.send\(/);
+    assert.match(composer, /else if \(chip\.modelData\.notification\)\s*root\.explainNotification\(\);/);
+    assert.match(block, /return root\.situational \? \[root\.situational\]\.concat\(list\.slice\(0, 3\)\) : list;/);
 });
 
 test("a dropped image is attached once its copy is there, and says so when the copy fails", () => {
     const assistant = read("Common/Assistant.qml");
+    const composer = read("Assistant/AssistantComposer.qml");
     // No copy left running detached while its chip already looks ready.
     assert.doesNotMatch(assistant, /execDetached\(\["sh", "-c", 'mkdir -p -m 0700 "\$1" && cp/);
     assert.match(assistant, /attach\(\{ kind: "image", label: name, path: copy, status: "pending" \}, owner\)/);
@@ -258,13 +239,14 @@ test("a dropped image is attached once its copy is there, and says so when the c
     assert.match(assistant, /Object\.assign\(\{\}, entry, \{ status: ok \? "" : "failed" \}\)/);
     assert.match(assistant, /if \(!item \|\| item\.status !== "pending"\) \{\s*if \(ok\)\s*Quickshell\.execDetached\(\["rm"/,
         "a copy for a chip removed meanwhile is deleted");
-    // The one line shows them, whatever it is used for.
+    // The composer and the reply show the same chips (AssistantAttachments).
     const chips = read("Assistant/AssistantAttachments.qml");
-    assert.match(read("Assistant/AssistantLine.qml"), /AssistantAttachments \{/);
-    assert.match(chips, /pending \? I18n\.tr\("Attaching…"\) : failed \? I18n\.tr\("Could not be attached"\)/);
-    assert.match(chips, /visible: chip\.pending\s*name: "progress_activity"/);
-    assert.match(chips, /glyph: failed \? "error"/);
-    assert.match(chips, /color: failed \? Theme\.redBgSoft : Theme\.controlTile/);
+    assert.match(composer, /AssistantAttachments \{/);
+    assert.match(read("Assistant/AssistantReply.qml"), /AssistantAttachments \{/);
+    assert.match(chips, /attachmentChip\.pending \? I18n\.tr\("Attaching…"\)\s*: attachmentChip\.failed \? I18n\.tr\("Could not be attached"\)/);
+    assert.match(chips, /visible: attachmentChip\.pending\s*name: "progress_activity"/);
+    assert.match(chips, /visible: !attachmentChip\.pending\s*name: attachmentChip\.failed \? "error"/);
+    assert.match(chips, /color: attachmentChip\.failed \? Theme\.redBgSoft : Theme\.chip/);
 
     // The copy itself: one line per image, ok or failed, and no half copy left.
     const fragments = /id: imageCopy[\s\S]*?command: \["sh", "-c", ((?:'[^']*'\s*\+?\s*)+), "sh"/.exec(assistant)[1];
@@ -382,7 +364,7 @@ test("one model list: the picker, Settings and Notes read AgentModels.js, and a 
     // The picker and Settings name it.
     const picker = read("Assistant/AssistantModelPicker.qml");
     assert.match(picker, /AssistantHelpers\.modelChoices\(root\.agent, Assistant\.askModel\)/);
-    assert.match(picker, /choice\.unknown \? choice\.label \+ ", " \+ I18n\.tr\("Not in the list"\)/);
+    assert.match(picker, /modelData\.unknown \? I18n\.tr\("Not in the list"\)/);
     assert.match(read("Settings/AssistantPage.qml"), /choice\.unknown \? I18n\.format\("%1 \(not in the list\)", \[choice\.value\]\)/);
 });
 
@@ -419,10 +401,10 @@ test("Ask Cybex appears where things go wrong and only prepares the question", (
         "unsent, the working box's question moves to a new conversation's draft");
     assert.match(assistant, /const sent = carries \? attachments : aside \? asideAttachments :/,
         "what Ask Cybex attached goes with the question asked alongside");
-    const line = read("Assistant/AssistantLine.qml");
-    assert.match(line, /items: root\.use === "aside" \? Assistant\.asideAttachments : Assistant\.attachments/);
-    assert.match(line, /if \(use === "aside"\)\s*Assistant\.asideDraft = words;/);
-    assert.match(read("Assistant/AssistantPanel.qml"), /root\.shownView === "work" \? \(Assistant\.canAskAside \? "aside" : "wait"\)/);
+    const working = read("Assistant/AssistantWorking.qml");
+    assert.match(working, /items: Assistant\.asideAttachments/);
+    assert.match(working, /onTextChanged: \{\s*if \(Assistant\.asideDraft !== text\)\s*Assistant\.asideDraft = text;/);
+    assert.match(working, /visible: Assistant\.canAskAside/);
 });
 
 test("Settings offers the new behaviour, the change log and routines", () => {

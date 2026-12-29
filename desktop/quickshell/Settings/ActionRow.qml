@@ -20,13 +20,13 @@ SettingsRow {
     narrowHeight: (bare ? 0 : Theme.settingsStackOffset) + Math.max(Theme.settingsControlHeight,
         buttons.height)
     wideHeight: Math.max(Theme.panelRowHeight, buttons.height) + rowPad * 2
-    narrowLabelInset: root.endInset
+    narrowLabelInset: root.undoWidth
     controlLeft: buttons.x
 
     Row {
         id: buttons
         x: root.bare || root.narrow ? root.markInset - Theme.scaled(8) : root.contentRight - width
-        y: root.narrow && !root.bare ? root.stackTop : (root.lineHeight - height) / 2
+        y: root.narrow && !root.bare ? Theme.settingsStackOffset : (root.lineHeight - height) / 2
         spacing: Theme.controlSpacing
         opacity: root.controlOpacity
     }

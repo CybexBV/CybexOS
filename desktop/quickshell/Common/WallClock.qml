@@ -198,24 +198,4 @@ Singleton {
             sleepRestart.restart();
         }
     }
-
-    // A moment as people say it: "Today at 19:16", "Monday at 21:40", "12 Sep
-    // at 08:02", "12 Sep 2025"; "" for none (Settings/LocalTime.js parses a
-    // stored one). `time` is its clock time as the bar writes it.
-    function moment(ms: double, nowMs: double, time: string): string {
-        if (!isFinite(ms))
-            return "";
-        const date = new Date(ms);
-        const day = value => new Date(value).setHours(0, 0, 0, 0);
-        const days = Math.round((day(nowMs) - day(ms)) / 86400000);
-        const capital = text => text.charAt(0).toUpperCase() + text.slice(1);
-        if (days === 0)
-            return I18n.format("Today at %1", [time]);
-        if (days === 1)
-            return I18n.format("Yesterday at %1", [time]);
-        if (days > 1 && days < 7)
-            return I18n.format("%1 at %2", [capital(I18n.formatDate(date, "dddd")), time]);
-        return date.getFullYear() === new Date(nowMs).getFullYear()
-            ? I18n.format("%1 at %2", [I18n.formatDate(date, "d MMM"), time]) : I18n.formatDate(date, "d MMM yyyy");
-    }
 }

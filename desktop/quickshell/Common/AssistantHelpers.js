@@ -119,6 +119,14 @@ function copyText(turn) {
     return String(turn && turn.text || "").replace(/\s+$/, "");
 }
 
+// A whole conversation as it is copied: each question, then its answer.
+function conversationText(conversation) {
+    return ((conversation && conversation.turns) || []).map(function(turn) {
+        var answer = turn.status === "failed" ? (turn.error || "") : (turn.text || "");
+        return "> " + String(turn.prompt || "").split("\n").join("\n> ") + "\n\n" + answer.replace(/\s+$/, "");
+    }).join("\n\n");
+}
+
 // ---- conversation history ---------------------------------------------------
 // The new box lists this many recent conversations under its suggestions.
 var RECENT_LIMIT = 3;
@@ -598,6 +606,21 @@ function leadParts(text) {
     return source.length <= LEAD_SENTENCE_MAX ? { first: source, rest: "" } : null;
 }
 
+// The headline as rich text, or "" when the paragraph has none. `style` adds
+// `rest`: the colour of the quieter part.
+function leadHtml(text, style) {
+    var parts = leadParts(text);
+    if (!parts)
+        return "";
+    var options = style || {};
+    var html = "<span style=\"font-weight:600;\">" + inlineHtml(parts.first, options) + "</span>";
+    if (parts.rest !== "") {
+        var rest = inlineHtml(parts.rest, options);
+        html += " " + (options.rest ? "<span style=\"color:" + escapeHtml(options.rest) + ";\">" + rest + "</span>" : rest);
+    }
+    return html;
+}
+
 // ---- what changed ------------------------------------------------------------------
 // "barOpacity" reads "Bar opacity" when the settings index has no label for it.
 function humanizeKey(key) {
@@ -646,21 +669,19 @@ function settingValue(key, value, present, defaults) {
 
 // One change from the service's log as a row reads: what, old → new, and
 // whether Undo is offered (docs/assistant.md). A setting is named as
-// Settings names it, with where it lives ("Appearance · Theme") in `place`
-// and that page in `page`;
+// Settings names it, with where it lives ("Appearance · Theme") in `place`;
 // `defaults` resolves a value the file did not hold yet.
 function changeRow(change, rows, defaults) {
     var c = change || {};
     var row = { id: c.id, kind: c.kind, status: c.status, undoable: !!c.undoable, at: c.at || 0,
         question: c.question || "", conversation: c.conversation || "", label: "", before: "", after: "",
-        detail: "", place: "", page: "", glyph: "edit", action: "undo" };
+        detail: "", place: "", glyph: "edit", action: "undo" };
     switch (c.kind) {
     case "setting": {
         var found = settingRow(c.key, rows);
         row.label = found ? found.label : humanizeKey(c.key);
         row.place = found ? [found.pageLabel || "", found.group || ""].filter(function(part) { return part !== ""; })
             .join(" · ") : "";
-        row.page = found ? found.page || "" : "";
         row.before = settingValue(c.key, c.before, c.hadBefore, defaults);
         row.after = settingValue(c.key, c.after, c.hasAfter, defaults);
         row.glyph = /^(wall|palette|theme|accent|font|bar|glass)/i.test(c.key || "") ? "palette" : "tune";
@@ -778,6 +799,24 @@ function effortChoices(agent) {
     return agent === "codex" ? CODEX_EFFORTS : CLAUDE_EFFORTS;
 }
 
+// The picker's segment widths in a track `room` wide with `gap` between
+// them, each needing `needed[i]` for its whole label: equal while every
+// label fits its share; else each label's own width and the rest of the room
+// shared equally, so a longer word ("Default") is not cut off; equal again
+// when even that does not fit, and the labels elide.
+function segmentWidths(room, gap, needed) {
+    var count = needed.length;
+    if (count === 0)
+        return [];
+    var inner = Math.max(0, room - gap * (count - 1));
+    var equal = inner / count;
+    var total = needed.reduce(function(sum, width) { return sum + width; }, 0);
+    if (needed.every(function(width) { return width <= equal; }) || total > inner)
+        return needed.map(function() { return equal; });
+    var share = (inner - total) / count;
+    return needed.map(function(width) { return width + share; });
+}
+
 // The effort sent with a turn: "" leaves it to the agent, like modelFor.
 function effortFor(agent, claudeEffort, codexEffort) {
     var value = agent === "codex" ? codexEffort : claudeEffort;
@@ -805,30 +844,6 @@ function notifies(setting, moment, boxVisible, durationMs) {
     if (moment === "waiting")
         return true;
     return durationMs >= NOTIFY_AFTER_MS;
-}
-
-// ---- the window in front ----------------------------------------------------------------------
-// A window's title without its app's name at the end, which its chip already
-// says: "Hotels in Lisbon — Mozilla Firefox" is "Hotels in Lisbon".
-function windowTitle(title, app) {
-    var text = String(title || "").trim();
-    var name = String(app || "").trim().toLowerCase();
-    if (name === "")
-        return text;
-    var cut = text.match(/^(.*\S)\s+[—–|-]\s+([^—–|]+)$/);
-    if (!cut)
-        return text;
-    var tail = cut[2].trim().toLowerCase();
-    return tail.indexOf(name) !== -1 || name.indexOf(tail) !== -1 ? cut[1].trim() : text;
-}
-
-// Whether that app shows pages, by its own desktop entry or its class.
-function isBrowser(categories, appClass) {
-    var listed = [];
-    for (var i = 0; categories && i < categories.length; i++)
-        listed.push(String(categories[i]));
-    return listed.indexOf("WebBrowser") !== -1
-        || /firefox|chrom(e|ium)|brave|vivaldi|librewolf|epiphany|falkon/i.test(String(appClass || ""));
 }
 
 // ---- attachments ----------------------------------------------------------------------------
@@ -899,9 +914,11 @@ var exported = {
     onWorkspace: onWorkspace,
     coversDisplay: coversDisplay,
     fullscreenOn: fullscreenOn,
+    conversationText: conversationText,
     markdownBlocks: markdownBlocks,
     inlineHtml: inlineHtml,
     leadParts: leadParts,
+    leadHtml: leadHtml,
     LEAD_SENTENCE_MAX: LEAD_SENTENCE_MAX,
     humanizeKey: humanizeKey,
     formatValue: formatValue,
@@ -915,13 +932,12 @@ var exported = {
     modelChoices: modelChoices,
     modelLabel: modelLabel,
     effortChoices: effortChoices,
+    segmentWidths: segmentWidths,
     effortFor: effortFor,
     NOTIFY_AFTER_MS: NOTIFY_AFTER_MS,
     NOTIFY_APP_NAME: NOTIFY_APP_NAME,
     ownNotification: ownNotification,
     notifies: notifies,
-    windowTitle: windowTitle,
-    isBrowser: isBrowser,
     isImagePath: isImagePath,
     localPath: localPath,
     lineCount: lineCount,

@@ -126,6 +126,7 @@ SettingsGroup {
         width: parent.width
         visible: root.type === "app"
         label: I18n.tr("Find an app")
+        mono: false
         value: root.appQuery
         placeholder: root.desktopId !== "" ? root.appName : I18n.tr("Name of the app")
         onEdited: text => root.appQuery = text
@@ -146,11 +147,11 @@ SettingsGroup {
                 required property int index
                 readonly property bool chosen: root.desktopId === modelData.desktopId
                 x: Theme.settingsMarkInset
-                width: appList.width - Theme.settingsMarkInset - Theme.settingsEndInset
+                width: appList.width - Theme.settingsMarkInset - Theme.chipHeight
                 height: Theme.listRowHeight
-                radius: Theme.concentricRadius(Theme.controlRowRadius, 1)
-                // Chosen is the raised tile, as in every list, and focus the ring.
-                color: chosen ? Theme.controlTileHover : appMouse.containsMouse ? Theme.controlTile : "transparent"
+                radius: Theme.rowRadius
+                // Chosen is the accent tint, hover the neutral chip, focus the ring.
+                color: chosen ? Theme.selectedFill : appMouse.containsMouse ? Theme.hoverFill : "transparent"
                 border.width: Theme.focusWidth(activeFocus)
                 border.color: Theme.focusRing
                 activeFocusOnTab: index === Math.min(appList.current, root.apps.length - 1)
@@ -182,6 +183,15 @@ SettingsGroup {
                     }
                 }
 
+                Rectangle {
+                    visible: app.chosen
+                    anchors.left: parent.left
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: Theme.selectedEdgeWidth
+                    height: Math.max(Theme.scaled(12), parent.height - Theme.scaled(14))
+                    radius: width / 2
+                    color: Theme.selectedMark
+                }
                 Sym {
                     id: appCheck
                     anchors.left: parent.left
@@ -189,7 +199,7 @@ SettingsGroup {
                     anchors.verticalCenter: parent.verticalCenter
                     name: app.chosen ? "radio_button_checked" : "radio_button_unchecked"
                     size: Theme.iconSmall
-                    color: app.chosen ? Theme.accentText : Theme.textMid
+                    color: app.chosen ? Theme.accentText : Theme.textFaint
                 }
                 Text {
                     anchors.left: appCheck.right
@@ -201,8 +211,7 @@ SettingsGroup {
                     text: app.modelData.name
                     font.family: Theme.fontMenu
                     font.pixelSize: Theme.typography.control
-                    font.weight: app.chosen ? Theme.weightSemibold : Theme.weightRegular
-                    color: Theme.textHi
+                    color: app.chosen ? Theme.textHi : Theme.textMid
                 }
                 MouseArea {
                     id: appMouse
@@ -239,7 +248,6 @@ SettingsGroup {
         width: parent.width
         visible: root.type === "command"
         label: I18n.tr("Command")
-        mono: true
         value: root.command
         placeholder: "kitty -e nvim ~/notes.md" // i18n: untranslated (command)
         hint: I18n.tr("Runs as one line, as a terminal would.")
@@ -248,6 +256,7 @@ SettingsGroup {
     DraftFieldRow {
         width: parent.width
         label: I18n.tr("Name")
+        mono: false
         value: root.label
         placeholder: I18n.tr("Shown in the shortcut sheet")
         onEdited: text => { root.label = text; root.labelTouched = true; }
@@ -255,6 +264,7 @@ SettingsGroup {
     DraftFieldRow {
         width: parent.width
         label: I18n.tr("Group")
+        mono: false
         value: root.group
         onEdited: text => { root.group = text; root.groupTouched = true; }
     }
@@ -280,6 +290,7 @@ SettingsGroup {
     }
     ValueRow {
         width: parent.width
+        divider: false
         label: ""
 
         SettingsAction {

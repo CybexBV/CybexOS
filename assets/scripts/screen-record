@@ -18,8 +18,6 @@ STARTED_AT_STATE="$STATE_DIR/started-at"
 # The recorded selection, present only for a --webcam recording. The shell
 # shows its camera bubble inside this area while the recording runs.
 WEBCAM_STATE="$STATE_DIR/webcam"
-# What is recorded: region, window or screen. Capture says it in words.
-MODE_STATE="$STATE_DIR/mode"
 LOG_FILE="$STATE_DIR/wf-recorder.log"
 DRM_ROOT=${SCREEN_RECORD_DRM_ROOT:-/sys/class/drm}
 V4L_ROOT=${SCREEN_RECORD_V4L_ROOT:-/sys/class/video4linux}
@@ -133,30 +131,10 @@ if ! flock -n 9; then
   exit 0
 fi
 
-# notify TITLE [TEXT] [NOTIFY-SEND OPTIONS...]. The shell translates these
-# sentences and draws the mark (Common/NotifOwn.js).
 notify() {
-  local title=$1 text=${2:-}
-  shift; (($# == 0)) || shift
   if command -v notify-send >/dev/null 2>&1; then
-    notify-send --app-name="Screen recording" "$@" -- "$title" "$text" 9>&- 2>/dev/null || true
+    notify-send "$@"
   fi
-}
-
-# The finished film: the shell shows a still of it and offers to play it, to
-# show it in its folder and to throw it away. It reads the still later, so one
-# is kept in the private runtime directory until the next recording; its name
-# is the film's, or the shell would show the last one again.
-announce_film() {
-  local film=$1 still options=(--hint="string:x-cybexos-file:$1")
-  still="$STATE_DIR/$(basename -- "$film" .mp4).jpg"
-  rm -f -- "$STATE_DIR"/*.jpg
-  if command -v ffmpeg >/dev/null 2>&1 \
-      && timeout 10 ffmpeg -v error -y -ss 0.5 -i "$film" -frames:v 1 -vf 'scale=1280:-2' "$still" </dev/null >/dev/null 2>&1 9>&- \
-      && [ -s "$still" ]; then
-    options+=(--icon="$still")
-  fi
-  notify "Recording saved" "In Videos" "${options[@]}"
 }
 
 process_name() {
@@ -180,7 +158,7 @@ recorder_running() {
 
 clear_state() {
   rm -f -- "$PID_FILE" "$START_TICKS_STATE" "$OUTPUT_FILE_STATE" \
-    "$STARTED_AT_STATE" "$WEBCAM_STATE" "$MODE_STATE"
+    "$STARTED_AT_STATE" "$WEBCAM_STATE"
 }
 
 publish_state() {
@@ -229,17 +207,17 @@ stop_recording() {
   done
 
   if recorder_running "$pid" "$expected_ticks"; then
-    notify "The recording didn't stop" "Press the shortcut again"
+    notify "Screen Recording" "Recorder did not stop; recording state was retained"
     return 2
   fi
 
-  # The menubar's clock stops with the recorder, not after the still is made.
-  clear_state
-  if [ -s "$output_file" ]; then
-    announce_film "$output_file"
+  if [ -n "$output_file" ]; then
+    notify "Screen Recording" "Saved to $output_file"
   else
-    notify "Recording stopped"
+    notify "Screen Recording" "Stopped recording"
   fi
+
+  clear_state
   return 0
 }
 
@@ -297,15 +275,15 @@ sleep 0.1
 selection_file="$(mktemp "$STATE_DIR/selection.XXXXXX")"
 case $capture_mode in
   region)
-    capture_label="part of the screen"
+    capture_label="selected area"
     slurp >"$selection_file" 2>/dev/null 9>&- &
     ;;
   screen)
-    capture_label="the screen"
+    capture_label="screen"
     slurp -o >"$selection_file" 2>/dev/null 9>&- &
     ;;
   window)
-    capture_label="a window"
+    capture_label="window"
     window_boxes_file="$(mktemp "$STATE_DIR/windows.XXXXXX")"
     hyprctl -j clients | jq -r '
       .[]
@@ -315,7 +293,7 @@ case $capture_mode in
       | "\(.at[0]),\(.at[1]) \(.size[0])x\(.size[1]) \(.class // "Window"): \(.title // "")"
     ' >"$window_boxes_file"
     if [ ! -s "$window_boxes_file" ]; then
-      notify "There is no window to record"
+      notify "Screen Recording" "No recordable window was found"
       exit 1
     fi
     slurp -r <"$window_boxes_file" >"$selection_file" 2>/dev/null 9>&- &
@@ -345,7 +323,7 @@ if ((webcam)); then
     publish_state "$WEBCAM_STATE" "$SELECTION"
   else
     webcam=0
-    notify "No camera found" "Recording without you in it"
+    notify "Screen Recording" "No camera found. Recording without the webcam."
   fi
 fi
 
@@ -393,7 +371,7 @@ fi
 
 if ! kill -0 "$RECORD_PID" 2>/dev/null; then
   clear_state
-  notify "The recording didn't start"
+  notify "Screen Recording" "Failed to start recording"
   exit 1
 fi
 
@@ -401,17 +379,19 @@ record_start_ticks="$(process_start_ticks "$RECORD_PID")"
 [[ "$record_start_ticks" =~ ^[0-9]+$ ]] || {
   kill -INT "$RECORD_PID" 2>/dev/null || true
   clear_state
-  notify "The recording didn't start"
+  notify "Screen Recording" "Could not verify the recorder process"
   exit 1
 }
 
 publish_state "$OUTPUT_FILE_STATE" "$OUTPUT_FILE"
-publish_state "$MODE_STATE" "$capture_mode"
 publish_state "$STARTED_AT_STATE" "$(date +%s)"
 publish_state "$START_TICKS_STATE" "$record_start_ticks"
 # The PID is the ready marker watched by the shell. Publish it last so a
 # newly active recording can never be observed without its output and clock.
 publish_state "$PID_FILE" "$RECORD_PID"
 
-((webcam)) && capture_label+=", with you in it"
-notify "Recording $capture_label" "Super+Shift+\` or the menubar stops it"
+if ((webcam)); then
+  notify "Screen Recording" "Recording $capture_label with the webcam. Press Super+Shift+~ to stop."
+else
+  notify "Screen Recording" "Recording $capture_label. Press Super+Shift+~ to stop."
+fi

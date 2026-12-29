@@ -17,8 +17,8 @@ SettingsRow {
     signal picked(string value)
 
     function labelFor(value) {
-        return ({ "top-left": I18n.tr("Top left"), "top-right": I18n.tr("Top right"),
-            "bottom-left": I18n.tr("Bottom left"), "bottom-right": I18n.tr("Bottom right") })[value] || "";
+        const text = String(value || "").replace("-", " ");
+        return text.charAt(0).toUpperCase() + text.slice(1);
     }
 
     function pick(value) {
@@ -34,13 +34,13 @@ SettingsRow {
     Rectangle {
         id: screen
         x: root.narrow ? root.markInset : root.contentRight - width
-        y: root.narrow ? root.stackTop : (root.lineHeight - height) / 2
+        y: root.narrow ? Theme.settingsStackOffset : (root.lineHeight - height) / 2
         width: root.screenWidth
         height: root.screenHeight
-        radius: Theme.concentricRadius(Theme.controlRowRadius, 1)
-        color: Theme.controlWell
-        border.width: Settings.highContrast ? 1 : 0
-        border.color: Theme.textMid
+        radius: Theme.scaled(5)
+        color: Theme.cardFill
+        border.width: 1
+        border.color: Theme.stroke
         opacity: root.controlOpacity
 
         Repeater {
@@ -60,9 +60,9 @@ SettingsRow {
                 y: onBottom ? screen.height - height - 4 : 4
                 width: Math.round(screen.width * 0.4)
                 height: Math.round(screen.height * 0.32)
-                radius: Theme.concentricRadius(screen.radius, 4)
+                radius: Theme.scaled(3)
                 color: selected ? Theme.accent
-                    : cornerMouse.containsMouse ? Theme.textLow : Theme.controlTileHover
+                    : cornerMouse.containsMouse ? Theme.textLow : Theme.stroke
                 border.width: Theme.focusWidth(activeFocus)
                 border.color: Theme.textHi
                 activeFocusOnTab: selected || (root.corners.indexOf(root.current) === -1 && index === 0)
@@ -125,7 +125,8 @@ SettingsRow {
     FontMetrics {
         id: cornerMetrics
         font.family: Theme.fontMenu
-        font.pixelSize: Theme.typography.secondary
+        font.pixelSize: Theme.typography.control
+        font.weight: Theme.weightMedium
     }
 
     Text {
@@ -138,7 +139,8 @@ SettingsRow {
         opacity: root.controlOpacity
         text: root.labelFor(root.current)
         font.family: Theme.fontMenu
-        font.pixelSize: Theme.typography.secondary
+        font.pixelSize: Theme.typography.control
+        font.weight: Theme.weightMedium
         color: Theme.textMid
         elide: Text.ElideRight
         Accessible.ignored: true

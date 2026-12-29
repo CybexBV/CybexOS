@@ -1,35 +1,29 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Effects
+import QtQuick.Controls as Controls
 import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Wayland
 import "Common"
-import "Common/DictationHistoryHelpers.js" as History
-import "Common/PageColours.js" as PageColours
-import "Dictations"
-import "Popovers"
-import "Popovers/Drawer"
+import "Common/Format.js" as Format
+import "Settings" as SettingsUi
 
-// Dictations (docs/dictation.md): what was dictated, newest first, kept on
-// this computer for as long as Settings → Assistant → Dictation says.
-// One that could not be typed waits here to be typed again. Opened
+// Dictation history (docs/dictation.md): what was dictated, newest first,
+// kept on this computer for as long as Settings → Assistant → Dictation says.
+// A dictation that could not be typed waits here to be typed again. Opened
 // from the menubar's dictation action (middle click), Super+Ctrl+Shift+X, the
-// pill after a failure, and Settings. It takes the keyboard while open and
-// closes on Escape or a click elsewhere; typing an entry
+// pill after a failure, and Settings. It takes the keyboard while open (its
+// search field) and closes on Escape or a click elsewhere; typing an entry
 // again closes it first, so the words go to the window underneath.
 PanelWindow {
     id: root
 
     readonly property bool shown: Dictation.historyOpen
-    visible: shown || motion.present
+    visible: shown || card.opacity > 0.001
     screen: Screens.focused
     readonly property bool atBottom: Settings.position === "bottom"
     readonly property int barClearance: Theme.barTopMargin + Theme.barHeight + 8
     readonly property bool sharesBarScreen: Screens.hasBar(root.screen)
-    readonly property int inset: sharesBarScreen ? barClearance : 12
-    // Around the panel: for its shadow without glass, and for buttons' names.
-    readonly property int pad: Theme.scaled(24)
     anchors {
         top: !atBottom
         bottom: atBottom
@@ -37,13 +31,13 @@ PanelWindow {
     }
     // qmllint disable unqualified
     margins {
-        top: atBottom ? 0 : root.inset - root.pad
-        bottom: atBottom ? root.inset - root.pad : 0
-        right: 12 - root.pad
+        top: !atBottom && sharesBarScreen ? barClearance : 12
+        bottom: atBottom && sharesBarScreen ? barClearance : 12
+        right: 12
     }
     // qmllint enable unqualified
-    implicitWidth: card.width + pad * 2
-    implicitHeight: card.height + pad * 2
+    implicitWidth: card.width
+    implicitHeight: card.height
     exclusionMode: ExclusionMode.Ignore
     color: "transparent"
 
@@ -53,27 +47,16 @@ PanelWindow {
     // the dismissal grab follows once the window is active (on Hyprland 0.56
     // a grab installed with the map keeps the keyboard from arriving), and
     // then OnDemand lets an outside click reach the grab's dismissal.
-    WlrLayershell.keyboardFocus: !shown || claim.lettingGo ? WlrKeyboardFocus.None
+    WlrLayershell.keyboardFocus: !shown ? WlrKeyboardFocus.None
         : dismissalGrab.active ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.Exclusive
-
-    mask: Region {
-        x: root.pad
-        y: root.pad
-        width: card.width
-        height: card.height
-    }
 
     readonly property bool keyboardActive: root.contentItem.Window.active
     property bool dismissalGrabReady: false
     onKeyboardActiveChanged: {
-        if (keyboardActive && shown)
+        if (keyboardActive && shown) {
             dismissalGrabReady = true;
-    }
-
-    KeyboardClaim {
-        id: claim
-        wanted: root.shown
-        held: root.keyboardActive
+            search.forceActiveFocus();
+        }
     }
 
     HyprlandFocusGrab {
@@ -83,37 +66,21 @@ PanelWindow {
         onCleared: Dictation.closeHistory()
     }
 
-    // ---- what it is showing ---------------------------------------------------
-    property bool searching: false
+    property string query: ""
     property string editing: ""
-    // The draft of the one being changed, and which were unfolded. Kept here,
-    // not in a row: the list reuses its rows as they scroll out of view.
-    property string draft: ""
-    property var unfolded: ({})
-    property string copied: ""
-    property bool clearing: false
-    // The dictation the keyboard goes to.
-    property string at: ""
-    // "Today" becomes "Yesterday" while it is open.
-    property double now: Date.now()
+    property string confirmClear: ""
 
-    readonly property var suggestion: Dictation.openSuggestions.length > 0 ? Dictation.openSuggestions[0] : null
-    readonly property var entries: {
-        const byId = {};
-        for (const entry of Dictation.historyEntries)
-            byId[entry.id] = entry;
-        return byId;
+    onShownChanged: {
+        dismissalGrabReady = shown && keyboardActive;
+        if (shown) {
+            query = "";
+            editing = "";
+            search.text = "";
+            search.forceActiveFocus();
+        }
     }
-    // Nothing is listed for a panel nobody sees.
-    readonly property var texts: visible && searching ? History.searched(Dictation.historyEntries) : []
-    readonly property var rows: visible ? History.rows(Dictation.historyEntries, texts, searching ? search.text : "", suggestion !== null) : []
-    // The row the keyboard goes to: the first one, until it has been somewhere.
-    readonly property int atRow: {
-        const kept = at === "" ? -1 : rowOf(at);
-        return kept >= 0 ? kept : History.nextEntry(rows, -1, 1);
-    }
-    readonly property int weekWords: visible ? History.weekWords(Dictation.historyEntries.filter(entry => entry.id !== Dictation.discarded), now) : 0
-    readonly property string kept: {
+
+    readonly property string retentionText: {
         switch (Settings.modOpts.indicators.dictationHistory) {
         case "forever": return I18n.tr("Kept until you delete them");
         case "session": return I18n.tr("Not saved, except words that could not be typed");
@@ -121,458 +88,503 @@ PanelWindow {
         }
     }
 
-    onShownChanged: {
-        dismissalGrabReady = shown && keyboardActive;
-        if (!shown) {
-            motion.close();
-            return;
-        }
-        searching = false;
-        search.text = "";
-        editing = "";
-        unfolded = {};
-        copied = "";
-        clearing = false;
-        at = "";
-        now = Date.now();
-        icons = {};
-        list.positionViewAtBeginning();
-        resting.forceActiveFocus();
-        motion.open();
-    }
-
-    Timer {
-        interval: 60000
-        repeat: true
-        running: root.shown
-        onTriggered: root.now = Date.now()
-    }
-
-    Timer {
-        id: copiedReset
-        interval: 1500
-        onTriggered: root.copied = ""
-    }
-
-    // An app's icon, asked for once: the list builds its rows all the time.
-    // "" for one that is gone.
-    property var icons: ({})
-    function iconOf(appClass) {
-        if (!appClass)
-            return "";
-        if (!(appClass in icons)) {
-            const app = Dock.entryFor({ entryId: Dock.entryIdFor(appClass) });
-            icons[appClass] = Icons.path(app && app.icon !== "" ? app.icon : appClass);
-        }
-        return icons[appClass];
-    }
-
     function dayLabel(seconds) {
-        const day = History.dayOf(seconds, now);
-        const said = day === "today" ? I18n.tr("Today") : day === "yesterday" ? I18n.tr("Yesterday")
-            : I18n.formatDate(new Date(seconds * 1000), "dddd d MMMM");
-        // A Dutch weekday starts small, and here it is a heading.
-        return said.charAt(0).toUpperCase() + said.slice(1);
+        const date = new Date(seconds * 1000);
+        const today = new Date();
+        const start = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime();
+        if (date.getTime() >= start)
+            return I18n.tr("Today");
+        if (date.getTime() >= start - Format.MS_DAY)
+            return I18n.tr("Yesterday");
+        return I18n.formatDate(date, "dddd d MMMM");
     }
 
-    // ---- search ------------------------------------------------------------------
-    function openSearch(text) {
-        searching = true;
-        search.input.forceActiveFocus();
-        if (text) {
-            search.text = text;
-            search.input.cursorPosition = text.length;
+    function timeLabel(seconds) {
+        return Qt.formatTime(new Date(seconds * 1000), Settings.timeFormat);
+    }
+
+    // Each entry's search text, lowered once per load rather than per keystroke.
+    readonly property var haystacks: Dictation.historyEntries.map(entry =>
+        String(entry.text || "").toLowerCase() + "\n" + String(entry.app || "").toLowerCase())
+
+    // Day headings between the entries that match the search. A heading's
+    // label is formatted once per day, not once per entry.
+    readonly property var rows: {
+        const needle = query.trim().toLowerCase();
+        const entries = Dictation.historyEntries;
+        const haystacks = root.haystacks;
+        const found = [];
+        let dayKey = -1;
+        for (let i = 0; i < entries.length; i++) {
+            const entry = entries[i];
+            if (needle !== "" && (haystacks[i] || "").indexOf(needle) === -1)
+                continue;
+            const date = new Date((entry.time || 0) * 1000);
+            const key = date.getFullYear() * 10000 + date.getMonth() * 100 + date.getDate();
+            if (key !== dayKey) {
+                dayKey = key;
+                found.push({kind: "day", label: dayLabel(entry.time || 0), key: "day-" + key});
+            }
+            found.push({kind: "entry", entry: entry, key: "entry-" + entry.id});
         }
+        return found;
     }
 
-    function closeSearch() {
-        searching = false;
-        search.text = "";
-        resting.forceActiveFocus();
-    }
+    // The draft of the entry being corrected. Kept here, not in a row: the
+    // list reuses its rows as they scroll out of view.
+    property string editingDraft: ""
 
-    // ---- the keyboard's way through the list ------------------------------------------
-    function rowAt(index: int): var {
-        return list.itemAtIndex(index);
-    }
+    Rectangle {
+        id: card
 
-    // To the dictation in this row, once the list has built it.
-    function takeRow(index) {
-        if (index < 0)
-            return;
-        at = rows[index].id;
-        list.positionViewAtIndex(index, ListView.Contain);
-        list.forceLayout();
-        const row = rowAt(index);
-        if (row && row.entryItem)
-            row.entryItem.takeFocus();
-    }
+        // No travel under reduced motion: the fade-out must not start with a jump.
+        y: root.shown || Theme.reducedMotion ? 0 : (root.atBottom ? 12 : -12)
+        opacity: root.shown ? 1 : 0
+        width: Math.min(Theme.scaled(460, Theme.typeScale), (root.screen ? root.screen.width : 1280) - 24)
+        height: column.implicitHeight + Theme.scaled(24)
+        // The room the list may take: the screen below the bar, less the
+        // panel's own rows. Taken from the screen, never from the card, which
+        // is as tall as its contents.
+        readonly property real listRoom: Math.max(Theme.scaled(120),
+            (root.screen ? root.screen.height : 800) - root.barClearance - 36 - Theme.scaled(24)
+            - titleRow.height - search.height - footer.height - column.spacing * 3
+            - (suggestionBox.visible ? suggestionBox.height + column.spacing : 0))
+        radius: Theme.popRadius
+        color: Theme.panelSurface
+        border.width: 1
+        border.color: Theme.popBorder
+        clip: true
+        Accessible.role: Accessible.Dialog
+        Accessible.name: I18n.tr("Dictation history")
 
-    function rowOf(id) {
-        return rows.findIndex(row => row.kind === "entry" && row.id === id);
-    }
-
-    function step(from, key) {
-        const back = key === Qt.Key_Up || key === Qt.Key_End;
-        const next = History.nextEntry(rows, key === Qt.Key_Home ? -1 : key === Qt.Key_End ? rows.length : from, back ? -1 : 1);
-        if (next >= 0)
-            takeRow(next);
-        else if (key === Qt.Key_Up && searching)
-            search.input.forceActiveFocus();
-        else if (key === Qt.Key_Up)
-            list.positionViewAtBeginning();
-        else
-            list.positionViewAtEnd();
-    }
-
-    // Clear of the faded edges.
-    function reveal(item) {
-        if (!FocusModality.keyboard)
-            return;
-        const place = item.mapToItem(list.contentItem, 0, 0).y;
-        const top = place - chrome.fadeSize;
-        const bottom = place + item.height + chrome.fadeSize;
-        const last = list.originY + Math.max(0, list.contentHeight - list.height);
-        const wanted = item.height + chrome.fadeSize * 2 > list.height || top < list.contentY ? top
-            : bottom > list.contentY + list.height ? bottom - list.height : list.contentY;
-        list.contentY = Math.max(list.originY, Math.min(last, wanted));
-    }
-
-    // ---- what a dictation asks for ---------------------------------------------------------
-    function change(id) {
-        draft = entries[id].text || "";
-        editing = id;
-        at = id;
-        Qt.callLater(() => takeRow(rowOf(id)));
-    }
-
-    function stopChanging(save) {
-        const id = editing;
-        if (save)
-            Dictation.editEntry(id, draft);
-        editing = "";
-        Qt.callLater(() => takeRow(rowOf(id)));
-    }
-
-    function remove(id) {
-        Dictation.deleteEntry(id);
-        at = id;
-        Qt.callLater(() => takeRow(rowOf(id)));
-    }
-
-    function restore(id) {
-        Dictation.undoDelete();
-        Qt.callLater(() => takeRow(rowOf(id)));
-    }
-
-    // Escape takes back the innermost step first.
-    function back() {
-        if (editing !== "")
-            stopChanging(false);
-        else if (clearing)
-            clearing = false;
-        else if (searching)
-            closeSearch();
-        else
-            Dictation.closeHistory();
-    }
-
-    SurfaceMotion {
-        id: motion
-        mover: mover
-        grower: card
-        travel: root.atBottom ? Theme.popoutTravel : -Theme.popoutTravel
-        smallest: Theme.popoutInitialScale
-        Component.onCompleted: rest()
-    }
-
-    Item {
-        id: mover
-        width: parent.width
-        height: parent.height
-
-        RectangularShadow {
-            visible: !Theme.glassActive
-            anchors.fill: card
-            scale: card.scale
-            radius: card.radius
-            blur: Theme.scaled(16)
-            spread: 0
-            offset.y: Theme.scaled(4)
-            color: Theme.shadowColor
+        Behavior on opacity {
+            NumberAnimation { duration: Theme.panelFadeDuration; easing.type: Easing.OutCubic }
+        }
+        Behavior on y {
+            NumberAnimation {
+                duration: Theme.panelMotionDuration
+                easing.type: Easing.BezierSpline
+                easing.bezierCurve: Theme.springCurve
+            }
         }
 
-        Rectangle {
-            id: card
-
-            readonly property real side: Theme.scaled(11)
-            // What the screen leaves the list, and no more than it needs to be
-            // read at ease.
-            readonly property real listRoom: Math.max(Theme.scaled(120), Math.min(Theme.scaled(410),
-                (root.screen ? root.screen.height : 800) - root.inset - 12 - side * 2 - head.height))
-
-            x: root.pad
-            y: root.pad
-            width: Math.min(Theme.scaled(435), (root.screen ? root.screen.width : 1280) - 24)
-            height: side * 2 + head.height + body.height
-            transformOrigin: root.atBottom ? Item.Bottom : Item.Top
-            radius: Theme.controlPanelRadius
-            color: Theme.panelSurface
-            border.width: Math.max(1, Theme.surfaceBorderWidth)
-            border.color: Theme.surfaceBorderWidth > 0 ? Theme.surfaceBorderColor : Theme.stroke
-            Accessible.role: Accessible.Dialog
-            Accessible.name: I18n.tr("Dictation history")
-
-            FocusScope {
-                id: content
-                anchors.fill: parent
-                anchors.margins: card.side
-                focus: true
-                Keys.onEscapePressed: root.back()
-                // Typing searches, as it always did here.
-                Keys.onPressed: event => {
-                    const held = event.modifiers & ~(Qt.ShiftModifier | Qt.KeypadModifier);
-                    if (event.key === Qt.Key_F && event.modifiers === Qt.ControlModifier)
-                        root.openSearch("");
-                    else if ([Qt.Key_Up, Qt.Key_Down].includes(event.key) && root.rowOf(root.at) >= 0)
-                        root.takeRow(root.rowOf(root.at));
-                    else if ([Qt.Key_Up, Qt.Key_Down, Qt.Key_Home, Qt.Key_End].includes(event.key))
-                        root.step(-1, event.key);
-                    else if (!root.searching && root.editing === "" && !held && event.text > " " && event.text !== "\u007f")
-                        root.openSearch(event.text);
-                    else
-                        return;
-                    event.accepted = true;
-                }
-
-                // Has the keyboard while nothing in particular does. The scope
-                // itself would hand it back to the search field, seen or not.
-                Item {
-                    id: resting
-                    focus: true
-                }
-
-                PanelHead {
-                    id: head
-                    objectName: "dictationsHead"
-                    glyph: "mic"
-                    tint: PageColours.of("assistant")
-                    title: I18n.tr("Dictations")
-                    detail: root.weekWords === 1 ? I18n.tr("1 word this week")
-                        : root.weekWords > 0 ? I18n.format("%1 words this week", [root.weekWords.toLocaleString(I18n.dateLocale, "f", 0)])
-                        : Settings.modOpts.indicators.dictationHistory === "session" ? I18n.tr("Not saved") : root.kept
-                    named: !root.searching
-                    onClosed: Dictation.closeHistory()
-
-                    HeadButton {
-                        objectName: "dictationsSearch"
-                        glyph: "search"
-                        held: root.searching
-                        accessibleName: root.searching ? I18n.tr("Close search") : I18n.tr("Search dictations")
-                        onClicked: if (root.searching) root.closeSearch(); else root.openSearch("")
-                    }
-                    HeadButton {
-                        objectName: "dictationsSettings"
-                        glyph: "settings"
-                        accessibleName: I18n.tr("Dictation settings")
-                        onClicked: {
-                            Dictation.closeHistory();
-                            Dictation.openSettings();
-                        }
-                    }
-                }
-
-                WellField {
-                    id: search
-                    visible: root.searching
-                    width: head.room
-                    height: Theme.scaled(34)
-                    y: Math.round((head.height - Theme.scaled(8) - height) / 2)
-                    glyph: "search"
-                    placeholder: I18n.tr("Search dictations")
-                    input.objectName: "dictationQuery"
-                    input.Accessible.searchEdit: true
-                    onAccepted: root.takeRow(History.nextEntry(root.rows, -1, 1))
-                }
-
-                Item {
-                    id: body
-                    y: head.height
-                    width: parent.width
-                    height: root.rows.length === 0 ? quiet.implicitHeight + Theme.scaled(48)
-                        : Math.min(list.contentHeight, card.listRoom)
-
-                    Text {
-                        id: quiet
-                        objectName: "dictationsQuiet"
-                        visible: root.rows.length === 0
-                        anchors.centerIn: parent
-                        width: parent.width - Theme.scaled(24)
-                        horizontalAlignment: Text.AlignHCenter
-                        wrapMode: Text.Wrap
-                        text: !Dictation.historyLoaded ? I18n.tr("Loading…")
-                            : root.searching && search.text.trim() !== "" ? I18n.format("No dictation has “%1” in it", [search.text.trim()])
-                            : I18n.tr("No dictations yet. Press F9 to dictate.")
-                        textFormat: Text.PlainText
-                        font.family: Theme.fontMenu
-                        font.pixelSize: Theme.typography.secondary
-                        color: Theme.textMid
-                        Accessible.role: Accessible.StaticText
-                        Accessible.name: text
-                    }
-
-                    // Only the rows in view (and some around them) exist: a
-                    // thousand dictations don't build a thousand rows at once.
-                    // The model diffs by key, so the refresh after typing, copying
-                    // or deleting keeps the rows and the scroll position.
-                    ListView {
-                        id: list
-                        objectName: "dictationsList"
-                        visible: root.rows.length > 0
-                        anchors.fill: parent
-                        clip: true
-                        interactive: contentHeight > height + 1
-                        boundsBehavior: Flickable.StopAtBounds
-                        reuseItems: true
-                        cacheBuffer: 400
-                        keyNavigationEnabled: false
-                        model: ScriptModel {
-                            values: root.rows
-                            objectProp: "key"
-                        }
-
-                        delegate: Item {
-                            id: row
-
-                            required property var modelData
-                            required property int index
-                            readonly property Item entryItem: modelData.kind === "entry" ? holder.item as Item : null
-
-                            // One that waits to be used again is only not drawn:
-                            // the keyboard would still find it.
-                            ListView.onPooled: visible = false
-                            ListView.onReused: visible = true
-
-                            width: list.width
-                            height: holder.height + (modelData.kind === "entry" || modelData.kind === "suggestion" ? Theme.controlGap : 0)
-
-                            Loader {
-                                id: holder
-                                width: parent.width
-                                sourceComponent: row.modelData.kind === "entry" ? entryRow : row.modelData.kind === "day" ? dayRow
-                                    : row.modelData.kind === "suggestion" ? suggestionRow : allRow
-                            }
-
-                            Component {
-                                id: dayRow
-
-                                Text {
-                                    leftPadding: Theme.scaled(5.4)
-                                    topPadding: Theme.scaled(4.5)
-                                    bottomPadding: Theme.scaled(5.4)
-                                    text: root.dayLabel(row.modelData.time || 0)
-                                    lineHeightMode: Text.FixedHeight
-                                    lineHeight: Theme.scaled(17.2)
-                                    elide: Text.ElideRight
-                                    font.family: Theme.fontMenu
-                                    font.pixelSize: Theme.typography.secondary
-                                    font.weight: Theme.weightSemibold
-                                    color: Theme.textDim
-                                    Accessible.role: Accessible.Heading
-                                    Accessible.name: text
-                                }
-                            }
-
-                            Component {
-                                id: suggestionRow
-
-                                DictationSuggestion {
-                                    objectName: "dictationSuggestion"
-                                    suggestion: root.suggestion
-                                    onAnswered: yes => {
-                                        if (yes)
-                                            Dictation.acceptSuggestion(suggestion);
-                                        else
-                                            Dictation.declineSuggestion(suggestion);
-                                        resting.forceActiveFocus();
-                                    }
-                                }
-                            }
-
-                            Component {
-                                id: allRow
-
-                                AllDictations {
-                                    objectName: "dictationsAll"
-                                    kept: root.kept
-                                    asking: root.clearing
-                                    onAsked: on => root.clearing = on
-                                    onCleared: {
-                                        root.clearing = false;
-                                        resting.forceActiveFocus();
-                                        Dictation.clearHistory();
-                                    }
-                                }
-                            }
-
-                            Component {
-                                id: entryRow
-
-                                DictationEntry {
-                                    id: shownEntry
-
-                                    readonly property string entryId: row.modelData.id || ""
-                                    objectName: "dictation-" + entryId
-                                    entry: root.entries[entryId] || ({})
-                                    icon: root.iconOf(entry.appClass)
-                                    deleted: Dictation.discarded === entryId && entryId !== ""
-                                    editing: root.editing === entryId && entryId !== ""
-                                    draft: root.draft
-                                    unfolded: root.unfolded[entryId] === true
-                                    justCopied: root.copied === entryId && entryId !== ""
-                                    rereading: Dictation.rereading === entryId && entryId !== ""
-                                    current: root.atRow === row.index
-                                    onTyped: Dictation.typeEntry(entryId)
-                                    onCopied: {
-                                        Dictation.copyEntry(entryId);
-                                        root.copied = entryId;
-                                        copiedReset.restart();
-                                    }
-                                    onChanged: root.change(entryId)
-                                    onPlayed: Dictation.playEntry(entryId)
-                                    onReread: Dictation.retranscribeEntry(entryId)
-                                    onRemoved: root.remove(entryId)
-                                    onRestored: root.restore(entryId)
-                                    onFolded: root.unfolded = Object.assign({}, root.unfolded, { [entryId]: !unfolded })
-                                    onDrafted: text => root.draft = text
-                                    onSaved: root.stopChanging(true)
-                                    onDropped: root.stopChanging(false)
-                                    onStepped: key => root.step(row.index, key)
-                                    onReached: {
-                                        root.at = entryId;
-                                        root.reveal(shownEntry);
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    ScrollChrome {
-                        id: chrome
-                        anchors.fill: list
-                        // Its thumb runs beside the dictations, not over them.
-                        anchors.rightMargin: -Theme.scaled(7)
-                        target: list
-                        visible: list.visible && overflow
-                        edgeColor: card.color
-                    }
-                }
+        FocusScope {
+            anchors.fill: parent
+            focus: root.shown
+            Keys.onEscapePressed: {
+                if (root.editing !== "")
+                    root.editing = "";
+                else
+                    Dictation.closeHistory();
             }
 
-            OpticalRim {
-                anchors.fill: parent
-                z: 50
-                radius: card.radius
+            Column {
+                id: column
+                x: Theme.scaled(12)
+                y: Theme.scaled(12)
+                width: card.width - Theme.scaled(24)
+                spacing: Theme.scaled(8)
+
+                // ---- heading
+                Item {
+                    id: titleRow
+                    width: parent.width
+                    height: Theme.chipHeight
+
+                    Row {
+                        anchors.left: parent.left
+                        anchors.leftMargin: Theme.scaled(4)
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: Theme.controlSpacing
+
+                        Sym {
+                            anchors.verticalCenter: parent.verticalCenter
+                            name: "history"
+                            size: Theme.iconMedium
+                            color: Theme.textMid
+                        }
+
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: I18n.tr("Dictation history")
+                            font.family: Theme.fontMenu
+                            font.pixelSize: Theme.typography.title
+                            font.weight: Theme.weightSemibold
+                            color: Theme.textHi
+                        }
+                    }
+
+                    SettingsUi.SettingsAction {
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        compact: true
+                        glyph: "close"
+                        text: I18n.tr("Close")
+                        onTriggered: Dictation.closeHistory()
+                    }
+                }
+
+                SettingsUi.SettingsField {
+                    id: search
+                    width: parent.width
+                    placeholderText: I18n.tr("Search dictations")
+                    onTextChanged: root.query = text
+                }
+
+                // ---- a correction learned from edits
+                Rectangle {
+                    id: suggestionBox
+                    readonly property var suggestion: Dictation.openSuggestions.length > 0 ? Dictation.openSuggestions[0] : null
+                    visible: suggestion !== null
+                    width: parent.width
+                    height: suggestionRow.implicitHeight + Theme.scaled(16)
+                    radius: Theme.chipRadius
+                    color: Theme.chip
+                    border.width: 1
+                    border.color: Theme.stroke
+
+                    Row {
+                        id: suggestionRow
+                        x: Theme.scaled(10)
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: parent.width - Theme.scaled(20)
+                        spacing: Theme.controlSpacing
+
+                        Sym {
+                            anchors.verticalCenter: parent.verticalCenter
+                            name: "sparkles"
+                            size: Theme.iconSmall
+                            color: Theme.accentText
+                        }
+
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: parent.width - Theme.iconSmall - addSuggestion.width - noSuggestion.width - Theme.controlSpacing * 3
+                            wrapMode: Text.WordWrap
+                            text: suggestionBox.suggestion
+                                ? I18n.format("You changed “%1” to “%2” %3 times. Always write it that way?",
+                                    [suggestionBox.suggestion.heard, suggestionBox.suggestion.write, suggestionBox.suggestion.count])
+                                : ""
+                            font.family: Theme.fontMenu
+                            font.pixelSize: Theme.typography.secondary
+                            color: Theme.textHi
+                        }
+
+                        SettingsUi.SettingsAction {
+                            id: addSuggestion
+                            anchors.verticalCenter: parent.verticalCenter
+                            primary: true
+                            text: I18n.tr("Add")
+                            onTriggered: Dictation.acceptSuggestion(suggestionBox.suggestion)
+                        }
+
+                        SettingsUi.SettingsAction {
+                            id: noSuggestion
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: I18n.tr("No")
+                            onTriggered: Dictation.declineSuggestion(suggestionBox.suggestion)
+                        }
+                    }
+                }
+
+                // ---- the dictations
+                Text {
+                    visible: root.rows.length === 0
+                    width: parent.width
+                    topPadding: Theme.scaled(18)
+                    bottomPadding: Theme.scaled(18)
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.WordWrap
+                    text: !Dictation.historyLoaded ? I18n.tr("Loading…")
+                        : root.query !== "" ? I18n.tr("No dictations match.")
+                        : I18n.tr("No dictations yet. Press F9 to dictate.")
+                    font.family: Theme.fontMenu
+                    font.pixelSize: Theme.typography.secondary
+                    color: Theme.textLow
+                }
+
+                // Only the rows in view (and some around them) exist: a
+                // thousand dictations no longer build a thousand rows at once.
+                // The model diffs by key, so the refresh after typing, copying
+                // or deleting keeps the rows and the scroll position.
+                ListView {
+                    id: list
+                    visible: root.rows.length > 0
+                    width: parent.width
+                    height: visible ? Math.min(contentHeight, card.listRoom) : 0
+                    clip: true
+                    boundsBehavior: Flickable.StopAtBounds
+                    reuseItems: true
+                    cacheBuffer: 400
+                    keyNavigationEnabled: false
+                    model: ScriptModel {
+                        values: root.rows
+                        objectProp: "key"
+                    }
+                    Controls.ScrollBar.vertical: Controls.ScrollBar { policy: Controls.ScrollBar.AsNeeded }
+
+                    delegate: Item {
+                        id: row
+                        required property var modelData
+                        readonly property bool heading: modelData.kind === "day"
+                        readonly property var entry: modelData.entry || ({})
+                        readonly property bool failed: entry.status === "failed" || entry.status === "held"
+                        readonly property bool editingThis: root.editing !== "" && root.editing === entry.id
+                        // A row built or reused for the entry being corrected
+                        // takes up its draft.
+                        onEditingThisChanged: if (editingThis) editor.text = root.editingDraft
+                        Component.onCompleted: if (editingThis) editor.text = root.editingDraft
+                        width: list.width
+                        // From the parts, not the column's own height, which a
+                        // repeated delegate's binding did not follow.
+                        height: heading ? dayText.implicitHeight + Theme.scaled(14)
+                            : metaLine.height + entryColumn.spacing + Theme.scaled(16)
+                                + (editingThis ? editor.implicitHeight + entryColumn.spacing + editButtons.implicitHeight
+                                    : bodyText.implicitHeight)
+
+                        Text {
+                            id: dayText
+                            visible: row.heading
+                            x: Theme.scaled(4)
+                            anchors.bottom: parent.bottom
+                            anchors.bottomMargin: Theme.scaled(4)
+                            text: row.modelData.label || ""
+                            font.family: Theme.fontMenu
+                            font.pixelSize: Theme.typography.metadata
+                            font.weight: Theme.weightSemibold
+                            color: Theme.textLow
+                        }
+
+                        Rectangle {
+                            visible: !row.heading
+                            anchors.fill: parent
+                            radius: Theme.chipRadius
+                            color: hover.hovered || row.editingThis ? Theme.hoverFill : "transparent"
+                        }
+
+                        HoverHandler {
+                            id: hover
+                            enabled: !row.heading
+                        }
+
+                        Column {
+                            id: entryColumn
+                            visible: !row.heading
+                            x: Theme.scaled(8)
+                            y: Theme.scaled(8)
+                            width: parent.width - Theme.scaled(16)
+                            spacing: Theme.scaled(4)
+
+                            Item {
+                                id: metaLine
+                                width: parent.width
+                                height: Math.max(meta.implicitHeight, Theme.chipHeight)
+
+                                Text {
+                                    id: meta
+                                    anchors.left: parent.left
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: parent.width - (actions.visible ? actions.width + Theme.controlSpacing : 0)
+                                    elide: Text.ElideRight
+                                    textFormat: Text.StyledText
+                                    text: {
+                                        const parts = [root.timeLabel(row.entry.time || 0)];
+                                        if (row.entry.app)
+                                            parts.push(row.entry.app);
+                                        parts.push(I18n.format("%1 words", [row.entry.words || 0]));
+                                        if ((row.entry.tidy === "basic" || row.entry.tidy === "polish")
+                                                && row.entry.original && row.entry.original !== row.entry.text)
+                                            parts.push(I18n.tr("tidied"));
+                                        if (row.entry.edited)
+                                            parts.push(I18n.tr("edited"));
+                                        let line = parts.join(" · ");
+                                        if (row.failed)
+                                            line += " · <font color=\"" + Theme.redText + "\">" + I18n.tr("Not typed") + "</font>";
+                                        else if (row.entry.status === "copied")
+                                            line += " · " + I18n.tr("copied");
+                                        return line;
+                                    }
+                                    font.family: Theme.fontMenu
+                                    font.pixelSize: Theme.typography.metadata
+                                    color: Theme.textLow
+                                }
+
+                                Row {
+                                    id: actions
+                                    anchors.right: parent.right
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    visible: !row.editingThis && (hover.hovered || row.failed)
+                                    spacing: 0
+
+                                    SettingsUi.SettingsAction {
+                                        compact: true
+                                        glyph: row.failed ? "refresh" : "keyboard"
+                                        text: row.failed ? I18n.tr("Type again") : I18n.tr("Type into the window below")
+                                        onTriggered: Dictation.typeEntry(row.entry.id)
+                                    }
+                                    SettingsUi.SettingsAction {
+                                        compact: true
+                                        glyph: "copy"
+                                        text: I18n.tr("Copy")
+                                        onTriggered: Dictation.copyEntry(row.entry.id)
+                                    }
+                                    SettingsUi.SettingsAction {
+                                        compact: true
+                                        glyph: "pencil"
+                                        text: I18n.tr("Correct")
+                                        onTriggered: {
+                                            root.editingDraft = row.entry.text || "";
+                                            root.editing = row.entry.id;
+                                            editor.forceActiveFocus();
+                                        }
+                                    }
+                                    SettingsUi.SettingsAction {
+                                        compact: true
+                                        visible: row.entry.audio === true
+                                        glyph: "player-play"
+                                        text: I18n.tr("Play recording")
+                                        onTriggered: Dictation.playEntry(row.entry.id)
+                                    }
+                                    SettingsUi.SettingsAction {
+                                        compact: true
+                                        visible: row.entry.audio === true
+                                        glyph: "language"
+                                        text: I18n.tr("Transcribe again with the current speech model")
+                                        onTriggered: Dictation.retranscribeEntry(row.entry.id)
+                                    }
+                                    SettingsUi.SettingsAction {
+                                        compact: true
+                                        glyph: "trash"
+                                        text: I18n.tr("Delete")
+                                        onTriggered: Dictation.deleteEntry(row.entry.id)
+                                    }
+                                }
+                            }
+
+                            Text {
+                                id: bodyText
+                                visible: !row.editingThis
+                                width: parent.width
+                                wrapMode: Text.WordWrap
+                                maximumLineCount: hover.hovered ? 6 : 2
+                                elide: Text.ElideRight
+                                text: row.entry.text || ""
+                                font.family: Theme.fontMenu
+                                font.pixelSize: Theme.typography.secondary
+                                color: Theme.textHi
+                            }
+
+                            Controls.TextArea {
+                                id: editor
+                                visible: row.editingThis
+                                width: parent.width
+                                wrapMode: TextEdit.Wrap
+                                font.family: Theme.fontMenu
+                                font.pixelSize: Theme.typography.secondary
+                                color: Theme.textHi
+                                selectionColor: Theme.accentBg
+                                selectedTextColor: Theme.textHi
+                                Accessible.name: I18n.tr("Correct the dictation")
+                                onTextChanged: if (row.editingThis) root.editingDraft = text
+                                background: Rectangle {
+                                    radius: Theme.chipRadius
+                                    color: Theme.cardFill
+                                    border.width: 1
+                                    border.color: Theme.accentText
+                                }
+                                Keys.onReturnPressed: event => {
+                                    if (event.modifiers & Qt.ShiftModifier) {
+                                        event.accepted = false;
+                                        return;
+                                    }
+                                    Dictation.editEntry(row.entry.id, editor.text);
+                                    root.editing = "";
+                                }
+                            }
+
+                            Row {
+                                id: editButtons
+                                visible: row.editingThis
+                                spacing: Theme.controlSpacing
+
+                                SettingsUi.SettingsAction {
+                                    primary: true
+                                    text: I18n.tr("Save")
+                                    onTriggered: {
+                                        Dictation.editEntry(row.entry.id, editor.text);
+                                        root.editing = "";
+                                    }
+                                }
+                                SettingsUi.SettingsAction {
+                                    text: I18n.tr("Cancel")
+                                    onTriggered: root.editing = ""
+                                }
+                                Text {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: I18n.tr("Corrections you repeat become suggestions.")
+                                    font.family: Theme.fontMenu
+                                    font.pixelSize: Theme.typography.metadata
+                                    color: Theme.textLow
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // ---- retention and the way to Settings
+                Item {
+                    id: footer
+                    width: parent.width
+                    height: Theme.chipHeight
+
+                    Text {
+                        anchors.left: parent.left
+                        anchors.leftMargin: Theme.scaled(4)
+                        anchors.right: footerActions.left
+                        anchors.verticalCenter: parent.verticalCenter
+                        elide: Text.ElideRight
+                        text: Dictation.weekWords > 0
+                            ? I18n.format("%1 · %2 words this week", [root.retentionText, Dictation.weekWords])
+                            : root.retentionText
+                        font.family: Theme.fontMenu
+                        font.pixelSize: Theme.typography.metadata
+                        color: Theme.textLow
+                    }
+
+                    Row {
+                        id: footerActions
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+
+                        SettingsUi.SettingsAction {
+                            visible: Dictation.historyEntries.length > 0
+                            danger: root.confirmClear === "yes"
+                            text: root.confirmClear === "yes" ? I18n.tr("Clear all?") : I18n.tr("Clear")
+                            onTriggered: {
+                                if (root.confirmClear === "yes") {
+                                    Dictation.clearHistory();
+                                    root.confirmClear = "";
+                                } else {
+                                    root.confirmClear = "yes";
+                                    clearReset.restart();
+                                }
+                            }
+                        }
+                        SettingsUi.SettingsAction {
+                            text: I18n.tr("Settings")
+                            onTriggered: {
+                                Dictation.closeHistory();
+                                Dictation.openSettings();
+                            }
+                        }
+                    }
+
+                    Timer {
+                        id: clearReset
+                        interval: 4000
+                        onTriggered: root.confirmClear = ""
+                    }
+                }
             }
         }
     }

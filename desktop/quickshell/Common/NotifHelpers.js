@@ -292,10 +292,10 @@ function secondaryActions(actions) {
     return senderActions(actions).slice(0, 2);
 }
 
-// ---- what a card shows ------------------------------------------------------
-// Toasts and the drawer's list draw one card: icon, the title, what it says,
-// the app's name, then up to two buttons. These rules are the parts of it that
-// are decisions rather than layout.
+// ---- card anatomy (2026-11) ------------------------------------------------
+// Toasts and the drawer's list draw one card: icon, an app + time line, the
+// title on its own line, the body, then up to two buttons. These rules are
+// the parts of that anatomy that are decisions rather than layout.
 
 var TITLE_LINES = 2;
 var ACTION_BUTTONS = 2;
@@ -309,38 +309,33 @@ function bodyLineLimit(limit, hasButtons) {
 }
 
 // Which actions may take a button slot, best first. The sender's own come
-// first, then what can be done with the file it is about; the shell's Ask
-// Cybex and link shortcuts fill a free slot. Snoozing is never the next step,
-// so it always waits under More.
-var RANKS = { "offer": 0, "undo-bin": 0, "copy-code": 0, "open-file": 1, "show-file": 1, "ask-cybex": 2, "link": 3 };
-
+// first; the shell's verification-code, Ask Cybex and link shortcuts fill a
+// free slot. Snoozing is never the next step, so it always waits under More.
 function actionRank(action) {
     var kind = action && action.kind;
     if (!kind)
         return 0;
-    return Object.prototype.hasOwnProperty.call(RANKS, kind) ? RANKS[kind] : -1;
+    if (kind === "copy-code")
+        return 1;
+    if (kind === "ask-cybex")
+        return 2;
+    if (kind === "link")
+        return 3;
+    return -1;
 }
 
 // Split a card's actions into its buttons and the More list. `primary` is
-// the one action that takes the accent (a staged update's "Restart now", a
-// code's Copy); it leads the buttons, and a code's is the only one. The bin
-// stands behind them as a glyph (`bin`). The More list keeps the caller's
-// order. An action labelled like the lead is the same step offered twice
-// (Software Update's "What's New" is both its default and a named action), so
-// it is left out.
+// the one action that takes the accent (a staged update's "Restart now");
+// it leads the buttons. The More list keeps the caller's order. An action
+// labelled like the lead is the same step offered twice (Software Update's
+// "What's New" is both its default and a named action), so it is left out.
 function actionPlan(actions, primary) {
     var lead = primary || null;
     var leadText = lead ? singleLine(lead.text) : "";
-    var bin = null;
     var list = ((Array.isArray(actions) || actions instanceof Array) ? actions.slice(0, 32) : [])
         .filter(function(action) {
-            if (action && action.kind === "bin-file") {
-                bin = action;
-                return false;
-            }
             return action === lead || leadText === "" || singleLine(action && action.text) !== leadText;
         });
-    var room = lead && lead.kind === "copy-code" ? 1 : ACTION_BUTTONS;
     var buttons = lead ? [lead] : [];
     var eligible = [];
     for (var i = 0; i < list.length; i++) {
@@ -348,30 +343,15 @@ function actionPlan(actions, primary) {
             eligible.push({ action: list[i], rank: actionRank(list[i]), order: i });
     }
     eligible.sort(function(a, b) { return a.rank - b.rank || a.order - b.order; });
-    for (var j = 0; j < eligible.length && buttons.length < room; j++)
+    for (var j = 0; j < eligible.length && buttons.length < ACTION_BUTTONS; j++)
         buttons.push(eligible[j].action);
     return {
         buttons: buttons,
         more: list.filter(function(action) {
             return action !== lead && buttons.indexOf(action) < 0;
         }),
-        bin: bin,
         primary: lead ? 0 : -1
     };
-}
-
-// A code as people read it out: in two halves from six digits on.
-function spacedCode(code) {
-    var text = String(code || "");
-    return /^[0-9]{6,8}$/.test(text) ? text.slice(0, Math.floor(text.length / 2)) + " " + text.slice(Math.floor(text.length / 2)) : text;
-}
-
-// Whom a reply goes to, when the title is plainly somebody's name ("Eva in
-// #release"); "" when it says something else.
-function replyName(title) {
-    var name = singleLine(title).replace(/\s+(?:in|@)\s+[#@].*$|\s*[(:\u2013\u2014].*$|\s+-\s.*$/, "");
-    return name.length <= 24 && name.split(" ").length <= 3 && /^[^\s0-9#@!?.,\/]+(?: [^\s0-9#@!?,\/]+)*$/.test(name)
-        && !/(?:^|\s)(?:new|messages?|mention|reply|chat|group|nieuwe?|bericht(?:en)?|antwoord|groep)(?:\s|$)/i.test(name) ? name : "";
 }
 
 // The mark a card shows when no icon resolves: the source's first letter or
@@ -457,18 +437,7 @@ function countdownTickMs(untilMs, nowMs, minimumMs) {
     return Math.max(minimumMs === undefined ? 50 : minimumMs, wait);
 }
 
-// When a Focus "until this evening" ends: six o'clock today, and once that is
-// less than an hour away, eight o'clock tomorrow morning.
-function eveningMs(nowMs) {
-    var now = new Date(nowMs);
-    var evening = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 18, 0, 0, 0);
-    if (evening.getTime() - nowMs >= 3600000)
-        return evening.getTime();
-    return new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 8, 0, 0, 0).getTime();
-}
-
 var exported = {
-    eveningMs: eveningMs,
     textValue: textValue,
     actionList: actionList,
     actionSignature: actionSignature,
@@ -493,8 +462,6 @@ var exported = {
     bodyLineLimit: bodyLineLimit,
     actionRank: actionRank,
     actionPlan: actionPlan,
-    spacedCode: spacedCode,
-    replyName: replyName,
     monogram: monogram,
     visibleCharacterCount: visibleCharacterCount,
     timeoutMs: timeoutMs,

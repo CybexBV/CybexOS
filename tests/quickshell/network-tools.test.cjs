@@ -349,9 +349,6 @@ import fcntl, json, os, pathlib, sys, time
 a=sys.argv[1:]
 if any("api.fast.com" in value for value in a):
     print(json.dumps({"targets":[{"url":"https://fixture.test/transfer"}]})); sys.exit(0)
-if "--head" in a:
-    assert a[a.index("--interface")+1] == "eth0" and a[-1] == "https://fixture.test/transfer"
-    print("0.004 0.013", end=""); sys.exit(0)
 with open(os.environ["STUB_LOG"], "a") as stream: stream.write(json.dumps(a)+"\\n")
 counter="tx_bytes" if "POST" in a else "rx_bytes"
 target=pathlib.Path(os.environ["NETWORK_SPEEDTEST_COUNTER_ROOT"])/"eth0"/"statistics"/counter
@@ -385,14 +382,8 @@ while True:
         assert.ok(elapsed >= 2400,
             `both sustained phases finished too early (${elapsed}ms)`);
         const records = result.stdout.trim().split("\n").map(JSON.parse);
-        assert.deepEqual(records[0], { type: "answer", ms: 9 }, "from the lookup to the connection");
-        assert.equal(records[1].type, "phase");
-        assert.equal(records[1].phase, "download");
-        // The overlay draws the line from these: every one is numbered, and
-        // says how many there will be.
-        const drawn = records.filter(record => record.type === "sample" && record.phase === "download");
-        assert.deepEqual(drawn.map(record => record.sample), drawn.map((record, index) => index + 1));
-        assert.ok(drawn.every(record => record.samples >= drawn.length && record.mbps >= 0));
+        assert.equal(records[0].type, "phase");
+        assert.equal(records[0].phase, "download");
         assert.ok(records.some(record => record.type === "sample"
             && record.phase === "download"));
         assert.ok(records.some(record => record.type === "phase"
@@ -465,7 +456,6 @@ test("canceling the speed helper terminates its curl worker", async () => {
 import json, os, signal, sys, time
 if any("api.fast.com" in value for value in sys.argv):
     print(json.dumps({"targets":[{"url":"https://fixture.test/transfer"}]})); sys.exit(0)
-if "--head" in sys.argv: sys.exit(22)
 open(os.environ["STUB_PID"], "w").write(str(os.getpid()))
 def stop(signum, frame): sys.exit(143)
 signal.signal(signal.SIGTERM, stop)

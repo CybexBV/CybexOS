@@ -8,10 +8,11 @@ const Helpers = load('NotifHelpers.js');
 const source = fs.readFileSync(path.join(shellDir, 'Common/NotifActions.qml'), 'utf8');
 
 // Standalone qmltestrunner cannot load Quickshell's static core plugin.
-// Check the production button's binding and execute its expression with the same
+// Check the production pill binding and execute its expression with the same
 // helper the service uses; native rendering remains a separate qualification.
 test('action pills render cleaned comparison labels as plain text with the same accessible name', () => {
-    const binding = source.match(/^\s*label: copied \? .* : (Helpers\.singleLine\(modelData\.text\))$/m)[1];
+    const text = source.match(/id:\s*pillText\b([^]*?)\n                }/)[1];
+    const binding = text.match(/^\s*text:\s*(.+)$/m)[1];
     const rendered = [];
     for (const [raw, expected] of [
         ['Open', 'Open'], ['<b>Open</b>', 'Open'], ['A&B', 'A&B'], ['A&amp;B', 'A&B'],
@@ -20,15 +21,14 @@ test('action pills render cleaned comparison labels as plain text with the same 
         ['<b>' + 'x'.repeat(257) + '</b>', 'x'.repeat(257)],
     ]) {
         const action = {identifier: ' OPEN &<b> ', text: raw};
-        const actual = vm.runInNewContext(binding, {Helpers, modelData: action});
+        const actual = vm.runInNewContext(binding, {Helpers, pill: {modelData: action}});
         assert.equal(actual, expected, raw);
         rendered.push({action, actual});
         assert.equal(action.text, raw, 'presentation must not mutate sender data');
     }
     assert.match(source, /import "NotifHelpers\.js" as Helpers/);
-    const button = fs.readFileSync(path.join(shellDir, 'Popovers/PanelButton.qml'), 'utf8');
-    assert.match(button, /text: root\.label\s*textFormat: Text\.PlainText/);
-    assert.match(button, /property string accessibleName: label/);
+    assert.match(text, /textFormat:\s*Text\.PlainText/);
+    assert.match(source, /Accessible\.name:\s*pillText\.text/);
     for (const {action, actual} of rendered) {
         const signature = Helpers.actionSignature([action]);
         if (actual.length <= 256)
@@ -40,7 +40,7 @@ test('action pills render cleaned comparison labels as plain text with the same 
 
 test('pointer, keyboard and accessible action paths invoke the original model object', () => {
     assert.match(source, /items = Notifs\.secondaryActions\(entry\)/);
-    // The button's own press, key and accessible action all end in one signal.
-    assert.equal((source.match(/onTriggered: Notifs\.invoke\(root\.entry, modelData\)/g) || []).length, 1);
+    assert.match(source, /Accessible\.onPressAction:\s*Notifs\.invoke\(root\.entry, pill\.modelData\)/);
+    assert.equal((source.match(/Notifs\.invoke\(root\.entry, pill\.modelData\)/g) || []).length, 3);
     assert.doesNotMatch(source, /modelData\.(?:identifier|id|key)\s*=/);
 });

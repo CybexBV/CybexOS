@@ -1,18 +1,24 @@
 import QtQuick
 import "../Common"
 
-// The skeleton every settings row shares: a name, one quiet line under it
-// that explains it, and its control at the end of the line. A concrete row —
-// SwitchRow, PickerRow, SliderRow, SelectRow, SettingsTextRow — declares only
-// its control and ends it at `contentRight`, so every control on a page lines
-// up on one right-hand edge however long the labels are. The row reports where
-// its control begins as `controlLeft`; the words take the room before it, and
-// the quiet line goes under the whole row where that room is too small for it.
+// The skeleton every settings row shares: the modified-mark gutter on the
+// left, the label beside it, and the reset column on the right that reveals
+// itself on hover. A concrete row — SwitchRow, PickerRow, SliderRow,
+// SelectRow, SettingsTextRow — declares only its control and ends it at
+// `contentRight`, so every control on a page lines up on one right-hand edge
+// however long the labels are (2026-09 redesign). The row reports where its
+// control begins as `controlLeft`; the label takes the room before it.
 //
-// Rows on one tile stand under each other without lines between them. A
-// changed row wears a small accent mark before its name; the button that takes
-// the change back appears beside the name while the pointer is over the row or
-// the button itself holds keyboard focus.
+// Rows are separated by a hairline, which is what lets the eye cross from a
+// label to a control at the far side of the column. The first row of a
+// column has none (the group heading already rules it off), and neither does
+// the first row of a revealed sub-column, which keeps revealed options
+// visually attached to the row that revealed them.
+//
+// A changed row wears a 6px accent mark in its gutter and brightens its
+// label (turn-3 settings design); the reset chip appears while the pointer
+// is over the row or the chip itself holds keyboard focus, so the always-on
+// undo column of the previous design is gone without losing keyboard access.
 //
 // `settingKey` names a key in Settings, and a row that sets one needs nothing
 // else: `stored` reads the value, `dirty` compares it against the default,
@@ -25,8 +31,8 @@ import "../Common"
 // wires `dirty` and `onResetRequested` itself. That is every row in
 // ModuleDetailView, which stores per-module options rather than settings.
 //
-// `hint` is that quiet line, drawn by SettingsHint: a switch's description, a
-// picker's note, a live status.
+// Every row shares one explanatory line, `hint`, drawn by SettingsHint under
+// the control line: a switch's description, a picker's note, a live status.
 // A row that cannot apply right now names why in `disabledReason`; the row
 // then stops taking input, dims its control, and shows the reason in place
 // of the hint, so a greyed-out control never has to be guessed at.
@@ -34,7 +40,7 @@ Item {
     id: root
 
     property string label
-    property color labelColor: Theme.textHi
+    property color labelColor: Theme.textMid
     property string settingKey: ""
     // A search destination for a row without a settings key
     // (SettingsSearchData.js `anchor`): search and Show in Settings find it by this.
@@ -72,6 +78,7 @@ Item {
     // Where this row's control begins. Subclasses bind it to their control's
     // x; the label takes everything to its left.
     property real controlLeft: labelWidth
+    property bool divider: true
 
     signal resetRequested()
 
@@ -81,8 +88,10 @@ Item {
     readonly property int labelWidth: markInset
         + (Theme.settingsLabelWidth >= root.minimumLabelWidth
             ? Theme.settingsLabelWidth : root.minimumLabelWidth)
-    readonly property int endInset: Theme.settingsEndInset
-    readonly property real contentRight: width - endInset
+    readonly property int undoWidth: Theme.chipHeight
+    // The reset column is always reserved, so the chip appearing never shifts
+    // the row's control. Controls stop here rather than at the row's edge.
+    readonly property real contentRight: width - undoWidth
     readonly property real labelTextHeight: labelText.implicitHeight
     readonly property var stored: settingKey === "" ? undefined : Settings[settingKey]
     // A search jump, or Show in Settings, flashes the row; the guide's ring
@@ -90,23 +99,17 @@ Item {
     readonly property bool highlighted: (settingKey !== "" && Settings.highlightKey === settingKey)
         || (searchAnchor !== "" && Settings.highlightKey === searchAnchor)
 
-    // Air above and below the control, inside the row.
-    readonly property int rowPad: narrow ? Theme.scaled(3) : Theme.scaled(6)
+    // Breathing room above and below the control line, inside the row, so the
+    // divider between two rows has space on both sides.
+    readonly property int rowPad: narrow ? 0 : Theme.scaled(7)
     property real wideHeight: Theme.panelRowHeight + rowPad * 2
-    // Where the control starts on a narrow row, under the name.
-    readonly property real stackTop: rowPad + Theme.settingsStackOffset
-    // Beside the control when there is room to read it there, else under it.
-    // On a narrow row only a control that shares the name's line has it beside.
-    readonly property bool hintBeside: narrow ? narrowHeight < Theme.settingsStackOffset + Theme.settingsControlHeight
-        : controlLeft - markInset >= Theme.scaled(210, Theme.typeScale)
-    readonly property real wordsHeight: labelText.implicitHeight
-        + (hintBeside && hintLine.visible ? hintLine.height : 0)
     // The control line. Controls centre on it rather than on the row, which
-    // grows by a hint that goes under it.
-    readonly property real lineHeight: narrow ? Math.max(narrowHeight, hintBeside ? wordsHeight : 0) + rowPad * 2
-        : Math.max(Theme.scaled(40), wideHeight, wordsHeight + Theme.scaled(12))
-    height: lineHeight + (hintLine.visible && !hintBeside
-        ? hintLine.height + (narrow ? Theme.scaled(2) : 0) + Theme.scaled(4) : 0)
+    // grows by the hint below.
+    readonly property real lineHeight: narrow ? narrowHeight : wideHeight
+    // Clear air between a bordered control's lower edge and the hint, which
+    // runs under the control column as well as under the label.
+    readonly property int hintGap: Theme.scaled(5)
+    height: lineHeight + (hintLine.visible ? hintLine.height + hintGap + Theme.scaled(2) : 0)
     enabled: !unavailable
 
     function commit(value) {
@@ -125,8 +128,10 @@ Item {
     Rectangle {
         id: wash
         anchors.fill: parent
-        radius: Theme.concentricRadius(Theme.controlTileRadius, Theme.scaled(3))
-        color: Theme.accentAlpha(0.16)
+        anchors.leftMargin: -6
+        anchors.rightMargin: -6
+        radius: Theme.rowRadius
+        color: Theme.accentAlpha(0.12)
         opacity: root.highlighted ? 1 : 0
         Behavior on opacity { NumberAnimation { duration: Theme.chipFadeDuration } }
     }
@@ -136,12 +141,22 @@ Item {
     }
 
     Rectangle {
+        id: divider
+        visible: root.divider && root.y > 0 && !root.narrow
+        x: root.markInset
+        y: -Math.ceil(Theme.settingsRowSpacing / 2) - 1
+        width: Math.max(0, root.width - root.markInset)
+        height: 1
+        color: Theme.hairlineSoft
+    }
+
+    Rectangle {
         id: mark
-        x: Math.round((root.markInset - width) / 2)
-        y: labelText.y + Math.round((labelText.implicitHeight - height) / 2)
-        width: Theme.scaled(5)
-        height: width
-        radius: width / 2
+        anchors.left: parent.left
+        y: root.narrow ? root.narrowLabelY + 5 : (root.lineHeight - height) / 2
+        width: 6
+        height: 6
+        radius: 3
         color: Theme.accent
         visible: root.dirty
     }
@@ -150,45 +165,48 @@ Item {
         id: labelText
         anchors.left: parent.left
         anchors.leftMargin: root.markInset
-        y: root.narrow && !root.hintBeside ? root.rowPad + root.narrowLabelY : (root.lineHeight - root.wordsHeight) / 2
-        readonly property real room: Math.max(0, root.narrow ? parent.width - root.narrowLabelInset - root.markInset
+        y: root.narrow ? root.narrowLabelY : (root.lineHeight - height) / 2
+        width: root.narrow ? parent.width - root.narrowLabelInset - root.markInset
             : Math.max(root.labelWidth - root.markInset,
-                root.controlLeft - root.markInset - Theme.controlSpacing))
-        width: Math.min(implicitWidth, room - (undoChip.visible ? undoChip.width : 0))
+                root.controlLeft - root.markInset - Theme.controlSpacing)
         text: root.label
         textFormat: Text.PlainText
         font.family: Theme.fontMenu
         font.pixelSize: Theme.typography.control
-        font.weight: Theme.weightSemibold
-        color: root.unavailable ? Theme.textDim : root.labelColor
+        color: root.unavailable ? Theme.textDim
+            : root.dirty ? Theme.textHi : root.labelColor
         elide: Text.ElideRight
         verticalAlignment: Text.AlignVCenter
     }
 
     SettingsHint {
         id: hintLine
-        x: root.markInset
-        inset: false
-        y: root.hintBeside ? labelText.y + labelText.implicitHeight
-            : root.lineHeight - (root.narrow ? root.rowPad - Theme.scaled(2) : Theme.scaled(3))
-        width: Math.max(0, root.hintBeside && root.narrow ? labelText.room
-            : (root.hintBeside ? root.controlLeft - Theme.scaled(14) : root.contentRight) - x)
+        // Just under the control line: the hint belongs to this row, not to
+        // the gap before the next one.
+        y: root.lineHeight - root.rowPad + root.hintGap
+        width: root.contentRight
         text: root.unavailable ? root.disabledReason : root.hint
         detail: root.unavailable ? "" : root.hintDetail
         tone: root.unavailable ? "info" : root.hintTone
     }
 
-    UndoChip {
-        id: undoChip
-        row: root
-        x: labelText.x + labelText.width
-        y: labelText.y + Math.round((labelText.implicitHeight - height) / 2)
-        visible: root.dirty
-        Accessible.name: I18n.format("Reset %1 to default", [Settings.resetName(root.resetLabel)])
-        // Revealed by the pointer or by keyboard focus; kept in the tab
-        // order the whole time it is visible so it stays reachable.
-        opacity: rowHover.hovered || activeFocus ? 1 : 0
-        Behavior on opacity { NumberAnimation { duration: Theme.chipFadeDuration } }
-        onClicked: root.requestReset()
+    Item {
+        id: undoColumn
+        anchors.right: parent.right
+        y: (root.lineHeight - height) / 2
+        width: root.undoWidth
+        height: root.undoWidth
+
+        UndoChip {
+            id: undoChip
+            row: root
+            visible: root.dirty
+            Accessible.name: I18n.format("Reset %1 to default", [Settings.resetName(root.resetLabel)])
+            // Revealed by the pointer or by keyboard focus; kept in the tab
+            // order the whole time it is visible so it stays reachable.
+            opacity: rowHover.hovered || activeFocus ? 1 : 0
+            Behavior on opacity { NumberAnimation { duration: Theme.chipFadeDuration } }
+            onClicked: root.requestReset()
+        }
     }
 }

@@ -1,13 +1,14 @@
 import QtQuick
 import "../Common"
 
-// The menu of a tray icon: the app's own entries, drawn as every other panel.
+// The menu of a tray icon: the app's own entries, drawn as the other popovers.
+// Quickshell opens an app's own menu only with Qt's widgets, which the shell
+// doesn't load.
 // What opens another menu opens it in place, under its row.
 Surface {
     id: root
 
-    cornerRadius: Theme.controlMarkRadius + padding
-    padding: Theme.scaled(6)
+    padding: Theme.scaled(8)
     spacing: Theme.scaled(4)
     implicitWidth: Math.min(Theme.scaled(236), availableWidth > 0 ? availableWidth : Theme.scaled(236))
     focus: visible

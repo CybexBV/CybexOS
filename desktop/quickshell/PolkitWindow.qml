@@ -99,7 +99,7 @@ PanelWindow {
         anchors.centerIn: parent
         width: Math.max(1, Math.min(Theme.scaled(364, Theme.typeScale), root.width - 32))
         height: Math.min(root.height - 32, promptLoader.implicitHeight + Theme.scaled(44))
-        radius: Theme.controlPanelRadius
+        radius: Theme.popRadius
         color: Theme.appSurface
         transform: Translate { x: root.shake }
         border.width: 1
@@ -141,7 +141,7 @@ PanelWindow {
         OpticalRim {
             anchors.fill: parent
             z: 50
-            radius: Theme.controlPanelRadius
+            radius: Theme.popRadius
         }
     }
 

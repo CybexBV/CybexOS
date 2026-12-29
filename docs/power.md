@@ -135,15 +135,15 @@ the workstation and no physical suspend/resume was tested.
 
 ## Battery history
 
-Press the battery's line at the top of the Control Center for the last 24
-hours: the charge at each hour's end as one line against 100%, 50% and 0%,
-fainter where the laptop was asleep or off and the level is estimated, with
-what it uses now and how long the screen was on. Pointing at an hour gives its
-charge and how much it changed.
+The Control Center's Power tab shows the last 24 hours, one bar per hour: the
+charge at the hour's end, with a strip under it for the part of the hour on
+external power, and the screen-on time and the battery used over the day.
+Faint lines mark 50% and 100%. Pointing at an hour gives its charge and how
+much it changed.
 
 - The levels and the time on external power come from UPower's own charge
   record (`GetHistory`, read by `desktop/quickshell/scripts/battery-history.py`
-  only while it is on screen). UPower keeps a week of it in `/var/lib/upower`
+  only while the tab is open). UPower keeps a week of it in `/var/lib/upower`
   across reboots, so the chart is full from the first day. States charging,
   fully charged and pending charge count as external power. UPower also adds
   a 0% row in the unknown state each time it starts; it is not a reading and
@@ -167,35 +167,6 @@ charge and how much it changed.
 `tests/quickshell/battery-history.test.cjs` covers the model and
 `tests/nixos/test_battery_history.py` the helper against a stand-in `busctl`.
 Neither reads a real battery.
-
-## The battery is nearly empty
-
-`Common/BatteryWarning.qml` warns twice, at UPower's own levels
-(`/etc/UPower/UPower.conf`; 20% and 5% unless changed):
-
-- **Low:** an ordinary message with how long there is left. It leaves by
-  itself, and Focus holds it back like any other.
-- **Critical:** one that stays until it is dismissed, also over Focus, quiet
-  hours and a full-screen window. It says how long there is and what happens
-  after that, and keeps both true while it is up.
-
-Both offer **Save power** (the power-saver profile; not when it is on already,
-or when there are no profiles) and **Fine for now**. Each is said once until
-the battery has charged past the low level. The charger takes the message
-away; unplugging a battery that is still nearly empty brings the critical one
-back.
-
-What happens at the end is UPower's answer (`GetCriticalAction`), not an
-assumption. The time counts down to that moment (2% by default), not to 0%,
-so it is shorter than the Control Center's. **On an ordinary Cybex OS
-installation the computer turns off.** NixOS asks UPower for `HybridSleep`,
-which writes memory to a swap disk; Cybex OS has compressed swap in memory
-(zram) only, so UPower falls back to turning off. With swap on a disk large
-enough to hibernate, the message says that the computer goes to sleep.
-
-`tests/quickshell/battery-warning.test.cjs` covers the levels and the words,
-and `tests/notifications.py` the messages, with a stand-in battery. No real
-battery was run empty.
 
 ## Log out, restart and shut down
 

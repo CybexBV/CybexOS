@@ -14,8 +14,7 @@
 # into the bell, dismissed ones, a turning page, and the overview following
 # three fingers on a touchpad (touchpad.py). The test only holds that they end
 # where they should with a clean log; it films each as frames beside its log,
-# for a person to look at. And the window switcher, the dock's menu and the
-# overview: only here do they show real windows, and give one the keyboard.
+# for a person to look at.
 #
 # The display is fixed at 1280×800 and drawn by Hyprland's software renderer,
 # so this says nothing of how smooth a real GPU is.
@@ -57,7 +56,7 @@ in pkgs.testers.runNixOSTest {
       "d /home/tester/Pictures 0755 tester users -"
       "d /home/tester/Pictures/Wallpapers 0755 tester users -"
       "L /home/tester/Pictures/Wallpapers/lake.jpg - - - - ${../../desktop/quickshell/assets/alpine/lake.jpg}"
-      ''f /home/tester/.config/cybexos/shell.json 0600 tester users - {"v":30,"dock":true,"idleScreenOffMins":0,"drawerOverview":{"updates":false}}''
+      ''f /home/tester/.config/cybexos/shell.json 0600 tester users - {"v":30,"dock":true,"idleScreenOffMins":0}''
     ];
     virtualisation = {
       memorySize = 8192;
@@ -200,10 +199,10 @@ in pkgs.testers.runNixOSTest {
             ipc("popouts", "open", "control")
             time.sleep(1.5)
             dump(f"control-before-{mode}")
-            # The Dark mode tile: the first of the four switches. The
+            # The Dark mode tile: the first of the four round ones. The
             # pointer comes from elsewhere, as a hand would bring it.
             move(700, 600, 0.2)
-            click(862, 462)
+            click(864, 245)
             paths = film(f"to-{mode}", 50)
             frames = [light("", path) for path in paths]
             assert wait(lambda: json.loads(ipc("settings", "values"))["themeMode"] == mode, 5), "the tile did not switch"
@@ -265,10 +264,10 @@ in pkgs.testers.runNixOSTest {
         ipc("popouts", "open", "notifications")
         time.sleep(2)
         dump("notifications")
-        click(1227, 326)
+        click(1212, 407)
         film("dismissed", 16)
         time.sleep(1)
-        click(1227, 326)
+        click(1212, 407)
         time.sleep(1)
         dump("notifications-fewer")
 
@@ -309,92 +308,20 @@ in pkgs.testers.runNixOSTest {
         time.sleep(0.5)
         machine.wait_until_fails("systemctl is-active cxo-touchpad", timeout=20)
 
-    with subtest("the window switcher, the dock's menu and the overview go to a window"):
-        def active(name, timeout=8.0):
-            return wait(lambda: hypr("activewindow").get("class") == name, timeout)
-
-        def hold(name, down):
-            send({"type": "key", "data": {"down": down, "key": {"type": "qcode", "data": name}}})
-            time.sleep(0.05)
-
-        # Three windows: two here, and one on workspace 3.
-        user("${terminal "cxo-map" "\\n  Bodo\\n  Moskenes\\n  Reine\\n"}")
-        assert active("cxo-map", 20), hypr("clients")
-        user("${dispatch "restore" ''hl.dsp.focus({ window = "class:cxo-second" })''}")
-        time.sleep(1.5)
-        user("${dispatch "map" ''hl.dsp.focus({ window = "class:cxo-map" })''}")
-        assert active("cxo-map")
-        time.sleep(1)
-        # A quick Alt+Tab goes to the window used before, and back.
-        press("alt", "tab")
-        assert active("cxo-second"), hypr("activewindow")
-        press("alt", "tab")
-        assert active("cxo-map"), hypr("activewindow")
-        # Held, it shows the windows, and Escape goes nowhere.
-        hold("alt", True)
-        press("tab")
-        time.sleep(1.5)
-        assert layers("qs-switcher")
-        dump("switcher")
-        press("right")
-        time.sleep(0.6)
-        dump("switcher-next")
-        press("esc")
-        hold("alt", False)
-        assert wait(lambda: not layers("qs-switcher"), 5), "the switcher stayed"
-        assert active("cxo-map"), "Escape went somewhere"
-
-        # The menu of the last icon in the dock. It holds the keyboard, and
-        # the window gets it after that.
-        user("${dispatch "leave-map" ''hl.dsp.focus({ window = "class:cxo-second" })''}")
-        assert active("cxo-second")
-        time.sleep(1.5)
-        dock = layers("qs-dock")[0]
-        move(640, 300, 0.3)
-        move(dock["x"] + dock["w"] - 174, dock["y"] + dock["h"] - 43, 0.6)
-        dump("dock-name")
-        for down in (True, False):
-            send({"type": "btn", "data": {"down": down, "button": "right"}})
-            time.sleep(0.06)
-        assert wait(lambda: layers("qs-dock-menu"), 5), "the dock's menu did not open"
-        time.sleep(1)
-        dump("dock-menu")
-        press("ret")
-        assert wait(lambda: not layers("qs-dock-menu"), 5), "the dock's menu stayed"
-        assert active("cxo-map"), ("its first window did not get the keyboard", hypr("activewindow"))
-
-        move(640, 700, 0.3)
-        press("meta_l", "tab")
-        assert wait(lambda: layers("qs-overview"), 5)
-        time.sleep(2)
-        dump("overview")
-        # Up to the strip, along it to the last workspace, and its window.
-        press("up")
-        press("right")
-        time.sleep(1.2)
-        dump("overview-strip")
-        press("down")
-        press("ret")
-        assert wait(lambda: not layers("qs-overview"), 8), "the overview stayed"
-        assert wait(lambda: hypr("activeworkspace")["id"] == 3, 5), hypr("activeworkspace")
-        user("${dispatch "close-map" ''hl.dsp.window.close({ window = "class:cxo-map" })''}")
-        press("meta_l", "1")
-        time.sleep(0.5)
-
     with subtest("the calendar turns its pages"):
         ipc("popouts", "open", "calendar")
         time.sleep(2)
         dump("calendar")
-        click(510, 136)
+        click(555, 83)
         film("month", 12, 0.03)
         time.sleep(0.5)
         ipc("popouts", "close")
 
-    with subtest("the Control Center opens a tray and Settings turns a page"):
+    with subtest("Control Center and Settings turn theirs"):
         ipc("popouts", "open", "control")
         time.sleep(1.5)
-        click(950, 369)
-        film("tray", 14, 0.03)
+        click(1013, 160)
+        film("page", 14, 0.03)
         time.sleep(1)
         ipc("popouts", "close")
         ipc("settings", "open", "sound")

@@ -14,12 +14,12 @@ Item {
     property int selected: 0
     property real gap: Theme.scaled(7)
     property real lineGap: 0
-    property real headingHeight: Theme.scaled(31)
+    property real headingHeight: Theme.scaled(26)
     // Whether the view is on screen, which is when its marks may move.
     property bool live: false
-    // What a group is called, and the keys at the end of its heading.
+    // What a group is called, and what stands at the right of its heading.
     required property var headingOf
-    property var keysOf: () => []
+    property var noteOf: () => ""
     // How tall a group's tiles are.
     required property var heightOf
     // One tile. It has an `entry` and a `selected`, which are set here.
@@ -105,10 +105,10 @@ Item {
             y: lensY.value
             width: root.tileWidth
             height: root.current ? root.current.tileHeight : 0
-            radius: Theme.concentricRadius(Theme.controlTileRadius, 2)
-            color: Theme.controlTileHover
-            border.width: Theme.chosenEdge
-            border.color: Theme.chosenInk
+            radius: Theme.scaled(9)
+            color: Theme.selectedFill
+            border.width: Theme.selectedBorderWidth
+            border.color: Theme.selectedMark
         }
 
         delegate: Line {}
@@ -134,7 +134,7 @@ Item {
             width: parent.width
             height: root.headingHeight
             text: lineItem.modelData.heading ? root.headingOf(root.items[lineItem.modelData.first]) : ""
-            keys: lineItem.modelData.heading ? root.keysOf(lineItem.modelData.section) : []
+            note: lineItem.modelData.heading ? root.noteOf(lineItem.modelData.section) : ""
         }
 
         Repeater {

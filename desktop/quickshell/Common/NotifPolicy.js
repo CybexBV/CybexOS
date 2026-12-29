@@ -87,13 +87,6 @@ function groups(entries) {
     return result;
 }
 
-// The message a source's card on the stack shows: the newest, but one that
-// waits to be dismissed never hides behind another. The rest follow it.
-function leadFirst(items, criticalUrgency) {
-    var at = items.findIndex(function(item) { return item.urgency === criticalUrgency; });
-    return at > 0 ? [items[at]].concat(items.slice(0, at), items.slice(at + 1)) : items;
-}
-
 // The drawer's history folds repeated notifications from one source into one
 // row (2026-11-24 review), as the stack and the notification centre group
 // them. Entries arrive newest first. Each source's notifications follow its
@@ -157,23 +150,27 @@ function targetScreen(focused, screens, fullscreen, policy) {
 
 // ---- the drawer collision rule (2026-11) ------------------------------------
 // A toast drawn over the open Control Center hides the drawer it lands on. So
-// while the Control Center is open on the output a toast would use, on the
-// side of the screen its corner is on, and it shows notifications, a new
-// arrival goes there instead: at the top of its list, or, while a tray covers
-// that list, a short strip under the header, or a pinned banner when it is
-// critical.
+// while the drawer is open on the output a toast would use, on the side of
+// the screen its corner is on, and it can show the Notifications tab, a new
+// arrival goes to the drawer instead: a persistent unread count on the tab
+// and a short strip under the tabs, or a pinned banner when it is critical.
 // The drawer is an edge column that can run the output's full height, so
 // only the side matters, not whether the toasts sit at its top or bottom.
 // Admission policy (Focus, quiet hours, snoozes, bursts, fullscreen) runs
 // before this; nothing it held back is replayed when the drawer closes.
 //
-// `drawer` is { open, tab, screen, side, tabEnabled }: whether it is open,
-// what it presents ("notifications" while the list is in view), its output
-// name, the screen edge it is pinned to ("left"/"right") and whether the
-// person keeps notifications on it (Settings.drawerOverview.notifications).
+// `drawer` is { open, tab, screen, side, tabEnabled }: whether a drawer tab is
+// presented, which one, its output name, the screen edge it is pinned to
+// ("left"/"right") and whether the person keeps the Notifications tab in the
+// strip (Settings.drawerTabs).
 
 function toastSide(position) {
     return String(position || "").indexOf("left") !== -1 ? "left" : "right";
+}
+
+function notificationsTabEnabled(tabs) {
+    var list = (Array.isArray(tabs) || tabs instanceof Array) ? tabs : [];
+    return list.some(function(tab) { return !!tab && tab.id === "notifications" && tab.on === true; });
 }
 
 function drawerCovers(drawer, screen, position) {
@@ -181,8 +178,8 @@ function drawerCovers(drawer, screen, position) {
         return false;
     if (toastSide(position) !== (drawer.side === "left" ? "left" : "right"))
         return false;
-    // Switched off in settings, the bell still opens it, and then it is the
-    // list itself.
+    // A tab switched off in settings still presents when opened by name, and
+    // then it is the list itself.
     return drawer.tab === "notifications" || drawer.tabEnabled === true;
 }
 
@@ -308,8 +305,8 @@ if (typeof module !== "undefined" && module.exports)
     module.exports = { sourceKey: sourceKey, isQsImage: isQsImage, imageIdentity: imageIdentity,
         signature: signature, duplicate: duplicate,
         activeSnoozes: activeSnoozes, quietReason: quietReason, burst: burst,
-        groups: groups, leadFirst: leadFirst, historyFold: historyFold, popupPlan: popupPlan, targetScreen: targetScreen,
-        toastSide: toastSide,
+        groups: groups, historyFold: historyFold, popupPlan: popupPlan, targetScreen: targetScreen,
+        toastSide: toastSide, notificationsTabEnabled: notificationsTabEnabled,
         drawerCovers: drawerCovers, drawerRoute: drawerRoute,
         guideCovers: guideCovers, guideRoute: guideRoute, guideInset: guideInset,
         ASSISTANT_MIN_ROOM: ASSISTANT_MIN_ROOM, assistantClearance: assistantClearance,

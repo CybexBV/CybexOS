@@ -3,7 +3,6 @@ import QtQuick
 import "../Common"
 import "../Common/AssistantHelpers.js" as AssistantHelpers
 import "../Common/SoftwareHelpers.js" as SoftwareHelpers
-import "../Popovers"
 import "../Software" as SoftwareUi
 
 // One thing the agent wants to do that the policy would not decide alone
@@ -12,17 +11,17 @@ import "../Software" as SoftwareUi
 // agent waits until this card is answered. Applying a staged change shows
 // the actual package changes; polkit then asks for the password.
 //
-// An app the assistant suggests ("install") is reviewed on the same card by
-// name, also under Always allow (desktop_tools.py): the agent's reason and
-// Flathub's own facts about the app, with everything it may reach in view.
-// Only Install installs it; there is no "Always here" for an app. Nothing
-// takes the focus first, so a stray Enter never answers.
-AssistantTile {
+// An app the assistant suggests ("install") is reviewed here by name, also
+// under Always allow (desktop_tools.py): the person's question, the agent's
+// reason, and Flathub's own facts about the app. Only "Install <name>"
+// installs it; there is no "Always in this conversation" for an app.
+Rectangle {
     id: root
 
     required property var approval
     readonly property string kind: approval.kind || "other"
     readonly property bool applying: kind === "apply"
+    property bool flat: false
     readonly property bool installing: kind === "install"
     readonly property var app: installing && approval.app ? approval.app : ({})
     readonly property string appName: app.name || app.id || ""
@@ -30,21 +29,14 @@ AssistantTile {
     readonly property string body: kind === "command" ? (approval.command || "")
         : kind === "edit" ? (approval.diff || "")
         : applying || installing ? "" : (approval.command || approval.diff || "")
-    // What it may reach outside its sandbox, in Software's order and words.
+    // Sandbox holes worth seeing before Install, in Software's order and words.
     readonly property var permissions: installing ? SoftwareHelpers.permissions(app.permissions) : []
-    readonly property var reach: {
-        const list = permissions.map(key => ({ glyph: permissionGlyphs[key] || "lock", text: permissionText(key),
-            risky: key === "files-all" || key === "host-commands" }));
-        if (approval.account === "user")
-            list.push({ glyph: "lock", text: I18n.tr("For your account only"), risky: false });
-        if (installing && app.permissions && permissions.indexOf("network") === -1)
-            list.push({ glyph: "wifi-off", text: I18n.tr("Doesn't use the network"), risky: false });
-        return list;
-    }
+    readonly property var risky: permissions.filter(key => key === "files-all" || key === "host-commands")
     // An answer is sent once; the card leaves when the service has it.
     property bool answered: false
+    property bool detailsOpen: false
 
-    inset: Theme.scaled(13)
+    implicitHeight: (installing ? review.implicitHeight : column.implicitHeight) + Theme.scaled(20)
 
     function answer(decision) {
         if (answered)
@@ -53,21 +45,20 @@ AssistantTile {
         Assistant.respond(approval.id, decision);
     }
 
-    // Flathub's facts under the app's name, only what Flathub said: whether
-    // its maker is known, its licence and the download.
-    readonly property var facts: {
+    // Flathub's facts, as the app's line under its name: who makes it, its
+    // licence and the download, only what Flathub said.
+    function byline() {
         const parts = [];
+        if (app.developer)
+            parts.push(app.developer);
         if (app.free === true)
             parts.push(I18n.tr("Free"));
         else if (app.free === false)
             parts.push(I18n.tr("Proprietary"));
         const size = SoftwareHelpers.size(app.downloadBytes);
-        const from = approval.source === "flathub" ? "Flathub" : approval.source || "";
-        if (size !== "" && from !== "")
-            parts.push(I18n.format("%1 from %2", ["≈ " + size, from]));
-        else if (size !== "" || from !== "")
-            parts.push(size !== "" ? "≈ " + size : from);
-        return parts;
+        if (size !== "")
+            parts.push("≈ " + size);
+        return parts.join(" · ");
     }
 
     // Software's own words for each sandbox hole (Software/FlathubPage.qml).
@@ -81,9 +72,6 @@ AssistantTile {
             : key === "network" ? I18n.tr("Can use the network") : "";
     }
 
-    readonly property var permissionGlyphs: ({ "files-all": "folder", "files-home": "folder", "files-some": "folder",
-        devices: "photo_camera", "host-commands": "terminal", x11: "monitor", network: "world" })
-
     // The service names its facts in English; these are the ones it sends.
     function factLabel(label) {
         switch (label) {
@@ -94,284 +82,488 @@ AssistantTile {
         default: return label;
         }
     }
+    // AssistantWorking gives it the box's inner corner.
+    radius: Theme.assistantBlockRadius
+    color: flat ? "transparent" : Theme.cardFill
+    border.width: flat ? 0 : 1
+    border.color: applying || installing ? Theme.hairline : Theme.amberBorder
 
-    component Quiet: Text {
-        width: parent ? parent.width : 0
-        visible: text !== ""
-        textFormat: Text.PlainText
-        wrapMode: Text.WordWrap
-        color: Theme.textMid
-        font.family: Theme.fontMenu
-        font.pixelSize: Theme.typography.secondary
-    }
+    Column {
+        id: column
+        visible: !root.installing
+        x: Theme.scaled(10)
+        y: Theme.scaled(10)
+        width: parent.width - Theme.scaled(20)
+        spacing: Theme.scaled(8)
 
-    component Gap: Item {
-        width: 1
-        height: Theme.scaled(9)
-    }
+        Row {
+            width: parent.width
+            spacing: Theme.scaled(8)
 
-    // ---- an app -----------------------------------------------------------------
-    Item {
-        objectName: "assistantInstallReview"
-        width: parent.width
-        visible: root.installing
-        height: visible ? Math.max(appIcon.height, appLines.implicitHeight) : 0
-
-        SoftwareUi.AppIcon {
-            id: appIcon
-            anchors.verticalCenter: parent.verticalCenter
-            url: root.app.icon || ""
-            name: root.appName
-            size: Theme.scaled(47)
-        }
-
-        Column {
-            id: appLines
-            anchors.left: appIcon.right
-            anchors.leftMargin: Theme.scaled(12)
-            anchors.right: parent.right
-            anchors.verticalCenter: parent.verticalCenter
-            spacing: Theme.scaled(1)
+            Sym {
+                id: kindGlyph
+                anchors.verticalCenter: parent.verticalCenter
+                name: root.approval.glyph || AssistantHelpers.APPROVAL_GLYPHS[root.kind] || "security"
+                size: Theme.iconMedium
+                color: root.applying ? Theme.accentText : Theme.amber
+            }
 
             Text {
-                objectName: "assistantInstallName"
-                width: parent.width
-                text: root.appName
-                textFormat: Text.PlainText
+                anchors.verticalCenter: parent.verticalCenter
+                width: parent.width - kindGlyph.width - parent.spacing
+                text: root.approval.title || I18n.tr("Allow this?")
                 elide: Text.ElideRight
                 color: Theme.textHi
                 font.family: Theme.fontMenu
-                font.pixelSize: Theme.typography.heading
+                font.pixelSize: Theme.typography.secondary
                 font.weight: Theme.weightSemibold
             }
+        }
 
-            // Why the assistant suggests it for this question.
-            Quiet {
-                objectName: "assistantInstallReason"
-                text: root.approval.reason || root.app.summary || ""
+        Text {
+            width: parent.width
+            visible: text !== ""
+            text: root.kind === "edit" && root.approval.path
+                ? AssistantHelpers.displayPath(root.approval.path, Assistant.home)
+                : (root.approval.detail || "")
+            wrapMode: Text.WrapAtWordBoundaryOrAnywhere
+            maximumLineCount: 4
+            elide: Text.ElideRight
+            color: Theme.textMid
+            font.family: root.kind === "edit" ? Theme.fontMono : Theme.fontMenu
+            font.pixelSize: Theme.typography.metadata
+        }
+
+        // A desktop tool's facts: the app, where it comes from, who gets it.
+        Grid {
+            width: parent.width
+            visible: (root.approval.facts || []).length > 0
+            columns: 2
+            columnSpacing: Theme.scaled(10)
+            rowSpacing: Theme.scaled(3)
+
+            Repeater {
+                model: (root.approval.facts || []).length * 2
+
+                delegate: Text {
+                    required property int index
+                    readonly property var fact: root.approval.facts[Math.floor(index / 2)]
+                    readonly property bool isLabel: index % 2 === 0
+                    width: isLabel ? Theme.scaled(64) : column.width - Theme.scaled(74)
+                    text: isLabel ? root.factLabel(fact.label) : fact.value
+                    elide: Text.ElideRight
+                    textFormat: Text.PlainText
+                    color: isLabel ? Theme.textFaint : Theme.textHi
+                    font.family: Theme.fontMenu
+                    font.pixelSize: Theme.typography.metadata
+                }
             }
+        }
 
-            Row {
-                objectName: "assistantInstallSource"
-                width: parent.width
-                spacing: Theme.scaled(5)
+        // The command or the change, as the agent wrote it.
+        Rectangle {
+            width: parent.width
+            visible: root.body !== ""
+            height: visible ? Math.min(bodyText.implicitHeight, Theme.scaled(150)) + Theme.scaled(14) : 0
+            radius: Theme.assistantRowRadius
+            color: Theme.well
+            clip: true
+
+            Flickable {
+                anchors.fill: parent
+                anchors.margins: Theme.scaled(7)
+                contentWidth: width
+                contentHeight: bodyText.implicitHeight
+                boundsBehavior: Flickable.StopAtBounds
 
                 Text {
-                    id: maker
-                    width: Math.min(implicitWidth, parent.width * 0.6)
-                    visible: text !== ""
-                    text: root.app.verified === true ? I18n.tr("Verified developer") : root.app.developer || ""
+                    id: bodyText
+                    width: parent.width
+                    text: root.body
                     textFormat: Text.PlainText
-                    elide: Text.ElideRight
-                    color: root.app.verified === true ? Theme.ok : Theme.textMid
-                    font.family: Theme.fontMenu
-                    font.pixelSize: Theme.typography.secondary
-                    font.weight: root.app.verified === true ? Theme.weightSemibold : Theme.weightMedium
-                }
-
-                Text {
-                    width: Math.min(implicitWidth, parent.width - (maker.visible ? maker.width + parent.spacing : 0))
-                    text: (maker.visible && root.facts.length > 0 ? "· " : "") + root.facts.join(" · ")
-                    textFormat: Text.PlainText
-                    elide: Text.ElideRight
-                    color: Theme.textMid
-                    font.family: Theme.fontMenu
-                    font.pixelSize: Theme.typography.secondary
+                    wrapMode: Text.WrapAnywhere
+                    color: Theme.textHi
+                    font.family: Theme.fontMono
+                    font.pixelSize: Theme.typography.metadata
                 }
             }
         }
-    }
 
-    Gap { visible: reachGrid.visible }
+        // A staged change: what the reviewed build adds, removes and updates.
+        Column {
+            width: parent.width
+            visible: root.applying
+            spacing: Theme.scaled(3)
 
-    // What it may reach, all of it, before Install.
-    Grid {
-        id: reachGrid
-        width: parent.width
-        visible: root.installing && root.reach.length > 0
-        columns: width > Theme.scaled(360) ? 2 : 1
-        columnSpacing: Theme.scaled(11)
-        rowSpacing: Theme.scaled(4)
+            Repeater {
+                model: root.closure.rows
 
-        Repeater {
-            model: root.installing ? root.reach : []
+                delegate: Row {
+                    id: changeRow
+                    required property var modelData
+                    width: column.width
+                    spacing: Theme.scaled(6)
 
-            delegate: Row {
-                id: reachRow
-                required property var modelData
-                width: (reachGrid.width - reachGrid.columnSpacing * (reachGrid.columns - 1)) / reachGrid.columns
-                spacing: Theme.scaled(7)
+                    Text {
+                        text: changeRow.modelData.kind === "added" ? "+"
+                            : changeRow.modelData.kind === "removed" ? "−" : "~"
+                        color: changeRow.modelData.kind === "added" ? Theme.ok
+                            : changeRow.modelData.kind === "removed" ? Theme.redText : Theme.textLow
+                        font.family: Theme.fontMono
+                        font.pixelSize: Theme.typography.metadata
+                    }
 
-                Sym {
-                    id: reachGlyph
-                    y: Theme.scaled(1)
-                    name: reachRow.modelData.glyph
-                    size: Theme.iconMedium
-                    color: reachRow.modelData.risky ? Theme.amber : Theme.textMid
-                }
-
-                Quiet {
-                    width: reachRow.width - reachGlyph.width - reachRow.spacing
-                    text: reachRow.modelData.text
-                    color: reachRow.modelData.risky ? Theme.amber : Theme.textMid
+                    Text {
+                        width: changeRow.width - Theme.scaled(14)
+                        text: changeRow.modelData.name + "  " + changeRow.modelData.change
+                        elide: Text.ElideRight
+                        color: Theme.textMid
+                        font.family: Theme.fontMono
+                        font.pixelSize: Theme.typography.metadata
+                    }
                 }
             }
-        }
-    }
-
-    Quiet {
-        visible: root.installing && root.app.eol === true
-        topPadding: Theme.scaled(7)
-        text: I18n.tr("Flathub marks this app as no longer maintained. It may stop receiving fixes.")
-        color: Theme.amber
-    }
-
-    // Its exact name, for who wants to look it up.
-    Quiet {
-        objectName: "assistantInstallDetails"
-        visible: root.installing && text !== ""
-        topPadding: Theme.scaled(7)
-        text: [root.app.id || "", root.app.license || ""].filter(part => part !== "").join(" · ")
-        wrapMode: Text.WrapAtWordBoundaryOrAnywhere
-        color: Theme.textDim
-        font.pixelSize: Theme.typography.metadata
-    }
-
-    // ---- anything else ------------------------------------------------------------
-    Text {
-        width: parent.width
-        visible: !root.installing
-        text: root.approval.title || I18n.tr("Allow this?")
-        textFormat: Text.PlainText
-        wrapMode: Text.Wrap
-        maximumLineCount: 3
-        elide: Text.ElideRight
-        color: Theme.textHi
-        font.family: Theme.fontMenu
-        font.pixelSize: Theme.typography.title
-        font.weight: Theme.weightSemibold
-    }
-
-    Quiet {
-        visible: !root.installing && text !== ""
-        topPadding: Theme.scaled(2)
-        text: root.kind === "edit" && root.approval.path
-            ? AssistantHelpers.displayPath(root.approval.path, Assistant.home)
-            : (root.approval.detail || "")
-        wrapMode: Text.WrapAtWordBoundaryOrAnywhere
-        maximumLineCount: 4
-        elide: Text.ElideRight
-        font.family: root.kind === "edit" ? Theme.fontMono : Theme.fontMenu
-    }
-
-    // A desktop tool's facts: the app, where it comes from, who gets it.
-    Grid {
-        width: parent.width
-        visible: !root.installing && (root.approval.facts || []).length > 0
-        topPadding: Theme.scaled(7)
-        columns: 2
-        columnSpacing: Theme.scaled(10)
-        rowSpacing: Theme.scaled(3)
-
-        Repeater {
-            model: root.installing ? 0 : (root.approval.facts || []).length * 2
-
-            delegate: Quiet {
-                required property int index
-                readonly property var fact: root.approval.facts[Math.floor(index / 2)]
-                readonly property bool isLabel: index % 2 === 0
-                width: isLabel ? Theme.scaled(70) : root.width - root.inset * 2 - Theme.scaled(80)
-                wrapMode: Text.NoWrap
-                elide: Text.ElideRight
-                text: isLabel ? root.factLabel(fact.label) : fact.value
-                color: isLabel ? Theme.textDim : Theme.textHi
-            }
-        }
-    }
-
-    Gap { visible: codeWell.visible }
-
-    // The command or the change, as the agent wrote it.
-    Rectangle {
-        id: codeWell
-        width: parent.width
-        visible: root.body !== ""
-        height: visible ? Math.min(code.implicitHeight, Theme.scaled(150)) + Theme.scaled(17) : 0
-        radius: Theme.controlRowRadius
-        color: Theme.controlWell
-        clip: true
-
-        Flickable {
-            anchors.fill: parent
-            anchors.margins: Theme.scaled(8)
-            contentWidth: width
-            contentHeight: code.implicitHeight
-            boundsBehavior: Flickable.StopAtBounds
-            interactive: contentHeight > height
 
             Text {
-                id: code
+                visible: root.closure.more > 0 || root.closure.rows.length === 0
+                text: root.closure.rows.length === 0 ? I18n.tr("No package changes; configuration only.")
+                    : I18n.format("and %1 more", [root.closure.more])
+                color: Theme.textLow
+                font.family: Theme.fontMenu
+                font.pixelSize: Theme.typography.metadata
+            }
+
+            Text {
                 width: parent.width
-                text: root.body
+                text: root.approval.ready === false
+                    ? I18n.tr("The updater does not hold this change as built and checked, so it cannot be applied. Deny it and ask again.")
+                    : I18n.tr("Applying asks for the administrator password. A reboot may be needed afterwards; it never happens on its own.")
+                wrapMode: Text.WordWrap
+                color: Theme.textLow
+                font.family: Theme.fontMenu
+                font.pixelSize: Theme.typography.metadata
+            }
+        }
+
+        Flow {
+            width: parent.width
+            spacing: Theme.scaled(6)
+            layoutDirection: Qt.RightToLeft
+
+            AssistantButton {
+                label: root.applying ? I18n.tr("Apply…") : I18n.tr("Allow")
+                primary: true
+                enabled: !root.answered && (!root.applying || root.approval.ready !== false)
+                onTriggered: root.answer("allow")
+            }
+
+            AssistantButton {
+                visible: !root.applying && root.approval.remember !== false
+                enabled: !root.answered
+                label: I18n.tr("Always in this conversation")
+                onTriggered: root.answer("always")
+            }
+
+            AssistantButton {
+                enabled: !root.answered
+                label: root.applying ? I18n.tr("Not now") : I18n.tr("Deny")
+                onTriggered: root.answer("deny")
+            }
+        }
+    }
+
+    // ---- an app the assistant suggests: Review ---------------------------------
+    Column {
+        id: review
+        objectName: "assistantInstallReview"
+        visible: root.installing
+        x: Theme.scaled(12)
+        y: Theme.scaled(10)
+        width: parent.width - Theme.scaled(24)
+        spacing: Theme.scaled(10)
+
+        AssistantButton {
+            id: parkReview
+            parent: root
+            objectName: "assistantReviewMinimise"
+            visible: root.flat
+            anchors.right: parent.right
+            y: Theme.scaled(5)
+            glyph: "minus"
+            accessibleName: I18n.tr("Move to menu bar")
+            color: "transparent"
+            onTriggered: Assistant.hide()
+        }
+
+        // What the person asked, in their own words.
+        Row {
+            width: parent.width - (root.flat ? parkReview.width : 0)
+            visible: (root.approval.question || "") !== ""
+            spacing: Theme.scaled(7)
+
+            Sym {
+                id: askedGlyph
+                y: Theme.scaled(1)
+                name: "message-circle"
+                size: Theme.iconSmall
+                color: Theme.textFaint
+            }
+
+            Text {
+                objectName: "assistantInstallQuestion"
+                width: parent.width - askedGlyph.width - parent.spacing
+                text: root.approval.question || ""
                 textFormat: Text.PlainText
-                wrapMode: Text.WrapAtWordBoundaryOrAnywhere
-                color: Theme.textHi
-                font.family: Theme.fontMono
+                wrapMode: Text.WordWrap
+                maximumLineCount: 2
+                elide: Text.ElideRight
+                color: Theme.textMid
+                font.family: Theme.fontMenu
                 font.pixelSize: Theme.typography.secondary
             }
         }
-    }
 
-    // A staged change: what the reviewed build adds, removes and updates.
-    Column {
-        width: parent.width
-        visible: root.applying
-        topPadding: Theme.scaled(7)
-        spacing: Theme.scaled(3)
+        // The app, as Flathub names and describes it.
+        Item {
+            width: parent.width
+            implicitHeight: Math.max(appIcon.height, appLines.implicitHeight)
 
-        AssistantClosure {
-            closure: root.closure
+            SoftwareUi.AppIcon {
+                id: appIcon
+                anchors.verticalCenter: parent.verticalCenter
+                url: root.app.icon || ""
+                name: root.appName
+                size: Theme.scaled(44)
+            }
+
+            Column {
+                id: appLines
+                anchors.left: appIcon.right
+                anchors.leftMargin: Theme.scaled(12)
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: Theme.scaled(2)
+
+                Text {
+                    objectName: "assistantInstallName"
+                    width: parent.width
+                    text: root.appName
+                    textFormat: Text.PlainText
+                    elide: Text.ElideRight
+                    color: Theme.textHi
+                    font.family: Theme.fontMenu
+                    font.pixelSize: Theme.typography.heading
+                    font.weight: Theme.weightSemibold
+                }
+
+                Text {
+                    objectName: "assistantInstallByline"
+                    width: parent.width
+                    visible: text !== ""
+                    text: root.byline()
+                    textFormat: Text.PlainText
+                    elide: Text.ElideRight
+                    color: Theme.textLow
+                    font.family: Theme.fontMenu
+                    font.pixelSize: Theme.typography.metadata
+                }
+            }
         }
 
-        Quiet {
-            text: root.approval.ready === false
-                ? I18n.tr("The updater does not hold this change as built and checked, so it cannot be applied. Deny it and ask again.")
-                : I18n.tr("Applying asks for the administrator password. A reboot may be needed afterwards; it never happens on its own.")
-        }
-    }
-
-    Gap {}
-
-    // ---- the answer ------------------------------------------------------------------
-    AssistantChoices {
-        note: root.installing ? I18n.tr("Undo takes it off again.") : ""
-
-        PanelButton {
-            objectName: root.installing ? "assistantInstallApprove" : "assistantAllow"
-            height: Theme.scaled(31)
-            label: root.installing ? I18n.tr("Install") : root.applying ? I18n.tr("Apply…") : I18n.tr("Allow")
-            accessibleName: root.installing ? I18n.format("Install %1", [root.appName]) : label
-            primary: true
-            enabled: !root.answered && (!root.applying || root.approval.ready !== false)
-            onTriggered: root.answer("allow")
+        // Why the assistant suggests it for this question.
+        Text {
+            objectName: "assistantInstallReason"
+            width: parent.width
+            visible: text !== ""
+            text: root.approval.reason || root.app.summary || ""
+            textFormat: Text.PlainText
+            wrapMode: Text.WordWrap
+            color: Theme.textHi
+            font.family: Theme.fontMenu
+            font.pixelSize: Theme.typography.primary
         }
 
-        PanelButton {
-            objectName: "assistantAllowAlways"
-            visible: !root.applying && !root.installing && root.approval.remember !== false
-            height: Theme.scaled(31)
-            enabled: !root.answered
-            label: I18n.tr("Always here")
-            accessibleName: I18n.tr("Always in this conversation")
-            onTriggered: root.answer("always")
+        // What it may reach outside its sandbox that matters most: in view
+        // before Install, not folded away.
+        Repeater {
+            model: root.risky
+
+            delegate: Row {
+                id: riskRow
+                required property string modelData
+                width: review.width
+                spacing: Theme.scaled(7)
+
+                Sym {
+                    id: riskGlyph
+                    name: "alert-triangle"
+                    size: Theme.iconSmall
+                    color: Theme.amber
+                }
+                Text {
+                    width: riskRow.width - riskGlyph.width - riskRow.spacing
+                    text: root.permissionText(riskRow.modelData)
+                    wrapMode: Text.WordWrap
+                    color: Theme.amber
+                    font.family: Theme.fontMenu
+                    font.pixelSize: Theme.typography.metadata
+                }
+            }
         }
 
-        PanelButton {
-            objectName: root.installing ? "assistantInstallDecline" : "assistantDeny"
-            height: Theme.scaled(31)
-            enabled: !root.answered
-            label: root.installing || root.applying ? I18n.tr("Not now") : I18n.tr("No")
-            onTriggered: root.answer("deny")
+        Text {
+            width: parent.width
+            visible: root.app.eol === true
+            text: I18n.tr("Flathub marks this app as no longer maintained. It may stop receiving fixes.")
+            wrapMode: Text.WordWrap
+            color: Theme.amber
+            font.family: Theme.fontMenu
+            font.pixelSize: Theme.typography.metadata
+        }
+
+        // Where it comes from and who gets it; the rest of Flathub's facts
+        // on request.
+        Column {
+            width: parent.width
+            spacing: Theme.scaled(4)
+
+            Rectangle {
+                id: disclosure
+                objectName: "assistantInstallSource"
+                width: Math.min(parent.width, sourceRow.implicitWidth + Theme.scaled(12))
+                height: Theme.scaled(26)
+                x: -Theme.scaled(6)
+                radius: Theme.assistantRowRadius
+                color: disclosureArea.containsMouse ? Theme.chip : "transparent"
+                activeFocusOnTab: true
+                border.width: Theme.focusWidth(activeFocus)
+                border.color: Theme.focusRing
+                Accessible.role: Accessible.Button
+                Accessible.name: sourceText.text + ", " + (root.detailsOpen ? I18n.tr("Hide details")
+                    : I18n.tr("Show details"))
+                Accessible.onPressAction: root.detailsOpen = !root.detailsOpen
+                Keys.onPressed: event => {
+                    if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space) {
+                        root.detailsOpen = !root.detailsOpen;
+                        event.accepted = true;
+                    }
+                }
+
+                Row {
+                    id: sourceRow
+                    x: Theme.scaled(6)
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: Theme.scaled(5)
+
+                    Text {
+                        id: sourceText
+                        anchors.verticalCenter: parent.verticalCenter
+                        // The source and account the service names (desktop_tools.py).
+                        text: [root.approval.source === "flathub" ? "Flathub" : (root.approval.source || ""),
+                            root.approval.account === "user" ? I18n.tr("Your account only") : ""]
+                            .filter(part => part !== "").join(" · ")
+                        color: Theme.textMid
+                        font.family: Theme.fontMenu
+                        font.pixelSize: Theme.typography.metadata
+                    }
+                    Sym {
+                        anchors.verticalCenter: parent.verticalCenter
+                        name: "chevron-down"
+                        size: Theme.iconSmall
+                        color: Theme.textFaint
+                        rotation: root.detailsOpen ? 180 : 0
+                    }
+                }
+
+                MouseArea {
+                    id: disclosureArea
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: root.detailsOpen = !root.detailsOpen
+                }
+            }
+
+            Column {
+                objectName: "assistantInstallDetails"
+                width: parent.width
+                visible: root.detailsOpen
+                spacing: Theme.scaled(3)
+
+                Text {
+                    width: parent.width
+                    text: [root.app.id || "", root.app.license || ""].filter(part => part !== "").join("  ·  ")
+                    textFormat: Text.PlainText
+                    wrapMode: Text.WrapAtWordBoundaryOrAnywhere
+                    color: Theme.textMid
+                    font.family: Theme.fontMono
+                    font.pixelSize: Theme.typography.metadata
+                }
+
+                Row {
+                    visible: root.app.verified === true
+                    spacing: Theme.scaled(5)
+
+                    Sym {
+                        name: "rosette-discount-check"
+                        size: Theme.iconSmall
+                        color: Theme.accentText
+                    }
+                    Text {
+                        text: I18n.tr("Verified developer")
+                        color: Theme.textMid
+                        font.family: Theme.fontMenu
+                        font.pixelSize: Theme.typography.metadata
+                    }
+                }
+
+                Repeater {
+                    model: root.permissions.filter(key => root.risky.indexOf(key) < 0)
+
+                    delegate: Text {
+                        required property string modelData
+                        width: review.width
+                        text: root.permissionText(modelData)
+                        wrapMode: Text.WordWrap
+                        color: Theme.textLow
+                        font.family: Theme.fontMenu
+                        font.pixelSize: Theme.typography.metadata
+                    }
+                }
+
+                Text {
+                    width: parent.width
+                    text: I18n.tr("The download may include additional runtimes.")
+                    wrapMode: Text.WordWrap
+                    color: Theme.textLow
+                    font.family: Theme.fontMenu
+                    font.pixelSize: Theme.typography.metadata
+                }
+            }
+        }
+
+        // Not now, or Install by name. Nothing takes the focus first, so a
+        // stray Enter never installs.
+        Flow {
+            width: parent.width
+            spacing: Theme.scaled(6)
+            layoutDirection: Qt.RightToLeft
+
+            AssistantButton {
+                objectName: "assistantInstallApprove"
+                label: I18n.format("Install %1", [root.appName])
+                primary: true
+                enabled: !root.answered
+                onTriggered: root.answer("allow")
+            }
+
+            AssistantButton {
+                objectName: "assistantInstallDecline"
+                label: I18n.tr("Not now")
+                color: "transparent"
+                enabled: !root.answered
+                onTriggered: root.answer("deny")
+            }
         }
     }
 }

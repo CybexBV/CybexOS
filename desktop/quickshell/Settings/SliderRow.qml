@@ -1,10 +1,10 @@
 import QtQuick
 import "../Common"
 
-// [label][slider], the number in the slider at its end (Common/HSlider). It
-// keeps a bounded length at the right-hand edge rather than stretching across
-// the page: a 20-step range does not need half a metre of travel. A colour
-// ramp has no number in it; that stands before it.
+// [label][slider][mono value][undo]. The slider keeps a bounded length at
+// the right-hand edge rather than stretching across the page: a 20-step
+// range does not need half a metre of travel, and a short track lines up
+// with every other row's control.
 SettingsRow {
     id: root
 
@@ -25,26 +25,26 @@ SettingsRow {
     // Overrides the numeric readout when the value formats as something
     // richer than number + unit (times, line counts).
     property string valueLabel: ""
+    property int valueWidth: 44
     signal moved(real value)
 
     // The longest the track grows on the control line.
     property int trackWidth: Theme.scaled(220, Theme.typeScale)
-    readonly property string valueText: valueLabel !== "" ? valueLabel
-        : slider.value.toFixed(decimals) + (unit === "" ? "" : " " + unit)
 
     narrowHeight: Theme.settingsStackOffset + Theme.settingsControlHeight
-    labelColor: slider.dimmed ? Theme.textDim : Theme.textHi
-    controlLeft: slider.ramp && !narrow ? ramped.x : slider.x
+    labelColor: slider.dimmed ? Theme.textDim : Theme.textMid
+    controlLeft: slider.x
 
     HSlider {
         id: slider
-        x: root.narrow ? root.markInset : root.contentRight - width
-        y: root.narrow ? root.stackTop : (root.lineHeight - height) / 2
+        x: root.narrow ? root.markInset
+            : valueText.x - Theme.controlSpacing - width
+        y: root.narrow ? Theme.settingsStackOffset : (root.lineHeight - height) / 2
         width: Math.max(0, root.narrow ? root.contentRight - root.markInset
-            : Math.min(root.trackWidth, root.contentRight - root.labelWidth))
+            : Math.min(root.trackWidth,
+                valueText.x - Theme.controlSpacing - root.labelWidth))
         height: Theme.settingsControlHeight
         dimmed: root.unavailable
-        readout: root.valueText
         // Every settings row overrides this; the default matters only so a
         // row that forgets stays stepped rather than silently continuous.
         step: 1
@@ -57,15 +57,16 @@ SettingsRow {
     }
 
     Text {
-        id: ramped
-        visible: slider.ramp && root.valueText !== ""
-        x: root.narrow ? root.contentRight - width : slider.x - Theme.controlSpacing - width
-        y: root.narrow ? root.rowPad : (root.lineHeight - height) / 2
+        id: valueText
+        x: root.contentRight - width
+        y: root.narrow ? 0 : (root.lineHeight - height) / 2
         opacity: root.controlOpacity
-        text: root.valueText
-        font.family: Theme.fontMenu
-        font.pixelSize: Theme.typography.secondary
-        font.features: Theme.tabularNumberFeatures
+        width: Math.max(root.valueWidth, implicitWidth)
+        horizontalAlignment: Text.AlignRight
+        text: root.valueLabel !== "" ? root.valueLabel
+            : slider.value.toFixed(root.decimals) + " " + root.unit
+        font.family: Theme.fontMono
+        font.pixelSize: Theme.typography.control
         color: Theme.textMid
     }
 }

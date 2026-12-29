@@ -85,8 +85,8 @@ test("the spring rests, and is simply there under Reduce motion", () => {
 test("every mark that can be sent on halfway is on a spring", () => {
     assert.match(read("Bar/Workspaces.qml"), /leftEdge\.length = way > 0 \? Theme\.calm : Theme\.brief;\s+rightEdge\.length = way < 0 \? Theme\.calm : Theme\.brief;/);
     assert.match(read("Bar/PopoutHost.qml"), /Spring \{ id: cardX; to: host\.renderedX; live: host\.morphs;/);
-    assert.match(read("Popovers/Drawer/ControlTray.qml"), /Spring \{\s+id: reveal\s+to: root\.full/);
-    assert.match(read("WindowSwitcherWindow.qml"), /Spring \{\s+id: frame\s+to: \(stage\.chosen % stage\.grid\.columns\)[^]*?Spring \{\s+id: frameRow/);
+    assert.match(read("Popovers/Drawer/DrawerTabs.qml"), /Spring \{ id: pillX; to: root\.activePillX;/);
+    assert.match(read("WindowSwitcherWindow.qml"), /Spring \{\s+id: frame\s+to: filmstrip\.currentIndex/);
     assert.match(read("LauncherView.qml"), /Spring \{\s+id: lensY/);
     assert.match(read("Common/LauncherTiles.qml"), /Spring \{\s+id: lensX/);
     // A drag takes the bubble off its spring.
