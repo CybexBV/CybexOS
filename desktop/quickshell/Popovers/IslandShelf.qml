@@ -69,7 +69,7 @@ Surface {
                 cursorShape: Qt.OpenHandCursor
             }
             Drag.onDragFinished: action => root.landed(all, action)
-            Carry {
+            FileCarry {
                 piece: all
                 paths: Shelf.items.map(item => item.path)
             }
@@ -163,30 +163,6 @@ Surface {
         }
     }
 
-    // Out of the shell and into another window, as files.
-    component Carry: DragHandler {
-        id: carry
-        required property Item piece
-        required property var paths
-        // The file stays where it is; what moves is a picture of it.
-        target: null
-        dragThreshold: Theme.px(6)
-        onActiveChanged: {
-            if (!active)
-                return;
-            const item = piece;
-            item.grabToImage(result => {
-                item.Drag.imageSource = result.url;
-                item.Drag.hotSpot = Qt.point(item.width / 2, item.height / 2);
-                item.Drag.supportedActions = Qt.CopyAction | Qt.MoveAction | Qt.LinkAction;
-                item.Drag.proposedAction = Qt.CopyAction;
-                item.Drag.dragType = Drag.Automatic;
-                item.Drag.mimeData = { "text/uri-list": Helpers.uriList(carry.paths) };
-                Shelf.dragging = true;
-                item.Drag.active = true;
-            });
-        }
-    }
     component File: Rectangle {
         id: tile
         required property var modelData
@@ -281,7 +257,7 @@ Surface {
             onTriggered: Shelf.remove(tile.path)
             HoverHandler { id: hovering }
         }
-        Carry {
+        FileCarry {
             piece: tile
             paths: [tile.path]
         }

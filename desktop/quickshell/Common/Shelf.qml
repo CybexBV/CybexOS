@@ -23,6 +23,10 @@ Singleton {
     property bool offered: false
     // The screenshot of a moment ago, shown beside the clock for a while.
     property string fresh: ""
+    // The same one on a card under the clock, with what one does with it, and
+    // the screen it is on ("" once it has been put away).
+    property string card: ""
+    property string cardScreen: ""
 
     readonly property string home: String(Quickshell.env("HOME") ?? "")
     readonly property string file: home + "/.local/state/cybexos/shell/shelf.json"
@@ -62,6 +66,8 @@ Singleton {
         items = next;
         if (fresh !== "" && !next.some(item => item.path === fresh))
             fresh = "";
+        if (card !== "" && !next.some(item => item.path === card))
+            card = "";
         store.setText(Helpers.serialize(next));
         check();
     }
@@ -150,11 +156,77 @@ Singleton {
         keep(Helpers.add(items, found, "shot", Date.now()));
         fresh = found[0];
         moment.restart();
+        present(found[0]);
     }
     Timer {
         id: moment
         interval: 20000
-        onTriggered: root.fresh = ""
+        onTriggered: root.fresh = root.card = ""
+    }
+
+    // ---- what one does with it --------------------------------------------
+    // "" | "reading" | "copied" | "none" | "failed" | "kept"
+    property string answer: ""
+
+    function present(path) {
+        answer = "";
+        cardScreen = Screens.focused ? Screens.focused.name : "";
+        card = path;
+    }
+    function putAway() {
+        card = "";
+    }
+    function readText(path) {
+        if (reader.running)
+            return;
+        answer = "reading";
+        reader.command = ["screen-ocr", "--file", path];
+        reader.running = true;
+    }
+    function edit(path) {
+        Quickshell.execDetached(["omasnap", "--file", path]);
+    }
+    function pin(path) {
+        Quickshell.execDetached(["omasnap", "--pin", path]);
+    }
+    // To the trash, where it can be found again.
+    function discard(path) {
+        if (bin.running)
+            return;
+        bin.path = path;
+        bin.command = ["gio", "trash", "--", path];
+        bin.running = true;
+    }
+    Process {
+        id: reader
+        property int code: -1
+        onExited: exitCode => code = exitCode
+        onRunningChanged: {
+            if (running)
+                code = -1;
+            else if (root.answer === "reading")
+                root.answer = code === 0 ? "copied" : code === 3 ? "none" : "failed";
+        }
+    }
+    Process {
+        id: bin
+        property string path: ""
+        property int code: -1
+        onExited: exitCode => code = exitCode
+        onRunningChanged: {
+            if (running) {
+                code = -1;
+                return;
+            }
+            if (code !== 0) {
+                root.answer = "kept";
+                return;
+            }
+            // What said it was made has nothing left to open or edit.
+            for (const entry of Notifs.entries.filter(item => item.appIcon === path || item.appIcon === Helpers.uri(path)))
+                Notifs.dismiss(entry);
+            root.remove(path);
+        }
     }
     // The model doesn't see a folder that was made after it looked.
     Timer {
