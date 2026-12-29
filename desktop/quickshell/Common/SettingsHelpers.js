@@ -11,7 +11,7 @@
 
 var VERSION = 36;
 
-var BAR_STYLES = ["hug", "floating", "attached"];
+var BAR_STYLES = ["hug", "floating", "attached", "island"];
 var PALETTE_MODES = ["wallpaper", "fixed"];
 
 // The tiles a person can put on the Control Center, in the order Settings

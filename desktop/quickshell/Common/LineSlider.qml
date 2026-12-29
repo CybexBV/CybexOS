@@ -10,6 +10,9 @@ Item {
     property real step: 0.05
     // A level heard right now, drawn along the lit part.
     property real peak: 0
+    // A media player can paint a waveform in the same space as the line.
+    property bool drawFill: true
+    readonly property real fillWidth: Math.max(0, handle.x - clear)
     property string accessibleName: ""
     signal moved(real value)
 
@@ -50,7 +53,8 @@ Item {
 
     Rectangle {
         anchors.verticalCenter: parent.verticalCenter
-        width: Math.max(0, handle.x - root.clear)
+        visible: root.drawFill
+        width: root.fillWidth
         height: Theme.px(3)
         radius: height / 2
         color: root.enabled ? Theme.textHi : Theme.textDisabled

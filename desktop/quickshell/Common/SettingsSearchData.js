@@ -138,7 +138,7 @@ var ROWS = [
 
     // Bar
     { page: "bar", pageLabel: "Bar & Control Center", group: "Layout", label: "Position", key: "position", terms: "top bottom edge placement" },
-    { page: "bar", pageLabel: "Bar & Control Center", group: "Layout", label: "Style", key: "barStyle", terms: "hug floating attached edge shape" },
+    { page: "bar", pageLabel: "Bar & Control Center", group: "Layout", label: "Style", key: "barStyle", terms: "hug floating attached edge shape island clock eiland" },
     { page: "bar", pageLabel: "Bar & Control Center", group: "Layout", label: "Height", key: "barHeight", terms: "size thickness compact classic default roomy custom preset" },
     { page: "bar", pageLabel: "Bar & Control Center", group: "Layout", label: "Edge gap", key: "gap", terms: "margin floating style only" },
     { page: "bar", pageLabel: "Bar & Control Center", group: "Layout", label: "Corner radius", key: "barRadius", terms: "rounding floating style only" },

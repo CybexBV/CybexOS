@@ -43,8 +43,7 @@ Grid {
 
     // One tool at a time, once the Control Center is out of its way.
     function tool(command) {
-        Popouts.close();
-        CaptureStudio.runCapture(command);
+        Popouts.capture(command);
     }
 
     function press(id, target) {

@@ -26,6 +26,8 @@ Item {
     required property rect centerIslandRect
     required property rect rightIslandRect
     required property bool live
+    property Bar bar: null
+    property ClockIsland island: null
     property bool primaryHost: true
     property real outputAvailableHeight: 560
 
@@ -39,7 +41,7 @@ Item {
     // holds is derived from a singleton, and nothing in it keeps working
     // while it is hidden. Both slots may stay warm; opening
     // another warm panel takes the one that is not in front (latchSlot).
-    readonly property var warmNames: ["control", "audio", "calendar", "notes"]
+    readonly property var warmNames: ["control", "audio", "calendar", "notes", "nowplaying"]
 
     function isWarmSlot(slot) {
         return warmNames.some(warm => sameSource(warm, nameFor(slot)))
@@ -83,11 +85,11 @@ Item {
     // Edge drawers keep their screen-edge alignment, on the side of the bar
     // section that opened them; all panels share the same small gap from the
     // menubar and screen edges.
-    readonly property string edgeSide: PanelRegistry.edgeSide(Popouts.currentName, Popouts.island)
+    readonly property string edgeSide: island ? "" : PanelRegistry.edgeSide(Popouts.currentName, Popouts.island)
     // Centre-anchored panels sit at the output's true centre, period: not on
     // the centre island, whose rect breathes when the clock discloses its
     // quick actions, and not on whichever trigger opened them.
-    readonly property bool centerAnchoredPanel: PanelRegistry.centerAnchored(Popouts.currentName)
+    readonly property bool centerAnchoredPanel: !!island || PanelRegistry.centerAnchored(Popouts.currentName)
 
     // Where the card is going, recomputed whenever the panel or the output
     // changes, and where it was last sent. It gets there on the springs below.
@@ -106,7 +108,7 @@ Item {
     // centre of the trigger, clamped inside the card.
     property real originX: renderedW / 2
 
-    readonly property real bodyTop: barBottom + Theme.popGap
+    readonly property real bodyTop: island ? island.headerHeight : barBottom + Theme.popGap
     // The height the layer surface is asked for. Following the animating
     // renderedH would resize the Wayland surface — and recompute the
     // compositor blur — on every frame of a panel-switch morph. Shrinking it
@@ -117,7 +119,7 @@ Item {
     property real surfaceH: 0
     readonly property real requiredHeight: presented
         ? bodyTop + Math.max(1, surfaceH) + shadowBudget : 0
-    readonly property alias cardMaskItem: cardHitRegion
+    readonly property Item cardMaskItem: island ? island.hitRegion : cardHitRegion
     readonly property Item overflowMaskItem: activePanel
         ? activePanel.detachedOverflowItem : null
 
@@ -277,7 +279,8 @@ Item {
         renderedH = targetH;
         renderedCardH = targetCardH;
         openProgress = 1;
-        motion.open();
+        if (!island)
+            motion.open();
     }
 
     function prepareName(name) {
@@ -324,11 +327,14 @@ Item {
             // depends on it correct itself one polish later — a visible
             // twitch just after the content appeared.
             const env = envelope();
-            loader.setSource(sources[name], {
+            const initial = {
                 drawBackground: false,
                 availableWidth: env.availableWidth,
                 availableHeight: env.availableHeight
-            });
+            };
+            if (name === "workspaces")
+                initial.bar = bar;
+            loader.setSource(sources[name], initial);
             setNameFor(slot, name);
         }
     }
@@ -512,7 +518,8 @@ Item {
         loaderB.opacity = 0;
         geometryAnimations = true;
         openProgress = 0;
-        motion.close();
+        if (!island)
+            motion.close();
         closeTimer.restart();
     }
 
@@ -606,8 +613,7 @@ Item {
 
     function prewarmDefault() {
         // Build the two panels most opened ahead of time, after FirstFrame, on
-        // the focused/primary host and only while BarPopoutWindow is hidden
-        // (zero Claims): the Control Center, and the one the status icons share.
+        // the focused/primary host while the card is hidden (zero Claims).
         if (!primaryHost || Popouts.open || presented || slotAName !== "")
             return;
         if (host.width <= 1)
@@ -618,10 +624,10 @@ Item {
             availableWidth: env.availableWidth,
             availableHeight: env.availableHeight
         };
-        slotAName = "control";
-        loaderA.setSource(sources["control"], first);
-        slotBName = "audio";
-        loaderB.setSource(sources["audio"], first);
+        slotAName = island ? "calendar" : "control";
+        loaderA.setSource(sources[slotAName], first);
+        slotBName = island ? "nowplaying" : "audio";
+        loaderB.setSource(sources[slotBName], first);
     }
 
     Connections {
@@ -632,6 +638,17 @@ Item {
         }
     }
 
+    onIslandChanged: Qt.callLater(() => {
+        // A style chosen in Settings should benefit from the same warm
+        // first hover as a shell started in that style.
+        if (!FirstFrame.passed || !host.primaryHost || Popouts.open || host.presented)
+            return;
+        host.frontSlot = -1;
+        host.requestedName = "";
+        host.slotAName = "";
+        host.slotBName = "";
+        host.prewarmDefault();
+    })
     onLiveChanged: sync()
     onWidthChanged: retargetFront()
     onOutputAvailableHeightChanged: retargetFront()
@@ -683,7 +700,7 @@ Item {
     }
 
     Behavior on openProgress {
-        enabled: host.geometryAnimations
+        enabled: host.geometryAnimations && !host.island
         NumberAnimation {
             duration: host.closing ? Theme.popoutCloseDuration : Theme.popoutOpenDuration
             easing.type: Easing.BezierSpline
@@ -693,7 +710,7 @@ Item {
 
     // From one trigger to the next the card keeps the speed it has: running
     // along the bar is one movement, not one for each panel on the way.
-    readonly property bool morphs: geometryAnimations && openProgress > 0.01
+    readonly property bool morphs: !island && geometryAnimations && openProgress > 0.01
 
     Spring { id: cardX; to: host.renderedX; live: host.morphs; length: Theme.popoutMorphDuration }
     Spring { id: cardW; to: host.renderedW; live: host.morphs; length: Theme.popoutMorphDuration }
@@ -726,15 +743,17 @@ Item {
     Item {
         id: card
 
-        parent: trigger
-        x: -origin.value
-        y: host.bottomBar ? -height : 0
+        // In the clock the card supplies only the pages. The island owns
+        // the one outline, clip and spring, including during reversals.
+        parent: host.island ? host.island.body : trigger
+        x: host.island ? Math.round((parent.width - width) / 2) : -origin.value
+        y: host.island ? 0 : host.bottomBar ? -height : 0
         width: Math.max(1, cardW.value)
         height: Math.max(1, cardH.value)
         visible: host.presented && host.renderedH > 0.5
 
         RectangularShadow {
-            visible: !Theme.glassActive
+            visible: !host.island && !Theme.glassActive
             anchors.fill: surface
             radius: surface.radius
             blur: Theme.scaled(16)
@@ -745,6 +764,7 @@ Item {
 
         Rectangle {
             id: surface
+            visible: !host.island
 
             // Every panel uses the same corners, including edge drawers.
             anchors.left: parent.left

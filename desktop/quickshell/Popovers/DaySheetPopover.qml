@@ -14,8 +14,13 @@ Surface {
     focus: visible
     padding: Theme.scaled(18)
     spacing: Theme.scaled(10)
-    implicitWidth: availableWidth > 0
-        ? Math.min(Theme.daySheetWidth, availableWidth) : Theme.daySheetWidth
+    // The clock opens on the selected day. The full schedule and its
+    // editors keep this very same selection, month and calendar claim.
+    property bool fullSchedule: false
+    readonly property bool compact: Settings.barStyle === "island" && !fullSchedule && viewMode === "agenda"
+    readonly property bool stacked: compact && width < Theme.px(484)
+    readonly property real preferredWidth: compact ? Theme.px(550) : Theme.daySheetWidth
+    implicitWidth: availableWidth > 0 ? Math.min(preferredWidth, availableWidth) : preferredWidth
 
     SystemClock {
         id: clock
@@ -99,12 +104,15 @@ Surface {
         ? CalendarHelpers.extractMeetingUrl(activeEvent) : ""
     readonly property string effectiveFormError: formError !== ""
         ? formError : Calendar.mutationError
-    readonly property real innerWidth: Math.max(Theme.scaled(300), width - padding * 2)
+    readonly property real innerWidth: Math.max(compact ? 1 : Theme.scaled(300), width - padding * 2)
     readonly property real leftWidth: Math.min(Theme.scaled(266),
         Math.round(innerWidth * 0.43))
-    readonly property real rightWidth: Math.max(Theme.scaled(220),
-        innerWidth - leftWidth - 1 - Theme.scaled(16) * 2)
+    readonly property real monthWidth: stacked ? innerWidth : compact ? Math.round(innerWidth * 0.55) : leftWidth
+    readonly property real rightWidth: stacked ? innerWidth : Math.max(compact ? 1 : Theme.scaled(220),
+        innerWidth - monthWidth - 1 - Theme.scaled(16) * 2)
     readonly property real paneHeight: {
+        if (compact)
+            return stacked ? Theme.px(156) : leftColumn.implicitHeight;
         const natural = Math.max(Theme.daySheetPaneHeight, leftColumn.implicitHeight);
         if (availableHeight <= 0)
             return natural;
@@ -137,6 +145,7 @@ Surface {
     function openOnToday() {
         monthTurns = false;
         monthOffset = 0;
+        fullSchedule = false;
         monthTurns = true;
         const now = new Date();
         selectedDate = new Date(now.getFullYear(), now.getMonth(), now.getDate());
@@ -185,6 +194,13 @@ Surface {
     onShownMonthChanged: {
         if (visible && monthOffset !== 0)
             Calendar.ensureMonth(shownMonth, false);
+    }
+
+    function turnMonth(direction) {
+        if (compact)
+            chooseDay(new Date(shownMonth.getFullYear(), shownMonth.getMonth() + direction, 1));
+        else
+            monthOffset += direction;
     }
 
     function monthOffsetForDate(date) {
@@ -273,6 +289,11 @@ Surface {
         agendaScrollAnim.from = fromY;
         agendaScrollAnim.to = toY;
         agendaScrollAnim.start();
+    }
+
+    function showSchedule() {
+        fullSchedule = true;
+        returnToAgenda();
     }
 
     function returnToAgenda() {
@@ -950,15 +971,17 @@ Surface {
     }
 
     // ---- main two-column body ---------------------------------------------
-    Row {
+    Grid {
         id: bodyRow
+        columns: root.stacked ? 1 : 3
+        layoutDirection: root.compact && !root.stacked ? Qt.RightToLeft : Qt.LeftToRight
         width: parent.width
         spacing: Theme.scaled(16)
 
         // ---- left column: month calendar ----------------------------------
         Column {
             id: leftColumn
-            width: root.leftWidth
+            width: root.monthWidth
             spacing: Theme.scaled(8)
 
             // The popover's header: the month, with the arrows as its
@@ -999,7 +1022,7 @@ Surface {
                         tint: Theme.textLow
                         controlSize: Theme.inlineActionHeight
                         accessibleName: I18n.tr("Previous month")
-                        onTriggered: root.monthOffset--
+                        onTriggered: root.turnMonth(-1)
                     }
 
                     IconButton {
@@ -1007,7 +1030,7 @@ Surface {
                         tint: Theme.textLow
                         controlSize: Theme.inlineActionHeight
                         accessibleName: I18n.tr("Next month")
-                        onTriggered: root.monthOffset++
+                        onTriggered: root.turnMonth(1)
                     }
                 }
             }
@@ -1020,6 +1043,7 @@ Surface {
 
                 MonthGrid {
                     id: monthGrid
+                    compact: root.compact
                     width: parent.width
                     month: root.shownMonth
                     today: clock.date
@@ -1037,6 +1061,7 @@ Surface {
                     Accessible.ignored: true
                     sourceComponent: MonthGrid {
                         month: leftMonth.month
+                        compact: root.compact
                         today: clock.date
                         events: Calendar.enabled ? Calendar.events : []
                     }
@@ -1051,10 +1076,12 @@ Surface {
             }
 
             HDivider {
+                visible: !root.compact
                 width: parent.width
             }
 
             Item {
+                visible: !root.compact
                 width: parent.width
                 height: Theme.inlineActionHeight
 
@@ -1113,6 +1140,7 @@ Surface {
 
         // ---- vertical hairline divider ------------------------------------
         Rectangle {
+            visible: !root.stacked
             width: 1
             height: root.paneHeight
             color: Theme.hairlineSoft
@@ -1124,12 +1152,23 @@ Surface {
             width: root.rightWidth
             height: root.paneHeight
 
+            Loader {
+                anchors.fill: parent
+                active: root.compact
+                sourceComponent: IslandAgenda {
+                    selected: root.selectedDate
+                    today: root.selectedDayMs === root.todayDayMs
+                    onDetail: event => root.openDetail(event)
+                    onSchedule: root.showSchedule()
+                }
+            }
+
             // ================================================================
             // VIEW 1: VIRTUALIZED VERTICAL SCHEDULE
             // ================================================================
             Column {
                 id: agendaView
-                visible: root.viewMode === "agenda"
+                visible: !root.compact && root.viewMode === "agenda"
                 anchors.fill: parent
                 spacing: Theme.scaled(10)
 

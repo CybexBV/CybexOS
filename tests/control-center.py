@@ -158,6 +158,11 @@ PLAYER = """QtObject {
         property bool canSeek: true
         property bool canRaise: false
         property bool canControl: true
+        property bool canTogglePlaying: true
+        property bool shuffleSupported: true
+        property bool shuffle: false
+        property bool loopSupported: true
+        property int loopState: 0
         property bool isPlaying: true
         property int playbackState: isPlaying ? 1 : 2
         property bool lengthSupported: true
@@ -186,8 +191,23 @@ for line in sys.stdin:
 # What the open panel shows and where it is, added to the private copy of its host.
 LOOK = """
     readonly property var panelRoot: activePanel
+    property var samples: null
+    Connections {
+        target: host.Window.window
+        enabled: host.samples !== null
+        function onFrameSwapped() {
+            if (host.island && host.samples !== null)
+                host.samples.push([host.island.progress, host.Window.window.width, host.Window.window.height]);
+        }
+    }
     IpcHandler {
         target: "control-center"
+
+        function frames(record: bool): string {
+            const result = JSON.stringify(host.samples || []);
+            host.samples = record ? [] : null;
+            return result;
+        }
 
         // The first shown item of this objectName, in output coordinates.
         function item(name: string): string {
@@ -203,11 +223,12 @@ LOOK = """
                 for (let i = 0; i < kids.length; i++)
                     walk(kids[i]);
             };
-            walk(host.panelRoot);
+            walk(host.island || host.panelRoot);
             if (!found)
                 return "{}";
             const at = found.mapToItem(null, 0, 0);
-            return JSON.stringify({ x: at.x, y: at.y, width: found.width, height: found.height, focus: found.activeFocus,
+            const offset = host.island ? (host.bar.screen.width - host.width) / 2 : 0;
+            return JSON.stringify({ x: at.x + offset, y: at.y + (host.bottomBar ? host.bar.screen.height - host.height : 0), width: found.width, height: found.height, focus: found.activeFocus,
                 text: found.text === undefined ? "" : String(found.text) });
         }
         // The squares of a blocked bar: where each is, how large, and which are lit.
@@ -247,6 +268,12 @@ LOOK = """
         function look(): string {
             const panel = host.panelRoot;
             return JSON.stringify({ open: Popouts.open && panel !== null, name: Popouts.currentName,
+                island: !!host.island, pinned: !!host.island && host.island.pinned,
+                compact: panel && panel.compact !== undefined ? panel.compact : null,
+                shown: host.frontSlot < 0 ? "" : host.nameFor(host.frontSlot),
+                settled: !!host.island && host.island.settled, flashing: !!host.island && host.island.flashing,
+                awakeEffective: SysInfo.idleInhibitEffective, surface: [host.width, host.height],
+                depth: host.island ? host.island.drawnHeight : 0, position: Media.position,
                 page: panel && panel.page !== undefined ? panel.page : "", x: host.targetX, width: host.targetW, height: host.targetH,
                 tiles: Settings.controlTiles, wifi: WifiState.enabled, volume: Audio.volume, muted: Audio.muted,
                 brightness: SysInfo.brightness, output: Audio.outputName, profile: PowerProfileState.profile, dnd: Notifs.dnd,
@@ -254,6 +281,13 @@ LOOK = """
                 notes: Notifs.count, toasts: Notifs.toasts.length, dark: Theme.dark, settings: Settings.panelOpen === true,
                 level: Popouts.levelsInView, key: Osd.active, kind: Osd.kind,
                 still: Math.abs(cardH.value - renderedH) < 0.5 && Math.abs(cardX.value - renderedX) < 0.5 && openProgress > 0.99 });
+        }
+        function workspace(number: int): void {
+            const output = host.bar.outputName;
+            DesktopWorkspaces.snapshot = WorkspaceHelpers.parseSnapshot(JSON.stringify({
+                v: 1, mode: "shared", minimized: [], monitors: [{ name: output, activeWorkspace: number, workspaces: [1, 2, 3] }],
+                workspaces: [1, 2, 3].map(id => ({ id: id, monitor: output }))
+            }));
         }
         function battery(laptop: bool, percent: real, plugged: bool): void {
             Battery.isLaptop = laptop;
@@ -293,13 +327,14 @@ class ControlCenter(overlay.Session):
         self.patch(drawer / "DrawerSound.qml", ("Pipewire.nodes ? Pipewire.nodes.values : []", "Audio.fakeNodes"),
                    ('!Pipewire.ready ? "service"', 'false ? "service"'))
         self.patch(drawer / "OutputList.qml", ("Pipewire.nodes ? Pipewire.nodes.values : []", "Audio.fakeNodes"))
-        self.patch(self.shell / "Bar/PopoutHost.qml", ("import QtQuick.Effects\n", "import QtQuick.Effects\nimport Quickshell.Io\nimport \"../Popovers/Drawer\"\n"),
+        self.patch(self.shell / "Bar/PopoutHost.qml", ("import QtQuick.Effects\n", "import QtQuick.Effects\nimport Quickshell.Io\nimport \"../Popovers/Drawer\"\nimport \"../Common/WorkspaceHelpers.js\" as WorkspaceHelpers\n"),
                    ("    // ---- the card -----", LOOK + "\n    // ---- the card -----"))
         self.done = base / "done.txt"
         self.at = (720, 450)
         (self.shell / "scripts/bluetooth-tool.py").write_text(BLUETOOTH)
         for name in ("cybexos-session-action", "screenshot", "color-picker", "screen-ocr", "screen-record"):
             self.script(name, f"import sys\nopen({str(self.done)!r}, 'a').write({name!r} + ' ' + ' '.join(sys.argv[1:]) + '\\n')\n")
+        self.script("systemd-inhibit", "import time\ntime.sleep(120)\n")
         self.script("brightness-control", f"""
 import sys
 from pathlib import Path
@@ -318,6 +353,8 @@ print(kept.read_text() if kept.exists() else 72)
         (common / "Updates.qml").write_text(text)
         self.patch(common / "Updates.qml", ("    function show() {", """    function fake(kind) {
         const ready = kind === "restart";
+        if (kind === "available")
+            sources = { upstream: { state: "current" }, cybexos: { state: "available", version: "9.9.9" } };
         sourcesLoaded = statusLoaded = kind !== "";
         checkedAt = new Date();
         deployment = ready ? { state: "awaiting-boot", scope: "cybexos", availableVersion: "9.9.9", available: true } : { state: "idle" };
@@ -668,8 +705,128 @@ def fraction(session):
     squares(session, "soundLevel", round(session.look()["volume"] / 5), 1.5)
 
 
+def island(session):
+    """The clock owns the hover, not its neighbours. The layer never resizes."""
+    def over(name):
+        item = session.place(name)
+        session.travel(item["x"] + item["width"] / 2, item["y"] + item["height"] / 2)
+
+    def tap(button=0x110):
+        session.pointer.button(True, button)
+        session.pointer.button(False, button)
+
+    def away():
+        session.travel(60, 350)
+
+    def shown(name, **more):
+        state = session.until(name, open=True, shown=name, settled=True, **more)
+        assert state["surface"] == rest["surface"], state
+        return state
+
+    # A shipped background gives the shoulders and hairline a visible edge.
+    session.ask("control-center", "set", "wallDir", json.dumps(str(session.shell / "assets/alpine")))
+    session.ask("control-center", "set", "wall", '"aurora.jpg"')
+    session.screenshot("before.png")
+    session.ask("control-center", "workspace", 1)
+    session.ask("control-center", "set", "barStyle", '"island"')
+    session.until("island style", island=True, open=False, playing=True)
+    time.sleep(0.5)
+    rest = session.until("the clock to settle", settled=True)
+    clock = session.place("islandClock")
+    assert abs(clock["x"] + clock["width"] / 2 - session.pointer.width / 2) <= 1, clock
+    assert not session.answer("item", "islandAwake")
+    session.screenshot("clock.png")
+    over("islandClock")
+    away()
+    time.sleep(0.32)
+    assert not session.look()["open"], "a passing pointer must not open the clock"
+    session.answer("frames", "true")
+    over("islandClock")
+    shown("nowplaying", pinned=False)
+    session.screenshot("player.png")
+    opening = session.answer("frames", "false")
+    assert opening and all(frame[1:] == rest["surface"] for frame in opening), opening
+    progress = [frame[0] for frame in opening]
+    assert progress == sorted(progress) and max(progress) > 0.95, progress
+    print(f"island: {sum(0 < value < 1 for value in progress)} intermediate frames, one fixed layer size")
+    tap()
+    away()
+    time.sleep(0.45)
+    shown("nowplaying", pinned=True)
+    session.click("islandSeek", 0.75)
+    session.until("seek", position=lambda value: value and value > 150)
+    session.click("islandPlay")
+    shown("nowplaying", playing=False)
+    session.click("islandTrack")
+    shown("media", playing=False)
+    session.click("islandMusic")
+    shown("nowplaying", playing=False)
+    session.click("islandClock")
+    session.until("second tap closes", open=False, settled=True)
+    time.sleep(0.4)
+    assert not session.look()["open"], "a resting pointer reopened a dismissed clock"
+    away()
+    over("islandClock")
+    shown("calendar", pinned=False)
+    session.screenshot("calendar.png")
+    away()
+    session.until("hover ended", open=False, settled=True)
+    over("islandClock")
+    tap()
+    shown("calendar", pinned=True)
+    session.click("islandSchedule")
+    session.until("the full calendar", compact=False)
+    session.click("islandAwake")
+    session.until("inhibitor confirmed", awakeEffective=True)
+    session.click("islandFocus")
+    session.until("focus enabled", dnd=True)
+    session.ask("control-center", "update", "available")
+    session.place("islandUpdate")
+    session.click("islandControl")
+    shown("control", page="main")
+    away()
+    session.screenshot("controls.png")
+    session.click("islandMore")
+    shown("control", page="tools")
+    session.click("islandWorkspaces")
+    shown("workspaces")
+    away()
+    session.screenshot("tools.png")
+    session.press("-k", "Escape")
+    session.until("clock with active indicators", open=False, settled=True)
+    away()
+    assert session.place("islandClock")["x"] == clock["x"]
+    session.screenshot("active.png")
+    over("islandAwake")
+    time.sleep(0.36)
+    assert not session.look()["open"], "hovering the cup opened a panel"
+    tap()
+    session.until("allow sleep", awakeEffective=False)
+    away()
+    session.ask("control-center", "workspace", 2)
+    flash = session.until("workspace feedback", flashing=True, open=False)
+    assert flash["depth"] == rest["depth"], flash
+    session.screenshot("workspace.png")
+    session.until("date restored", flashing=False)
+    session.ask("control-center", "set", "reducedMotion", "true")
+    over("islandClock")
+    tap(0x112)
+    session.until("middle click resumes", playing=True, open=False)
+    session.answer("frames", "true")
+    tap()
+    shown("nowplaying", pinned=True)
+    session.click("islandRecord")
+    session.until("closed before capture", open=False, settled=True)
+    reduced = session.answer("frames", "false")
+    assert reduced and all(frame[0] in (0, 1) for frame in reduced), reduced
+    session.wait(lambda: session.done.exists() and "screen-record region" in session.done.read_text(), "a region recording")
+    session.ask("control-center", "set", "barStyle", '"hug"')
+    session.until("return to the standard bar", island=False)
+    session.open()
+
+
 # Each in a session of its own, so they run side by side (main).
-PARTS = {part.__name__: part for part in (front, pages, tiles, ending, notes, states, icons, daylight, keys, fraction)}
+PARTS = {part.__name__: part for part in (front, pages, tiles, ending, notes, states, icons, daylight, keys, fraction, island)}
 
 
 def main(parts=PARTS, session_type=ControlCenter, script=__file__, about=__doc__):
@@ -699,6 +856,18 @@ def main(parts=PARTS, session_type=ControlCenter, script=__file__, about=__doc__
         cover = Path(temporary) / "cover.svg"
         shutil.copyfile(ROOT / "tests/fixtures/control-center/cover.svg", cover)
         session = session_type(Path(temporary), cover)
+        if options.part == "island":
+            # Use local events in place of GNOME Online Accounts in the private home.
+            session.patch(session.shell / "Common/Calendar.qml", ("        fetchProc.running = true;", """
+        const today = new Date();
+        events = [[9, "Stand-up"], [13, "Design review"], [16, "Coffee"]].map(([hour, title]) => {
+            const start = new Date(today.getFullYear(), today.getMonth(), today.getDate(), hour).getTime();
+            return CalendarHelpers.normalizeEvent({ id: title, summary: title, startMs: start, endMs: start + 1800000 });
+        });
+        rangeStartMs = requestStartMs;
+        rangeEndMs = requestEndMs;
+        loading = false;
+        ready = true;"""))
         try:
             if options.screenshots:
                 import shell_fonts

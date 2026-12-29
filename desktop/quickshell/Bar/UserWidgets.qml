@@ -10,7 +10,9 @@ Row {
 
     property string section: "right"
     property var barHost: null
-    readonly property var entries: UserPlugins.enabledWidgets.filter(plugin => (plugin.section || "right") === section)
+    property bool loadWidgets: true
+    readonly property var entries: loadWidgets
+        ? UserPlugins.enabledWidgets.filter(plugin => (plugin.section || "right") === section) : []
     property string screenName: ""
     property real availableWidth: 320
     readonly property var themeValues: ({

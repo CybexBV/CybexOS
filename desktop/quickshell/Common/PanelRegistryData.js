@@ -64,6 +64,10 @@ var PANELS = [
 
     { name: "reminders", island: "center", moduleId: "indicators", source: "Popovers/ReminderPopover.qml" },
     { name: "media", island: "left", moduleId: "media", source: "Popovers/MediaPopover.qml" },
+    // The island's compact transport leads to the full media panel. Its
+    // workspace page also carries the tools that live off the clock.
+    { name: "nowplaying", island: "center", moduleId: "", source: "Popovers/IslandPlayer.qml" },
+    { name: "workspaces", island: "center", moduleId: "", source: "Popovers/IslandTools.qml" },
     { name: "overflow", island: "right", moduleId: "", source: "Popovers/OverflowPopover.qml" },
     // The menu of a tray icon, whichever was asked for (Common/TrayMenu.qml).
     { name: "traymenu", island: "right", moduleId: "", source: "Popovers/TrayMenuPopover.qml" },

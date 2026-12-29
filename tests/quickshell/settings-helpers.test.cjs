@@ -452,7 +452,8 @@ test("merge falls back on invalid enums, colors and names", () => {
     assert.equal(H.normalizeKey("themeMode", "auto"), "auto");
     assert.equal(H.merge({ v: H.VERSION, paletteMode: "auto" }).paletteMode,
         "fixed");
-    assert.equal(H.merge({ v: H.VERSION, barStyle: "island" }).barStyle, "hug");
+    assert.equal(H.merge({ v: H.VERSION, barStyle: "unknown" }).barStyle, "hug");
+    assert.equal(H.merge({ v: H.VERSION, barStyle: "island" }).barStyle, "island");
     assert.equal(H.merge({ position: "left" }).position, "top");
     const invalidAccessibility = H.merge({
         highContrast: "yes",

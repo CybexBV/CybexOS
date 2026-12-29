@@ -122,7 +122,30 @@ Item {
             // Auto-hide: the bar is away until the pointer reaches the edge.
             opacity: Settings.autoHide ? 0.55 : 1
 
+            readonly property bool island: Settings.barStyle === "island"
+            IslandOutline {
+                visible: slab.island
+                anchors.horizontalCenter: parent.horizontalCenter
+                height: root.barHeight
+                width: Math.min(parent.width, previewClock.implicitWidth + root.barHeight)
+                corner: height * 0.44
+                shoulder: height * 0.33
+                bottomEdge: !root.atTop
+
+                Text {
+                    id: previewClock
+                    anchors.centerIn: parent
+                    text: root.timeText + (root.dateText ? "  " + root.dateText : "")
+                    color: Theme.barTextHi
+                    font.family: Theme.fontMenu
+                    font.pixelSize: Theme.typography.metadata
+                    font.weight: Theme.weightSemibold
+                    font.features: Theme.tabularNumberFeatures
+                }
+            }
+
             Rectangle {
+                visible: !slab.island
                 anchors.fill: parent
                 radius: root.slabRadius
                 color: Theme.barSurface
@@ -149,6 +172,7 @@ Item {
 
             Item {
                 id: lanes
+                visible: !slab.island
                 anchors.fill: parent
                 anchors.leftMargin: Math.round(Theme.barPadding * root.ratio)
                 anchors.rightMargin: Math.round(Theme.barPadding * root.ratio)

@@ -1,8 +1,8 @@
-// Pure geometry for the three bar styles. Bar.qml and previews use the same
+// Pure geometry for the bar styles. Bar.qml and previews use the same
 // style vocabulary; tests exercise the layer-shell reservation separately
 // from a compositor.
 
-var STYLES = ["hug", "floating", "attached"];
+var STYLES = ["hug", "floating", "attached", "island"];
 
 function styleIn(value) {
     return STYLES.indexOf(value) !== -1 ? value : "hug";

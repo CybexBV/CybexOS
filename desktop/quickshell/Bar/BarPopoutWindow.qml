@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import Quickshell.Hyprland
@@ -15,17 +16,24 @@ PanelWindow {
     // shell-wide popout may show it or take the focus grab.
     readonly property bool live: bar.visible && bar.popoutHost
 
+    readonly property ClockIsland island: islandLoader.item as ClockIsland
+
     // Map immediately on open intent so the first Loader can incubate. Once
     // Popouts.open drops, `presented` keeps the surface alive through the
     // closing animation.
-    visible: live && (Popouts.open || popout.presented)
+    visible: bar.visible && (bar.islandMode || (live && (Popouts.open || popout.presented)))
     anchors {
         top: Settings.position === "top"
         bottom: Settings.position === "bottom"
-        left: true
-        right: true
+        left: !root.bar.islandMode
+        right: !root.bar.islandMode
     }
-    implicitHeight: Math.max(1, popout.requiredHeight)
+    // Keep a bounded, centred layer mapped. Only the input region and the
+    // drawing inside it change when the clock opens or a page changes.
+    implicitWidth: !bar.islandMode ? bar.width : Math.min(screen ? screen.width : 1,
+        Math.max(Theme.daySheetWidth, Theme.drawerWidth, Theme.px(580)) + Theme.px(64))
+    implicitHeight: bar.islandMode ? Math.min(screen ? screen.height : 1, Theme.px(940))
+        : Math.max(1, popout.requiredHeight)
     exclusionMode: ExclusionMode.Ignore
     color: "transparent"
 
@@ -39,11 +47,14 @@ PanelWindow {
     // The input mask above is unaffected and must remain tight.
 
     WlrLayershell.layer: WlrLayer.Top
-    WlrLayershell.keyboardFocus: root.visible ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
+    // A folded island stays mapped. Release the keyboard back to the app
+    // when it folds, just as an unmapped detached panel would.
+    WlrLayershell.keyboardFocus: root.visible && (!root.island || root.bar.popoutActive)
+        ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
     WlrLayershell.namespace: "qs-bar-popout"
 
     HyprlandFocusGrab {
-        active: root.live && Popouts.open
+        active: root.live && Popouts.open && (!root.island || root.island.pinned)
         windows: [root.bar, root]
         onCleared: {
             // Deactivating the old output during an intentional handoff is
@@ -53,14 +64,28 @@ PanelWindow {
         }
     }
 
+    Loader {
+        id: islandLoader
+        anchors.fill: parent
+        active: root.bar.islandMode
+        sourceComponent: ClockIsland {
+            host: root.bar
+            pageWidth: popout.targetW
+            pageHeight: popout.targetH
+            ready: popout.presented
+        }
+    }
+
     PopoutHost {
         id: popout
-        width: root.bar.width
+        bar: root.bar
+        island: root.island
+        width: root.bar.islandMode ? root.width : root.bar.width
         height: root.implicitHeight
         live: root.live
         primaryHost: root.bar.screen === Screens.focused
             || (Screens.focused === null && Quickshell.screens.length > 0 && root.bar.screen === Quickshell.screens[0])
-        outputAvailableHeight: root.screen ? root.screen.height : 560
+        outputAvailableHeight: root.bar.islandMode ? root.implicitHeight : root.screen ? root.screen.height : 560
         leftIslandRect: root.bar.leftIslandRect
         centerIslandRect: root.bar.centerIslandRect
         rightIslandRect: root.bar.rightIslandRect

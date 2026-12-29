@@ -128,6 +128,33 @@ Text on the accent is the theme's own background where that reads at 4.5:1
 
 ## Menubar
 
+### Island
+
+Choose **Settings → Bar & Control Center → Layout → Style → Island**. The
+clock and date stay at the centre of each screen. Switching styles keeps
+the existing widget layout. Switching workspaces rolls the number and
+nearby places into the date for 1.1 seconds, with no change in bar height.
+
+- Rest the pointer on the clock for 215 ms to see the player while music is
+  playing or the calendar otherwise. That choice lasts for the visit.
+  Pausing a song keeps the player on screen. Choose the artwork for the
+  full player or **Schedule** for the full calendar.
+- Click the clock to keep the panel open. Click again, press Escape or
+  click outside it to close. A hover alone releases after 290 ms away.
+  Middle-click the clock to play or pause, scroll to switch workspaces and
+  right-click for Settings.
+- The header opens music, the calendar, workspaces and tools, notifications
+  and Control Center. Stay awake, Focus and recording have direct controls.
+  Active indicators stay beside the clock. An available update gets one
+  icon. Hovering an indicator never opens the panel.
+- The original bar still reserves the same space. A centred layer hosts
+  both the clock and the panel, and its input region covers only the
+  current target. The shell moves the outline and clips the content on
+  each display frame. The layer keeps its size and the page keeps its
+  layout during the animation. Reduced motion skips the springs.
+
+### Standard layouts
+
 - **Pointer targets:** every bar target takes the bar's full height and at
   least 32 px of width (`Bar/BarIcon.qml`, `Bar/BarChip.qml`). The hover fill
   keeps its inset; the target reaches half the gap towards each neighbour, so
