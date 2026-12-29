@@ -34,8 +34,14 @@ fonts and Aurora wallpaper. The player, calendar events, update, radios,
 battery and workspace data are test fixtures. System readings reflect the
 test environment.
 
-The test recorded 14 intermediate frames on opening the player. The layer
-kept its dimensions across the frames and panel switches. With reduced
+The shell started with no saved style. The test switched to Hug for the
+before screenshot and reset Style for the after screenshot. It recorded
+16 intermediate frames on opening the player. The layer kept its
+dimensions across the frames and panel switches. With reduced
 motion, only the end states appeared. This checks animation behaviour
 without measuring frame pacing on a physical display. Sway cannot exercise
 Hyprland's outside-click focus grab or compositor blur.
+
+In a separate Hyprland VM, the clock and the bar both appeared before the
+network came online. On a screen without a dock, Hyprland received the
+centre of the clock as the destination for a minimized window.
