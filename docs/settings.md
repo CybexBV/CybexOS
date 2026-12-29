@@ -136,6 +136,10 @@ The default [Island](shell-states.md#island) shows the clock and date.
 Hover to see music or the calendar. A saved style takes precedence until
 you reset **Style** in **Bar & Control Center → Layout**.
 
+With the Island style, the **Island** group on the same page says what the
+island shows besides the time: live information, notifications, volume and
+brightness, devices that connect, and new screenshots.
+
 The Bar page's **Hug** style joins the bar to the screen edge with two
 inverted corners in the bar's colour. The two corners on the opposite edge
 are rounded too, in black and at the same size (`Bar/ScreenCorners.qml`), so

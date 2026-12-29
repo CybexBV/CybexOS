@@ -31,6 +31,8 @@ Column {
     // unfolds it instead: the same wash SettingsRow draws for its own key.
     readonly property bool floatingRowSought: !floating
         && (Settings.highlightKey === "gap" || Settings.highlightKey === "barRadius")
+    readonly property bool island: Settings.barStyle === "island"
+    readonly property bool islandRowSought: !island && /^island[A-Z]/.test(Settings.highlightKey)
     component SearchWash: Rectangle {
         property bool active: false
         z: -1
@@ -81,6 +83,7 @@ Column {
             settingKey: "barStyle"
             resetKeys: ["barStyle", "gap", "barRadius"]
             hint: page.floatingRowSought ? "Edge gap and Corner radius appear for the Floating style"
+                : page.islandRowSought ? I18n.tr("This choice appears for the Island style")
                 : Settings.barStyle === "island" ? I18n.tr("Hover over the clock for music or the calendar. Click to keep it open.") : ""
             model: [
                 { value: "hug", label: I18n.tr("Hug") },
@@ -90,7 +93,7 @@ Column {
             ]
 
             SearchWash {
-                active: page.floatingRowSought
+                active: page.floatingRowSought || page.islandRowSought
             }
         }
 
@@ -159,6 +162,45 @@ Column {
                 settingKey: "barHeight"
                 min: 28; max: 60; step: 1; unit: "px"
             }
+        }
+    }
+
+    // What the clock's island does beside telling the time. Kept while another
+    // style is chosen, like the floating bar's gap.
+    SettingsGroup {
+        width: parent.width
+        visible: page.island
+        title: I18n.tr("Island")
+
+        SwitchRow {
+            width: parent.width
+            label: I18n.tr("Live information")
+            settingKey: "islandInfo"
+            description: I18n.tr("Shows updates, reminders and a low battery beside the clock, and who uses the camera or microphone")
+        }
+        SwitchRow {
+            width: parent.width
+            label: I18n.tr("Show notifications in the island")
+            settingKey: "islandNotices"
+            description: I18n.tr("Otherwise they appear in a corner of the screen")
+        }
+        SwitchRow {
+            width: parent.width
+            label: I18n.tr("Show volume and brightness in the island")
+            settingKey: "islandLevels"
+            description: I18n.tr("Otherwise they appear in a panel of their own")
+        }
+        SwitchRow {
+            width: parent.width
+            label: I18n.tr("Show devices in the island")
+            settingKey: "islandEvents"
+            description: I18n.tr("One line when headphones connect, the sound goes elsewhere or the charger goes in")
+        }
+        SwitchRow {
+            width: parent.width
+            label: I18n.tr("Screenshots on the shelf")
+            settingKey: "islandShots"
+            description: I18n.tr("Shows a new one under the clock and keeps the last six of today at hand, beside the files you drop on the island")
         }
     }
 

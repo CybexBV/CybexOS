@@ -49,16 +49,32 @@ PanelWindow {
     WlrLayershell.layer: WlrLayer.Top
     // A folded island stays mapped. Release the keyboard back to the app
     // when it folds, just as an unmapped detached panel would.
-    WlrLayershell.keyboardFocus: root.visible && (!root.island || root.bar.popoutActive)
-        ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
+    // An answer under the clock takes it at once, and shares it from there on
+    // so a click beside it still reaches the grab (LauncherWindow.qml).
+    WlrLayershell.keyboardFocus: !root.visible ? WlrKeyboardFocus.None
+        : root.bar.islandTyping && !root.typingReady ? WlrKeyboardFocus.Exclusive
+        : !root.island || root.bar.popoutActive || root.bar.islandTyping ? WlrKeyboardFocus.OnDemand
+        : WlrKeyboardFocus.None
     WlrLayershell.namespace: "qs-bar-popout"
 
+    readonly property bool keyboardActive: root.contentItem.Window.active
+    property bool typingReady: false
+    onKeyboardActiveChanged: if (keyboardActive && root.bar.islandTyping) typingReady = true
+    Connections {
+        target: root.bar
+        function onIslandTypingChanged() {
+            root.typingReady = root.bar.islandTyping && root.keyboardActive;
+        }
+    }
+
     HyprlandFocusGrab {
-        active: root.live && Popouts.open && (!root.island || root.island.pinned)
+        active: root.typingReady
+            || root.live && Popouts.open && (!root.island || root.island.pinned && !Shelf.dragging)
         windows: [root.bar, root]
         onCleared: {
             // Deactivating the old output during an intentional handoff is
             // not an outside click. The newly live host takes over the grab.
+            root.bar.islandTyping = false;
             if (root.live)
                 Popouts.close();
         }

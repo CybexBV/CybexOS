@@ -36,8 +36,7 @@ Scope {
     })
 
     function underGuide(entry) {
-        return NotifPolicy.guideRoute(toasts.guide, entry.screenName,
-            entry.urgency === NotificationUrgency.Critical) === "centre";
+        return NotifPolicy.guideRoute(toasts.guide, entry.screenName, Notifs.stays(entry)) === "centre";
     }
 
     function retireUnderGuide() {
@@ -76,8 +75,10 @@ Scope {
             // same output; reading that property here closes a cycle via visible.
             readonly property var screenGroups: Notifs.toastGroups.map(group => ({
                 key: group.key, app: group.app,
-                items: group.items.filter(entry => root.modelData.screen && entry.screenName === root.modelData.screen.name
-                    && !toasts.underGuide(entry))
+                // The clock's island shows them itself where it is in view.
+                items: Island.showsNotices(root.screenName) ? []
+                    : group.items.filter(entry => root.modelData.screen && entry.screenName === root.modelData.screen.name
+                        && !toasts.underGuide(entry))
             })).filter(group => group.items.length > 0)
             readonly property var groupKeys: screenGroups.map(group => group.key)
             readonly property string screenName: root.modelData.screen ? root.modelData.screen.name : ""
@@ -496,7 +497,9 @@ Scope {
                             implicitHeight: visible ? card.height + stackDepth * Theme.scaled(6) : 0
                             readonly property bool critical: modelData.urgency === NotificationUrgency.Critical
                             readonly property int total: Notifs.timeoutFor(modelData)
-                            readonly property bool showProgress: Settings.notifProgress && !critical
+                            // A critical one and a reminder wait for an answer.
+                            readonly property bool stays: Notifs.stays(modelData)
+                            readonly property bool showProgress: Settings.notifProgress && !stays
                             property int remaining: Notifs.timeoutFor(modelData)
 
                             // NumberAnimation.pause preserves the remaining duration; stopping
@@ -509,8 +512,8 @@ Scope {
                                 from: slot.total
                                 to: 0
                                 duration: slot.total
-                                running: !slot.critical && !deck.leaving
-                                paused: !slot.critical && deck.expanded && !deck.leaving
+                                running: !slot.stays && !deck.leaving
+                                paused: !slot.stays && deck.expanded && !deck.leaving
                                 onFinished: {
                                     if (deck.leaving)
                                         return;

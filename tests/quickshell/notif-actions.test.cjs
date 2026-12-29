@@ -39,8 +39,10 @@ test('action pills render cleaned comparison labels as plain text with the same 
 });
 
 test('pointer, keyboard and accessible action paths invoke the original model object', () => {
-    assert.match(source, /items = Notifs\.secondaryActions\(entry\)/);
-    assert.match(source, /Accessible\.onPressAction:\s*Notifs\.invoke\(root\.entry, pill\.modelData\)/);
-    assert.equal((source.match(/Notifs\.invoke\(root\.entry, pill\.modelData\)/g) || []).length, 3);
+    assert.match(source, /items = \(replies \? .*\)\.concat\(Notifs\.secondaryActions\(entry\)\)/);
+    assert.match(source, /Accessible\.onPressAction:\s*root\.run\(pill\.modelData\)/);
+    assert.equal((source.match(/root\.run\(pill\.modelData\)/g) || []).length, 3);
+    // An answer is typed in the card; everything else is the service's to do.
+    assert.match(source, /function run\(action\) \{\s*if \(action\.kind === "reply"\)\s*replyAsked\(\);\s*else\s*Notifs\.invoke\(entry, action\);/);
     assert.doesNotMatch(source, /modelData\.(?:identifier|id|key)\s*=/);
 });

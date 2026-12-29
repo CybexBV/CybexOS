@@ -427,6 +427,14 @@ function defaults() {
         gap: 8,
         autoHide: false,
         exclusive: true,
+        // The Island style's own switches: live information beside the
+        // clock, messages and levels inside it, and new screenshots on its
+        // shelf.
+        islandInfo: true,
+        islandNotices: true,
+        islandLevels: true,
+        islandShots: true,
+        islandEvents: true,
         clock24: true,
         unit: "c",
         warmth: 3400,
@@ -1125,6 +1133,11 @@ function merge(raw) {
         gap: intIn(parsed.gap, 4, 24, 1, d.gap),
         autoHide: boolIn(parsed.autoHide, d.autoHide),
         exclusive: boolIn(parsed.exclusive, d.exclusive),
+        islandInfo: boolIn(parsed.islandInfo, d.islandInfo),
+        islandNotices: boolIn(parsed.islandNotices, d.islandNotices),
+        islandLevels: boolIn(parsed.islandLevels, d.islandLevels),
+        islandShots: boolIn(parsed.islandShots, d.islandShots),
+        islandEvents: boolIn(parsed.islandEvents, d.islandEvents),
         clock24: boolIn(parsed.clock24, d.clock24),
         unit: enumIn(parsed.unit, ["c", "f"], d.unit),
         warmth: intIn(parsed.warmth, 1900, 4500, 50, d.warmth),

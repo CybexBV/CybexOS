@@ -64,7 +64,8 @@ test('production decks use owner claims for teardown/focus and retain paused cou
     assert.match(source,/focusHolds\.dispose\(\);\s*Notifs\.holdGroup\(modelData, false, deck\)/);
     assert.match(source,/onHoldsFocusChanged:\s*deck\.focusHolds\.set\(card, "focus", holdsFocus\)/);
     assert.doesNotMatch(source,/focusedSlots|focusedWithin\s*=\s*activeFocus/);
-    assert.match(source,/paused:\s*!slot\.critical && deck\.expanded/);
+    assert.match(source,/readonly property bool stays: Notifs\.stays\(modelData\)/);
+    assert.match(source,/paused:\s*!slot\.stays && deck\.expanded/);
 });
 
 test('production screen selection follows the assigned output without reading the live window screen',()=>{
@@ -79,7 +80,7 @@ test('production screen selection follows the assigned output without reading th
     // The full-screen welcome guide keeps an output's ordinary toasts off it
     // (NotifPolicy.guideRoute); nothing is under it here until said so.
     const toasts={covered:[],underGuide:entry=>toasts.covered.includes(entry.key)};
-    const context=vm.createContext({root,toasts,Notifs:{toastGroups:[
+    const context=vm.createContext({root,toasts,Island:{showsNotices:()=>false},Notifs:{toastGroups:[
         {key:'source-one',app:'One',items:[a,b]},
         {key:'source-two',app:'Two',items:[c]}
     ]}});

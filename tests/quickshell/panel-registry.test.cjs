@@ -152,7 +152,7 @@ test("panels no module owns are exactly the ones the bar sweep must skip", () =>
     // The Tailscale bug in one assertion: an ownerless panel left in the
     // sweep gets closed by any unrelated module change.
     assert.deepEqual(R.PANELS.filter(p => R.ownerless(p.name)).map(p => p.name).sort(),
-        ["nowplaying", "overflow", "settings", "tailscale", "traymenu", "workspaces"]);
+        ["activity", "overflow", "settings", "shelf", "tailscale", "traymenu", "workspaces"]);
 });
 
 test("lookups answer for unknown panels instead of throwing", () => {
@@ -393,6 +393,13 @@ test("nothing in the bar binds visibility to another item's visibility", () => {
         });
     }
     assert.deepEqual(offenders, []);
+});
+
+test("the island's surface is one shape, so no line shows where its pieces would meet", () => {
+    const outline = read("Common/IslandOutline.qml").replace(/^\s*\/\/.*$/gm, "");
+    assert.doesNotMatch(outline, /HugCorner/, "a shoulder of its own leaves a seam halfway a pixel");
+    assert.equal(outline.match(/fillColor: root\.fill/g).length, 1);
+    assert.equal(outline.match(/Rectangle \{/g).length, 1, "only the panel's own surface under another bar colour");
 });
 
 test("only the bar decides whether a module is on screen", () => {

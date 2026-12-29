@@ -62,6 +62,10 @@ PanelWindow {
     // handler below still reports that the bar itself is no longer hovered.
     readonly property bool islandMode: Settings.barStyle === "island"
     property bool islandHovered: false
+    // Something shows under its clock: a bar that hides stays until it is over.
+    property bool islandBusy: false
+    // Someone writes an answer in it: it has the keyboard until they are done.
+    property bool islandTyping: false
     readonly property bool tooltipPointerInside: islandMode ? islandHovered : barHover.hovered
     onIslandModeChanged: {
         if (popoutActive)
@@ -188,7 +192,7 @@ PanelWindow {
     // mask shrinks to a thin reveal strip at the screen edge, so clicks
     // pass through the vacated area.
     property bool revealed: true
-    readonly property bool hidden: Settings.autoHide && !revealed && !popoutActive
+    readonly property bool hidden: Settings.autoHide && !revealed && !popoutActive && !islandBusy
     property real hideShift: hidden ? BarGeometry.hideShift({
         style: Settings.barStyle,
         gap: Settings.gap,

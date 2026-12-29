@@ -41,7 +41,7 @@ Item {
     // holds is derived from a singleton, and nothing in it keeps working
     // while it is hidden. Both slots may stay warm; opening
     // another warm panel takes the one that is not in front (latchSlot).
-    readonly property var warmNames: ["control", "audio", "calendar", "notes", "nowplaying"]
+    readonly property var warmNames: ["control", "audio", "calendar", "notes"].concat(island ? ["media"] : [])
 
     function isWarmSlot(slot) {
         return warmNames.some(warm => sameSource(warm, nameFor(slot)))
@@ -332,7 +332,7 @@ Item {
                 availableWidth: env.availableWidth,
                 availableHeight: env.availableHeight
             };
-            if (name === "workspaces")
+            if (["workspaces", "activity"].includes(name))
                 initial.bar = bar;
             loader.setSource(sources[name], initial);
             setNameFor(slot, name);
@@ -626,7 +626,7 @@ Item {
         };
         slotAName = island ? "calendar" : "control";
         loaderA.setSource(sources[slotAName], first);
-        slotBName = island ? "nowplaying" : "audio";
+        slotBName = island ? "media" : "audio";
         loaderB.setSource(sources[slotBName], first);
     }
 

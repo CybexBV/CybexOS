@@ -40,7 +40,10 @@ test("a square and the space beside it are whole pixels at every scale", () => {
 test("the squares are sharp, and drawn in the shell's own ink", () => {
     const blocks = read("Common/LevelBlocks.qml");
     assert.match(blocks, /width: root\.side\s*height: root\.side\s*radius: 0\s*antialiasing: false/);
-    assert.match(blocks, /color: !on \? Theme\.hairline : root\.dimmed \? Theme\.textFaint : Theme\.textHi/);
+    assert.match(blocks, /color: !on \? root\.track : root\.dimmed \? root\.rest : root\.ink/);
+    assert.match(blocks, /ink: Theme\.textHi\s*property color rest: Theme\.textFaint\s*property color track: Theme\.hairline/);
+    // In the clock's line, the menu bar's own.
+    assert.match(read("Common/OsdLevel.qml"), /ink: small \? Theme\.barTextHi : Theme\.textHi/);
     assert.doesNotMatch(blocks, /Theme\.(accent|red\b|redText|barAccent)/, "no accent, and no red in front");
     // The screen's own pixels, not the display's rounded scale.
     assert.match(blocks, /root\.QsWindow\.window/);
@@ -58,5 +61,5 @@ test("volume and brightness have it everywhere, and nothing else does", () => {
         }
     };
     walk(".");
-    assert.deepEqual(users.sort(), ["OsdWindow.qml", "Popovers/Drawer/LevelRow.qml", "Settings/DesktopPreview.qml"]);
+    assert.deepEqual(users.sort(), ["Common/OsdLevel.qml", "Popovers/Drawer/LevelRow.qml", "Settings/DesktopPreview.qml"]);
 });

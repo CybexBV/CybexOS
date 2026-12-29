@@ -216,10 +216,14 @@ again closes it. Its controls follow the desktop's colours. While choosing:
 | `Escape` | Cancel |
 
 Each screenshot is saved in `~/Pictures/Screenshots` and copied to the
-clipboard. A preview stays in the corner of the screen for a few seconds:
-drag it into an app to attach the image, or hover it to copy it again, pin it
-on top of your windows or edit it. `Shift+Print` shows a notification instead;
-click it to edit the screenshot.
+clipboard. With the [Island](shell-states.md#island) menubar it then shows
+under the clock for a few seconds: drag the picture into an app to attach it,
+copy the text in it, edit it, delete it, or pin it on top of your windows.
+
+With another menubar style, or with **Screenshots on the shelf** off, a
+preview stays in the corner of the screen instead: drag it into an app, or
+hover it to copy it again, pin it or edit it. `Shift+Print` shows a
+notification there; click it to edit the screenshot.
 
 The editor keeps every arrow, shape, text and highlight movable after you
 draw it. It also redacts, crops, cuts a band out of an image, reads text

@@ -1,0 +1,89 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+import "../Bar" as Bar
+import "../Common"
+import "Drawer"
+
+// Everything that is on, in one list with a way to open it or turn it off. The
+// island opens it from "+2" and from the marks of the camera and microphone.
+Surface {
+    id: root
+
+    required property Bar.Bar bar
+    padding: Theme.px(20)
+    spacing: 0
+    implicitWidth: Math.min(availableWidth || Theme.px(480), Theme.px(480))
+
+    // The same things the marks beside the clock stand for.
+    readonly property var items: {
+        const list = [];
+        const add = (on, glyph, label, note, run, detail) => {
+            if (on)
+                list.push({ glyph: glyph, label: label, note: note ?? "", run: run ?? null, detail: detail ?? "" });
+        };
+        const live = bar ? bar.liveActivity : null;
+        add(Privacy.watching, "videocam", I18n.tr("Camera in use"), Privacy.watchers.join(", "));
+        add(Privacy.listening, "mic", I18n.tr("Microphone in use"), Privacy.listeners.join(", "));
+        for (const item of live ? live.activities : []) {
+            if (item.kind !== "awake")
+                add(true, item.glyph ?? "assistant", item.label, item.tooltip, () => live.open(item, root));
+        }
+        add(Media.hasTrack && Media.playing, "music_note", Media.player ? Media.player.trackTitle : "",
+            Media.player ? Media.player.trackArtist : "", () => root.page("media"));
+        add(SysInfo.idleInhibitEffective, "coffee", I18n.tr("Stay awake"), SysInfo.idleInhibitStatus,
+            () => SysInfo.toggleIdleInhibited(), I18n.tr("Turn off"));
+        add(Notifs.dnd, "notifications_off", I18n.tr("Focus"), Notifs.dndStatus, () => Notifs.toggleDefaultDnd(), I18n.tr("Turn off"));
+        add(SysInfo.nightLightEffective, "sunset", I18n.tr("Night light"), "", () => SysInfo.toggleNightLight(), I18n.tr("Turn off"));
+        add(GameMode.active, "sports_esports", I18n.tr("Game mode"), "", () => GameMode.turnOff(), I18n.tr("Turn off"));
+        return list;
+    }
+    function page(name) {
+        Popouts.openPanel(name, "center", undefined, bar.outputName);
+    }
+
+    Item {
+        width: parent.width
+        height: Math.min(content.implicitHeight, Math.max(1, root.availableHeight - 2 * root.padding))
+
+        Flickable {
+            id: scroll
+            anchors.fill: parent
+            contentHeight: content.implicitHeight
+            interactive: contentHeight > height
+            boundsBehavior: Flickable.StopAtBounds
+            clip: interactive
+
+            Column {
+                id: content
+                width: scroll.width
+
+                Repeater {
+                    model: root.items
+                    delegate: PanelRow {
+                        required property var modelData
+                        required property int index
+                        objectName: "activityItem" + index
+                        reach: Theme.px(8)
+                        glyph: modelData.glyph
+                        label: modelData.label
+                        note: modelData.note
+                        detail: modelData.detail
+                        pressable: modelData.run !== null
+                        onPressed: modelData.run()
+                    }
+                }
+                DrawerEmptyState {
+                    visible: root.items.length === 0
+                    glyph: "check"
+                    title: I18n.tr("All quiet")
+                    detail: I18n.tr("What is on, playing or being recorded shows up here.")
+                }
+            }
+        }
+        ScrollChrome {
+            anchors.fill: parent
+            target: scroll
+            edgeColor: root.surfaceColor
+        }
+    }
+}

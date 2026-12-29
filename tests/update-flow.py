@@ -374,9 +374,15 @@ def main():
                     session.trigger('updateClose')
                     session.wait(lambda: not session.state().get('window'), 'closed before changing style')
                     session.patch_settings(barStyle=style)
-                chip = session.wait(lambda: (state := session.state()).get('loaded')
-                    and (item := state.get('chip')) and item['style'] == style and item,
-                    f'available update indicator on {style}')
+                # A bar that was just put in place still slides in: a click goes to where the icon has come to rest.
+                seen = []
+
+                def resting():
+                    state = session.state()
+                    item = state.get('chip') if state.get('loaded') else None
+                    seen.append(item if item and item['style'] == style else None)
+                    return seen[-1] if len(seen) > 2 and seen[-3] == seen[-2] == seen[-1] else None
+                chip = session.wait(resting, f'available update indicator on {style}')
                 assert session.state()['scope']=='upstream', session.state()
                 mouse.move(chip['x'],chip['y'])
                 mouse.button(True); mouse.button(False)

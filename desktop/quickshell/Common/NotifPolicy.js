@@ -141,6 +141,12 @@ function popupPlan(toasts, row, groupLimit, perGroup) {
     return accepted;
 }
 
+// The newest `limit` entries, and every reminder: that one isn't history yet.
+function bounded(entries, limit) {
+    var room = Math.max(0, limit);
+    return entries.filter(function(item) { return !!item.reminder || room-- > 0; });
+}
+
 function targetScreen(focused, screens, fullscreen, policy) {
     var names = screens.map(function(screen) { return screen.name; });
     var name = names.indexOf(focused) >= 0 ? focused : (names[0] || "");
@@ -184,6 +190,20 @@ function drawerRoute(drawer, screen, position, critical) {
     if (drawer.tab === "notifications")
         return "list";
     return critical ? "banner" : "strip";
+}
+
+// In the clock's island a message and an open page share one surface. An
+// ordinary arrival never pushes a page away under the pointer: it waits under
+// the bell ("centre"), or shows as the Control Center's own strip. `page` says
+// whether any page is open on that output.
+function islandRoute(drawer, page, critical) {
+    if (!page)
+        return "toast";
+    if (drawer && drawer.open && drawer.tab === "notifications")
+        return "list";
+    if (drawer && drawer.open)
+        return critical ? "banner" : "strip";
+    return critical ? "toast" : "centre";
 }
 
 // ---- the welcome guide (2026-11) ---------------------------------------------
@@ -297,9 +317,9 @@ if (typeof module !== "undefined" && module.exports)
     module.exports = { sourceKey: sourceKey, isQsImage: isQsImage, imageIdentity: imageIdentity,
         signature: signature, duplicate: duplicate,
         activeSnoozes: activeSnoozes, quietReason: quietReason, burst: burst,
-        groups: groups, historyFold: historyFold, popupPlan: popupPlan, targetScreen: targetScreen,
+        groups: groups, historyFold: historyFold, popupPlan: popupPlan, bounded: bounded, targetScreen: targetScreen,
         toastSide: toastSide,
-        drawerCovers: drawerCovers, drawerRoute: drawerRoute,
+        drawerCovers: drawerCovers, drawerRoute: drawerRoute, islandRoute: islandRoute,
         guideCovers: guideCovers, guideRoute: guideRoute, guideInset: guideInset,
         ASSISTANT_MIN_ROOM: ASSISTANT_MIN_ROOM, assistantClearance: assistantClearance,
         presentKeys: presentKeys, markKey: markKey,

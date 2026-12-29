@@ -24,7 +24,7 @@ Rectangle {
     default property alias extras: extraRow.data
     signal pressed()
 
-    readonly property real reach: Theme.px(12)
+    property real reach: Theme.px(12)
 
     x: -reach
     width: (parent ? parent.width : 0) + reach * 2
@@ -79,7 +79,7 @@ Rectangle {
 
     Column {
         id: names
-        anchors.left: mark.right
+        anchors.left: mark.visible ? mark.right : mark.left
         anchors.leftMargin: mark.visible ? Theme.px(12) : 0
         anchors.right: detailText.left
         anchors.rightMargin: Theme.controlSpacing

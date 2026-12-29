@@ -22,6 +22,9 @@ Item {
     // The least a drag or a key leaves: a screen never goes black.
     property real least: 0
     property real step: 0.05
+    property color ink: Theme.textHi
+    property color rest: Theme.textFaint
+    property color track: Theme.hairline
     property string accessibleName: I18n.tr("Level")
     signal moved(real value)
 
@@ -90,7 +93,7 @@ Item {
             height: root.side
             radius: 0
             antialiasing: false
-            color: !on ? Theme.hairline : root.dimmed ? Theme.textFaint : Theme.textHi
+            color: !on ? root.track : root.dimmed ? root.rest : root.ink
 
             Behavior on color {
                 ColorAnimation { duration: Theme.chipFadeDuration }

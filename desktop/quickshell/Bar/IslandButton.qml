@@ -1,5 +1,7 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls as Controls
+import QtQuick.Shapes
 import "../Common"
 
 // One hit target per action for its entire life. Only the clock can open
@@ -21,15 +23,32 @@ Item {
     property bool on: false
     property bool filled: false
     property bool recording: false
-    property string elapsed: ""
+    // Words beside the mark: the time left, how many, what is being done.
+    // They fold away with `noteShown`, and the mark moves to the middle.
+    property string note: ""
+    property real noteShown: 1
+    property real noteLimit: Theme.px(120)
+    property color noteColor: Theme.barTextMid
+    // The mark's own colour, for what asks for attention.
+    property color tone: "transparent"
+    // How much of its time is left, drawn around the mark; -1 for none.
+    property real ring: -1
+    // The mark's middle, from that of the button: words push it aside.
+    readonly property real markOffset: (face.width - row.width) / 2
+    // A picture instead of the glyph, such as a cover.
+    property Component art: null
+    readonly property bool over: pointer.over
+    // Something new is behind it.
+    property bool dot: false
     property bool bottomEdge: false
     signal triggered(int button)
+    signal turned(real steps)
 
     activeFocusOnTab: true
     Accessible.role: checkable ? Accessible.CheckBox : Accessible.Button
     Accessible.checked: checkable && on
     Accessible.name: label
-    Accessible.description: elapsed
+    Accessible.description: note
     Accessible.onPressAction: triggered(Qt.LeftButton)
     Accessible.onToggleAction: triggered(Qt.LeftButton)
     Keys.onPressed: event => {
@@ -61,33 +80,118 @@ Item {
         }
     }
 
-    Row {
+    Item {
         id: row
+        // Measured apart: text that elides and wasn't in view yet says 0.
+        readonly property real noteWidth: root.note !== "" ? Math.min(Math.ceil(measure.advanceWidth), root.noteLimit) : 0
         anchors.centerIn: parent
-        spacing: Theme.px(5)
+        width: face.width + (noteWidth > 0 ? (gap + noteWidth) * root.noteShown : 0)
+        height: parent.height
+        readonly property real gap: face.width > 0 ? Theme.px(5) : 0
         scale: mouse.pressed && !Theme.reducedMotion ? 0.91 : 1
         Behavior on scale { NumberAnimation { duration: Theme.pressDuration; easing.type: Easing.OutCubic } }
-        Sym {
-            anchors.verticalCenter: parent.verticalCenter
-            visible: !root.recording
-            name: root.glyph
-            size: Theme.type(18)
-            color: root.filled ? Theme.barBg
-                : root.selected || root.on || pointer.over ? Theme.barTextHi : Theme.barTextDim
+        Item {
+            id: face
+            width: root.recording ? Theme.px(10) : root.ring >= 0 ? Theme.px(21) : root.art ? Theme.px(22) : root.glyph !== "" ? Theme.type(18) : 0
+            height: parent.height
+
+            Sym {
+                id: mark
+                anchors.centerIn: parent
+                visible: !root.recording && !root.art && root.glyph !== ""
+                name: root.glyph
+                size: root.ring >= 0 ? Theme.type(12) : Theme.type(18)
+                blend: true
+                color: root.filled ? Theme.barBg
+                    : root.selected || root.on || pointer.over ? Theme.barTextHi
+                    : root.tone.a > 0 ? root.tone : Theme.barTextDim
+            }
+            Loader {
+                anchors.centerIn: parent
+                width: parent.width
+                height: width
+                active: root.ring >= 0
+                sourceComponent: Shape {
+                    id: dial
+                    readonly property real radius: width / 2 - Theme.px(1)
+                    preferredRendererType: Shape.CurveRenderer
+                    property real part: Math.max(0.02, root.ring)
+                    Behavior on part {
+                        enabled: !Theme.reducedMotion
+                        NumberAnimation { duration: Theme.calm; easing.type: Easing.OutCubic }
+                    }
+                    ShapePath {
+                        strokeWidth: Theme.px(2)
+                        strokeColor: Theme.barDotDim
+                        fillColor: "transparent"
+                        PathAngleArc {
+                            centerX: dial.width / 2
+                            centerY: dial.height / 2
+                            radiusX: dial.radius
+                            radiusY: dial.radius
+                            sweepAngle: 360
+                        }
+                    }
+                    // It empties the way a clock turns.
+                    ShapePath {
+                        strokeWidth: Theme.px(2)
+                        strokeColor: Theme.barTextHi
+                        fillColor: "transparent"
+                        capStyle: ShapePath.RoundCap
+                        PathAngleArc {
+                            centerX: dial.width / 2
+                            centerY: dial.height / 2
+                            radiusX: dial.radius
+                            radiusY: dial.radius
+                            startAngle: -90
+                            sweepAngle: -360 * dial.part
+                        }
+                    }
+                }
+            }
+            Loader {
+                anchors.centerIn: parent
+                width: parent.width
+                height: width
+                active: root.art !== null
+                sourceComponent: root.art
+            }
+            Rectangle {
+                anchors.centerIn: parent
+                visible: root.recording
+                width: Theme.px(10)
+                height: width
+                radius: pointer.over ? 2 : width / 2
+                color: Theme.barRedText
+            }
+            Rectangle {
+                visible: root.dot
+                x: parent.width - width
+                y: (parent.height - mark.height) / 2
+                width: Theme.px(7)
+                height: width
+                radius: width / 2
+                color: Theme.barAccent
+                border.width: 1
+                border.color: Theme.barBg
+            }
         }
-        Rectangle {
-            anchors.verticalCenter: parent.verticalCenter
-            visible: root.recording
-            width: Theme.px(10)
-            height: width
-            radius: pointer.over ? 2 : width / 2
-            color: Theme.barRedText
+        TextMetrics {
+            id: measure
+            font: words.font
+            text: root.note
         }
         Text {
-            visible: text !== ""
+            id: words
+            visible: text !== "" && opacity > 0
+            opacity: Math.max(0, 2 * root.noteShown - 1)
+            x: face.width + row.gap
+            width: row.noteWidth
             anchors.verticalCenter: parent.verticalCenter
-            text: root.elapsed
-            color: Theme.barRedText
+            text: root.note
+            textFormat: Text.PlainText
+            elide: Text.ElideRight
+            color: root.noteColor
             font.family: Theme.fontMenu
             font.features: Theme.tabularNumberFeatures
             font.pixelSize: Theme.typography.secondary
@@ -105,6 +209,7 @@ Item {
             root.forceActiveFocus();
             root.triggered(event.button);
         }
+        onWheel: wheel => root.turned(wheel.angleDelta.y ? wheel.angleDelta.y / 120 : wheel.pixelDelta.y / 40)
     }
     Controls.ToolTip {
         visible: pointer.over && root.visible && root.enabled && root.label !== ""

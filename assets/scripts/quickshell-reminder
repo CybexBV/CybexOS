@@ -1,5 +1,10 @@
 #!/usr/bin/env bash
 # Persistent minute-based reminders for the Quickshell menubar.
+#
+# A record is one reminder until someone has answered it. Its timer marks it
+# as fired and tells the shell, which shows it until Done (`cancel`) or Snooze
+# (`snooze`). So one that came while the shell was away, or that nobody saw,
+# is still there afterwards.
 
 set -euo pipefail
 
@@ -11,6 +16,7 @@ usage() {
 usage:
   quickshell-reminder add MINUTES [MESSAGE]
   quickshell-reminder list --json
+  quickshell-reminder snooze ID MINUTES
   quickshell-reminder cancel ID
   quickshell-reminder clear
 EOF
@@ -126,6 +132,46 @@ cancel_reminder() {
   refresh_shell
 }
 
+# Changes a record in place, never leaving half a file: the first argument is
+# the record, the rest is jq's.
+rewrite_record() {
+  local path=$1 temporary
+  shift
+  temporary=$(mktemp "$state_dir/.record.XXXXXX")
+  if ! jq -e "$@" "$path" >"$temporary"; then
+    rm -f -- "$temporary"
+    return 1
+  fi
+  chmod 0600 -- "$temporary"
+  mv -f -- "$temporary" "$path"
+}
+
+snooze_reminder() {
+  local id=${1:-} minutes=${2:-} path base due
+  valid_id "$id" || {
+    printf 'quickshell-reminder: invalid reminder id\n' >&2
+    exit 2
+  }
+  [[ $minutes =~ ^[1-9][0-9]*$ ]] || {
+    printf 'quickshell-reminder: MINUTES must be a positive integer\n' >&2
+    exit 2
+  }
+  path=$(record_path "$id")
+  [[ -f $path ]] || {
+    printf 'quickshell-reminder: no such reminder\n' >&2
+    exit 1
+  }
+  base=$(timer_base "$id")
+  systemctl --user stop "$base.timer" "$base.service" >/dev/null 2>&1 || true
+  due=$(($(date +%s) + minutes * 60))
+  rewrite_record "$path" --argjson minutes "$minutes" --argjson due "$due" \
+    '.minutes = $minutes | .due = $due | del(.fired)' || exit 1
+  # Without a timer the record still has its time: restore makes one.
+  schedule_record "$id" "$due" ||
+    printf 'quickshell-reminder: could not schedule reminder; restore will\n' >&2
+  refresh_shell
+}
+
 clear_reminders() {
   ensure_state_dir
   local records=() file id
@@ -146,23 +192,16 @@ clear_reminders() {
 
 # Returns rather than exits: restore calls this in-process for every overdue
 # record, and one unreadable or undeliverable record must not end that loop
-# before the later records are delivered or rescheduled. Status 0 means the
-# record is gone (delivered, or already removed), 1 retained, 2 invalid id.
+# before the later records are delivered or rescheduled. Status 0 means it is
+# due and the shell knows (or it was already removed), 1 an unreadable record,
+# 2 an invalid id.
 fire_reminder() {
-  local id=${1:-} path message
+  local id=${1:-} path
   valid_id "$id" || return 2
   path=$(record_path "$id") || return 2
   [[ -f $path ]] || return 0
-  message=$(jq -er '.message | select(type == "string")' "$path") || return 1
-
-  # notify-send returns nonzero when no notification server is available.
-  # Keep the canonical record in that case so restore can retry it later.
-  if ! notify-send --app-name="Quickshell Reminders" --icon=alarm \
-      "Reminder" "$message"; then
-    printf 'quickshell-reminder: notification delivery failed; reminder retained\n' >&2
-    return 1
-  fi
-  rm -f -- "$path" || return 1
+  rewrite_record "$path" --argjson now "$(date +%s)" \
+    'select(.message | type == "string") | .fired //= $now' || return 1
   refresh_shell
 }
 
@@ -180,6 +219,8 @@ restore_reminders() {
     id=${file##*/}
     id=${id%.json}
     valid_id "$id" || continue
+    # It waits for an answer already.
+    jq -e '.fired | type == "number"' "$file" >/dev/null 2>&1 && continue
     due=$(jq -er '.due | select(type == "number") | floor' "$file") || continue
     if ((due <= now)); then
       if fire_reminder "$id"; then
@@ -221,6 +262,10 @@ case $command in
   list)
     [[ $# == 2 && $2 == --json ]] || usage
     list_json
+    ;;
+  snooze)
+    [[ $# == 3 ]] || usage
+    snooze_reminder "$2" "$3"
     ;;
   cancel)
     [[ $# == 2 ]] || usage

@@ -130,23 +130,52 @@ test("cancel and clear remove records and their named timer units", () => {
     assert.equal(fs.existsSync(path.join(f.active, `quickshell-reminder-${second}.timer`)), false);
 });
 
-test("fire deletes only after successful notification delivery", () => {
+test("a reminder whose time has come waits in its record for an answer", () => {
     const f = fixture();
     const message = `safe "message" with $ and ' characters`;
-    const delivered = ok(run(f, ["add", "5", message]));
-    ok(run(f, ["fire", delivered]));
-    assert.deepEqual(list(f), []);
-    const argv = fs.readFileSync(f.env.MOCK_NOTIFY_LOG).toString().split("\0").filter(Boolean);
-    assert.deepEqual(argv.slice(-2), ["Reminder", message]);
+    const id = ok(run(f, ["add", "5", message]));
+    fs.rmSync(f.env.MOCK_RUNTIME_LOG, { force: true });
+    ok(run(f, ["fire", id]));
+    const [record] = list(f);
+    assert.equal(record.message, message);
+    assert.ok(Math.abs(record.fired - Date.now() / 1000) < 5, "it says since when");
+    assert.deepEqual(shellCalls(f), ["ipc reminders refresh"], "the shell shows it");
+    assert.equal(fs.existsSync(f.env.MOCK_NOTIFY_LOG), false, "and not a message that goes by itself");
+    assert.equal(fs.statSync(path.join(f.state, `${id}.json`)).mode & 0o777, 0o600);
 
-    const retained = ok(run(f, ["add", "5", "Retry me"]));
-    const failed = run(f, ["fire", retained], { MOCK_NOTIFY_FAIL: "1" });
-    assert.notEqual(failed.status, 0);
-    assert.equal(list(f)[0].id, retained,
-        "failed delivery must retain the canonical record for restore");
+    // Firing again, as a restored timer does, keeps the first time.
+    const file = path.join(f.state, `${id}.json`);
+    fs.writeFileSync(file, JSON.stringify({ ...record, fired: 1000 }));
+    ok(run(f, ["fire", id]));
+    assert.equal(list(f)[0].fired, 1000);
+
+    ok(run(f, ["cancel", id]));
+    assert.deepEqual(list(f), [], "Done is the end of it");
 });
 
-test("restore recreates missing timers and delivers overdue records", () => {
+test("snooze gives it a new time and a timer", () => {
+    const f = fixture();
+    const id = ok(run(f, ["add", "5", "Call the garage"]));
+    ok(run(f, ["fire", id]));
+    fs.rmSync(path.join(f.active, `quickshell-reminder-${id}.timer`), { force: true });
+    fs.rmSync(f.env.MOCK_RUNTIME_LOG, { force: true });
+    ok(run(f, ["snooze", id, "10"]));
+    const [record] = list(f);
+    assert.equal(record.fired, undefined);
+    assert.equal(record.minutes, 10);
+    assert.equal(record.message, "Call the garage");
+    assert.ok(Math.abs(record.due - Date.now() / 1000 - 600) < 5);
+    assert.equal(fs.existsSync(path.join(f.active, `quickshell-reminder-${id}.timer`)), true);
+    assert.deepEqual(shellCalls(f), ["ipc reminders refresh"]);
+
+    assert.equal(run(f, ["snooze", id, "0"]).status, 2);
+    assert.equal(run(f, ["snooze", id, "soon"]).status, 2);
+    assert.equal(run(f, ["snooze", "../x", "5"]).status, 2);
+    assert.equal(run(f, ["snooze", "missing", "5"]).status, 1);
+    assert.deepEqual(fs.readdirSync(f.state).filter(name => name.startsWith(".")), []);
+});
+
+test("restore recreates missing timers and fires what is overdue, once", () => {
     const f = fixture();
     const future = ok(run(f, ["add", "30", "Future"]));
     const timer = path.join(f.active, `quickshell-reminder-${future}.timer`);
@@ -161,20 +190,11 @@ test("restore recreates missing timers and delivers overdue records", () => {
     fs.writeFileSync(file, JSON.stringify(record));
     fs.rmSync(path.join(f.active, `quickshell-reminder-${overdue}.timer`));
     ok(run(f, ["restore"]));
-    assert.equal(fs.existsSync(file), false, "overdue state should be delivered immediately");
-    assert.deepEqual(list(f).map(item => item.id), [future]);
-});
-
-test("failed overdue delivery remains available for a later restore retry", () => {
-    const f = fixture();
-    const id = ok(run(f, ["add", "5", "Still pending"]));
-    const file = path.join(f.state, `${id}.json`);
-    const record = JSON.parse(fs.readFileSync(file, "utf8"));
-    record.due = Math.floor(Date.now() / 1000) - 1;
-    fs.writeFileSync(file, JSON.stringify(record));
-    const failed = run(f, ["restore"], { MOCK_NOTIFY_FAIL: "1" });
-    assert.notEqual(failed.status, 0);
-    assert.equal(fs.existsSync(file), true);
+    assert.ok(list(f).find(item => item.id === overdue).fired, "it is due at once");
+    fs.rmSync(f.env.MOCK_RUNTIME_LOG, { force: true });
+    ok(run(f, ["restore"]));
+    assert.deepEqual(shellCalls(f), [], "one that waits for an answer is left alone");
+    assert.equal(fs.existsSync(path.join(f.active, `quickshell-reminder-${overdue}.timer`)), false);
 });
 
 function writeRecord(f, id, fields) {
@@ -207,8 +227,8 @@ test("one unreadable overdue record does not end the restore pass", t => {
     const result = run(f, ["restore"]);
     assert.notEqual(result.status, 0, "the unreadable record is still reported");
     assert.equal(fs.existsSync(path.join(f.state, "a-broken.json")), true);
-    assert.equal(fs.existsSync(path.join(f.state, "b-deliverable.json")), false,
-        "records after a failing one must still be delivered");
+    assert.ok(JSON.parse(fs.readFileSync(path.join(f.state, "b-deliverable.json"), "utf8")).fired,
+        "records after a failing one must still be fired");
     assert.equal(fs.existsSync(path.join(f.active, "quickshell-reminder-c-future.timer")),
         true, "records after a failing one must still be rescheduled");
     assert.deepEqual(shellCalls(f), ["ipc reminders refresh"],

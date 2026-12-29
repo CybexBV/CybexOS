@@ -26,11 +26,17 @@ singleton Screens Screens.qml
 singleton DesktopWorkspaces DesktopWorkspaces.qml
 singleton SavedSessions SavedSessions.qml
 singleton WindowFlights WindowFlights.qml
+singleton Shelf Shelf.qml
+FileCarry FileCarry.qml
 singleton Launcher Launcher.qml
 singleton LauncherProviders LauncherProviders.qml
 singleton Notifs Notifs.qml
 singleton SysInfo SysInfo.qml
 singleton Osd Osd.qml
+OsdLevel OsdLevel.qml
+singleton Island Island.qml
+singleton IslandEvents IslandEvents.qml
+singleton Privacy Privacy.qml
 singleton TrayMenu TrayMenu.qml
 singleton Weather Weather.qml
 singleton Calendar Calendar.qml

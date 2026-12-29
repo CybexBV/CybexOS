@@ -124,7 +124,8 @@ function service(){
         I18n:{tr:s=>s},queue,
         // The drawer collision rule: closed unless a test opens it.
         drawerState:{open:false,tab:'',screen:'',side:'right'},
-        unreadKeys:[],pinnedKeys:[],arrivalKey:'',overflow:[],arrivalLife:{restart(){},stop(){}}};
+        unreadKeys:[],pinnedKeys:[],missedKeys:[],arrivalKey:'',overflow:[],
+        NotificationCloseReason:{Expired:1,Dismissed:2,CloseRequested:3},arrivalLife:{restart(){},stop(){}}};
     context.root=context;
     context.groupHoldQueue=Holds.create(context.Qt.callLater,groups=>{context.heldGroups=groups;});
     context.historyRetention={stop(){},start(){}};
@@ -137,7 +138,8 @@ function service(){
         'defaultAction','secondaryActions','canActivate','timeoutFor','send','clearAll',
         'historyReply','queueHistory','pruneHistory','scheduleRetention','setDndMode','setDnd','scheduleDndTick',
         'snoozeSource','unsnooze','scheduleSnoozes','holdGroup',
-        'routeToDrawer','unpin','noteOverflow','activate','updateNotice','primaryAction']){
+        'routeToDrawer','unpin','noteOverflow','activate','updateNotice','primaryAction','handled','inIsland','covers',
+        'stays','place','pile','answer','offerReminders','boundPopups']){
         const match=source.match(new RegExp('^    function '+name+'\\([^]*?^    }','m'));
         assert.ok(match,name);
         vm.runInContext(match[0],context);

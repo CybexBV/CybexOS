@@ -475,7 +475,7 @@ test("notification settings drive the toasts and the notification center", () =>
     assert.match(toasts, /Settings\.notifDensity/);
     assert.match(toasts, /Settings\.notifIcons/);
     assert.match(toasts, /Settings\.notifBodyLines/);
-    assert.match(toasts, /showProgress:\s*Settings\.notifProgress && !critical/);
+    assert.match(toasts, /showProgress:\s*Settings\.notifProgress && !stays/);
     // A plain array model recreates every delegate when one toast expires,
     // resetting the survivors' countdowns; ScriptModel diffs by identity.
     assert.match(toasts, /model:\s*ScriptModel\s*\{\s*values:\s*root\.groupKeys\s*\}/);
