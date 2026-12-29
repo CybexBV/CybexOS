@@ -23,3 +23,16 @@ files. It also tried an unreadable image and cancelled an audio extraction
 after closing and reopening the shelf. A stand-in held the encoder open
 for cancellation. [The file tests](../../../tests/nixos/test_shelf_actions.py)
 use the real encoders.
+
+## First screenshot on a new account
+
+| Before | With the folder ready at sign-in |
+| --- | --- |
+| ![The clock stays closed](first-before.webp) | ![The first picture appears below the clock](first-after.webp) |
+
+Both private Sway sessions started with no Screenshots folder. After the
+clock appeared, the test created the folder if needed and copied the same
+JPG into it. These crops show the result about three seconds later.
+The [Hyprland VM test](../../../nix/tests/screenshots.nix) uses Print and
+Omasnap to check the first capture on the default Island and then switches
+to Hug to check its separate preview and editor.
