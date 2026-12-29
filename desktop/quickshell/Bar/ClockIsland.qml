@@ -147,9 +147,13 @@ Item {
     }
     readonly property var plan: Helpers.rest(marks, { step: step, gap: Theme.px(5),
         room: Math.max(0, limit / 2 - side - pad), texts: 2, most: 3 })
-    // While something shows under the clock, the island is as wide as that.
-    readonly property real restLeft: Math.max(side + pad + plan.left, tray.wantedWidth / 2)
-    readonly property real restRight: Math.max(side + pad + plan.right, tray.wantedWidth / 2)
+    readonly property real leftSide: side + pad + plan.left
+    readonly property real rightSide: side + pad + plan.right
+    // While something shows under the clock, the island is as wide as that,
+    // and the same on both sides of it.
+    readonly property real spread: tray.active ? Math.max(leftSide, rightSide, tray.wantedWidth / 2) : 0
+    readonly property real restLeft: Math.max(leftSide, spread)
+    readonly property real restRight: Math.max(rightSide, spread)
     readonly property bool settled: !unfold.moving && !depth.moving && !breadth.moving
         && !leftWing.moving && !rightWing.moving && !traySpring.moving
 
