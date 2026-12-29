@@ -45,6 +45,10 @@ Singleton {
         output: () => IslandEvents.tell({ kind: "output", glyph: "speaker", text: Audio.outputName, note: "" }),
         charger: () => IslandEvents.tell(IslandEvents.chargerLine()),
         message: () => Notifs.send({ appName: "Signal", summary: "Sam", body: "Still on for lunch at 12:30?" }),
+        // One that takes an answer, which goes nowhere.
+        question: () => Notifs.publish({ appName: "Signal", summary: "Sam", body: "Still on for lunch at 12:30?" },
+            { hasInlineReply: true, inlineReplyPlaceholder: "", actions: [], transient: false, lastGeneration: false,
+                sendInlineReply: () => {}, dismiss: () => {}, expire: () => {} }),
         messages: () => [["Signal", "Sam", "Still on for lunch at 12:30?"], ["Mail", "Invoice 2041", "It is due on Friday."],
             ["Calendar", "Stand-up in 10 minutes", "Room 2"]].forEach(item =>
                 Notifs.send({ appName: item[0], summary: item[1], body: item[2] })),

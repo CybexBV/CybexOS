@@ -1081,6 +1081,13 @@ def cards(session):
     closed("the room closes again")
 
     # An answer, in the island.
+    session.ask("island", "play", "question")
+    session.until("one that takes an answer", toasts=1, settled=True)
+    session.place("notifAction-reply")
+    swipe(300, 0)
+    session.until("gone too", toasts=0)
+    session.away()
+    closed("the room closes once more")
     session.ask("control-center", "question", "Signal", "Sam", "Still on for lunch at 12:30?")
     session.until("the question", toasts=1, settled=True)
     session.tap("notifAction-reply")

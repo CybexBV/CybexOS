@@ -198,7 +198,7 @@ cybexos-runtime ipc island play headphones
 ```
 
 It takes `volume`, `brightness`, `headphones`, `output`, `charger`, `message`,
-`messages`, `critical`, `reminder` and `screenshot`.
+`question`, `messages`, `critical`, `reminder` and `screenshot`.
 
 ### Standard layouts
 
