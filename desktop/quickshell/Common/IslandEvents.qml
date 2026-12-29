@@ -1,6 +1,7 @@
 pragma Singleton
 import QtQuick
 import Quickshell
+import "StatusHelpers.js" as StatusHelpers
 import "AudioHelpers.js" as AudioHelpers
 import "IslandHelpers.js" as Helpers
 
@@ -56,6 +57,47 @@ Singleton {
         id: pause
         interval: Theme.slow
         onTriggered: root.next()
+    }
+
+    // A skip replaces the last song immediately, even in a burst. Take a
+    // baseline on player selection and resume, so starting the shell, opening
+    // Spotify, seeking and late cover art never announce the current song.
+    readonly property var spotify: Island.active && Settings.islandTracks && Media.playing
+        && StatusHelpers.spotify(Media.player) ? Media.player : null
+    readonly property string song: spotify && spotify.trackTitle
+        ? JSON.stringify([spotify.trackTitle, spotify.trackArtist]) : ""
+    property var track: null
+    property string previousSong: ""
+    property string trackScreen: ""
+    readonly property bool showingTrack: holdTrack.running && !!spotify && song !== ""
+
+    onSongChanged: tune.restart()
+    onSpotifyChanged: {
+        holdTrack.stop();
+        previousSong = "";
+        tune.restart();
+    }
+    Timer {
+        id: tune
+        // Some players publish artist and title in separate changes.
+        interval: 80
+        onTriggered: {
+            if (!root.spotify || !root.song)
+                return;
+            const change = root.previousSong !== "" && root.previousSong !== root.song;
+            root.previousSong = root.song;
+            const output = Screens.focused ? Screens.focused.name : "";
+            if (change && Island.inView(output) && !(Popouts.open && Popouts.hostScreenName === output)) {
+                root.track = { title: root.spotify.trackTitle, artist: root.spotify.trackArtist };
+                root.trackScreen = output;
+                holdTrack.restart();
+            }
+        }
+    }
+    Timer {
+        id: holdTrack
+        interval: Helpers.lasts("track")
+        onTriggered: root.trackScreen = ""
     }
 
     // ---- what one hears with ----------------------------------------------

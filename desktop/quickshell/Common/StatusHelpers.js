@@ -120,6 +120,14 @@ function playerIdentity(player) {
 
 // Browser MPRIS players identify as the browser even for an --app window.
 // xesam:url is the one reliable distinction for the YouTube webapp used here.
+function spotify(player) {
+    if (!player)
+        return false;
+    var url = textValue((player.metadata || {})["xesam:url"]);
+    return /(^|[ .])spotify([ .]|$)/.test(playerIdentity(player))
+        || /^(spotify:|https?:\/\/open\.spotify\.com\/)/i.test(url);
+}
+
 function playerBrand(player) {
     if (!player)
         return "";
@@ -331,6 +339,7 @@ var exported = {
     PLAYBACK_STATE: PLAYBACK_STATE,
     PLAYER_GLYPH: PLAYER_GLYPH,
     playerBrand: playerBrand,
+    spotify: spotify,
     playerIconCandidates: playerIconCandidates,
     playerGlyph: playerGlyph,
     activePlayer: activePlayer,

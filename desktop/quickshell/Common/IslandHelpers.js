@@ -13,6 +13,7 @@ var MOMENTS = [
     { kind: "message", place: "card" },
     { kind: "level", place: "line" },
     { kind: "workspace", place: "line", lasts: 1450 },
+    { kind: "track", place: "line", lasts: 2450 },
     { kind: "headphones", place: "line", lasts: 2600 },
     { kind: "charger", place: "line", lasts: 2600 },
     { kind: "output", place: "line", lasts: 2600 }

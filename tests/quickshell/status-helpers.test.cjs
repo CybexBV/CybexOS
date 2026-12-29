@@ -73,6 +73,13 @@ test("bar and popover agree: a full battery is plugged in but not charging", () 
 
 // ---- media ---------------------------------------------------------------
 
+test("the island recognizes Spotify and its web player", () => {
+    assert.equal(H.spotify(player("Spotify", "com.spotify.Client")), true);
+    assert.equal(H.spotify(player("Chrome", "google-chrome", {metadata: {"xesam:url": "https://open.spotify.com/track/1"}})), true);
+    assert.equal(H.spotify(player("Chrome", "google-chrome", {metadata: {"xesam:url": "https://example.org/spotify"}})), false);
+    assert.equal(H.spotify(null), false);
+});
+
 test("media brands recognize YouTube webapps from their MPRIS URL", () => {
     assert.equal(H.playerBrand(player("Google Chrome", "google-chrome", {
         dbusName: "org.mpris.MediaPlayer2.chromium.instance42",

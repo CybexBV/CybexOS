@@ -116,7 +116,9 @@ Item {
         room: Math.max(0, limit / 2 - side - pad), texts: 2, most: 3 })
     // A whole row replaces both the time and its marks. The page header
     // and its hit targets never move out from under the pointer.
-    readonly property Item moment: open ? null : places.flashing && !clock.level ? places : null
+    readonly property bool changingTrack: IslandEvents.showingTrack && IslandEvents.trackScreen === host.outputName
+        && Island.inView(host.outputName)
+    readonly property Item moment: open || clock.level ? null : places.flashing ? places : changingTrack ? track : null
     readonly property real halfRow: moment ? Math.min(limit, moment.implicitWidth) / 2 : 0
     readonly property real leftSide: moment ? halfRow : side + pad + plan.left
     readonly property real rightSide: moment ? halfRow : side + pad + plan.right
@@ -378,6 +380,17 @@ Item {
             opacity: roll.value
             visible: opacity > 0
             enabled: !!root.moment
+
+            IslandTrack {
+                id: track
+                objectName: "islandTrack"
+                visible: row.shown === track
+                anchors.horizontalCenter: parent.horizontalCenter
+                y: (1 - roll.value) * height * 0.5
+                width: Math.min(implicitWidth, root.limit)
+                height: root.restHeight
+                onVisit: root.page("media")
+            }
 
             IslandWorkspaces {
                 id: places

@@ -15,6 +15,7 @@ IslandButton IslandButton.qml
 IslandClock IslandClock.qml
 IslandLine IslandLine.qml
 IslandShot IslandShot.qml
+IslandTrack IslandTrack.qml
 IslandTray IslandTray.qml
 IslandWorkspaces IslandWorkspaces.qml
 Cluster Cluster.qml

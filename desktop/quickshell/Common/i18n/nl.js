@@ -2805,6 +2805,8 @@ var MESSAGES = {
     "Show all %1 Flathub apps": "Alle %1 Flathub-apps tonen",
     "Show all default apps": "Alle standaardapps tonen",
     "Show details": "Details tonen",
+    "Show Spotify tracks in the island": "Spotify-nummers tonen in het eiland",
+    "Briefly shows the title and artist when the song changes": "Toont even de titel en artiest als het nummer verandert",
     "Show devices in the island": "Apparaten tonen in het eiland",
     "Show dictation history": "Dicteergeschiedenis tonen",
     "Show fewer": "Minder tonen",
