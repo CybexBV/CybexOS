@@ -130,7 +130,10 @@ PanelWindow {
     // zone, windows end up exactly barTopMargin below the bar's inner edge —
     // the same gap as outside it. Auto-hide and "reserve space" off both drop
     // the zone entirely.
-    exclusiveZone: BarGeometry.exclusiveZone({
+    // The island can keep its strip free per workspace instead (WindowSpace):
+    // once Hyprland does that, nothing is reserved here.
+    exclusiveZone: WindowSpace.keeps(outputName) ? 0 : strip
+    readonly property real strip: BarGeometry.exclusiveZone({
         style: Settings.barStyle,
         gap: Settings.gap,
         height: Theme.barHeight,

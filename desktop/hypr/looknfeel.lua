@@ -559,6 +559,9 @@ _G.__cybexos_single_window_width = policy
 function policy.suspend(value)
   policy.suspended = value
   for _, entry in pairs(policy.rules) do entry.rule:set_enabled(not value) end
+  -- The strip for the island stays, without the gaps around it.
+  local space = package.loaded["window_space"]
+  if type(space) == "table" then pcall(space.refresh) end
 end
 
 local function update_single_window_width()
