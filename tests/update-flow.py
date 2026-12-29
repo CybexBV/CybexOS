@@ -209,8 +209,12 @@ IPC = '''
             const view = shell.updateItem("updateView");
             const icon = shell.updateItem("updateStatusIcon");
             const notes = shell.updateItem("updateReleaseNotes");
-            const chip = shell.updateItem("updateTestIndicator");
-            const rect = chip ? chip.mapToItem(null, 0, 0) : null;
+            const island = updateTestPopout && updateTestPopout.island;
+            const chip = shell.updateItem(island ? "islandUpdate" : "updateTestIndicator");
+            // The clock lives on a centred layer. The full bar starts at x = 0.
+            const offset = island ? (updateTestBar.width - updateTestPopout.width) / 2 : 0;
+            const rect = chip && chip.enabled && updateTestBar.entrance === 1 && (!island || island.settled)
+                ? chip.mapToItem(null, chip.width / 2, chip.height / 2) : null;
             const review = shell.updateFind(updateTestAssistant ? updateTestAssistant.contentItem : null,
                 "assistantReviewChange");
             const reviewRect = review ? review.mapToItem(null, review.width/2, review.height/2) : null;
@@ -252,7 +256,7 @@ IPC = '''
                 restartSuggested: !!shell.updateItem("updateRestartSuggested"),
                 betaSwitch: !!shell.updateItem("updateBeta"),
                 channel: Updates.channel,
-                chip: rect ? {x:rect.x+chip.width/2,y:rect.y+chip.height/2} : null});
+                chip: rect ? {x: rect.x + offset, y: rect.y, style: Settings.barStyle} : null});
         }
     }
 '''
@@ -363,20 +367,25 @@ def main():
             session.env['WAYLAND_DISPLAY']=sockets[0].name
             session.env['SWAYSOCK']=str(session.wait(lambda:next(session.runtime.glob('sway-ipc.*.sock'),None),'compositor IPC'))
             session.start_shell('qs-first.log')
-            session.wait(lambda:session.state().get('loaded') and session.state().get('chip'),'available update indicator')
-            assert session.state()['scope']=='upstream', session.state()
-
-            # The menubar indicator opens the app; nothing is requested yet.
+            # Both the closed Island and the full bar open the app directly.
             mouse = pointer.VirtualPointer(session.env,1440,900)
-            chip=session.state()['chip']
-            mouse.move(chip['x'],chip['y'])
-            mouse.button(True); mouse.button(False)
-            session.wait(lambda:session.state().get('window') and session.state().get('page')=='available'
-                and session.state().get('primary'),'Software Update from the menubar')
-            assert session.state()['primary']['label']=='Prepare update', session.state()
-            assert not session.state()['popout'], 'the indicator opens a window, not a panel'
-            assert not session.calls() and not session.units(), (session.calls(), session.units())
-            assert session.state()['error'] == '', session.state()
+            for style in ('island', 'hug'):
+                if style == 'hug':
+                    session.trigger('updateClose')
+                    session.wait(lambda: not session.state().get('window'), 'closed before changing style')
+                    session.patch_settings(barStyle=style)
+                chip = session.wait(lambda: (state := session.state()).get('loaded')
+                    and (item := state.get('chip')) and item['style'] == style and item,
+                    f'available update indicator on {style}')
+                assert session.state()['scope']=='upstream', session.state()
+                mouse.move(chip['x'],chip['y'])
+                mouse.button(True); mouse.button(False)
+                session.wait(lambda:session.state().get('window') and session.state().get('page')=='available'
+                    and session.state().get('primary'), f'Software Update from {style}')
+                assert session.state()['primary']['label']=='Prepare update', session.state()
+                assert not session.state()['popout'], 'the indicator opens a window, not a panel'
+                assert not session.calls() and not session.units(), (session.calls(), session.units())
+                assert session.state()['error'] == '', session.state()
             for mode in ('dark', 'light', 'dark'):
                 session.patch_settings(themeMode=mode)
                 session.wait(lambda: (title := session.state().get('title'))
