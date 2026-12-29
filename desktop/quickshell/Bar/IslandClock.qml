@@ -24,9 +24,6 @@ Item {
     // A message shows under it: passing over the clock on the way to its
     // buttons must not open a page in its place.
     property bool busy: false
-    // Windows have the strip beside the island: only the time stays.
-    property bool compact: false
-    readonly property bool dated: dateLabel.text !== "" && !compact
     readonly property bool over: pointer.over
     readonly property bool flashing: flash.running
     readonly property bool seconds: Settings.modOpts.clock.seconds
@@ -40,8 +37,7 @@ Item {
     signal activate()
     signal settings()
 
-    implicitWidth: time.implicitWidth + (dated ? Theme.px(10) + dateLabel.implicitWidth : 0) + Theme.px(18)
-    readonly property real slimWidth: time.implicitWidth + Theme.px(18)
+    implicitWidth: time.implicitWidth + (dateLabel.text ? Theme.px(10) + dateLabel.implicitWidth : 0) + Theme.px(18)
     activeFocusOnTab: true
     Accessible.role: Accessible.Button
     Accessible.name: time.text + " " + dateLabel.text
@@ -126,12 +122,12 @@ Item {
         font.weight: Theme.weightSemibold
         font.features: Theme.tabularNumberFeatures
         color: Theme.barTextHi
-        opacity: root.dated ? 1 : 1 - roll.value
+        opacity: dateLabel.text ? 1 : 1 - roll.value
     }
 
     Item {
-        x: root.dated ? time.x + time.width + Theme.px(10) : 0
-        width: Math.max(0, root.width - x - (root.dated ? time.x : 0))
+        x: dateLabel.text ? time.x + time.width + Theme.px(10) : 0
+        width: Math.max(0, root.width - x - (dateLabel.text ? time.x : 0))
         height: parent.height
         clip: true
 
@@ -139,9 +135,7 @@ Item {
             id: dateLabel
             width: parent.width
             y: (parent.height - height) / 2 - roll.value * height
-            property real shown: root.dated ? 1 : 0
-            Behavior on shown { NumberAnimation { duration: Theme.chipFadeDuration } }
-            opacity: root.dated ? shown * (1 - roll.value) : 0
+            opacity: 1 - roll.value
             text: Settings.modOpts.clock.showDate ? I18n.formatDate(root.now, Settings.modOpts.clock.dateFormat) : ""
             font.family: Theme.fontMenu
             font.pixelSize: Theme.typography.secondary

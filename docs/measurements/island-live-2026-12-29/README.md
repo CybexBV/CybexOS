@@ -33,9 +33,6 @@ halfway a pixel; they are one shape now. No line shows at 1x, 1.25x,
 drove the running shell with a virtual pointer in a private 1440 × 900 Sway
 session. The message, player and battery are test fixtures.
 
-Sway has neither Hyprland's rules for a workspace nor its window list, so
-the room beside the island was checked on a real desktop: a 5120 × 2880
-screen at 2x with Hyprland 0.57.2. There, Chrome's full tab strip kept its
-room, and so did a terminal. Dragging files in and out needs the desktop
-portal, which this test does not start; it was driven by a virtual pointer
-in the same private session with the portal running.
+Dragging files in and out needs the desktop portal, which this test does
+not start; it was driven by a virtual pointer in the same private session
+with the portal running.

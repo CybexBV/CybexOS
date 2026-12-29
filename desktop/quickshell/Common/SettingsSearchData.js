@@ -145,7 +145,6 @@ var ROWS = [
     { page: "bar", pageLabel: "Bar & Control Center", group: "Island", label: "Live information", key: "islandInfo", terms: "island eiland music cover battery unread notifications microphone camera update reminder clock" },
     { page: "bar", pageLabel: "Bar & Control Center", group: "Island", label: "Show notifications in the island", key: "islandNotices", terms: "island eiland toast message popup banner" },
     { page: "bar", pageLabel: "Bar & Control Center", group: "Island", label: "Show volume and brightness in the island", key: "islandLevels", terms: "island eiland osd level sound screen" },
-    { page: "bar", pageLabel: "Bar & Control Center", group: "Island", label: "Windows beside the island", key: "islandSpace", terms: "island eiland notch space room windows top strip" },
     { page: "bar", pageLabel: "Bar & Control Center", group: "Island", label: "Screenshots on the shelf", key: "islandShots", terms: "island eiland shelf tray files drop drag screenshot" },
     { page: "bar", pageLabel: "Bar & Control Center", group: "Background", label: "Bar background", key: "barColorMode", terms: "menubar color colour custom black white graphite slate macos hue" },
     { page: "bar", pageLabel: "Bar & Control Center", group: "Behaviour", label: "Auto-hide", key: "autoHide", terms: "hide idle reveal" },

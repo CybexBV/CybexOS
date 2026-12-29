@@ -89,7 +89,6 @@ Singleton {
     property bool islandInfo: defaults.islandInfo
     property bool islandNotices: defaults.islandNotices
     property bool islandLevels: defaults.islandLevels
-    property bool islandSpace: defaults.islandSpace
     property bool islandShots: defaults.islandShots
     property bool clock24: defaults.clock24
     // How every time of day the shell writes reads: the 12/24-hour choice,
@@ -379,7 +378,7 @@ Singleton {
         // page, which also owns the bar's background color. The dock has
         // its own place on Workspaces & dock.
         bar: ["position", "barStyle", "gap", "barHeight", "barRadius", "autoHide",
-            "exclusive", "islandInfo", "islandNotices", "islandLevels", "islandSpace", "islandShots", "barColorMode", "barCustomHue", "barCustomSaturation",
+            "exclusive", "islandInfo", "islandNotices", "islandLevels", "islandShots", "barColorMode", "barCustomHue", "barCustomSaturation",
             "barCustomLightness", "mods", "modOpts"],
         // The dock moved to Workspaces & dock with its switches (2026-10).
         workspaces: ["dock", "dockAutoHide", "dockPinned"],

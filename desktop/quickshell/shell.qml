@@ -535,7 +535,6 @@ ShellRoot {
                 return;
             Settings.compositorReloaded();
             WindowFlights.compositorReloaded();
-            WindowSpace.compositorReloaded();
         }
     }
 

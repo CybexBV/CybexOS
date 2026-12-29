@@ -29,13 +29,8 @@ Item {
     readonly property real pad: Theme.px(10)
     readonly property real step: Math.max(32, Theme.px(36))
     readonly property real clockWidth: Math.min(clock.implicitWidth, width * 0.53)
-    // Slimmer where windows have the strip beside it (IslandSpace): the less
-    // it covers, the more of them can.
-    readonly property bool slim: space.free
-    readonly property real slimHeight: Math.max(Theme.typography.bar + 10, Theme.px(26))
-    readonly property real restTarget: slim ? slimHeight : Theme.barHeight
-    readonly property real restHeight: girth.value
-    readonly property real lineHeight: Math.max(Theme.barHeight, Theme.px(48))
+    readonly property real restHeight: Theme.barHeight
+    readonly property real lineHeight: Math.max(restHeight, Theme.px(48))
     readonly property real limit: Math.max(1, width - 2 * Theme.px(16))
     readonly property real naturalWidth: clockWidth + 2 * (6 * step + pad)
     readonly property bool stacked: naturalWidth > limit
@@ -139,13 +134,6 @@ Item {
     readonly property bool settled: !unfold.moving && !depth.moving && !breadth.moving
         && !leftWing.moving && !rightWing.moving && !traySpring.moving
 
-    IslandSpace {
-        id: space
-        host: root.host
-        reachLeft: clock.slimWidth / 2 + root.pad + root.plan.left
-        reachRight: clock.slimWidth / 2 + root.pad + root.plan.right
-        depth: root.slimHeight
-    }
     Binding {
         target: root.host
         property: "islandBusy"
@@ -268,7 +256,6 @@ Item {
         near: 0.001
         to: root.open && root.ready ? 1 : 0
     }
-    Spring { id: girth; to: root.restTarget; live: root.host.animationsReady }
     Spring { id: leftWing; to: root.restLeft; live: root.host.animationsReady }
     Spring { id: rightWing; to: root.restRight; live: root.host.animationsReady }
     Spring { id: breadth; to: root.panelWidth; live: root.progress > 0 }
@@ -285,7 +272,7 @@ Item {
         x: root.centre - (root.open ? root.panelWidth / 2 : root.restLeft)
         y: root.bottomEdge ? root.height - height : 0
         width: root.open ? root.panelWidth : root.restLeft + root.restRight
-        height: root.host.hidden ? 8 : (root.open ? root.panelHeight : root.restTarget) + tray.wantedHeight
+        height: root.host.hidden ? 8 : (root.open ? root.panelHeight : root.restHeight) + tray.wantedHeight
     }
 
     Item {
@@ -364,7 +351,6 @@ Item {
             expanded: root.open
             pinned: root.pinned
             busy: tray.active
-            compact: root.slim && !root.open
             onPeek: if (!root.capture.length) root.visit(true)
             onActivate: root.pinOrDismiss()
             onSettings: {

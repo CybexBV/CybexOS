@@ -192,14 +192,6 @@ Column {
         }
         SwitchRow {
             width: parent.width
-            label: I18n.tr("Windows beside the island")
-            settingKey: "islandSpace"
-            description: Settings.position !== "top" ? I18n.tr("Only with the island at the top of the screen")
-                : Settings.autoHide || !Settings.exclusive ? I18n.tr("Windows already have this room, because the bar reserves none")
-                : I18n.tr("Windows run to the top of the screen where the island covers nothing in them. Tabs, titles and terminals always stay clear")
-        }
-        SwitchRow {
-            width: parent.width
             label: I18n.tr("Screenshots on the shelf")
             settingKey: "islandShots"
             description: I18n.tr("Keeps the last six of today at hand, beside the files you drop on the island")

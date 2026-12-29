@@ -26,7 +26,6 @@ singleton Screens Screens.qml
 singleton DesktopWorkspaces DesktopWorkspaces.qml
 singleton SavedSessions SavedSessions.qml
 singleton WindowFlights WindowFlights.qml
-singleton WindowSpace WindowSpace.qml
 singleton Shelf Shelf.qml
 singleton Launcher Launcher.qml
 singleton LauncherProviders LauncherProviders.qml

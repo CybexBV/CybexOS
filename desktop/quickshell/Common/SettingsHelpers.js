@@ -428,12 +428,11 @@ function defaults() {
         autoHide: false,
         exclusive: true,
         // The Island style's own switches: live information beside the
-        // clock, messages and levels inside it, room for windows next to it
-        // and new screenshots on its shelf.
+        // clock, messages and levels inside it, and new screenshots on its
+        // shelf.
         islandInfo: true,
         islandNotices: true,
         islandLevels: true,
-        islandSpace: true,
         islandShots: true,
         clock24: true,
         unit: "c",
@@ -1136,7 +1135,6 @@ function merge(raw) {
         islandInfo: boolIn(parsed.islandInfo, d.islandInfo),
         islandNotices: boolIn(parsed.islandNotices, d.islandNotices),
         islandLevels: boolIn(parsed.islandLevels, d.islandLevels),
-        islandSpace: boolIn(parsed.islandSpace, d.islandSpace),
         islandShots: boolIn(parsed.islandShots, d.islandShots),
         clock24: boolIn(parsed.clock24, d.clock24),
         unit: enumIn(parsed.unit, ["c", "f"], d.unit),
