@@ -144,8 +144,8 @@ nearby places into the date for 1.1 seconds, with no change in bar height.
   click outside it to close. A hover alone releases after 290 ms away.
   Middle-click the clock to play or pause, scroll to switch workspaces and
   right-click for Settings.
-- The header opens music, the calendar, workspaces and tools, notifications
-  and Control Center. Stay awake, Focus and recording have direct controls.
+- The header opens music, the calendar, workspaces and tools, the shelf,
+  notifications and Control Center. Stay awake, Focus and recording have direct controls.
   Active indicators stay beside the clock. An available update gets one
   icon. Hovering an indicator never opens the panel.
 - A centred layer hosts both the clock and the panel, and its input region
@@ -160,8 +160,9 @@ under **Settings → Bar & Control Center → Island**
 - **Live information** sits beside the clock: the cover and time left of
   what plays, an update, reminders and Ask Cybex, a low battery, unread
   notifications, and who uses the camera or microphone. Two of them have
-  words at most, and a full side folds the least important ones into "+2"
-  (`IslandHelpers.rest`). A countdown keeps its width while it counts.
+  words at most, and a full side folds the least important ones into "+2",
+  which opens a list of all of them (`IslandHelpers.rest`). A countdown
+  keeps its width while it counts.
 - **Notifications** open under the clock, one at a time and each for two
   seconds at least (`IslandHelpers.nextNotice`). The pointer holds one, a
   swipe sends it away, and a critical one stays until it is handled. When its
@@ -169,12 +170,6 @@ under **Settings → Bar & Control Center → Island**
   opened. A page that is open never gives way to an ordinary one.
 - **Volume and brightness** take the message's place while their keys are
   pressed, and give it back.
-- **Claude Code and Codex** show whether they work, ask or are done, once
-  connected on the Island group or the activity page. A question comes with
-  the whole command, change or choice, and is answered there or in its own
-  window, whichever is first. What is too long to read in full can only be
-  opened or refused. The first half second of clicks counts for nothing,
-  and after 20 seconds the question folds into its mark and keeps waiting.
 - **The shelf** opens when files are dragged onto the island. It keeps where
   they are, not a copy, and lets them be dragged out again. The last six
   screenshots of the day are there as well.
@@ -197,18 +192,6 @@ and keeps no picture. `desktop/hypr/window_space.lua` turns the answer into
 gaps for each workspace, leaves the configured gaps and the margins of a lone
 window as they are, and gives the strip up when the shell stops. The switch
 has no effect with the bar at the bottom, or when it reserves nothing.
-
-#### Claude Code and Codex in the island
-
-**Connect** adds one line for each event to `~/.claude/settings.json` or
-`~/.codex/hooks.json`, beside whatever is there, and **Disconnect** takes
-exactly those out again (`scripts/agent-connect.py`). They start a small
-program in `~/.local/share/cybexos/agents`, which talks to the shell over a
-socket only this account can open. Codex runs it after `/hooks` in Codex
-trusts it. Without the shell, or when anything goes wrong, that program says
-nothing and the agent asks in its own window as always
-(`scripts/agent-hook.py`). Scripts that ask one question (`claude -p`,
-`codex exec`) and Ask Cybex's own runs are not shown.
 
 ### Standard layouts
 

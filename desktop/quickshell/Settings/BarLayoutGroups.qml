@@ -1,7 +1,5 @@
 import QtQuick
 import "../Common"
-import "../Common/AgentHelpers.js" as AgentHelpers
-import "../Popovers"
 
 // The bar's own layout, background and behavior, beneath the widget editor
 // on the Bar page.
@@ -205,28 +203,6 @@ Column {
             label: I18n.tr("Screenshots on the shelf")
             settingKey: "islandShots"
             description: I18n.tr("Keeps the last six of today at hand, beside the files you drop on the island")
-        }
-        Repeater {
-            model: ["claude", "codex"].filter(agent => Agents.program(agent).installed)
-            delegate: ActionRow {
-                id: agentRow
-                required property string modelData
-                readonly property var program: Agents.program(modelData)
-                width: parent.width
-                label: I18n.format("Follow %1", [AgentHelpers.NAMES[modelData]])
-                hint: program.error || (!program.connected
-                    ? I18n.format("Shows when it works, asks or is done, and lets you answer. Adds a line for each event to %1",
-                        [modelData === "claude" ? "~/.claude/settings.json" : "~/.codex/hooks.json"])
-                    : modelData === "codex" && !Agents.heard.codex
-                        ? I18n.tr("Connected. Type /hooks in Codex and trust the ones from Cybex OS")
-                        : I18n.tr("Connected. Your conversations stay in its own window"))
-                ActionButton {
-                    enabled: Agents.busyWith === ""
-                    label: agentRow.program.connected ? I18n.tr("Disconnect") : I18n.tr("Connect")
-                    onTriggered: agentRow.program.connected ? Agents.disconnectFrom(agentRow.modelData)
-                        : Agents.connectTo(agentRow.modelData)
-                }
-            }
         }
     }
 

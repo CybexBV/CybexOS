@@ -35,7 +35,6 @@ singleton SysInfo SysInfo.qml
 singleton Osd Osd.qml
 OsdLevel OsdLevel.qml
 singleton Island Island.qml
-singleton Agents Agents.qml
 singleton Privacy Privacy.qml
 singleton TrayMenu TrayMenu.qml
 singleton Weather Weather.qml

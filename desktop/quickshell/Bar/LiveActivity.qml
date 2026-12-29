@@ -1,7 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import "../Common"
-import "../Common/AgentHelpers.js" as AgentHelpers
 
 // What background work the menubar should report right now: recording,
 // dictation, assistant turns, Software Update, upcoming reminders and timed
@@ -22,8 +21,6 @@ QtObject {
     readonly property bool updateRunning: Updates.runActive
     readonly property bool updateReady: !Updates.runActive && Updates.ready
     readonly property bool reminderSoon: Reminders.count > 0 && Reminders.nextDueLabel !== ""
-    // The person's own Claude Code and Codex sessions, away from their window.
-    readonly property var agents: Agents.summary
     readonly property bool stayAwakeTimed: SysInfo.idleInhibited && SysInfo.idleInhibitRemainingSecs > 0
 
     // `pulse` marks work in progress: the segment shows a small breathing dot
@@ -91,19 +88,6 @@ QtObject {
                 orb: AssistantOrb.Ready,
                 label: Assistant.unread ? I18n.tr("Reply ready") : I18n.tr("Check routine"),
                 tooltip: I18n.tr("Ask Cybex"),
-                blink: false,
-                pulse: false
-            });
-        }
-        if (["waiting", "finished", "failed"].includes(agents.state)) {
-            const session = agents.sessions[0], name = AgentHelpers.SHORT[session.agent];
-            list.push({
-                kind: "agent",
-                tone: agents.state === "waiting" ? "amber" : agents.state === "failed" ? "red" : "accent",
-                glyph: "smart_toy",
-                label: agents.state === "waiting" ? I18n.format("%1 asks", [name])
-                    : agents.state === "failed" ? I18n.format("%1 stopped", [name]) : I18n.format("%1 is done", [name]),
-                tooltip: I18n.format("%1 · Click to open", [AgentHelpers.title(session)]),
                 blink: false,
                 pulse: false
             });
@@ -178,8 +162,6 @@ QtObject {
             Dictation.toggle();
         } else if (activity.kind === "assistant-wait" || activity.kind === "assistant-busy" || activity.kind === "assistant-ready") {
             Assistant.toggleWork(host.outputName);
-        } else if (activity.kind === "agent") {
-            Agents.open(agents.sessions[0].key);
         } else if (activity.kind === "update-run" || activity.kind === "update-ready") {
             Updates.show();
         } else if (activity.kind === "reminder") {

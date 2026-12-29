@@ -155,9 +155,7 @@ class Server(ConversationsMixin, DesktopToolsMixin):
     # ---- agents ------------------------------------------------------------
 
     def agent_env(self):
-        # The island follows the person's own sessions, not these
-        # (desktop/quickshell/scripts/agent-hook.py).
-        env = {**self.env, "CYBEXOS_BACKGROUND_AGENT": "1"}
+        env = dict(self.env)
         local = str(self.home / ".local" / "bin")
         if local not in env.get("PATH", "").split(os.pathsep):
             env["PATH"] = os.pathsep.join(filter(None, [env.get("PATH", ""), local]))

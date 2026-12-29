@@ -138,7 +138,7 @@ you reset **Style** in **Bar & Control Center → Layout**.
 
 With the Island style, the **Island** group on the same page says what the
 island shows beside the time: live information, notifications, volume and
-brightness, screenshots on the shelf, and Claude Code and Codex. **Windows
+brightness, and screenshots on the shelf. **Windows
 beside the island** gives windows its strip where nothing is under it
 ([how](shell-states.md#room-beside-the-island)).
 

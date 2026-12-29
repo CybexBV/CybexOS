@@ -439,11 +439,6 @@ Singleton {
             unsnooze(current.sourceKey);
             return;
         }
-        if (action.kind === "run") {
-            if (current.run)
-                current.run();
-            return;
-        }
         if (action.kind === "ask-cybex") {
             const summary = current.displaySummary || current.summary || "";
             Assistant.askWith(I18n.format("Why did this happen: “%1”?", [summary]), { kind: "text",
@@ -474,8 +469,7 @@ Singleton {
     }
 
     function defaultAction(entry) {
-        // The shell's own messages carry what a click does themselves.
-        return entry && entry.run ? { kind: "run" } : entry && entry.live ? Helpers.defaultAction(entry.actions) : null;
+        return entry && entry.live ? Helpers.defaultAction(entry.actions) : null;
     }
 
     function secondaryActions(entry) {
@@ -549,8 +543,7 @@ Singleton {
             key: `n-${arrived}-${++localSerial}`,
             notif: notif ?? null, live: !!notif, arrived: arrived,
             lastArrived: arrived, occurrences: 1, revision: 0,
-            actions: notif ? notif.actions : [],
-            run: !notif && typeof source.run === "function" ? source.run : null
+            actions: notif ? notif.actions : []
         }, describe(source));
         const old = Policy.duplicate(entries, row, arrived, Settings.notifDedupeSeconds);
         let entry = row;
@@ -575,7 +568,7 @@ Singleton {
             rings++;
         const existing = toasts.some(item => item.key === entry.key);
         // What a sender itself calls unimportant isn't worth a count.
-        if (entry.urgency !== NotificationUrgency.Low && !source.uncounted && !(notif && (notif.lastGeneration || notif.transient)))
+        if (entry.urgency !== NotificationUrgency.Low && !(notif && (notif.lastGeneration || notif.transient)))
             missedKeys = Policy.markKey(missedKeys, entry.key);
         // Suppressed arrivals enter history only. Expiry never queues replay.
         if (muted || (notif && notif.lastGeneration)) {
@@ -739,11 +732,7 @@ Singleton {
             summary: options.summary ?? "",
             body: options.body ?? "",
             urgency: options.urgency,
-            expireTimeout: options.expireTimeout,
-            // What a click on it does, for as long as the shell runs.
-            run: options.run,
-            // Something else beside the clock already says so.
-            uncounted: options.uncounted === true
+            expireTimeout: options.expireTimeout
         }, null).key;
     }
 
@@ -757,9 +746,6 @@ Singleton {
         extraHints: ["x-kde-origin-name", "value", "x-kde-progress"]
 
         onNotification: notif => {
-            // (A singleton the notification tests do not load.)
-            if (typeof Agents !== "undefined" && Agents.covers(notif))
-                return;
             notif.tracked = true;
             const entry = root.publish(root.remoteSource(notif), notif);
             let open = true;

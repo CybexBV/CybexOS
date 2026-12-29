@@ -9,9 +9,6 @@ Rectangle {
     id: root
 
     property string glyph: ""
-    // A product's own mark in place of the glyph (Common/BrandIcons.qml).
-    property string brand: ""
-    property color tone: Theme.textHi
     property string label: ""
     // A second line under the name.
     property string note: ""
@@ -63,18 +60,12 @@ Rectangle {
 
     Sym {
         id: mark
-        visible: root.glyph !== "" || root.brand !== ""
+        visible: root.glyph !== ""
         x: root.reach
         anchors.verticalCenter: parent.verticalCenter
         name: root.spinning ? "progress_activity" : root.glyph
         size: Theme.type(18)
-        color: root.tone
-
-        BrandIcon {
-            visible: root.brand !== ""
-            anchors.centerIn: parent
-            name: root.brand
-        }
+        color: Theme.textHi
 
         RotationAnimator on rotation {
             running: root.spinning && mark.visible && !Theme.reducedMotion

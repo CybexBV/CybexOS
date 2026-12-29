@@ -6,9 +6,9 @@ import "../Common/Format.js" as Format
 import "../Common/IslandHelpers.js" as Helpers
 
 // The room that opens under the clock for something that happens now: the
-// volume or the brightness for as long as its keys are pressed, what Claude
-// Code or Codex asks, and one message at a time. The island makes the room and draws the surface
-// (ClockIsland.qml); this decides what is in it and for how long.
+// volume or the brightness for as long as its keys are pressed, and one message
+// at a time. The island makes the room and draws the surface (ClockIsland.qml);
+// this decides what is in it and for how long.
 //
 // A message waits for the pointer, for the level that is in its place and for
 // a critical one to be handled. When its time is up it folds into the clock,
@@ -25,14 +25,11 @@ Item {
 
     readonly property string screenName: host.outputName
     readonly property bool levelOn: Osd.active && Island.showsLevels(screenName)
-    readonly property var ask: Agents.current && Agents.current.screen === screenName && Island.inView(screenName)
-        ? Agents.current : null
-    readonly property string moment: levelOn ? "level" : ask !== null ? "ask" : notice !== null ? "notice" : ""
+    readonly property string moment: levelOn ? "level" : notice !== null ? "notice" : ""
     readonly property bool active: moment !== ""
     readonly property real wantedWidth: moment === "level" ? level.width + 2 * Theme.px(24)
         : moment !== "" ? cardWidth + 2 * margin : 0
     readonly property real wantedHeight: moment === "level" ? Theme.px(46)
-        : moment === "ask" ? question.implicitHeight + above
         : moment === "notice" ? card.height + above + (more > 0 ? rest.height : margin) : 0
     readonly property real margin: Theme.px(8)
     // The clock's own line leaves enough air above it.
@@ -48,7 +45,7 @@ Item {
     // Drawn until the room has closed around it.
     property var entry: null
     // Nothing is taken away from under the pointer.
-    readonly property bool held: over.hovered || swipe.active || levelOn || ask !== null
+    readonly property bool held: over.hovered || swipe.active || levelOn
     // The others that wait here, and those the group bounds kept off.
     readonly property int more: notice ? toasts.length - 1 + (Notifs.toastOverflow[screenName] || 0) : 0
     readonly property int repeats: notice ? notice.occurrences || 1 : 0
@@ -185,32 +182,6 @@ Item {
     }
     HoverHandler { id: over; enabled: root.moment === "notice" }
 
-    // Left alone for a while it folds into its mark beside the clock, where it
-    // waits for as long as it takes.
-    Timer {
-        interval: 20000
-        running: root.moment === "ask" && !asking.hovered
-        onTriggered: Agents.fold(root.ask.id)
-    }
-    IslandAsk {
-        id: question
-        objectName: "islandAsk"
-        host: root.host
-        // Kept until the room has closed around it.
-        property var kept: null
-        readonly property var asked: root.ask
-        onAskedChanged: if (asked && (!kept || kept.id !== asked.id)) kept = asked
-        ask: kept
-        waiting: Agents.pending.length
-        width: root.cardWidth + 2 * root.margin
-        height: implicitHeight
-        anchors.horizontalCenter: parent.horizontalCenter
-        y: root.bottomEdge ? parent.height - height : root.above
-        opacity: root.lastMoment === "ask" ? root.clearness : 0
-        visible: opacity > 0
-        enabled: root.moment === "ask"
-        HoverHandler { id: asking }
-    }
     // The pointer stayed on it: it has been read. Passing over it doesn't count.
     Timer {
         interval: Theme.slow

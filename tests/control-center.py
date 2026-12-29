@@ -832,15 +832,8 @@ def island(session):
     session.open()
 
 
-def connect_agents(session):
-    """Claude Code and Codex tell the shell what they do, as after Connect in Settings."""
-    subprocess.run([sys.executable, "-B", session.shell / "scripts/agent-connect.py", "connect"], env=session.env, check=True,
-                   stdout=subprocess.DEVNULL)
-
-
 def moments(session):
-    """What happens now, in the island: a message, a level, what an agent asks, and files on the shelf."""
-    scripts = session.shell / "scripts"
+    """What happens now, in the island: a message, a level, and files on the shelf."""
     home = Path(session.env["HOME"])
 
     def tap(name):
@@ -851,19 +844,6 @@ def moments(session):
 
     def away():
         session.travel(60, 500)
-
-    def hook(agent, event, **data):
-        """An agent's own event, through the program Claude Code and Codex start."""
-        running = subprocess.Popen([sys.executable, "-B", scripts / "agent-hook.py", agent], env=session.env, stdin=subprocess.PIPE,
-                                   stdout=subprocess.PIPE, text=True)
-        running.stdin.write(json.dumps({"hook_event_name": event, "cwd": "/home/me/Code/" + data["session_id"], **data}))
-        running.stdin.close()
-        return running
-
-    def said(running):
-        assert running.wait(10) == 0
-        text = running.stdout.read()
-        return json.loads(text)["hookSpecificOutput"]["decision"] if text else None
 
     def closed(what):
         session.until(what, open=False, settled=True, depth=rest)
@@ -901,53 +881,13 @@ def moments(session):
     away()
     closed("the list closes")
 
-    ask = {"session_id": "webshop", "tool_name": "Bash",
-           "tool_input": {"command": "npm install --save-dev vite@7 && npm run build", "description": "Install the bundler and build the shop"}}
-    hook("claude", "UserPromptSubmit", session_id="webshop", prompt="Fix the login page").wait(10)
-    session.place("islandAgents")
-    asked = hook("claude", "PermissionRequest", **ask)
-    session.place("islandAskAllow")
-    session.until("room for the question", depth=lambda depth: depth > 3 * rest)
-    time.sleep(0.8)
-    session.screenshot("ask.png")
-    tap("islandAskAllow")
-    assert said(asked) == {"behavior": "allow"}
-    away()
-    closed("the answer closes it")
-    asked = hook("codex", "PermissionRequest", session_id="api", tool_name="Bash", tool_input={"command": "cargo test"})
-    session.place("islandAskDeny")
-    tap("islandAskDeny")
-    time.sleep(0.2)
-    assert asked.poll() is None, "a click in its first half second answers nothing"
-    time.sleep(0.6)
-    tap("islandAskLater")
-    away()
-    closed("answered later")
-    assert asked.poll() is None, "it still waits"
-    tap("islandAgents")
-    session.place("islandAskDeny")
-    time.sleep(0.8)
-    tap("islandAskDeny")
-    assert said(asked)["behavior"] == "deny"
-    away()
-    asked = hook("claude", "PermissionRequest", session_id="webshop", tool_name="AskUserQuestion", tool_input={"questions": [
-        {"question": "Which database should the shop use?", "header": "Database", "multiSelect": False, "options": [
-            {"label": "PostgreSQL", "description": "What the other services use"},
-            {"label": "SQLite", "description": "One file, nothing to run"}]}]})
-    session.place("islandAskOption1")
-    time.sleep(0.8)
-    session.screenshot("question.png")
-    tap("islandAskOption1")
-    assert said(asked)["updatedInput"]["answers"] == {"Which database should the shop use?": "SQLite"}
-    away()
-    closed("the choice closes it")
     session.ask("popouts", "open", "activity")
-    session.until("everything that goes on", open=True, shown="activity", settled=True)
-    session.place("islandSession")
-    time.sleep(0.4)
-    session.screenshot("activity.png")
+    session.until("everything that is on", open=True, shown="activity", settled=True)
+    tap("activityItem0")
+    session.until("the song's own page", open=True, shown="nowplaying", settled=True)
     session.ask("popouts", "close")
-    closed("the activity closes")
+    away()
+    closed("the player closes")
 
     shots = home / "Pictures/Screenshots"
     for number in (1, 2):
@@ -1057,7 +997,6 @@ def main(parts=PARTS, session_type=ControlCenter, script=__file__, about=__doc__
         if options.part == "widgets":
             install_widget(session)
         if options.part == "moments":
-            connect_agents(session)
             (Path(session.env["HOME"]) / "Pictures/Screenshots").mkdir(parents=True, exist_ok=True)
         if session_type is ControlCenter and options.part not in ("island", "moments", "widgets"):
             # These parts drive the full bar's icons and their anchored panels.

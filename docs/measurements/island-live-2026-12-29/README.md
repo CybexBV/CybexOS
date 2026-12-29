@@ -11,17 +11,9 @@ of its own under **Settings → Bar & Control Center → Island**.
 | --- | --- |
 | ![A message under the clock](notice.webp) | ![The volume in the same place](level.webp) |
 
-| Unread, and a low battery | A question from Claude Code |
+| Unread, and a low battery | The shelf |
 | --- | --- |
-| ![A bell with a count and a battery at 12 %](busy.webp) | ![A command with Allow and Don't allow](ask.webp) |
-
-| A choice | Everything that goes on |
-| --- | --- |
-| ![Two databases to choose from](question.webp) | ![Codex and Claude Code sessions, and the music](activity.webp) |
-
-| The shelf |
-| --- |
-| ![Two screenshots on the shelf](shelf.webp) |
+| ![A bell with a count and a battery at 12 %](busy.webp) | ![Two screenshots on the shelf](shelf.webp) |
 
 ## The open island's edge and calendar
 
@@ -39,9 +31,7 @@ halfway a pixel; they are one shape now. No line shows at 1x, 1.25x,
 
 [`tests/control-center.py --part moments`](../../../tests/control-center.py)
 drove the running shell with a virtual pointer in a private 1440 × 900 Sway
-session. The questions came through the real program that Claude Code and
-Codex start, and the clicks came back to it as their answers. The message,
-player and battery are test fixtures.
+session. The message, player and battery are test fixtures.
 
 Sway has neither Hyprland's rules for a workspace nor its window list, so
 the room beside the island was checked on a real desktop: a 5120 × 2880

@@ -17,13 +17,6 @@ Singleton {
             && !(Welcome.open && !Welcome.aside && Welcome.screenName === screenName);
     }
 
-    // The screen to ask something on: the one in use, or else any with the
-    // island in view. "" when there is none.
-    function place() {
-        const screens = [Screens.focused].concat(Quickshell.screens).filter(screen => screen && inView(screen.name));
-        return screens.length ? screens[0].name : "";
-    }
-
     function showsNotices(screenName) {
         return Settings.islandNotices && inView(screenName);
     }

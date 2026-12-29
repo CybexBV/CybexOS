@@ -68,8 +68,7 @@ var PANELS = [
     // workspace page also carries the tools that live off the clock.
     { name: "nowplaying", island: "center", moduleId: "", source: "Popovers/IslandPlayer.qml" },
     { name: "workspaces", island: "center", moduleId: "", source: "Popovers/IslandTools.qml" },
-    // Everything that is going on, the person's Claude Code and Codex
-    // sessions first.
+    // Everything that is on, behind the marks beside the clock.
     { name: "activity", island: "center", moduleId: "", source: "Popovers/IslandActivity.qml" },
     // Files at hand, dropped on the island and dragged out of it again.
     { name: "shelf", island: "center", moduleId: "", source: "Popovers/IslandShelf.qml" },
