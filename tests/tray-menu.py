@@ -71,6 +71,7 @@ RIGHT = 0x111
 class Tray(overlay.Session):
     def __init__(self, base):
         super().__init__(base)
+        self.preferences.write_text(json.dumps({"v": 30, "barStyle": "hug"}) + "\n")
         for name, root, top, target in (("Bar", "barWindow", "barWindow.contentItem", "traybar"),
                                         ("PopoutHost", "host", "host.activePanel", "traypanel")):
             path = self.shell / f"Bar/{name}.qml"

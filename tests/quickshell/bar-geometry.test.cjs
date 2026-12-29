@@ -6,6 +6,12 @@ const { load, shellDir } = require("./shell.cjs");
 
 const G = load("BarGeometry.js");
 
+test("an absent or invalid style uses the same island as Settings", () => {
+    const style = load("SettingsHelpers.js").defaults().barStyle;
+    assert.equal(G.styleIn(undefined), style);
+    assert.equal(G.styleIn("unknown"), style);
+});
+
 test("hug, island and attached reserve exactly the bar while floating retains its gap", () => {
     const base = { height: 46, gap: 10, exclusive: true, autoHide: false };
     assert.equal(G.exclusiveZone({ ...base, style: "hug" }), 46);

@@ -5,7 +5,7 @@
 var STYLES = ["hug", "floating", "attached", "island"];
 
 function styleIn(value) {
-    return STYLES.indexOf(value) !== -1 ? value : "hug";
+    return STYLES.indexOf(value) !== -1 ? value : "island";
 }
 
 function floating(value) {

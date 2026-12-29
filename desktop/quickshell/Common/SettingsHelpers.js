@@ -423,7 +423,7 @@ function defaults() {
         theme: "",
         themePalette: defaultAppearancePalette(),
         position: "top",
-        barStyle: "hug",
+        barStyle: "island",
         gap: 8,
         autoHide: false,
         exclusive: true,

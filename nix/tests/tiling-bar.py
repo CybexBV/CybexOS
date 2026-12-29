@@ -1,6 +1,6 @@
-# Minimized windows on a screen without a dock: into their workspace's number in the bar, and back.
+# Minimized windows without a dock go to the clock or to the workspace number on a full bar.
 # A part of tiling-motion.nix: it runs in that test's script, with the functions of motion-session.nix.
-# Here the shell says where things are: with the configuration as it comes.
+# Here the shell says where things are, first on the default Island and then on Hug.
 user("hyprctl -i 0 reload")
 time.sleep(1.5)
 load(alone=False, layout="dwindle")
@@ -28,6 +28,16 @@ def grown(name, spot, end):
         assert abs(row["y"] + row["h"] / 2 - (spot[1] + (end[1] + end[3] / 2 - spot[1]) * done)) < 2, (row, spot, end)
     assert small["w"] < end[2] * 0.9 and near([rows[-1][k] for k in "xywh"], end), (small, rows[-1], end)
 
+
+with step("the clock is the minimize target on the default Island"):
+    start("wm-first")
+    spot = place_in_bar("wm-first")
+    assert abs(spot[0] - 640) <= 1 and 8 < spot[1] < 28, spot
+    dump("bar-island")
+
+fresh()
+user(FULL_BAR)
+assert wait(lambda: json.loads(ipc("settings", "values"))["barStyle"] == "hug"), "the full bar did not load"
 
 with step("a minimized window goes into its number in the bar, and comes back out of it"):
     start("wm-first")

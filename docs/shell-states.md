@@ -130,9 +130,10 @@ Text on the accent is the theme's own background where that reads at 4.5:1
 
 ### Island
 
-Choose **Settings → Bar & Control Center → Layout → Style → Island**. The
-clock and date stay at the centre of each screen. Switching styles keeps
-the existing widget layout. Switching workspaces rolls the number and
+Island is the default when you have no saved bar style. The clock and date
+stay at the centre of each screen. Change or reset the style under
+**Settings → Bar & Control Center → Layout → Style**. Switching styles keeps
+your widget layout. Switching workspaces rolls the number and
 nearby places into the date for 1.1 seconds, with no change in bar height.
 
 - Rest the pointer on the clock for 215 ms to see the player while music is

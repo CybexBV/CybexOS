@@ -231,6 +231,28 @@ ShellRoot {
         if (wx)
             wx.destroy();
 
+        // The Island shows a single day first. Only Schedule has a month
+        // of rows to scroll. Check the same first open on the full bar too.
+        const island = calendarPopoverComponent.createObject(harness, {
+            availableWidth: 700, availableHeight: 520
+        });
+        root.check(island !== null && island.compact && island.isShowingToday,
+            "the Island did not open on today's compact calendar");
+        if (island)
+            island.showSchedule();
+        Qt.callLater(() => {
+            if (island) {
+                const where = agendaOnToday(island);
+                root.check(!island.compact && (where.top || where.end),
+                    "Schedule did not scroll the Island's agenda to today");
+                island.destroy();
+            }
+            Common.Settings.barStyle = "hug";
+            root.runFullBarAgenda(now, sampleEvents);
+        });
+    }
+
+    function runFullBarAgenda(now, sampleEvents) {
         // The first open after the host loads the panel: it is visible from
         // the start, so no visibility change runs the open-on-today reset.
         // The agenda must still be scrolled to today, not the month's start:
@@ -260,6 +282,7 @@ ShellRoot {
                     "with nothing after today, the agenda's first open did not end with today in view");
                 if (lastDay)
                     lastDay.destroy();
+                Common.Settings.barStyle = Common.Settings.defaults.barStyle;
                 Common.Calendar.events = [];
                 Common.Calendar.calendars = [];
             });
