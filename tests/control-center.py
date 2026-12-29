@@ -790,6 +790,9 @@ def island(session):
     shown("control", page="main")
     away()
     session.screenshot("controls.png")
+    for dark in (False, True):
+        session.click("tile-dark")
+        shown("control", page="main", dark=dark)
     session.click("islandMore")
     shown("control", page="tools")
     session.click("islandWorkspaces")
