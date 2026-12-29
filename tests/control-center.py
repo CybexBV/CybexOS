@@ -21,6 +21,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tests"))
@@ -310,6 +311,7 @@ LOOK = """
         }
         function sing(on: bool): void { Media.someoneSings = on; }
         function set(key: string, value: string): void { Settings.set(key, JSON.parse(value)); }
+        function drop(batch: string): int { return Shelf.put(JSON.parse(batch).urls); }
         function resetStyle(): void { Settings.resetKeys(["barStyle", "gap", "barRadius"]); }
         function level(volume: real, muted: bool): void { Audio.level = Audio.sinkAudio.volume = volume; Audio.muted = Audio.sinkAudio.muted = muted; }
         function press(kind: string): void {
@@ -1042,6 +1044,84 @@ def moments(session):
     closed("the shelf closes")
 
 
+def shelf(session):
+    """Drop files at the shelf's boundary, then use the real controls and helper."""
+    at_rest(session)
+    home = Path(session.env["HOME"])
+    downloads = home / "Downloads"
+    first, second = home / "Aurora.jpg", home / "Meeting notes.txt"
+    shutil.copyfile(session.shell / "assets/alpine/aurora.jpg", first)
+    second.write_text("Notes")
+
+    def drop(*paths):
+        # qs ipc treats a bare [...] argument as a list of arguments.
+        batch = json.dumps({"urls": [path.as_uri() for path in paths]})
+        assert session.answer("drop", batch) == len(paths)
+
+    def target(text):
+        session.wait(lambda: session.answer("item", "shelfTarget").get("text") == text, text)
+        session.until("the shelf settles", open=True, shown="shelf", settled=True)
+
+    drop(first, second)
+    session.tap("islandShelf")
+    target("2 selected")
+    assert not session.answer("item", "shelfAction-smaller")
+    session.tap("shelfAction-zip")
+    target("Saved Archive.zip in Downloads")
+    with zipfile.ZipFile(downloads / "Archive.zip") as bundle:
+        assert bundle.namelist() == [first.name, second.name]
+        assert bundle.read(second.name) == second.read_bytes()
+
+    session.tap("shelfSelect1")
+    target(first.name)
+    session.place("shelfAction-strip")
+    assert not session.answer("item", "shelfAction-jpg")
+    session.over("shelfFile1")
+    time.sleep(0.5)
+    session.screenshot("actions.png")
+    session.tap("shelfAction-webp")
+    target("Saved Aurora.webp in Downloads")
+    assert (downloads / "Aurora.webp").read_bytes().startswith(b"RIFF")
+    session.place("shelfPreview0")
+    session.place("shelfFile3")
+    session.over("shelfFile0")
+    time.sleep(0.5)
+    session.screenshot("saved.png")
+    session.tap("shelfClear")
+    session.wait(lambda: not session.answer("item", "shelfFile0"), "empty shelf")
+    assert first.is_file() and (downloads / "Aurora.webp").is_file()
+    broken = home / "broken.jpg"
+    broken.write_text("not a picture")
+    drop(broken)
+    target(broken.name)
+    session.tap("shelfAction-png")
+    session.place("shelfProblem")
+    assert not (downloads / "broken.png").exists()
+
+    # Hold the encoder at the point where it has a partial file. The job
+    # outlives the panel, and Cancel must remove that file and stop the encoder.
+    session.script("ffmpeg", """import sys, time
+from pathlib import Path
+Path(sys.argv[-1]).write_bytes(b"unfinished")
+time.sleep(30)
+""")
+    video = home / "Recording.mp4"
+    video.touch()
+    drop(video)
+    target(video.name)
+    session.tap("shelfAction-mp3")
+    session.wait(lambda: list(downloads.glob(".shelf-*/result.mp3")), "audio encoding to start")
+    session.ask("popouts", "close")
+    session.away()
+    session.until("the shelf closes", open=False, settled=True)
+    session.tap("islandShelf")
+    session.until("the shelf reopens", open=True, shown="shelf", settled=True)
+    session.tap("shelfCancel")
+    target(video.name)
+    assert not list(downloads.glob(".shelf-*")) and not (downloads / "Recording.mp3").exists()
+    assert not session.answer("item", "shelfProblem")
+
+
 def lines(session):
     """The volume, the brightness and small news roll through the clock's own line."""
     rest = at_rest(session)
@@ -1312,7 +1392,7 @@ def widgets(session):
 
 
 # Each in a session of its own, so they run side by side (main).
-PARTS = {part.__name__: part for part in (front, pages, tiles, ending, notes, states, icons, daylight, keys, fraction, island, moments, lines, cards, widgets, takeovers)}
+PARTS = {part.__name__: part for part in (front, pages, tiles, ending, notes, states, icons, daylight, keys, fraction, island, moments, shelf, lines, cards, widgets, takeovers)}
 
 
 def main(parts=PARTS, session_type=ControlCenter, script=__file__, about=__doc__):
@@ -1342,6 +1422,9 @@ def main(parts=PARTS, session_type=ControlCenter, script=__file__, about=__doc__
         cover = Path(temporary) / "cover.svg"
         shutil.copyfile(ROOT / "tests/fixtures/control-center/cover.svg", cover)
         session = session_type(Path(temporary), cover)
+        if options.part == "shelf":
+            # The installed wrapper provides Qt's WebP decoder.
+            session.env["QT_PLUGIN_PATH"] = os.environ.get("CYBEXOS_QT_PLUGIN_PATH", "")
         if options.part == "widgets":
             install_widget(session)
         if options.part == "takeovers":
@@ -1361,7 +1444,7 @@ def main(parts=PARTS, session_type=ControlCenter, script=__file__, about=__doc__
             session.script("cybexos-runtime", f"import os, sys\nif sys.argv[1:2] == ['ipc']:\n    os.execvp('qs', ['qs', 'ipc', '-p', {str(session.shell)!r}, 'call', *sys.argv[2:]])\nsys.exit(1)\n")
             session.script("omasnap", f"import sys\nopen({str(session.done)!r}, 'a').write('omasnap ' + ' '.join(sys.argv[1:]) + '\\n')\n")
             session.script("gio", "import os, sys\nif sys.argv[1:3] == ['trash', '--']:\n    os.unlink(sys.argv[3])\n")
-        if session_type is ControlCenter and options.part not in ("island", "moments", "lines", "cards", "widgets", "takeovers"):
+        if session_type is ControlCenter and options.part not in ("island", "moments", "shelf", "lines", "cards", "widgets", "takeovers"):
             # These parts drive the full bar's icons and their anchored panels.
             session.preferences.write_text(json.dumps({"v": 30, "barStyle": "hug"}) + "\n")
         if options.part == "island":

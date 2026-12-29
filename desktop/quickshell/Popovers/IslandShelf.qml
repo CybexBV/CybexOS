@@ -34,6 +34,7 @@ Surface {
     Component.onCompleted: if (visible) Shelf.check()
 
     PopoverHeader {
+        id: header
         glyph: "inbox"
         title: I18n.tr("Shelf")
         ActionButton {
@@ -129,7 +130,8 @@ Surface {
     Item {
         visible: Shelf.count > 0
         width: parent.width
-        height: Math.min(grid.implicitHeight, Theme.px(330), Math.max(1, root.availableHeight - Theme.px(110)))
+        height: Math.min(grid.implicitHeight, Theme.px(330), Math.max(1, root.availableHeight
+            - 2 * (root.padding + root.spacing) - header.height - actions.height))
         Flickable {
             id: scroll
             anchors.fill: parent
@@ -137,6 +139,10 @@ Surface {
             interactive: contentHeight > height
             boundsBehavior: Flickable.StopAtBounds
             clip: interactive
+            Connections {
+                target: Shelf
+                function onItemsChanged() { scroll.contentY = 0; }
+            }
             Grid {
                 id: grid
                 columns: root.columns
@@ -163,19 +169,25 @@ Surface {
         }
     }
 
+    IslandShelfActions {
+        id: actions
+        width: parent.width
+    }
+
     component File: Rectangle {
         id: tile
         required property var modelData
         required property int index
         readonly property string path: modelData.path
-        readonly property bool picture: Helpers.image(path)
+        readonly property bool picture: Helpers.image(path) && !Shelf.folders[path]
+        readonly property bool chosen: Shelf.selection.includes(path)
         objectName: "shelfFile" + index
         width: root.tile
         height: Math.round(width * 0.92)
         radius: Theme.px(11)
-        color: area.containsMouse ? Theme.hoverFillStrong : Theme.tile
-        border.width: Theme.focusWidth(activeFocus) || Theme.cardEdgeWidth
-        border.color: activeFocus ? Theme.focusRing : Theme.cardEdge
+        color: chosen ? Theme.selectedFill : area.containsMouse ? Theme.hoverFillStrong : Theme.tile
+        border.width: Theme.focusWidth(activeFocus) || (chosen ? 1 : Theme.cardEdgeWidth)
+        border.color: activeFocus ? Theme.focusRing : chosen ? Theme.selectedMark : Theme.cardEdge
         activeFocusOnTab: true
         Accessible.role: Accessible.Button
         Accessible.name: Helpers.name(path)
@@ -186,7 +198,10 @@ Surface {
             Popouts.close();
         }
         Keys.onPressed: event => {
-            if ([Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space].includes(event.key)) {
+            if (event.key === Qt.Key_Menu || event.key === Qt.Key_Space) {
+                Shelf.select(path, !!(event.modifiers & Qt.ControlModifier));
+                event.accepted = true;
+            } else if ([Qt.Key_Return, Qt.Key_Enter].includes(event.key)) {
                 open();
                 event.accepted = true;
             } else if (event.key === Qt.Key_Delete) {
@@ -206,6 +221,7 @@ Surface {
             anchors.bottomMargin: Theme.px(3)
             Image {
                 id: preview
+                objectName: "shelfPreview" + tile.index
                 anchors.fill: parent
                 visible: status === Image.Ready
                 source: tile.picture ? Helpers.uri(tile.path) : ""
@@ -242,7 +258,26 @@ Surface {
             anchors.fill: parent
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
-            onClicked: tile.open()
+            acceptedButtons: Qt.LeftButton | Qt.RightButton
+            onClicked: mouse => {
+                if (mouse.modifiers & Qt.ControlModifier || mouse.button === Qt.RightButton)
+                    Shelf.select(tile.path, !!(mouse.modifiers & Qt.ControlModifier));
+                else
+                    tile.open();
+            }
+        }
+        IconButton {
+            objectName: "shelfSelect" + tile.index
+            anchors.left: parent.left
+            anchors.top: parent.top
+            anchors.margins: Theme.px(3)
+            controlSize: Theme.px(22)
+            symbol: tile.chosen ? "check" : "more_horiz"
+            color: tile.chosen ? Theme.accent : Theme.popoutSurface
+            tint: tile.chosen ? Theme.textOnAccent : Theme.textHi
+            accessibleName: I18n.format("Actions for %1", [Helpers.name(tile.path)])
+            accessibleDescription: I18n.tr("Ctrl-click files to put them in one ZIP.")
+            onTriggered: Shelf.select(tile.path, false)
         }
         IconButton {
             objectName: "shelfRemove" + tile.index

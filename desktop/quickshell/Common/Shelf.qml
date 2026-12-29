@@ -7,8 +7,8 @@ import Quickshell.Io
 import "ShelfHelpers.js" as Helpers
 
 // Files kept at hand in the clock's island: dropped on it, or a screenshot
-// that was just made. Only their place is remembered. Nothing is copied, moved
-// or deleted, and what is gone from the disk leaves the shelf too.
+// that was just made. Putting a file here remembers only its place. An action
+// makes a new file, and what is gone from the disk leaves the shelf too.
 Singleton {
     id: root
 
@@ -34,8 +34,12 @@ Singleton {
 
     function put(urls) {
         const found = Helpers.paths(urls);
-        if (found.length)
+        if (found.length) {
             keep(Helpers.add(items, found, "drop", Date.now()));
+            choose(found.slice(0, Helpers.MOST));
+            if (found.length > Helpers.MOST)
+                problem = "limit";
+        }
         return found.length;
     }
     // Programs hand files over by a key as well, which Qt trades for their
@@ -64,6 +68,9 @@ Singleton {
     }
     function keep(next) {
         items = next;
+        const remaining = selected.filter(path => next.some(item => item.path === path));
+        if (!items.length || remaining.length !== selected.length)
+            choose(remaining);
         if (fresh !== "" && !next.some(item => item.path === fresh))
             fresh = "";
         if (card !== "" && !next.some(item => item.path === card))
@@ -73,6 +80,58 @@ Singleton {
     }
     function open(path) {
         AppEnvironment.openDefault(path);
+    }
+
+    // ---- file actions -----------------------------------------------------
+    // The selection belongs to the shelf so it survives a page switch and
+    // the portal can set it even when the page is still opening.
+    property var selected: []
+    readonly property var selection: selected.length ? selected : items.length ? [items[0].path] : []
+    readonly property var actions: problem === "limit" ? [] : Helpers.actions(selection, folders)
+    property string working: ""
+    property string problem: ""
+    property string saved: ""
+    property bool cancelling: false
+
+    function choose(paths) {
+        selected = paths;
+        saved = problem = "";
+    }
+    function select(path, multiple) {
+        if (!multiple || selection.length === 1 && selection[0] === path)
+            choose([path]);
+        else
+            choose(selection.includes(path) ? selection.filter(p => p !== path) : selection.concat([path]));
+    }
+    function run(action, label) {
+        if (working || !actions.includes(action))
+            return;
+        saved = problem = "";
+        cancelling = false;
+        working = label;
+        job.command = ["python3", "-B", Quickshell.shellDir + "/scripts/shelf-actions.py", action].concat(selection);
+        job.running = true;
+    }
+    function cancel() {
+        cancelling = true;
+        job.running = false;
+    }
+    CommandRequest {
+        id: job
+        timeoutMs: 1800000
+        onCompleted: (code, body, error) => {
+            root.working = "";
+            let result;
+            try { result = JSON.parse(body); } catch (_) {}
+            if (code === 0 && result && typeof result.path === "string" && result.path.startsWith("/")) {
+                root.keep(Helpers.add(root.items, [result.path], "drop", Date.now()));
+                root.choose([result.path]);
+                root.saved = result.path;
+            } else if (!root.cancelling) {
+                root.problem = result && result.error || "file";
+                root.check();
+            }
+        }
     }
 
     FileView {
