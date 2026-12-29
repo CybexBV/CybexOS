@@ -8,6 +8,8 @@ var TERMINALS = /^(?:com\.mitchellh\.ghostty|ghostty|kitty|alacritty|org\.alacri
 // all pixels may be further: the end of a divider is no text.
 var NEAR = 16;
 var STRAY = 0.006;
+// A line is this many rows at most.
+var LINE = 2;
 
 function terminal(appClass) {
     return TERMINALS.test(String(appClass || ""));
@@ -37,11 +39,16 @@ function under(windows, options) {
     return found;
 }
 
-// Nothing is drawn there: each row of the picture is one colour. A header with
-// a line under it still counts; words, tabs and icons don't.
+// Nothing is drawn there: each row of the picture is one colour, and close to
+// the row above it. A header with a line along it still counts; words, tabs,
+// icons and a field that starts there don't.
 // Where the picture itself has nothing, it failed or isn't known: no.
 function empty(data, width, height) {
-    var stray = 0;
+    var stray = 0, ground = -1, same = 0, other = 0;
+    function far(a, b) {
+        return Math.abs(data[a] - data[b]) > NEAR || Math.abs(data[a + 1] - data[b + 1]) > NEAR
+            || Math.abs(data[a + 2] - data[b + 2]) > NEAR;
+    }
     for (var y = 0; y < height; y++) {
         var row = y * width * 4, counts = {}, best = "", most = 0;
         for (var x = 0; x < width; x++) {
@@ -55,9 +62,22 @@ function empty(data, width, height) {
         }
         for (var i = 0; i < width; i++) {
             var pixel = row + i * 4;
-            if (data[pixel + 3] === 0 || Math.abs(data[pixel] - data[best]) > NEAR || Math.abs(data[pixel + 1] - data[best + 1]) > NEAR
-                    || Math.abs(data[pixel + 2] - data[best + 2]) > NEAR)
+            if (data[pixel + 3] === 0 || far(pixel, best))
                 stray++;
+        }
+        if (ground >= 0 && far(best, ground)) {
+            // The window's own edge is above its header.
+            if (++other > LINE && same > LINE)
+                return false;
+            if (other > LINE) {
+                ground = best;
+                same = other;
+                other = 0;
+            }
+        } else {
+            ground = best;
+            same++;
+            other = 0;
         }
     }
     return width > 0 && height > 0 && stray <= width * height * STRAY;

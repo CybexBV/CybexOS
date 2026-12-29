@@ -44,6 +44,9 @@ test("one colour, a slow gradient down and a line across are empty; words are no
     assert.ok(picture(320, 20, () => [30, 30, 34]));
     assert.ok(picture(320, 20, (x, y) => [30 + y * 4, 30, 34]));
     assert.ok(picture(320, 20, (x, y) => y === 19 ? [90, 90, 90] : [30, 30, 34]));
+    assert.ok(picture(320, 20, (x, y) => y === 7 || y === 8 ? [90, 90, 90] : [30, 30, 34]), "in the middle, too");
+    assert.ok(picture(320, 20, (x, y) => y < 2 ? [90, 90, 90] : [30, 30, 34]), "the window's own edge");
+    assert.ok(!picture(320, 20, (x, y) => y < 8 ? [0, 0, 0] : [31, 31, 31]), "a wide field that starts there");
     assert.ok(picture(320, 20, x => [30 + x % 3, 31, 34]), "noise nobody sees");
     assert.ok(!picture(320, 20, (x, y) => y > 6 && y < 13 && x > 100 && x < 160 && x % 4 < 2 ? [220, 220, 220] : [30, 30, 34]), "a word");
     assert.ok(!picture(320, 20, x => x < 160 ? [30, 30, 34] : [70, 70, 80]), "the edge of a tab");

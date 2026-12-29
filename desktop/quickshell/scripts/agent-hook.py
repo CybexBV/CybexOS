@@ -250,6 +250,8 @@ def main() -> int:
         told = message(agent, data, pids, pid, known())
         shell.sendall(json.dumps(told, ensure_ascii=True).encode() + b"\n")
         if event != "PermissionRequest":
+            # It hangs up once it has read this.
+            shell.recv(1)
             return 0
         # Until it is answered, here or in the agent's own window. The shell
         # hears the line close, and takes its card away.

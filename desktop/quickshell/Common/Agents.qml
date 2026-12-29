@@ -99,15 +99,10 @@ Singleton {
     // `reply` as agent-hook.py reads it: allow, deny with a message, or the
     // chosen answers. Without one the question stays in the window.
     function answer(id, reply) {
-        const line = lines[id];
         const ask = asks.find(item => item.id === id);
         if (!ask)
             return;
-        drop(id);
-        if (line && line.connected) {
-            line.write(JSON.stringify(reply) + "\n");
-            line.flush();
-        }
+        drop(id, reply);
         if (reply.answer === "leave")
             change(ask.key, () => ({ state: "waiting", since: Date.now() }));
     }
@@ -129,9 +124,18 @@ Singleton {
     // person has trusted them there.
     property var heard: ({})
 
-    function drop(id) {
+    // The shell hangs up, so the hook knows it was heard and nothing is logged.
+    function drop(id, reply) {
+        const line = lines[id];
         asks = asks.filter(item => item.id !== id);
         delete lines[id];
+        if (!line || !line.connected)
+            return;
+        if (reply) {
+            line.write(JSON.stringify(reply) + "\n");
+            line.flush();
+        }
+        line.connected = false;
     }
 
     function gone(line) {
@@ -218,7 +222,11 @@ Singleton {
         handler: Socket {
             id: line
             parser: SplitParser {
-                onRead: text => root.hear(line, text)
+                onRead: text => {
+                    root.hear(line, text);
+                    if (!Object.values(root.lines).includes(line))
+                        line.connected = false;
+                }
             }
             onConnectedChanged: if (!connected) root.gone(line)
         }
