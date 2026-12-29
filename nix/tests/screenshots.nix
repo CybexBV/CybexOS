@@ -189,7 +189,9 @@ in pkgs.testers.runNixOSTest {
     machine.screenshot("preview")
     move(preview["at"][0] + preview["size"][0] // 2, preview["at"][1] + preview["size"][1] // 2, 0.8)
     machine.screenshot("preview-hover")
-    move(1100, 120, 0.3)
+    # Stay off the top-right notification as well. Hover holds that card
+    # open and sends the next capture to "+1 more" behind it.
+    move(740, 570, 0.3)
     # The preview leaves by itself after 7 seconds without the pointer.
     assert wait(lambda: not omasnap_clients(), 20), omasnap_clients()
 
@@ -202,6 +204,7 @@ in pkgs.testers.runNixOSTest {
     assert set(shots()) == {island, first}, shots()
 
     # ---- Shift+Print: the whole screen, announced ---------------------------
+    assert wait(lambda: not layers("qs-notifications"), 15), "the previous notification stayed open"
     machine.send_key("shift-print")
     assert wait(lambda: len(shots()) == 3, 15), shots()
     second, = set(shots()) - {island, first}
