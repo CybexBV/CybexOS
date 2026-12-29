@@ -21,12 +21,15 @@ Surface {
     spacing: 0
     readonly property real preferred: Theme.px(380)
     implicitWidth: availableWidth > 0 ? Math.min(preferred, availableWidth) : preferred
-    implicitHeight: head.height + headGap + viewport.height + padding * 2 + arrivalRoom
+    implicitHeight: headRoom + headGap + viewport.height + padding * 2 + arrivalRoom
 
-    readonly property real headGap: Theme.px(page === "power" ? 6 : 10)
+    // The battery's number says what the panel is about; the rest have a name.
+    readonly property bool named: page !== "power" || !Battery.isLaptop
+    readonly property real headGap: named ? Theme.px(10) : 0
+    readonly property real headRoom: named ? head.height : 0
     readonly property real arrivalRoom: arrival.showing ? arrival.height + Theme.px(12) : 0
     readonly property real bodyLimit: availableHeight > 0
-        ? Math.max(1, availableHeight - padding * 2 - head.height - headGap - arrivalRoom) : Infinity
+        ? Math.max(1, availableHeight - padding * 2 - headRoom - headGap - arrivalRoom) : Infinity
 
     // Held here, or Qt 6.12's garbage collector may drop its properties
     // (tests/quickshell/scroll-held-objects.test.cjs).
@@ -63,6 +66,7 @@ Surface {
 
     PageHead {
         id: head
+        visible: root.named
         title: root.page === "network" ? I18n.tr("Wi-Fi") : root.page === "bluetooth" ? I18n.tr("Bluetooth")
             : root.page === "power" ? (Battery.isLaptop ? I18n.tr("Battery") : I18n.tr("Power mode"))
             : root.page === "notifications" ? I18n.tr("Notifications") : I18n.tr("Sound")
@@ -82,7 +86,7 @@ Surface {
         }
     }
 
-    Item { width: 1; height: root.headGap }
+    Item { visible: root.named; width: 1; height: root.headGap }
 
     // What arrives while the panel covers the corner toasts use.
     Item {

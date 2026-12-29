@@ -51,6 +51,21 @@ test("the line beside the battery says how long, or what it is doing", () => {
     assert.deepEqual([79, 80, 90, NaN].map(value => C.severity(value, 80, 90)), [0, 1, 2, 0]);
 });
 
+test("the battery's line has a gap where nothing was read, and is faint where it is a guess", () => {
+    const hour = (level, measured = true) => ({ level, measured });
+    const line = C.chargeLine([hour(100), hour(50), hour(50, false), hour(0), hour(-1), hour(20)], 60, 102);
+    // Edge to edge; the guessed hour is faint on both its sides.
+    assert.deepEqual(line.read, [[[0, 1], [5, 1], [15, 51]], [[35, 101], [35, 101]], [[55, 81], [60, 81]]]);
+    assert.deepEqual(line.guessed, [[[15, 51], [25, 51], [35, 101]]]);
+    assert.equal(line.areas.length, 2, "nothing is drawn under the gap");
+    for (const area of line.areas) {
+        assert.equal(area[0][1], 102);
+        assert.equal(area.at(-1)[1], 102);
+    }
+    assert.deepEqual(C.chargeLine([], 60, 102), { read: [], guessed: [], areas: [] });
+    assert.deepEqual(C.chargeLine(undefined, 60, 102).areas, []);
+});
+
 test("the picture gives up height before anything has to scroll", () => {
     assert.equal(C.coverHeight(176, 96, 800, 470), 176);
     assert.equal(C.coverHeight(176, 96, 600, 470), 130);

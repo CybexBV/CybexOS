@@ -2646,7 +2646,7 @@ var MESSAGES = {
     "Screen off, lock, suspend and stay awake": "Scherm uit, vergrendelen, slaapstand en wakker blijven",
     "Screen recording": "Schermopname",
     "Screen · %1": "Scherm · %1",
-    "Screenshot": "Schermafbeelding",
+    "Screenshot": "Scherm\u00ADafbeelding",
     "Screenshot a region or window": "Schermafbeelding maken van gebied of venster",
     "Screenshot the whole screen": "Schermafbeelding maken van het hele scherm",
     "Screenshot, record, scan text or pick a colour": "Schermafbeelding, opnemen, tekst scannen of kleur kiezen",

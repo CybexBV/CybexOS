@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import QtQuick.Shapes
 import Quickshell.Io
 import "../../Common"
 import "../../Common/BatteryHistoryModel.js" as HistoryModel
@@ -204,8 +205,6 @@ Column {
             Accessible.description: I18n.format("Last 24 hours: screen on %1, %2% of the battery used",
                 [history.screenText, String(Math.round(history.chart.used))])
 
-            onColumnsChanged: curve.requestPaint()
-
             Rectangle {
                 visible: history.hoveredIndex >= 0
                 x: Math.round((history.hoveredIndex + 0.5) * chartArea.slot)
@@ -214,57 +213,36 @@ Column {
                 color: Theme.textMid
             }
 
-            // One line through the hours; a gap where there is no reading.
-            Canvas {
-                id: curve
+            // One line through the hours; a gap where there is no reading. A
+            // shape rather than a canvas: a canvas paints a moment after the
+            // panel is there, and longer when the computer is busy.
+            readonly property var line: ControlHelpers.chargeLine(columns, width, levelHeight)
 
-                readonly property color ink: Theme.textHi
-                onInkChanged: requestPaint()
-                onWidthChanged: requestPaint()
-
+            Shape {
                 width: parent.width
                 height: chartArea.levelHeight
-                renderStrategy: Canvas.Cooperative
+                preferredRendererType: Shape.CurveRenderer
 
-                function at(index) {
-                    const hour = chartArea.columns[index];
-                    return hour && hour.level >= 0 ? {
-                        x: (index + 0.5) * chartArea.slot,
-                        y: 1 + (height - 2) * (1 - hour.level / 100),
-                        measured: hour.measured
-                    } : null;
+                ShapePath {
+                    strokeColor: "transparent"
+                    fillColor: Qt.rgba(Theme.textHi.r, Theme.textHi.g, Theme.textHi.b, 0.14)
+                    PathMultiline { paths: chartArea.line.areas.map(run => run.map(at => Qt.point(at[0], at[1]))) }
                 }
-
-                onPaint: {
-                    const context = getContext("2d");
-                    context.clearRect(0, 0, width, height);
-                    context.lineWidth = Theme.px(2.5);
-                    context.lineJoin = "round";
-                    context.lineCap = "butt";
-                    const last = chartArea.columns.length - 1;
-                    for (let index = 0; index <= last; index++) {
-                        const from = at(index), to = at(index + 1);
-                        if (from === null)
-                            continue;
-                        const ends = to || { x: from.x + (index === last ? chartArea.slot / 2 : 0), y: from.y,
-                            measured: from.measured };
-                        const starts = index === 0 ? 0 : from.x;
-                        const faint = from.measured && ends.measured ? 1 : 0.38;
-                        context.fillStyle = Qt.rgba(ink.r, ink.g, ink.b, 0.14);
-                        context.beginPath();
-                        context.moveTo(starts, height);
-                        context.lineTo(starts, from.y);
-                        context.lineTo(from.x, from.y);
-                        context.lineTo(ends.x, ends.y);
-                        context.lineTo(ends.x, height);
-                        context.fill();
-                        context.strokeStyle = Qt.rgba(ink.r, ink.g, ink.b, faint);
-                        context.beginPath();
-                        context.moveTo(starts, from.y);
-                        context.lineTo(from.x, from.y);
-                        context.lineTo(ends.x, ends.y);
-                        context.stroke();
-                    }
+                ShapePath {
+                    strokeColor: Qt.rgba(Theme.textHi.r, Theme.textHi.g, Theme.textHi.b, 0.38)
+                    strokeWidth: Theme.px(2.5)
+                    fillColor: "transparent"
+                    capStyle: ShapePath.FlatCap
+                    joinStyle: ShapePath.RoundJoin
+                    PathMultiline { paths: chartArea.line.guessed.map(run => run.map(at => Qt.point(at[0], at[1]))) }
+                }
+                ShapePath {
+                    strokeColor: Theme.textHi
+                    strokeWidth: Theme.px(2.5)
+                    fillColor: "transparent"
+                    capStyle: ShapePath.FlatCap
+                    joinStyle: ShapePath.RoundJoin
+                    PathMultiline { paths: chartArea.line.read.map(run => run.map(at => Qt.point(at[0], at[1]))) }
                 }
             }
 

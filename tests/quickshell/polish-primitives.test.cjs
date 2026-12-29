@@ -86,7 +86,7 @@ test("menubar icons keep bright system ink and shared monochrome brands", () => 
     assert.match(media, /markHighlighted:\s*mediaChip\.held \|\| mediaChip\.hovered/);
     assert.match(mediaArt, /highlighted:\s*root\.markHighlighted/);
     assert.match(mediaArt, /tintAmount:\s*root\.markHighlighted \? 1 : 0/);
-    assert.match(mediaArt, /layer\.enabled:\s*visible && tintAmount > 0\.001/,
+    assert.match(mediaArt, /layer\.enabled:\s*tintAmount > 0\.001/,
         "the player icon must not hold an offscreen layer at rest");
     assert.match(tray, /Theme\.barTextHi : Theme\.barIcon/);
     // An app's icon has its own colours: tinted, it was a white blob.

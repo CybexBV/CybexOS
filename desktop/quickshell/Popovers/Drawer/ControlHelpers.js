@@ -30,6 +30,53 @@ function batteryLine(battery) {
     return { kind: battery.charging ? "full" : "left", seconds: seconds };
 }
 
+// The battery's last day as lines over a chart of this size, oldest on the left
+// (BatteryHistoryModel's columns: a level per hour, below zero for none, and
+// whether it was read or lies between two readings). `read` and `guessed` are
+// runs of points to draw a line through, `areas` what lies under them.
+function chargeLine(columns, width, height) {
+    var hours = columns || [], slot = width / Math.max(1, hours.length);
+    var out = { read: [], guessed: [], areas: [] };
+    function at(index) {
+        var hour = hours[index];
+        return hour && hour.level >= 0
+            ? { x: (index + 0.5) * slot, y: 1 + (height - 2) * (1 - hour.level / 100), read: !!hour.measured } : null;
+    }
+    var area = null, run = null, kind = "";
+    function close() {
+        if (area)
+            out.areas.push(area.concat([[area[area.length - 1][0], height]]));
+        area = run = null;
+        kind = "";
+    }
+    for (var i = 0; i < hours.length; i++) {
+        var from = at(i), to = at(i + 1);
+        if (!from) {
+            close();
+            continue;
+        }
+        // The first hour reaches back to the edge, the last one on to it.
+        var start = i === 0 ? 0 : from.x;
+        if (!area)
+            area = [[start, height], [start, from.y]];
+        if (start !== from.x)
+            area.push([from.x, from.y]);
+        var end = to ? [to.x, to.y] : [i === hours.length - 1 ? width : from.x, from.y];
+        area.push(end);
+        var next = from.read && (!to || to.read) ? "read" : "guessed";
+        if (next !== kind) {
+            run = [[start, from.y]];
+            if (start !== from.x)
+                run.push([from.x, from.y]);
+            out[next].push(run);
+            kind = next;
+        }
+        run.push(end);
+    }
+    close();
+    return out;
+}
+
 // The picture across the top gives up height before anything has to scroll:
 // all of it where there is room, never less than its words need.
 function coverHeight(full, least, available, rest) {
@@ -40,4 +87,4 @@ function coverHeight(full, least, available, rest) {
 
 if (typeof module !== "undefined" && module.exports)
     module.exports = { severity: severity, batteryGlyph: batteryGlyph, batteryLine: batteryLine,
-        coverHeight: coverHeight };
+        chargeLine: chargeLine, coverHeight: coverHeight };
