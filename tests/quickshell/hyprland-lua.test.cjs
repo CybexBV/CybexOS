@@ -44,6 +44,12 @@ test('the workspace and mode fixtures pass under Lua 5.5', () => {
         fs.rmSync(home, {recursive: true, force: true});
     }
 });
+test('windows leave the strip for the island, and get it back where nothing is under it', () => {
+    assert.ok(lua, 'Lua is required: run these tests through nix develop');
+    const result = spawnSync(lua, ['tests/fixtures/hyprland-window-space.lua'], {cwd: root, encoding: 'utf8'});
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.match(result.stdout, /fixtures passed \(\d+ assertions\)/);
+});
 // hyprland.lua takes the development checkout only from cybexos-runtime
 // (desktop/hypr/dev_source.lua), and starts no process without the switch.
 test('the compositor loads a development checkout only when cybexos-runtime accepts it', () => {
