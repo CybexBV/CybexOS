@@ -76,7 +76,7 @@ test("apply sets exactly the interface keys, once per change", t => {
         `gsettings list-keys ${SCHEMA}`,
         `gsettings set ${SCHEMA} color-scheme prefer-dark`,
         `gsettings set ${SCHEMA} gtk-theme adw-gtk3-dark`,
-        `gsettings set ${SCHEMA} accent-color blue`,
+        `gsettings set ${SCHEMA} accent-color slate`,
     ]);
 
     // Unchanged tokens leave gsettings alone; only --force reapplies them.

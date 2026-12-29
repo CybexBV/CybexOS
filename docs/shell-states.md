@@ -14,7 +14,8 @@ Software Update and the welcome guide — uses it. Plugins keep their own API
 | Hover | Neutral chip fill | `Theme.chip` / `chipHover` |
 | Selected (rail, list) | Accent tint + 3 px accent edge on the inline-start side + accent icon + `textHi` label | `selectedFill`, `selectedMark`, `selectedEdgeWidth` |
 | Selected (tile) | Accent tint + 2 px accent border | `selectedFill`, `selectedMark`, `selectedBorderWidth` |
-| On (quick toggle) | Solid accent fill, glyph and label in `accentFg`, as an on switch's track | `accent`, `accentFg` |
+| On (tile, round button, one of a few) | Solid accent fill, glyph and label in `accentFg`, as an on switch's track | `accent`, `accentFg` |
+| Its panel is open (menubar icon) | Solid accent fill, glyph and reading in `barAccentFg` | `barAccent`, `barAccentFg` |
 | Selected (theme card) | 2 px `textHi` border + accent check badge | `textHi`, `accent` |
 | Selected (segmented control) | The neutral raised segment, no accent | `segmentSelected` |
 | Keyboard focus | 2 px ring, never a fill | `focusRing`, `Theme.focusWidth(activeFocus)` |
@@ -70,12 +71,14 @@ layer only for keyboard modality.
   (`Theme.tile`, `darkCardAlpha`) on the raised panel surface, the lightest
   thing copy sits on; in light mode it is a hovered chip on the base.
   `tests/quickshell/state-tokens.test.cjs` and `typography.test.cjs` check it.
-- Light mode gives every floating surface (popovers, the drawer, the
-  launcher, toasts, bar tooltips) a 1 px ink edge (`Theme.surfaceEdge`, drawn
-  through `surfaceBorderWidth`/`surfaceBorderColor`) while no border is
-  chosen. Cards inside a window take `Theme.cardEdgeWidth` and
-  `Theme.cardEdge`. Dark mode draws neither, and the menubar slab stays
-  borderless.
+- Every floating surface (the menubar's panels, the launcher, toasts, bar
+  tooltips) has a 1 px edge in both modes (`Theme.surfaceEdge`, drawn through
+  `surfaceBorderWidth`/`surfaceBorderColor`) while no border is chosen: black
+  over a black window needs one as much as paper over paper. Cards inside a
+  window take `Theme.cardEdgeWidth` and `Theme.cardEdge`. The menubar slab
+  stays borderless.
+- A floating panel is half as much rounder as a window (`Theme.popRadius`, 24 at
+  the standard 16), and is plain glass: no light along its rim.
 
 ## Action tiers
 
@@ -148,8 +151,8 @@ Text on the accent is the theme's own background where that reads at 4.5:1
   keeps its accent chip around the number and shows empty places as rings.
 - **The Control Center button:** a chip (the status group's `barChip` fill)
   so the mark at the far right reads as a button that opens something, not a
-  close button; while the drawer is open it lights (`barChipHover`) with a
-  1 px `barAccent` edge. Its tooltip is "Control Center". The icon stays the
+  close button; like every menubar icon it is filled while its panel is open.
+  Its tooltip is "Control Center". The icon stays the
   owner's choice (`controlIcon`). The Cybex X is also two-tone at rest (the
   short stroke at 55 % of `barIcon`) and turns brand red on hover or while
   Control Center is open; every other bar mark keeps the shared ink.
@@ -179,8 +182,8 @@ Text on the accent is the theme's own background where that reads at 4.5:1
   hand. Hyprland's own fades and layers keep to the same six
   (`desktop/hypr/looknfeel.lua`).
 - **Springs:** a mark that can be sent on before it has arrived is on a
-  `Spring`: the workspace mark, a panel moving along the bar, the drawer's
-  tabs, Alt+Tab's frame, the launcher's lens, the webcam bubble. It keeps its
+  `Spring`: the workspace mark, a panel moving along the bar,
+  Alt+Tab's frame, the launcher's lens, the webcam bubble. It keeps its
   speed when its place changes, so going on quickly or turning back never
   jolts. Windows and workspaces hang on one in Hyprland. Don't use Qt's
   `SpringAnimation`: it moves at most 62 times a second.
@@ -235,121 +238,138 @@ administrator (before and after:
 - Its corners are the assistant's rounder family (`assistantBlockRadius`)
   and its buttons are `flat`, as in the approved mockup.
 
+## The blocked bar
+
+How loud the sound and how bright the screen is, and nothing else
+(`Common/LevelBlocks.qml`; owner's design, 2026-12-29). `level-blocks.test.cjs`
+holds it to these:
+
+- **Twenty exact squares with sharp corners**, one for each press of the keys
+  (5 %). Any level above nothing lights at least one.
+- **Whole pixels:** a square and the space beside it are a whole number of the
+  screen's own pixels, so they are equal and clean at 125 and 150 % too. The
+  ratio is the window's (`QsWindow.window.devicePixelRatio`), not the rounded
+  one the screen reports.
+- **The shell's ink:** lit in `textHi`, unlit in `hairline`. Never the accent,
+  and nothing red at its end. Muted, the lit ones go to `textFaint` and a word
+  takes the number's place.
+- It is as large as its place: 14 px in the bar that answers the keys, 10 on the
+  Control Center, 9 in the sound's own panel. A narrow row makes the squares
+  smaller, never fewer.
+
+Every other level is a thin line with a round knob that stands clear of it
+(`LineSlider`, and `HSlider` in Settings). The bar that answers the keys
+(`OsdWindow.qml`) sits 32 px clear of the screen's edge, the menubar or the
+dock, whichever is there, and stays away while a panel on screen carries the
+same level (`Popouts.levelsInView`).
+
+## The menubar's panels
+
+- **One icon, one panel** (owner's decision, 2026-12-29): sound, Wi-Fi,
+  Bluetooth, the battery and the bell each open a small panel of their own,
+  under their own icon (`Popovers/Drawer/StatusPopover.qml`). Only the Control
+  Center's button opens the Control Center. The panel names (`audio`, `wifi`,
+  `bluetooth`, `battery`, `notifications`) are what IPC, the shortcuts and
+  hover-crossing use (`PanelRegistryData.statusPage`).
+- **The same pages** are in the Control Center, one step deeper and behind an
+  arrow back, so neither has what the other lacks.
+- **Plain rows, no cards** (`PanelRow`): a mark, a name, a quieter line under it
+  and, for the one in use, a tick on a thin tint. Every row takes Tab, Enter or
+  Space, and Up and Down. What belongs together stands under a quiet caption
+  (`PanelCaption`), what leads elsewhere under a hairline as a link
+  (`PanelLink`).
+- **Sizes** in these files are the design's own, at the standard 14 px text:
+  `Theme.px` for a length, `Theme.type` for a text size.
+- **Wi-Fi:** the network in use says how well it comes in. One being joined
+  shows the spinner and "Connecting…"; one that needs a password shows its lock,
+  not its security type. **Details** holds the readings and DNS.
+- **Bluetooth:** a press on a device connects or disconnects it, which the row
+  says while it is pointed at. A named device near by offers **Pair**.
+- **Missing hardware:** every page shares one empty state (`DrawerEmptyState`):
+  a quiet glyph, the cause in one plain line, a sentence on what it means, and
+  at most one action. Missing hardware ("No Bluetooth adapter found"), something
+  turned off ("Wi-Fi is off", with **Turn on**) and a service that is not
+  running ("Sound service isn't running") read differently. Switches stay out of
+  sight for hardware that is not there, and so do features that are not
+  installed (Tailscale).
+
 ## Control Center
 
-- **Pinned rows:** the tab strip and the session row stay put on every tab;
-  only the body scrolls, with a fade while more is below.
-- **Steady height:** while the drawer stays open it is at least as tall as
-  the other tabs it has shown, so switching tabs never moves Lock, Power and
-  More under the pointer. A tab's own content still grows and shrinks (Show
-  details), and each opening starts over (`DrawerPopover`'s body viewport).
-- **Lists:** what is in use now (the joined Wi-Fi network, the sound output,
-  a connected Bluetooth device) is a selected list row: the accent tint and
-  the 3 px edge (`DrawerSelectedMark`), never the hover fill. Every row takes
-  Tab, Enter or Space, and Up and Down. Network's header names Wi-Fi, beside
-  the switch that turns it off; the joined network leads the line under it.
-  A network being joined shows the spinner and "Connecting…" on its row;
-  a password network shows its lock, not its security type. A Bluetooth
-  row's action (Pair, Connect, Disconnect) is drawn as a secondary button,
-  and a named device near by says "Ready to pair" instead of its address.
-- **Tabs:** every tab shows its icon with a short label under it
-  (Overview, Sound, Network, Bluetooth, Power, Alerts; the tooltip and
-  description keep "Notifications"). Tabs take their natural width plus an
-  equal share of the rest; when the labels do not fit whole (a narrow drawer,
-  a larger text size, a longer translation) the strip wraps onto more rows,
-  label beside icon, rather than cutting one short
-  (`DrawerFormat.tabLayout`).
-- **Session row:** three labelled secondary buttons. **Lock** acts at once;
-  **Power ▴** is a menu of Sleep, Restart…, Shut down… and Log out…; **More ▴**
-  a menu of Settings, Keyboard shortcuts and Screenshot (`DrawerMenu`: Up and
-  Down move, Esc closes it and returns to its button before it would close
-  the drawer). Sleep acts at once. Log out, Restart and Shut down turn the
-  row into a question with Cancel focused: Enter confirms, Esc cancels
-  without closing the drawer.
-- **Overview order:** quick toggles, sliders, now playing, a ready update,
-  the system summary, then processes. That order is also what stays above
-  the fold at every text size, and the Overview section switches in Settings
-  still hide any of them.
-- **Quick toggles:** Dark mode, Focus, Night light and Stay awake, named in
-  full. A toggle that is on is filled with the accent; an outline is only
-  ever keyboard focus, drawn in `accentFg` a step inside an on tile. A name
-  that does not fit wraps onto a second line, and every tile in the row
-  grows with it.
-  A tile shows what is in effect, not what was asked for: Night light and
-  Stay awake are on only while their process runs. While a change runs, the
-  glyph becomes the spinner (it holds still under reduced motion), and assistive
-  technology hears "Turning on…" or "Turning off…". A change that fails
-  while the drawer is open shows a red alert glyph and "Failed" in the
-  name's place for four seconds, then the actual state; pressing it again
-  retries. No outline or amber marks these states.
+`Popovers/Drawer/DrawerPopover.qml`; what a person can do with it is driven for
+real by `tests/control-center.py`.
+
+- **Order:** what is playing on its own cover, one notice when something needs
+  you, Wi-Fi and Bluetooth, volume and brightness, the tiles, how the computer
+  is doing, and at the foot the battery, Lock, Settings and power. With nothing
+  playing there is no picture. Settings can hide each part but the foot.
+- **Fit:** the picture gives up height before anything scrolls
+  (`ControlHelpers.coverHeight`). The head and the foot stay put.
+- **Going deeper:** the arrow of a row opens its page in the same panel. Escape
+  answers a question first, then goes back, then closes. Every opening starts at
+  the front.
+- **Connections:** the round button switches one; its name and arrow open its
+  page.
+- **Tiles** (`TileGrid.qml`, `Common/ControlTiles.js`): Settings → Bar & Control
+  Center → Control Center says which are on it and in what order; eight to
+  begin with. One that is on is filled. A name that does not fit wraps onto a
+  second line, and every tile grows with it.
+  A tile shows what is in effect, not what was asked for: Night light and Stay
+  awake are on only while their process runs. While a change runs, the glyph
+  becomes the spinner (it holds still under reduced motion), and assistive
+  technology hears "Turning on…" or "Turning off…". A change that fails while
+  the Control Center is open shows a red alert glyph and "Failed" in the name's
+  place for four seconds, then the actual state; pressing it again retries.
+- **Readings:** processor, memory, free disk and heat as four numbers, amber or
+  red when one needs attention. A press opens the three busiest apps under them,
+  which holds for the session (`DrawerViewState`); closed, nothing samples them.
+  They are named as people know them (".firefox-wrapped" reads "firefox"). The
+  end button appears on hover or keyboard focus and opens a confirmation (name
+  and PID, then Force quit if ignored).
+- **Notice** (`ControlNotice.qml`): an almost empty battery, or an update by the
+  updater's own rule, except that a failed check appears only once it is real:
+  the updater has answered this session, a check ran and failed, and none is
+  running. One line and one action.
+- **Power** (`SessionPage.qml`): Sleep acts at once. Log out and Restart ask
+  first, with Cancel focused. Shut down is held for 0.9 s while its button fills
+  with the brand's red; letting go early changes nothing, and a screen reader's
+  press, which has no length, is asked instead.
 - **Segmented choices:** the power profiles and the DNS providers are radio
-  groups. Tab reaches the chosen one, the arrows, Home and End move and
-  choose, and Enter or Space chooses (`DrawerFormat.segmentTarget`, as
+  groups (`PanelSegments`). Tab reaches the chosen one, the arrows, Home and End
+  move and choose, and Enter or Space chooses (`DrawerFormat.segmentTarget`, as
   `Settings/PillRow`).
-- **Update card:** shown by the updater's own rule, except that a failed
-  check appears only once it is real: the updater has answered this session,
-  a check ran and failed, and none is running. Before any check, or with no
-  updater answering, the card stays away; Software Update shows every error.
-  With no update to name, its second line says when the sources were last
-  checked ("Last checked 14:02", in the clock's format), or nothing.
-- **Cards:** the summary, now playing, update and arrival cards, the tab
-  strip, the resting quick toggles and notification cards take light mode's
-  card edge (`cardEdgeWidth`, `cardEdge`). Something inset in a rounded
-  container takes `Theme.concentricRadius`: tab segments in the strip, a
-  focus ring inside an on tile, and the tab strip itself once the panel
-  corners are rounder than its own.
-- **Details:** the system summary shows the machine and one plain line of
-  readings ("CPU 6% · Memory 34% · Disk 62%", amber or red when one needs
-  attention). Its **Show details** reveals the usage meters, the system
-  facts and the top processes, and the choice holds for the session
-  (`DrawerViewState`). Collapsed, the process list does not sample at all.
-- **Processes:** five rows, three when the body is short, named as people
-  know them (".firefox-wrapped" reads "firefox"). The end button appears on
-  hover or keyboard focus and opens the existing confirmation (name and PID,
-  then Force quit if ignored).
-- **Missing devices:** a slider without a device is faded and shows a
-  full-contrast reason with a link ("No output device · Sound settings").
-- **Empty tabs:** Sound, Network, Bluetooth and Power share one empty state
-  (`DrawerEmptyState`): a quiet glyph, the cause in one plain line, a
-  sentence on what it means, and at most one action. Missing hardware ("No
-  Bluetooth adapter found"), something turned off ("Wi-Fi is off", with
-  **Turn on**) and a service that is not running ("Sound service isn't
-  running") read differently. The tab's other controls and its footer step
-  aside while it shows; switches stay out of sight for hardware that is not
-  there, and so do features that are not installed (Tailscale).
 
 ## Notifications
 
-- **Card:** the same card in toasts and the drawer list:
+- **Card:** the same card in toasts and in the list under the bell:
   - an app icon, or a monogram when there is none;
   - the app name and time on one line, then the title on its own line;
   - the body, two lines when the card has buttons;
   - up to two action buttons, the rest under **More**.
 
   Clicking the body runs the default action and dismisses the card. Toasts
-  never take keyboard focus; the keyboard path is the drawer's Notifications
-  tab.
-- **Drawer list:** repeated notifications from one app fold into one row:
+  never take keyboard focus; the keyboard path is the panel under the bell.
+- **The list under the bell:** plain rows with a hairline between them.
+  Repeated notifications from one app fold into one row:
   the newest card with the count. Clicking it, or Enter, shows them all under
   a header with **Show less**; its × clears the whole group. A critical
   notification never folds. Folding is presentation only, so unread counts,
   the arrival strip and the critical banner are unchanged
-  (`NotifPolicy.historyFold`). Each state says one thing: "3 new", "Nothing
-  new" over older ones, or, with nothing kept, "You're all caught up." The × buttons are drawn at 24 px and answer to 32 px.
-- **Collision rule:** when the drawer is open on the output and side where
-  toasts appear, and the Notifications tab is enabled, a new arrival does not
-  toast (`NotifPolicy.drawerRoute`):
-  - The tab keeps an unread count until it is viewed.
-  - A one-line strip appears under the tabs for 5 s.
+  (`NotifPolicy.historyFold`). Older ones stand under "Earlier"; with nothing
+  kept it says "You're all caught up." The × buttons are drawn at 24 px and answer to 32 px.
+- **Collision rule:** while the Control Center or a status icon's panel is open
+  on the output and side where toasts appear, a new arrival does not toast
+  (`NotifPolicy.drawerRoute`):
+  - Under the bell it lands at the top of the list.
+  - In any other panel a one-line strip appears at its top for 5 s.
   - A critical arrival instead pins a banner until it is handled.
 
   Focus, quiet hours, snoozes and placement are applied first, and nothing
-  replays when the drawer closes.
+  replays when the panel closes.
 - **Welcome guide:** while the full-screen guide covers an output, an
   ordinary toast there goes quietly to the notification centre: it stays in
-  history and counts as unread on the Notifications tab
+  history and counts as unread under the bell
   (`NotifPolicy.guideRoute`). A critical one still shows, below the guide's
-  top bar or above its footer (`NotifPolicy.guideInset`). The drawer rule is
+  top bar or above its footer (`NotifPolicy.guideInset`). The collision rule is
   unchanged.
 - **Ask Cybex:** the assistant's panel opens at the bottom centre, away
   from the corners where toasts appear, so toasts never move for it and
@@ -361,7 +381,7 @@ administrator (before and after:
   group, Dismiss group) float on windows and the wallpaper too, so they take
   the cards' surface and edge, as the overflow chip does.
 - **Focus:** one name everywhere for silencing pop-ups ("Do Not Disturb"
-  before 2026-11): the Overview tile, the Notifications tab's switch,
+  before 2026-11): the Control Center's tile, the switch under the bell,
   Settings, the bar and the launcher.
 
 ## Settings

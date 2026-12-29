@@ -15,8 +15,8 @@ buttons, and **JetBrains Mono** for labels, keycaps, versions and data.
 
 | Token | Face (default) | Use |
 | --- | --- | --- |
-| `Theme.fontMenu` | Space Grotesk (the Interface font setting) | Headings, body copy, buttons, rows, tooltips |
-| `Theme.fontNumeric` | JetBrains Mono | Readings (clock, percentages, meters), versions, tables of values, code |
+| `Theme.fontMenu` | Space Grotesk (the Interface font setting) | Headings, body copy, buttons, rows, tooltips; and since 2026-12-29 every number on the menubar, its panels and the bar that answers the volume keys, with tabular figures |
+| `Theme.fontNumeric` | JetBrains Mono | Readings elsewhere (percentages, meters), versions, tables of values, code |
 | `Theme.fontLabel` | JetBrains Mono | Uppercase section labels and kickers (`Popovers/SectionLabel`, `Settings/SectionHeader`, `Ui/PanelSectionHeader`) |
 | `Theme.fontMono` | JetBrains Mono | Keycaps and other strictly monospaced text |
 

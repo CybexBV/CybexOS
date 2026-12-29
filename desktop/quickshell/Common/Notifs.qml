@@ -97,23 +97,22 @@ Singleton {
     readonly property bool hasUrgent: entries.some(e => e.urgency === NotificationUrgency.Critical)
 
     // ---- the drawer collision rule (NotifPolicy.drawerRoute) ---------------
-    // The Control Center tab being presented, "" while no drawer tab is open.
+    // What the Control Center or a status icon's panel presents, "" while
+    // neither is open.
     readonly property string drawerTab: Popouts.open
         ? PanelRegistry.drawerTab(Popouts.currentName) : ""
     readonly property var drawerState: ({
         open: drawerTab !== "",
         tab: drawerTab,
         screen: Popouts.hostScreenName,
-        side: PanelRegistry.edgeSide(Popouts.currentName, Popouts.island),
-        tabEnabled: Policy.notificationsTabEnabled(Settings.drawerTabs)
+        side: Popouts.island === "left" ? "left" : "right"
     })
-    // Arrivals that went to the drawer instead of a toast and have not been
-    // seen in the Notifications tab, newest first. The tab's count; it
-    // outlives the drawer closing and clears when the tab is shown.
+    // Arrivals that went to an open panel instead of a toast and have not been
+    // seen under the bell, newest first; cleared once its panel shows.
     property var unreadKeys: []
     readonly property var unread: Policy.presentKeys(entries, unreadKeys)
-    // Critical arrivals the drawer covered: a banner under the tabs until
-    // the person opens, acts on or dismisses them.
+    // Critical arrivals the panel covered: a banner at its top until the
+    // person opens, acts on or dismisses them.
     property var pinnedKeys: []
     readonly property var pinned: Policy.presentKeys(entries, pinnedKeys)
         .map(key => entries.find(entry => entry.key === key))

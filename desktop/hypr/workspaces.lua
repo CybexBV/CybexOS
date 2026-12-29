@@ -273,7 +273,7 @@ local function titlebars()
     end) or {}
   end
   local colors = rawget(_G, "__cybexos_titlebar_colors") or state.titlebar_theme
-  local background, foreground = colors.background or "rgba(1e2432cc)", colors.foreground or "rgb(f4f7fc)"
+  local background, foreground = colors.background or "rgba(1b1b1ecc)", colors.foreground or "rgb(f3f2ec)"
   local inactive_dot = colors.mode == "light" and "rgba(7b839455)" or "rgba(8e95a455)"
   local signature = data.encode(colors)
   local theme_changed = signature ~= state.titlebars_signature

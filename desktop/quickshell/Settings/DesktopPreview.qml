@@ -97,31 +97,26 @@ PreviewFrame {
         id: level
         required property int percent
         required property string glyph
+        property bool dimmed: false
         spacing: 9 * preview.unit
         Sym {
             name: level.glyph
             size: 15 * preview.unit
             color: Theme.textHi
         }
-        Rectangle {
+        LevelBlocks {
             anchors.verticalCenter: parent.verticalCenter
-            width: Math.max(0, parent.width - 24 * preview.unit)
-            height: 5 * preview.unit
-            radius: height / 2
-            color: Theme.chipHover
-            Rectangle {
-                height: parent.height
-                width: parent.width * Math.min(1, Math.max(0, level.percent / 100))
-                radius: parent.radius
-                color: Theme.accent
-            }
+            gap: Math.max(1, Math.round(1.5 * preview.unit))
+            block: Math.max(1, Math.floor((level.width - 24 * preview.unit - 19 * gap) / 20))
+            value: level.percent / 100
+            dimmed: level.dimmed
         }
     }
 
     Rectangle {
         id: controls
         objectName: "desktopPreviewControls"
-        width: parent.width * (Settings.compactControls ? 0.29 : 0.33)
+        width: parent.width * 0.29
         height: body.implicitHeight + 20 * preview.unit
         x: parent.width - width - parent.width * 0.03
         y: preview.barAtTop ? preview.desktopTop + 10 * preview.unit
@@ -130,7 +125,7 @@ PreviewFrame {
         radius: Math.min(Theme.panelRadius * preview.unit, height / 3)
         color: Theme.glassActive ? Qt.rgba(Theme.popBg.r, Theme.popBg.g, Theme.popBg.b, 0.86) : Theme.popBg
         border.width: Settings.highContrast ? 2 : 1
-        border.color: Theme.opticalEffects ? Theme.cardSheenEdge : Theme.hairline
+        border.color: Theme.hairline
         Column {
             id: body
             anchors.centerIn: parent
@@ -171,14 +166,15 @@ PreviewFrame {
             }
             Level {
                 width: parent.width
-                visible: SysInfo.brightness >= 0
-                glyph: "sun"
-                percent: SysInfo.brightness
+                glyph: Audio.muted ? "volume-off" : "volume"
+                percent: Audio.volume
+                dimmed: Audio.muted
             }
             Level {
                 width: parent.width
-                glyph: Audio.muted ? "volume-off" : "volume"
-                percent: Audio.muted ? 0 : Audio.volume
+                visible: SysInfo.brightness >= 0
+                glyph: "sun"
+                percent: SysInfo.brightness
             }
         }
     }

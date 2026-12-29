@@ -2,11 +2,12 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import "Format.js" as Format
 
-// The one slider: 4px track, 10px knob. Continuous while `step` is 0 (the
-// media seek bar), stepped otherwise (settings rows, all of which set one).
-// `gradientTrack` renders the night-light warmth ramp, `hueTrack` the accent
-// wheel, and `colorTrack` a caller-provided three-stop ramp; all omit the
-// ordinary progress fill.
+// The one slider: a thin line and a round knob that stands clear of it, as
+// LineSlider draws it (owner's design, 2026-12-29). Continuous while `step` is
+// 0 (the media seek bar), stepped otherwise (settings rows, all of which set
+// one). `gradientTrack` renders the night-light warmth ramp, `hueTrack` the
+// accent wheel, and `colorTrack` a caller-provided three-stop ramp; all omit
+// the ordinary progress fill.
 //
 // Merged from the popover and settings copies for the same reason as
 // Common/Toggle.qml: the popover one had no Accessible or Keys handling at
@@ -19,9 +20,6 @@ Item {
     property real max: 1
     property real step: 0
     property bool dimmed: false
-    // Unified macOS Liquid Glass capsule track across Control Center,
-    // popovers, and Settings.
-    property bool pillStyle: true
     property bool gradientTrack: false
     property bool hueTrack: false
     property bool colorTrack: false
@@ -94,36 +92,37 @@ Item {
         event.accepted = true;
     }
 
-    readonly property int trackHeight: pillStyle
-        ? Math.min(Theme.scaled(22), Math.max(Theme.scaled(16), height - Theme.scaled(6))) : 6
-    readonly property real trackRadius: trackHeight / 2
+    readonly property bool ramp: gradientTrack || hueTrack || colorTrack
+    readonly property int trackHeight: ramp ? Theme.px(6) : Theme.px(3)
+    readonly property real clear: ramp ? 0 : Theme.px(4)
 
-    // Subtle outer glow along the filled pill track when optical effects are active.
+    // The part before the knob, and the part after it.
     Rectangle {
-        visible: root.pillStyle && !root.dimmed && Theme.opticalEffects && root.ratio > 0.02
-            && !root.gradientTrack && !root.hueTrack && !root.colorTrack
+        visible: !root.ramp
         anchors.verticalCenter: parent.verticalCenter
-        x: -2
-        width: Math.min(parent.width + 4, Math.max(root.trackHeight + 4, handle.x + handle.width + handle.inset + 4))
-        height: root.trackHeight + 6
+        width: Math.max(0, handle.x - root.clear)
+        height: root.trackHeight
         radius: height / 2
-        color: Theme.accentAlpha(Theme.dark ? 0.16 : 0.12)
+        color: root.dimmed ? Theme.textDisabled : Theme.accentText
+    }
+
+    Rectangle {
+        visible: !root.ramp
+        anchors.verticalCenter: parent.verticalCenter
+        x: root.dimmed ? 0 : handle.x + handle.width + root.clear
+        width: Math.max(0, parent.width - x)
+        height: root.trackHeight
+        radius: height / 2
+        color: Theme.hairline
     }
 
     Rectangle {
         id: track
+        visible: root.ramp
         anchors.verticalCenter: parent.verticalCenter
         width: parent.width
         height: root.trackHeight
-        radius: root.trackRadius
-        clip: root.pillStyle
-        color: root.gradientTrack || root.hueTrack || root.colorTrack
-            ? "transparent"
-            : root.pillStyle
-                ? (Theme.dark ? Qt.rgba(0.03, 0.05, 0.09, 0.42) : Qt.rgba(0.08, 0.11, 0.18, 0.09))
-                : Theme.chipHover
-        border.width: root.pillStyle ? 1 : (root.gradientTrack || root.hueTrack || root.colorTrack ? 0 : 1)
-        border.color: root.pillStyle ? Theme.cardEdge : Theme.hairlineSoft
+        radius: height / 2
         opacity: root.dimmed ? 0.45 : 1
         gradient: root.hueTrack ? hueGradient
             : root.gradientTrack ? warmGradient
@@ -155,49 +154,6 @@ Item {
             GradientStop { position: 0.5; color: root.trackMiddle }
             GradientStop { position: 1; color: root.trackEnd }
         }
-
-        Rectangle {
-            visible: !root.gradientTrack && !root.hueTrack && !root.colorTrack
-            width: root.pillStyle
-                ? (root.ratio > 0 ? Math.min(parent.width, Math.max(height, handle.x + handle.width + handle.inset)) : 0)
-                : Math.max(root.ratio > 0 ? height : 0, root.ratio * parent.width)
-            height: parent.height
-            radius: root.trackRadius
-            color: root.dimmed ? Theme.textLow : Theme.accent
-
-            Rectangle {
-                visible: Theme.opticalEffects && !root.dimmed
-                anchors.fill: parent
-                radius: parent.radius
-                gradient: Gradient {
-                    GradientStop { position: 0.0; color: Qt.rgba(1, 1, 1, root.pillStyle ? 0.38 : 0.30) }
-                    GradientStop { position: 0.48; color: Qt.rgba(1, 1, 1, root.pillStyle ? 0.08 : 0.0) }
-                    GradientStop { position: 1.0; color: Qt.rgba(0, 0.08, 0.24, root.pillStyle ? 0.24 : 0.0) }
-                }
-            }
-
-            // Crisp top specular catch inside the liquid-glass capsule fill.
-            Rectangle {
-                visible: root.pillStyle && Theme.opticalEffects && !root.dimmed && parent.width > parent.height
-                x: parent.radius
-                y: 1
-                width: Math.max(0, parent.width - parent.radius * 2)
-                height: 1
-                color: Qt.rgba(1, 1, 1, 0.42)
-            }
-        }
-        // Subtle glass dome sheen on gradient/hue/color pill tracks.
-        Rectangle {
-            visible: root.pillStyle && Theme.opticalEffects && !root.dimmed
-                && (root.gradientTrack || root.hueTrack || root.colorTrack)
-            anchors.fill: parent
-            radius: parent.radius
-            gradient: Gradient {
-                GradientStop { position: 0.0; color: Qt.rgba(1, 1, 1, 0.24) }
-                GradientStop { position: 0.5; color: "transparent" }
-                GradientStop { position: 1.0; color: Qt.rgba(0, 0, 0, 0.16) }
-            }
-        }
     }
 
     Repeater {
@@ -206,9 +162,9 @@ Item {
         delegate: Rectangle {
             id: tick
             required property real modelData
-            x: Math.round(handle.inset + Format.clamp01((tick.modelData - root.min) / (root.max - root.min))
-                * Math.max(0, root.width - handle.restSize - handle.inset * 2) + handle.restSize / 2 - width / 2)
-            y: Math.round((root.height + root.trackHeight) / 2) + 2
+            x: Math.round(Format.clamp01((tick.modelData - root.min) / (root.max - root.min))
+                * Math.max(0, root.width - handle.restSize) + handle.restSize / 2 - width / 2)
+            y: Math.round((root.height + handle.restSize) / 2) + 1
             width: 2
             height: 4
             radius: 1
@@ -218,66 +174,33 @@ Item {
     }
 
     Rectangle {
-        id: handleGlow
-        visible: !root.dimmed && Theme.opticalEffects && (sliderMouse.containsMouse || sliderMouse.pressed)
-        x: handle.x - 4
-        y: handle.y - 4
-        width: handle.width + 8
-        height: handle.height + 8
-        radius: height / 2
-        color: Theme.accentGlow
-        opacity: sliderMouse.pressed ? 0.48 : 0.26
-
-        Behavior on opacity {
-            NumberAnimation { duration: Theme.chipFadeDuration }
-        }
-    }
-
-    Rectangle {
         id: handle
 
-        readonly property int restSize: root.pillStyle ? root.trackHeight - 4 : 14
-        readonly property int pressW: root.pillStyle ? restSize + 4 : 8
-        readonly property int pressH: root.pillStyle ? restSize - 2 : 18
-        readonly property int inset: root.pillStyle ? 2 : 0
+        readonly property int restSize: Theme.px(16)
 
         visible: !root.dimmed
-        x: Math.round(inset + root.ratio * Math.max(0, parent.width - width - inset * 2))
+        x: Math.round(root.ratio * Math.max(0, parent.width - width))
         anchors.verticalCenter: parent.verticalCenter
-        width: sliderMouse.pressed ? pressW : restSize
-        height: sliderMouse.pressed ? pressH : restSize
-        radius: Math.min(width, height) / 2
-        color: "#ffffff"
-        border.width: root.activeFocus && Theme.focusVisible ? Theme.focusRingWidth : 1
-        border.color: root.activeFocus && Theme.focusVisible ? Theme.focusRing
-            : Qt.rgba(0, 0, 0, Theme.dark ? 0.28 : 0.16)
+        width: restSize
+        height: restSize
+        radius: width / 2
+        // On a ramp it takes the ink with an edge, so it shows on every colour.
+        color: root.ramp ? "#ffffff" : Theme.accentText
+        border.width: root.ramp ? 1 : 0
+        border.color: Qt.rgba(0, 0, 0, 0.32)
+        scale: sliderMouse.pressed && !Theme.reducedMotion ? 1.12 : 1
 
-        // Subtle curved glass highlight on the white handle capsule.
+        Behavior on scale {
+            NumberAnimation { duration: Theme.pressDuration; easing.type: Easing.OutCubic }
+        }
+
         Rectangle {
-            visible: Theme.opticalEffects
             anchors.fill: parent
-            anchors.margins: 1
-            radius: Math.max(0, parent.radius - 1)
-            gradient: Gradient {
-                GradientStop { position: 0.0; color: Qt.rgba(1, 1, 1, 0.95) }
-                GradientStop { position: 1.0; color: Qt.rgba(0.86, 0.92, 0.98, 0.65) }
-            }
-        }
-
-        Behavior on width {
-            NumberAnimation {
-                duration: Theme.pressDuration
-                easing.type: Easing.BezierSpline
-                easing.bezierCurve: Theme.springCurve
-            }
-        }
-
-        Behavior on height {
-            NumberAnimation {
-                duration: Theme.pressDuration
-                easing.type: Easing.BezierSpline
-                easing.bezierCurve: Theme.springCurve
-            }
+            anchors.margins: -(Theme.focusRingWidth + 1)
+            radius: width / 2
+            color: "transparent"
+            border.width: Theme.focusWidth(root.activeFocus)
+            border.color: Theme.focusRing
         }
     }
 

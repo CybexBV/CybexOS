@@ -136,9 +136,9 @@ Rectangle {
     // enter or exit while a detached layer surface is being mapped.
     readonly property bool hovered: hover.over
 
-    readonly property color fg: active ? Theme.barAccentFg
+    readonly property color fg: active || held ? Theme.barAccentFg
         : alert ? Theme.barRedText
-        : held || root.hovered ? hoverColor : idleColor
+        : root.hovered ? hoverColor : idleColor
 
     // Pointer target (docs/shell-states.md): the bar's full height and at
     // least 32 px wide. The fill keeps its inset; the click target reaches
@@ -151,9 +151,8 @@ Rectangle {
     implicitWidth: round ? Theme.roundButton
         : Math.max(content.implicitWidth + hPadding * 2, hitMinWidth - hitSlack * 2)
     radius: pillHeight / 2
-    color: active ? Theme.barAccent
+    color: active || held ? Theme.barAccent
         : alert ? Theme.barRedBg
-        : held ? Theme.barChipHover
         : restFill
     anchors.verticalCenter: parent ? parent.verticalCenter : undefined
 
@@ -295,7 +294,7 @@ Rectangle {
             font.pixelSize: root.labelSize
             font.weight: root.labelWeight
             font.features: Theme.tabularNumberFeatures
-            color: root.alert ? Theme.barRedText : root.labelColor
+            color: root.held ? root.fg : root.alert ? Theme.barRedText : root.labelColor
 
             Behavior on color {
                 ColorAnimation { duration: Theme.chipFadeDuration }

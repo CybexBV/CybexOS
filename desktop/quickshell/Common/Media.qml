@@ -206,6 +206,16 @@ Singleton {
         return Icons.path(value);
     }
 
+    // The icon of the app a stream belongs to, by the names the stream carries.
+    function streamIcon(node) {
+        const player = root.players.find(item => AudioHelpers.streamsForPlayer(item, [node], root.players).length > 0);
+        if (player)
+            return root.resolvePlayerIcon(player);
+        const properties = node && node.properties ? node.properties : ({});
+        return root.resolvedIcon(properties["application.icon-name"]
+            || properties["application.process.binary"] || "");
+    }
+
     function resolvePlayerIcon(target) {
         if (!target)
             return "";

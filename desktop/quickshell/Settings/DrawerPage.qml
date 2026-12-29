@@ -1,78 +1,79 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import "../Common"
+import "../Common/ControlTiles.js" as ControlTiles
+import "../Common/SettingsHelpers.js" as SettingsHelpers
 
-// Drawer page (turn-3 settings design): the Control Center button's icon,
-// the edge drawer's tab strip — order and visibility — what its Overview tab
-// shows, and how the drawer opens.
-// Tab rows reorder by drag or by the same keyboard grammar the Widgets page
+// The Control Center's page: its button's icon, the tiles on it and their
+// order, what else it shows, and how the menubar's panels open.
+// Tile rows reorder by drag or by the same keyboard grammar the Widgets page
 // uses: Space picks up, arrows move, Space drops, Escape cancels.
 SettingsPage {
     id: page
 
-    readonly property var tabMeta: ({
-        overview: { glyph: "dashboard", label: I18n.tr("Overview"), from: I18n.tr("the Cybex OS button") },
-        sound: { glyph: "volume_down", label: I18n.tr("Sound"), from: I18n.tr("the volume glyph") },
-        network: { glyph: "wifi", label: I18n.tr("Network"), from: I18n.tr("the network glyphs") },
-        bluetooth: { glyph: "bluetooth", label: I18n.tr("Bluetooth"), from: I18n.tr("the Bluetooth glyph") },
-        power: { glyph: "battery_5_bar", label: I18n.tr("Power"), from: I18n.tr("the battery glyph") },
-        notifications: { glyph: "notifications", label: I18n.tr("Notifications"), from: I18n.tr("the bell") }
-    })
-
-    readonly property var overviewRows: [
+    readonly property var contentRows: [
         { key: "media", label: I18n.tr("Now playing"),
-            description: I18n.tr("Current track and controls at the top of Overview") },
-        { key: "sliders", label: I18n.tr("Sliders"),
-            description: I18n.tr("Brightness and volume, always in reach") },
-        { key: "tiles", label: I18n.tr("Quick toggles"),
-            description: I18n.tr("The Dark, Focus, Night and Awake tiles") },
+            description: I18n.tr("The music and its controls, across the top") },
+        { key: "sliders", label: I18n.tr("Volume and brightness"),
+            description: I18n.tr("The two blocked bars") },
+        { key: "tiles", label: I18n.tr("Connections and tiles"),
+            description: I18n.tr("Wi-Fi, Bluetooth and the tiles chosen above") },
         { key: "updates", label: I18n.tr("Updates"),
-            description: I18n.tr("Pending system updates with the install action") },
-        { key: "processes", label: I18n.tr("Top processes"),
-            description: I18n.tr("The busiest processes, read only while Overview is open") }
+            description: I18n.tr("A system update that waits for you") },
+        { key: "processes", label: I18n.tr("Readings"),
+            description: I18n.tr("Processor, memory, disk and heat, with the busiest apps behind them") }
     ]
+    // Those on it in their order, then the rest.
+    readonly property var tiles: {
+        const on = Settings.controlTiles;
+        return on.concat(SettingsHelpers.CONTROL_TILE_IDS.filter(id => on.indexOf(id) === -1))
+            .filter(id => id !== "dictate" || Dictation.available);
+    }
+    readonly property int tilesOn: tiles.filter(id => Settings.controlTiles.indexOf(id) !== -1).length
 
-    // ---- tab reorder state ------------------------------------------------
+    function tileName(id) {
+        return I18n.tr(ControlTiles.tile(id).label);
+    }
+
+    // ---- tile reorder state ------------------------------------------------
     property int dragIndex: -1
     property int dropIndex: -1
     property real dragY: 0
     property string announcement: ""
-    readonly property bool tabDragActive: dragIndex !== -1
-    readonly property int tabPitch: 36
+    readonly property bool tileDragActive: dragIndex !== -1
+    readonly property int tilePitch: 36
 
     function beginDrag(index) {
         dragIndex = index;
         dropIndex = index;
         announcement = I18n.format("%1 picked up. Use arrow keys to move.",
-            [page.tabMeta[Settings.drawerTabs[index].id].label]);
+            [page.tileName(page.tiles[index])]);
     }
 
     function moveDrop(delta) {
-        if (!tabDragActive)
+        if (!tileDragActive)
             return;
-        dropIndex = Math.max(0, Math.min(Settings.drawerTabs.length - 1,
+        dropIndex = Math.max(0, Math.min(page.tilesOn - 1,
             dropIndex + delta));
     }
 
-    function cancelTabDrag() {
+    function cancelTileDrag() {
         dragIndex = -1;
         dropIndex = -1;
     }
 
-    function commitTabDrag() {
-        if (!tabDragActive) {
+    function commitTileDrag() {
+        if (!tileDragActive) {
             return;
         }
         const from = dragIndex;
         const to = dropIndex;
-        cancelTabDrag();
+        cancelTileDrag();
         if (from === to)
             return;
-        const ids = Settings.drawerTabs.map(tab => tab.id);
-        const moved = ids.splice(from, 1)[0];
-        ids.splice(to, 0, moved);
-        Settings.setDrawerTabOrder(ids);
-        announcement = I18n.format("%1 moved to position %2.", [page.tabMeta[moved].label, to + 1]);
+        const moved = page.tiles[from];
+        Settings.placeControlTile(moved, to);
+        announcement = I18n.format("%1 moved to position %2.", [page.tileName(moved), to + 1]);
     }
 
     Column {
@@ -87,65 +88,66 @@ SettingsPage {
 
         SettingsGroup {
             width: parent.width
-            title: I18n.tr("Tabs")
+            title: I18n.tr("Tiles")
+            // Where search and Ask Cybex point for the tiles.
+            property string searchAnchor: "controlTiles"
 
             SettingsHint {
                 width: parent.width
-                text: I18n.tr("Drag to reorder Control Center tabs; switch one off to hide it")
+                text: I18n.tr("Drag a tile to put it somewhere else; switch one off to take it away")
             }
 
             Item {
                 width: parent.width
-                height: Settings.drawerTabs.length * page.tabPitch
+                height: page.tiles.length * page.tilePitch
 
                 Column {
                     width: parent.width
                     spacing: 2
 
                     Repeater {
-                        id: tabRepeater
-                        model: Settings.drawerTabs
+                        id: tileRepeater
+                        model: page.tiles
 
                         delegate: Rectangle {
-                            id: tabRow
+                            id: tileRow
 
-                            required property var modelData
+                            required property string modelData
                             required property int index
 
-                            readonly property var meta: page.tabMeta[modelData.id]
-                            readonly property bool locked: modelData.id === "overview"
+                            readonly property bool on: Settings.controlTiles.indexOf(modelData) !== -1
                             readonly property bool dragged: page.dragIndex === index
 
                             width: parent.width
-                            height: page.tabPitch - 2
+                            height: page.tilePitch - 2
                             radius: Theme.rowRadius
                             color: "transparent"
-                            opacity: tabRow.dragged ? 0.35 : 1
+                            opacity: tileRow.dragged ? 0.35 : 1
                             border.width: Theme.focusWidth(activeFocus)
                             border.color: Theme.focusRing
                             activeFocusOnTab: index === 0
                             Accessible.role: Accessible.ListItem
-                            Accessible.name: I18n.format("%1 tab", [tabRow.meta.label])
-                            Accessible.description: page.tabDragActive
-                                ? I18n.tr("Drag in progress") : I18n.tr("Press Space to pick up")
-                            Accessible.selected: tabRow.dragged
+                            Accessible.name: page.tileName(tileRow.modelData)
+                            Accessible.description: page.tileDragActive ? I18n.tr("Drag in progress")
+                                : tileRow.on ? I18n.tr("Press Space to pick up") : I18n.tr("Off")
+                            Accessible.selected: tileRow.dragged
 
                             Keys.onPressed: event => {
                                 if (event.key === Qt.Key_Space) {
-                                    if (page.tabDragActive)
-                                        page.commitTabDrag();
-                                    else
+                                    if (page.tileDragActive)
+                                        page.commitTileDrag();
+                                    else if (tileRow.on)
                                         page.beginDrag(index);
                                     event.accepted = true;
-                                } else if (event.key === Qt.Key_Escape && page.tabDragActive) {
-                                    page.cancelTabDrag(); event.accepted = true;
-                                } else if (page.tabDragActive && (event.key === Qt.Key_Up
+                                } else if (event.key === Qt.Key_Escape && page.tileDragActive) {
+                                    page.cancelTileDrag(); event.accepted = true;
+                                } else if (page.tileDragActive && (event.key === Qt.Key_Up
                                         || event.key === Qt.Key_Down)) {
                                     page.moveDrop(event.key === Qt.Key_Up ? -1 : 1);
                                     event.accepted = true;
-                                } else if (!page.tabDragActive && (event.key === Qt.Key_Up
+                                } else if (!page.tileDragActive && (event.key === Qt.Key_Up
                                         || event.key === Qt.Key_Down)) {
-                                    const next = tabRepeater.itemAt(index
+                                    const next = tileRepeater.itemAt(index
                                         + (event.key === Qt.Key_Up ? -1 : 1));
                                     if (next)
                                         next.forceActiveFocus();
@@ -154,42 +156,42 @@ SettingsPage {
                             }
 
                             MouseArea {
-                                id: tabDragArea
+                                id: tileDragArea
                                 anchors.left: parent.left
                                 anchors.top: parent.top
                                 anchors.bottom: parent.bottom
-                                width: labelText.x + labelText.width
-                                cursorShape: page.tabDragActive
-                                    ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+                                width: tileToggle.x
+                                cursorShape: page.tileDragActive
+                                    ? Qt.ClosedHandCursor : tileRow.on ? Qt.OpenHandCursor : Qt.ArrowCursor
                                 preventStealing: true
 
                                 property real pressY
 
                                 onPressed: mouse => pressY = mouse.y
                                 onPositionChanged: mouse => {
-                                    if (!page.tabDragActive) {
-                                        if (Math.abs(mouse.y - pressY) < 4)
+                                    if (!page.tileDragActive) {
+                                        if (!tileRow.on || Math.abs(mouse.y - pressY) < 4)
                                             return;
-                                        page.beginDrag(tabRow.index);
+                                        page.beginDrag(tileRow.index);
                                     }
-                                    const local = tabDragArea.mapToItem(
-                                        tabRow.parent, mouse.x, mouse.y);
+                                    const local = tileDragArea.mapToItem(
+                                        tileRow.parent, mouse.x, mouse.y);
                                     page.dragY = local.y;
                                     page.dropIndex = Math.max(0, Math.min(
-                                        Settings.drawerTabs.length - 1,
-                                        Math.floor(local.y / page.tabPitch)));
+                                        page.tilesOn - 1,
+                                        Math.floor(local.y / page.tilePitch)));
                                 }
                                 onReleased: {
-                                    if (page.tabDragActive)
-                                        page.commitTabDrag();
+                                    if (page.tileDragActive)
+                                        page.commitTileDrag();
                                 }
-                                onCanceled: page.cancelTabDrag()
-                                onClicked: tabRow.forceActiveFocus()
+                                onCanceled: page.cancelTileDrag()
+                                onClicked: tileRow.forceActiveFocus()
                             }
 
                             // The rule between rows, as SettingsRow draws it.
                             Rectangle {
-                                visible: tabRow.index > 0
+                                visible: tileRow.index > 0
                                 x: Theme.settingsMarkInset
                                 y: -2
                                 width: Math.max(0, parent.width - x)
@@ -201,6 +203,7 @@ SettingsPage {
                             // icon and name line up with row labels.
                             Sym {
                                 id: handle
+                                visible: tileRow.on
                                 x: Math.max(0, Math.round((Theme.settingsMarkInset - width) / 2) - 1)
                                 anchors.verticalCenter: parent.verticalCenter
                                 name: "drag_indicator"
@@ -209,57 +212,42 @@ SettingsPage {
                             }
 
                             Sym {
-                                id: tabGlyph
+                                id: tileGlyph
                                 x: Theme.settingsMarkInset
                                 anchors.verticalCenter: parent.verticalCenter
-                                name: tabRow.meta.glyph
+                                name: ControlTiles.tile(tileRow.modelData).glyph
                                 size: Theme.iconMedium
-                                rotation: tabRow.meta.rotate === true ? 90 : 0
-                                color: Theme.icon
+                                color: tileRow.on ? Theme.icon : Theme.textFaint
                             }
 
                             Text {
                                 id: labelText
-                                anchors.left: tabGlyph.right
+                                anchors.left: tileGlyph.right
                                 anchors.leftMargin: 10
                                 anchors.verticalCenter: parent.verticalCenter
-                                width: 110
-                                text: tabRow.meta.label
+                                anchors.right: tileToggle.left
+                                anchors.rightMargin: 10
+                                text: page.tileName(tileRow.modelData)
                                 font.family: Theme.fontMenu
                                 font.pixelSize: Theme.typography.control
                                 font.weight: Theme.weightMedium
-                                color: Theme.textHi
-                                elide: Text.ElideRight
-                            }
-
-                            Text {
-                                anchors.left: labelText.right
-                                anchors.leftMargin: 10
-                                anchors.right: tabToggle.left
-                                anchors.rightMargin: 10
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: tabRow.locked
-                                    ? I18n.format("opens from %1 · always on", [tabRow.meta.from])
-                                    : I18n.format("opens from %1", [tabRow.meta.from])
-                                font.family: Theme.fontMenu
-                                font.pixelSize: Theme.typography.secondary
-                                color: Theme.textDim
+                                color: tileRow.on ? Theme.textHi : Theme.textMid
                                 elide: Text.ElideRight
                             }
 
                             Toggle {
-                                id: tabToggle
+                                id: tileToggle
                                 // Ends where every row's control ends, clear
                                 // of the reset column.
                                 anchors.right: parent.right
                                 anchors.rightMargin: Theme.chipHeight + 2
                                 anchors.verticalCenter: parent.verticalCenter
                                 metrics: Theme.switchCompact
-                                checked: tabRow.modelData.on
-                                enabled: !tabRow.locked
-                                accessibleName: I18n.format("Show the %1 tab", [tabRow.meta.label])
-                                onToggled: value =>
-                                    Settings.setDrawerTabEnabled(tabRow.modelData.id, value)
+                                objectName: "controlTile-" + tileRow.modelData
+                                checked: tileRow.on
+                                accessibleName: page.tileName(tileRow.modelData)
+                                onToggled: value => Settings.placeControlTile(tileRow.modelData,
+                                    value ? Settings.controlTiles.length : -1)
                             }
                         }
                     }
@@ -268,13 +256,13 @@ SettingsPage {
                 // Insertion caret in the row gap — an overlay, so rows never
                 // move while a drag is in flight.
                 Rectangle {
-                    visible: page.tabDragActive
+                    visible: page.tileDragActive
                     x: 2
                     width: parent.width - 4
                     height: 2
                     radius: 1
-                    y: Math.max(0, page.dropIndex) * page.tabPitch - 1
-                        + (page.dropIndex > page.dragIndex ? page.tabPitch - 2 : 0)
+                    y: Math.max(0, page.dropIndex) * page.tilePitch - 1
+                        + (page.dropIndex > page.dragIndex ? page.tilePitch - 2 : 0)
                     color: Theme.accent
                     z: 10
                 }
@@ -283,10 +271,10 @@ SettingsPage {
 
         SettingsGroup {
             width: parent.width
-            title: I18n.tr("Overview")
+            title: I18n.tr("Contents")
 
             Repeater {
-                model: page.overviewRows
+                model: page.contentRows
 
                 delegate: SwitchRow {
                     required property var modelData
@@ -308,21 +296,15 @@ SettingsPage {
             width: parent.width
             title: I18n.tr("Behaviour")
 
-            SwitchRow {
-                width: parent.width
-                label: I18n.tr("Compact Control Center")
-                settingKey: "compactControls"
-                description: I18n.tr("Show quick controls first, with more settings one click away")
-            }
             PickerRow {
                 width: parent.width
                 label: I18n.tr("Open on hover")
                 settingKey: "drawerHover"
                 hint: Settings.drawerHover === "always"
-                    ? I18n.tr("Pointing at a bar icon opens its tab")
+                    ? I18n.tr("Pointing at a menubar icon opens its panel")
                     : Settings.drawerHover === "open"
-                    ? I18n.tr("While the drawer is open, pointing at another bar icon switches to its tab")
-                    : I18n.tr("Click a bar icon to open its tab")
+                    ? I18n.tr("While a panel is open, pointing at another menubar icon opens that one's")
+                    : I18n.tr("Click a menubar icon to open its panel")
                 model: [
                     { value: "off", label: I18n.tr("Off") },
                     { value: "open", label: I18n.tr("While open") },

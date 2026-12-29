@@ -2,7 +2,7 @@
 
 The Cybex wordmark was supplied by the project owner in `cybex_white.zip`.
 Its outlined SVG is preserved byte-for-byte in `assets/brand/source/`.
-[Brand usage](../assets/brand/USAGE.md) describes the blue deployment palette
+[Brand usage](../assets/brand/USAGE.md) describes the deployment palette
 and compact X mark. [Source and deployment mapping](../assets/brand/README.md)
 identifies generated variants; `assets/brand/kit-sha256.json` records their
 byte identities. The lettering has no runtime font dependency.

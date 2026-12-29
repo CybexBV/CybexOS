@@ -8,8 +8,8 @@ Item {
     id: root
 
     property real radius: Theme.panelRadius
-    property real rimStrength: 1.0
-    property real grainStrength: 1.0
+    property real rimStrength: 0.45
+    property real grainStrength: 0.4
     property bool trackPointer: true
     property bool hoveredOverride: false
     property point pointerOverride: Qt.point(width * 0.5, 0)

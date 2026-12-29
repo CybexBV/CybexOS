@@ -1,211 +1,104 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import "../../Common"
-import "../../Common/PanelRegistryData.js" as PanelRegistry
-import "../../Common/MotionHelpers.js" as MotionHelpers
+import "../../Common/BatteryViewHelpers.js" as BatteryView
+import "ControlHelpers.js" as ControlHelpers
 import ".."
 
-// The edge drawer: the one surface every status glyph opens, per the 2026-09
-// redesign (Claude Design project 8cf85161, direction 2). A tab strip —
-// Overview · Sound · Network · Bluetooth · Power · Notifications — sits above the
-// tab body; the popout host attaches the surface flush under the bar and pins
-// it to the right screen edge (PanelRegistryData `attached` + `edge`).
+// The Control Center (owner's design, 2026-12-29, docs/shell-states.md): what
+// is playing across the top, the two connections, how loud and how bright it
+// is, the tiles, how the computer is doing, and at the foot the battery, Lock,
+// Settings and power. The rest of a connection, the sound, the battery or the
+// session is one page away in the same panel, behind an arrow back.
 //
-// Each established popout name (control, audio, wifi, battery, notifications,
-// usage, …) presents one tab of this same component, so IPC names, the bar's
-// held states and hover-crossing all keep working unchanged. The host keys
-// its slots by source, so every one of those names reuses this same instance
-// and a tab switch swaps content in place instead of cross-fading a clone.
+// Only this button opens it. Every other status icon on the menubar opens its
+// own small panel with the same page (StatusPopover).
 //
-// Only the body scrolls. The tabs stay above it and the session row
-// (DrawerSessionFooter) stays pinned below it on every tab, so Lock and
-// Restart are one click away however long a tab is. Tab order follows the
-// layout: tabs, then the body, then the session row.
+// The head and the foot stay put; what is between them scrolls when the screen
+// is too short for it.
 Surface {
     id: root
 
-    property string tab: "overview"
+    // "main", or the page that is open: "sound", "network", "bluetooth",
+    // "power" or "session".
+    property string page: "main"
     property bool closedSinceShown: false
-    // Another panel is showing where the drawer was.
-    property bool away: false
-    // Prewarm DrawerNotifications right after the prewarmed drawer finishes
-    // loading. Using a synchronous load once the drawer itself is ready ensures
-    // Qt actually builds the tab behind the hidden window instead of stalling
-    // an async incubator until Super+N opens.
-    property bool notificationsWarm: false
-    // The compact Control Center (Settings.compactControls, the approved
-    // 2026-12 design): a header with Settings and the session button, or a
-    // back button on a detail tab, in place of the tab strip; Overview's
-    // compact layout; and the compact session row. Off keeps the drawer as
-    // it was.
-    readonly property bool compact: Settings.compactControls === true
-    readonly property Item headerItem: compact ? compactHeader : drawerTabs
+    // An update asked for the session page: what it needs.
+    property string sessionWanted: ""
+    // The busiest apps under the readings; kept for the session.
+    readonly property bool busiest: DrawerViewState.busiest
 
-    padding: Theme.panelPadding
-    spacing: Theme.scaled(14)
-    implicitWidth: Theme.drawerWidth
+    readonly property int inset: Theme.px(20)
+    readonly property bool music: Settings.drawerOverview.media === true && Media.hasTrack
 
-    readonly property real bodyHeightLimit: availableHeight > 0
-        ? Math.max(1, availableHeight - padding * 2
-            - root.headerItem.height - spacing
-            - (drawerArrival.visible ? drawerArrival.height + spacing : 0)
-            - sessionFooter.height - spacing)
-        : Math.max(1, bodyLoader.implicitHeight)
-    // The same envelope for content that adapts to it (Overview's process
-    // rows); 0 while the host gives none, so nothing reads its own height.
-    readonly property real bodyHeightBudget: availableHeight > 0 ? bodyHeightLimit : 0
-    // Values, links and switches stay 12 px clear of the scroll thumb's lane
-    // (ScrollChrome: 2 px margin, 3 px thumb) while the body scrolls. Only a
-    // body that already overflows narrows, and narrowing only makes it taller,
-    // so the gutter cannot toggle itself back off.
-    readonly property real scrollGutter: bodyFlick.interactive ? Theme.scaled(12) + 5 : 0
+    padding: 0
+    spacing: 0
+    implicitWidth: availableWidth > 0 ? Math.min(Theme.drawerWidth, availableWidth) : Theme.drawerWidth
+    implicitHeight: page === "main" ? main.height : sub.height
 
-    onTabChanged: {
-        bodyFlick.cancelFlick();
-        bodyFlick.contentY = 0;
-    }
+    onPageChanged: Popouts.controlPage = page
 
-    // One tab's body. Going deeper or further along the tabs it comes in
-    // from the right, going back from the left, while the one before it
-    // leaves the other way (PageEnter, PageLeave).
-    component TabPage: Loader {
-        id: page
+    // Objects in the scrolling bodies that are read from outside them: held
+    // here, or Qt 6.12's garbage collector may drop their properties
+    // (tests/quickshell/scroll-held-objects.test.cjs).
+    readonly property var held: [body, pageBody, notice, arrival]
 
-        required property string name
-        property bool visited: false
-        property bool leaving: false
-        // Where it was scrolled to when it was left.
-        property real leftAt: 0
-        readonly property bool selected: root.tab === name
-
-        onSelectedChanged: if (selected) visited = true
-        Component.onCompleted: if (selected) visited = true
-        width: parent ? parent.width : 0
-        y: leaving ? -leftAt : 0
-        active: visited
-        visible: selected || leaving
-
-        function enter(way) {
-            leave.settle();
-            pageEnter.play(way);
-        }
-
-        // Before the tab changes, so its body is never hidden in between.
-        function prepareToLeave(way) {
-            pageEnter.stop();
-            leftAt = bodyFlick.contentY;
-            leaving = way !== 0;
-        }
-
-        PageEnter { id: pageEnter; page: page }
-        PageLeave { id: leave; page: page; onLeft: page.leaving = false }
-
-        function startLeaving(way) {
-            leave.play(way);
-        }
-    }
-
-    // Shows a tab; `turn` when the drawer was already showing another one.
-    function showTab(name: string, turn: bool): void {
-        if (name === root.tab)
+    // ---- moving between the pages ---------------------------------------------
+    function show(name) {
+        if (name === page)
             return;
-        const way = turn ? MotionHelpers.direction(Settings.drawerTabs.map(entry => entry.id),
-            root.tab, name, root.compact ? "overview" : "") : 0;
-        const before = bodyLoader.pageFor(root.tab);
-        before.prepareToLeave(way);
-        root.tab = name;
-        before.startLeaving(way);
-        bodyLoader.pageFor(name).enter(way);
-        headerEnter.play(root.compact ? way : 0);
-    }
-
-    PageEnter { id: headerEnter; page: compactHeader }
-
-    function bodyContains(item) {
-        let cursor = item;
-        while (cursor) {
-            if (cursor === bodyFlick.contentItem)
-                return true;
-            cursor = cursor.parent;
+        const deeper = name !== "main";
+        const before = page === "main" ? main : sub;
+        if (deeper && page !== "main") {
+            page = name;
+            return;
         }
-        return false;
+        const after = deeper ? sub : main;
+        page = name;
+        before.depart(deeper ? 1 : -1);
+        after.enter(deeper ? 1 : -1);
+        if (deeper && FocusModality.keyboard)
+            Qt.callLater(() => head.focusBack());
     }
 
-    // Escape answers a pending session question, or closes the session row's
-    // open menu, first; in the compact layout it then leaves a detail tab
-    // for Overview; only then does it close the drawer
+    function openSession(wanted) {
+        sessionWanted = wanted;
+        show("session");
+    }
+
+    // Escape answers a question first, then goes back, then closes
     // (PopoutPanel.handleEscape).
     function handleEscape(): bool {
-        if (sessionFooter.confirming) {
-            sessionFooter.cancel();
+        if (sessionItem !== null && page === "session" && sessionItem.dismiss())
             return true;
-        }
-        if (sessionFooter.menuOpen) {
-            sessionFooter.dismissMenu();
-            return true;
-        }
-        // The compact layout's detail tabs step back to Overview first, as
-        // their back button does.
-        if (root.compact && root.tab !== "overview") {
-            compactHeader.goBack();
+        if (page !== "main") {
+            show("main");
             return true;
         }
         return false;
     }
 
-    function revealFocus(item) {
-        if (!item || !bodyFlick.interactive || !bodyContains(item))
-            return;
-        Qt.callLater(() => {
-            if (!item || !item.visible || !root.bodyContains(item))
-                return;
-            const point = item.mapToItem(bodyFlick.contentItem, 0, 0);
-            // Clear of the body's 24 px edge fades, not under them.
-            const margin = bodyChrome.fadeSize + Theme.scaled(4);
-            const itemHeight = Math.max(item.height, item.implicitHeight || 0);
-            let next = bodyFlick.contentY;
-            if (point.y < bodyFlick.contentY + margin)
-                next = point.y - margin;
-            else if (point.y + itemHeight
-                    > bodyFlick.contentY + bodyFlick.height - margin)
-                next = point.y + itemHeight - bodyFlick.height + margin;
-            bodyFlick.contentY = Math.max(0, Math.min(next,
-                bodyFlick.contentHeight - bodyFlick.height));
-        });
-    }
+    property SessionPage sessionItem: null
 
-    Component.onCompleted: {
-        const name = Popouts.currentName;
-        tab = PanelRegistry.drawerTab(name) || "overview";
-        // Built ahead of its first opening, which turns no page.
-        closedSinceShown = !Popouts.open;
-        Qt.callLater(() => { root.notificationsWarm = true; });
-    }
+    // ---- following the panel's name -------------------------------------------
+    Component.onCompleted: closedSinceShown = !Popouts.open
 
     function syncTarget(name: string): void {
         if (!Popouts.open) {
             root.closedSinceShown = true;
             return;
         }
-        if (name !== "" && name !== Popouts.currentName)
+        if (Popouts.currentName !== "control" || !root.closedSinceShown)
             return;
-        const tab = PanelRegistry.drawerTab(Popouts.currentName);
-        const turn = !root.closedSinceShown && !root.away;
-        root.away = tab === "";
-        if (tab === "")
-            return;
-        // A new opening forgets the heights the last one held.
-        if (root.closedSinceShown) {
-            root.closedSinceShown = false;
-            bodyViewport.tabHeights = ({});
-        }
-        root.showTab(tab, turn);
-        bodyViewport.remember();
+        // Every opening starts at the front.
+        root.closedSinceShown = false;
+        root.page = "main";
+        root.sessionWanted = "";
+        main.settle();
+        sub.settle();
+        bodyFlick.contentY = 0;
     }
 
-    // Follow the presenting name while it is a drawer name. When another
-    // surface takes over (drawerTab resolves to ""), this instance is the
-    // outgoing half of a cross-fade and must keep showing what it showed.
     Connections {
         target: Popouts
 
@@ -214,196 +107,553 @@ Surface {
         }
     }
 
-    DrawerTabs {
-        id: drawerTabs
-        visible: !root.compact
-        width: parent.width
-        current: root.tab
+    // Brightness, the readings and the connections share one claim while it
+    // shows.
+    Claim {
+        active: root.visible
+        onClaimed: {
+            SysInfo.acquire();
+            WifiState.ensure();
+            BluetoothState.ensure();
+            Battery.ensure();
+            PowerProfileState.ensure();
+            EthernetState.acquire();
+        }
+        onReleased: {
+            SysInfo.release();
+            EthernetState.release();
+        }
     }
 
-    DrawerCompactHeader {
-        id: compactHeader
-        visible: root.compact
-        width: parent.width
-        tab: root.tab
-        onPowerMenuRequested: sessionFooter.togglePowerMenu()
+    // ---- the picture across the top -------------------------------------------
+    readonly property real coverFull: Theme.px(176)
+    readonly property real coverHeight: !music ? 0 : ControlHelpers.coverHeight(coverFull, Theme.px(96),
+        availableHeight, body.implicitHeight + foot.height)
+
+    backdrop: NowCover {
+        visible: root.music && (root.page === "main" || main.leaving)
+        opacity: root.page === "main" ? 1 : 0
+        width: root.width
+        height: root.coverHeight
+
+        Behavior on opacity {
+            NumberAnimation { duration: Theme.pageLeaveDuration }
+        }
     }
 
-    // New notifications that arrive while the drawer covers their corner
-    // land here instead of as a toast over the drawer.
-    DrawerArrival {
-        id: drawerArrival
-        width: parent.width
-        currentTab: root.tab
-        onOpenNotifications: root.showTab("notifications", true)
+    // One of the two sheets: it comes in from the side it is on and leaves to
+    // it (PageEnter, PageLeave).
+    component Sheet: Item {
+        id: sheet
+
+        required property bool current
+        property bool leaving: false
+
+        width: parent ? parent.width : 0
+        visible: current || leaving
+
+        function enter(way) {
+            pageOut.settle();
+            leaving = false;
+            pageIn.play(way);
+        }
+
+        function depart(way) {
+            pageIn.stop();
+            leaving = true;
+            pageOut.play(way);
+        }
+
+        function settle() {
+            pageOut.settle();
+            leaving = false;
+        }
+
+        PageEnter { id: pageIn; page: sheet }
+        PageLeave { id: pageOut; page: sheet; onLeft: sheet.leaving = false }
     }
 
     Item {
-        id: bodyViewport
-
-        // While the drawer stays open it is at least as tall as the other
-        // tabs it has shown, so a tab switch never moves the session row
-        // under the pointer. A tab's own content still grows and shrinks
-        // (Overview's Show details), and the drawer starts over each time it
-        // opens. Heights are the body's natural ones, before the scroll limit.
-        property var tabHeights: ({})
-        readonly property real otherTabsHeight: {
-            let tallest = 0;
-            for (const name in tabHeights) {
-                if (name !== root.tab)
-                    tallest = Math.max(tallest, tabHeights[name]);
-            }
-            return tallest;
-        }
-        readonly property real bodyHeight: bodyLoader.item ? bodyLoader.implicitHeight : 0
-
-        function remember() {
-            if (!Popouts.open || bodyHeight <= 1 || tabHeights[root.tab] === bodyHeight)
-                return;
-            const next = Object.assign({}, tabHeights);
-            next[root.tab] = bodyHeight;
-            tabHeights = next;
-        }
-
-        onBodyHeightChanged: remember()
-
         width: parent.width
-        height: implicitHeight
-        implicitHeight: Math.min(Math.max(bodyLoader.implicitHeight, otherTabsHeight),
-            root.bodyHeightLimit)
-        clip: true
+        height: root.implicitHeight
 
-        Flickable {
-            id: bodyFlick
+        // ---- the front --------------------------------------------------------
+        Sheet {
+            id: main
+            objectName: "controlMain"
+            current: root.page === "main"
+            height: root.coverHeight + viewport.height + foot.height
 
-            anchors.fill: parent
-            contentWidth: width
-            contentHeight: bodyLoader.implicitHeight
-            interactive: contentHeight > height + 1
-            boundsBehavior: Flickable.StopAtBounds
-            flickableDirection: Flickable.VerticalFlick
-            flickDeceleration: 3000
-            clip: true
+            NowPlaying {
+                id: now
+                objectName: "nowPlaying"
+                visible: root.music
+                width: parent.width
+                height: root.coverHeight
+                inset: root.inset
+            }
 
-            // Keep visited tab bodies alive in per-tab Loaders (TabPage),
-            // visible only while selected or for the moment they leave. Hidden tabs still release every
-            // Claim immediately (visible === false), while switching tabs skips
-            // destroying and rebuilding 500-850 line tab trees synchronously.
             Item {
-                id: bodyLoader
+                id: viewport
+                y: root.coverHeight
+                width: parent.width
+                height: root.availableHeight > 0
+                    ? Math.max(1, Math.min(body.implicitHeight, root.availableHeight - root.coverHeight - foot.height))
+                    : body.implicitHeight
 
-                function pageFor(tab: string): Loader {
-                    return tab === "sound" ? soundLoader
-                        : tab === "network" ? networkLoader
-                        : tab === "bluetooth" ? bluetoothLoader
-                        : tab === "power" ? powerLoader
-                        : tab === "notifications" ? notificationsLoader
-                        : overviewLoader;
-                }
-                readonly property var activeLoader: pageFor(root.tab)
-                readonly property var item: activeLoader ? activeLoader.item : null
+                Flickable {
+                    id: bodyFlick
+                    anchors.fill: parent
+                    contentWidth: width
+                    contentHeight: body.implicitHeight
+                    interactive: contentHeight > height + 1
+                    boundsBehavior: Flickable.StopAtBounds
+                    flickableDirection: Flickable.VerticalFlick
+                    clip: interactive
 
-                width: Math.max(0, bodyFlick.width - root.scrollGutter)
-                implicitHeight: activeLoader ? activeLoader.implicitHeight : 0
-                height: implicitHeight
+                    Column {
+                        id: body
+                        width: bodyFlick.width
 
-                TabPage {
-                    id: overviewLoader
-                    name: "overview"
-                    sourceComponent: overviewTab
+                        // What arrives while the panel covers the corner toasts
+                        // use shows here instead (NotifPolicy.drawerRoute).
+                        Item {
+                            visible: arrival.showing
+                            width: parent.width
+                            height: arrival.height + Theme.px(16)
+
+                            DrawerArrival {
+                                id: arrival
+                                x: root.inset
+                                y: Theme.px(16)
+                                width: parent.width - 2 * x
+                                currentTab: "overview"
+                            }
+                        }
+
+                        Item {
+                            visible: notice.shown
+                            width: parent.width
+                            height: notice.height
+
+                            ControlNotice {
+                                id: notice
+                                x: root.inset
+                                width: parent.width - 2 * x
+                                onSessionRequested: root.openSession(notice.shutdownRequired ? "shutdown" : "reboot")
+                            }
+                        }
+
+                        // ---- connections ----------------------------------
+                        Item {
+                            visible: Settings.drawerOverview.tiles === true
+                            width: parent.width
+                            height: links.height
+
+                            Row {
+                                id: links
+                                readonly property real tallest: Math.max(wifi.implicitHeight, bluetooth.implicitHeight)
+                                width: parent.width
+
+                                ConnectionHalf {
+                                    id: wifi
+                                    objectName: "linkNetwork"
+                                    // Without a Wi-Fi adapter it is the cable's.
+                                    readonly property bool wiredOnly: WifiState.device === null && EthernetState.connected
+                                    width: Math.round(links.width / 2)
+                                    height: links.tallest
+                                    inset: root.inset
+                                    glyph: wiredOnly ? "lan" : WifiState.enabled ? "wifi" : "wifi_off"
+                                    title: wiredOnly ? I18n.tr("Wired") : I18n.tr("Wi-Fi")
+                                    detail: wiredOnly ? I18n.tr("Connected")
+                                        : WifiState.device === null ? I18n.tr("No adapter")
+                                        : !WifiState.enabled
+                                        ? (EthernetState.connected ? I18n.tr("Off, using the cable") : I18n.tr("Off"))
+                                        : WifiState.connected && WifiState.name !== "" ? WifiState.name
+                                        : EthernetState.connected ? I18n.tr("Using the cable") : I18n.tr("Not connected")
+                                    on: wiredOnly || (WifiState.device !== null && WifiState.enabled)
+                                    switchable: !wiredOnly && WifiState.device !== null && WifiState.hardwareEnabled
+                                    onToggled: WifiState.setEnabled(!WifiState.enabled)
+                                    onOpened: root.show("network")
+                                }
+
+                                ConnectionHalf {
+                                    id: bluetooth
+                                    objectName: "linkBluetooth"
+                                    readonly property var connected: (BluetoothState.devices || [])
+                                        .filter(item => item && item.connected)
+                                    width: links.width - wifi.width
+                                    height: links.tallest
+                                    inset: Theme.px(16)
+                                    glyph: BluetoothState.enabled ? "bluetooth" : "bluetooth_disabled"
+                                    title: I18n.tr("Bluetooth")
+                                    detail: BluetoothState.adapter === null ? I18n.tr("No adapter")
+                                        : !BluetoothState.enabled ? I18n.tr("Off")
+                                        : connected.length === 1 && connected[0].name ? String(connected[0].name)
+                                        : connected.length > 1 ? I18n.format("%1 connected", [connected.length])
+                                        : I18n.tr("On")
+                                    on: BluetoothState.adapter !== null && BluetoothState.enabled
+                                    switchable: BluetoothState.adapter !== null
+                                    onToggled: BluetoothState.toggle()
+                                    onOpened: root.show("bluetooth")
+                                }
+                            }
+
+                            Rectangle {
+                                x: wifi.width
+                                width: 1
+                                height: parent.height
+                                color: Theme.hairlineSoft
+                            }
+                            Rectangle {
+                                anchors.bottom: parent.bottom
+                                width: parent.width
+                                height: 1
+                                color: Theme.hairlineSoft
+                            }
+                        }
+
+                        Column {
+                            x: root.inset
+                            width: parent.width - 2 * x
+                            topPadding: Theme.px(12)
+
+                            // ---- how loud and how bright --------------------
+                            LevelRow {
+                                objectName: "levelVolume"
+                                visible: Settings.drawerOverview.sliders === true && Audio.ready
+                                glyph: Audio.muted || Audio.volume === 0 ? "volume_off"
+                                    : Audio.volume < 50 ? "volume_down" : "volume_up"
+                                glyphAction: Audio.muted ? I18n.tr("Unmute output") : I18n.tr("Mute output")
+                                value: Audio.level
+                                off: Audio.muted
+                                offText: I18n.tr("Off")
+                                accessibleName: I18n.tr("Output volume")
+                                moreName: I18n.tr("Outputs, apps and microphone")
+                                onMoved: value => {
+                                    if (Audio.muted)
+                                        Audio.setMuted(false);
+                                    Audio.setVolume(value);
+                                }
+                                onGlyphPressed: Audio.toggleMuted()
+                                onMorePressed: root.show("sound")
+                            }
+
+                            // Nothing to play on: the reason, and its page.
+                            PanelRow {
+                                objectName: "levelNoSound"
+                                visible: Settings.drawerOverview.sliders === true && !Audio.ready
+                                glyph: "volume_off"
+                                label: I18n.tr("No output device")
+                                endGlyph: "chevron_right"
+                                onPressed: root.show("sound")
+                            }
+
+                            // Out of the way until a display answers: -1 is "not
+                            // read yet" as well as "nothing to adjust" (SysInfo).
+                            LevelRow {
+                                objectName: "levelBrightness"
+                                visible: Settings.drawerOverview.sliders === true && SysInfo.brightness >= 0
+                                glyph: "light_mode"
+                                value: Math.max(0, SysInfo.brightness) / 100
+                                least: 0.01
+                                accessibleName: I18n.tr("Screen brightness")
+                                moreName: I18n.tr("Display settings")
+                                onMoved: value => SysInfo.setBrightness(value * 100)
+                                onMorePressed: Settings.showPanel("displays", Popouts.hostScreenName)
+                            }
+
+                            Item {
+                                visible: Settings.drawerOverview.tiles === true && tiles.ids.length > 0
+                                width: 1
+                                height: Theme.px(8)
+                            }
+
+                            TileGrid {
+                                id: tiles
+                                visible: Settings.drawerOverview.tiles === true && ids.length > 0
+                            }
+
+                            // ---- how the computer is doing ------------------
+                            ControlReadings {
+                                objectName: "controlReadings"
+                                visible: Settings.drawerOverview.processes === true
+                                open: root.busiest
+                                onPressed: DrawerViewState.busiest = !DrawerViewState.busiest
+                            }
+
+                            Item {
+                                visible: processes.visible
+                                width: 1
+                                height: Theme.px(8)
+                            }
+
+                            DrawerProcesses {
+                                id: processes
+                                visible: Settings.drawerOverview.processes === true && root.busiest
+                            }
+
+                            Item { width: 1; height: Theme.px(14) }
+                        }
+                    }
                 }
-                TabPage {
-                    id: soundLoader
-                    name: "sound"
-                    sourceComponent: soundTab
+
+                // A fade at whichever edge still has content past it.
+                ScrollChrome {
+                    anchors.fill: parent
+                    target: bodyFlick
+                    edgeColor: root.surfaceColor
                 }
-                TabPage {
-                    id: networkLoader
-                    name: "network"
-                    sourceComponent: networkTab
+            }
+
+            // ---- the foot --------------------------------------------------------
+            Item {
+                id: foot
+                y: main.height - height
+                width: parent.width
+                height: Theme.px(66)
+
+                Rectangle {
+                    width: parent.width
+                    height: 1
+                    color: Theme.hairlineSoft
                 }
-                TabPage {
-                    id: bluetoothLoader
-                    name: "bluetooth"
-                    sourceComponent: bluetoothTab
+
+                Rectangle {
+                    id: power
+                    objectName: "footPower"
+
+                    readonly property int level: Math.round(Battery.percent)
+                    readonly property var line: ControlHelpers.batteryLine({ charging: Battery.charging,
+                        pluggedIn: Battery.pluggedIn, seconds: !Battery.device ? 0
+                            : Battery.charging ? Battery.device.timeToFull : Battery.device.timeToEmpty })
+                    readonly property string lead: Battery.isLaptop ? level + "%" : I18n.tr("Power mode")
+                    readonly property string rest: !Battery.isLaptop
+                        ? (!PowerProfileState.ready ? ""
+                            : PowerProfileState.profile === PowerProfileState.powerSaverValue ? I18n.tr("Saver")
+                            : PowerProfileState.profile === PowerProfileState.performanceValue ? I18n.tr("Performance")
+                            : I18n.tr("Balanced"))
+                        : line.kind === "left" ? I18n.format("%1 left", [BatteryView.formatDuration(line.seconds)])
+                        : line.kind === "full" ? I18n.format("Full in %1", [BatteryView.formatDuration(line.seconds)])
+                        : Battery.statusText
+
+                    x: root.inset - Theme.px(8)
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: Math.min(powerRow.implicitWidth + Theme.px(16), session.x - x - Theme.px(8))
+                    height: Theme.px(38)
+                    radius: Theme.px(12)
+                    color: powerMouse.containsMouse ? Theme.hairlineSoft : "transparent"
+                    border.width: Theme.focusWidth(activeFocus)
+                    border.color: Theme.focusRing
+                    clip: true
+                    activeFocusOnTab: true
+                    Accessible.role: Accessible.Button
+                    Accessible.name: [lead, rest].filter(Boolean).join(", ")
+                    Accessible.onPressAction: root.show("power")
+
+                    Keys.onPressed: event => {
+                        if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space) {
+                            root.show("power");
+                            event.accepted = true;
+                        }
+                    }
+
+                    Row {
+                        id: powerRow
+                        x: Theme.px(8)
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: Theme.px(9)
+
+                        Sym {
+                            anchors.verticalCenter: parent.verticalCenter
+                            name: Battery.isLaptop
+                                ? ControlHelpers.batteryGlyph(power.level, Battery.charging) : "bolt"
+                            size: Theme.type(18)
+                            color: Theme.textHi
+                        }
+
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: power.lead
+                            font.family: Theme.fontMenu
+                            font.pixelSize: Theme.typography.primary
+                            font.weight: Theme.weightMedium
+                            font.features: Theme.tabularNumberFeatures
+                            color: Battery.isLaptop && !Battery.pluggedIn && power.level <= Settings.modOpts.batt.warnAt
+                                ? Theme.amber : Theme.textHi
+                            Accessible.ignored: true
+                        }
+
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: power.rest
+                            font.family: Theme.fontMenu
+                            font.pixelSize: Theme.typography.primary
+                            font.features: Theme.tabularNumberFeatures
+                            color: Theme.textMid
+                            Accessible.ignored: true
+                        }
+                    }
+
+                    MouseArea {
+                        id: powerMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            power.forceActiveFocus();
+                            root.show("power");
+                        }
+                    }
                 }
-                TabPage {
-                    id: powerLoader
-                    name: "power"
-                    sourceComponent: powerTab
-                }
-                TabPage {
-                    id: notificationsLoader
-                    name: "notifications"
-                    // DrawerNotifications holds no Claims, subprocesses or
-                    // active timers while hidden; prewarming it once the drawer
-                    // finishes loading makes cold Super+N instant.
-                    active: visited || root.notificationsWarm
-                    sourceComponent: notificationsTab
+
+                Row {
+                    id: session
+                    anchors.right: parent.right
+                    anchors.rightMargin: Theme.px(14)
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: Theme.px(6)
+
+                    RoundButton {
+                        objectName: "footLock"
+                        bare: true
+                        glyph: "lock"
+                        accessibleName: I18n.tr("Lock")
+                        onClicked: Session.lock()
+                    }
+                    RoundButton {
+                        objectName: "footSettings"
+                        bare: true
+                        glyph: "settings"
+                        accessibleName: I18n.tr("Settings")
+                        onClicked: Settings.showPanel(undefined, Popouts.hostScreenName)
+                    }
+                    RoundButton {
+                        objectName: "footSession"
+                        bare: true
+                        glyph: "power_settings_new"
+                        accessibleName: I18n.tr("Sleep, restart or shut down")
+                        onClicked: root.openSession("")
+                    }
                 }
             }
         }
 
-        // A 24 px fade at whichever edge still has content past it.
-        ScrollChrome {
-            id: bodyChrome
-            anchors.fill: parent
-            target: bodyFlick
-            edgeColor: root.surfaceColor
+        // ---- one page deeper ----------------------------------------------------
+        Sheet {
+            id: sub
+            objectName: "controlPage"
+            current: root.page !== "main"
+            height: head.height + pageView.height + Theme.px(18 + 12 + 20)
+
+            PageHead {
+                id: head
+                x: root.inset
+                y: Theme.px(18)
+                width: parent.width - 2 * x
+                back: true
+                title: pageBody.titles[pageBody.shown] || ""
+                onBackPressed: root.show("main")
+
+                extrasInset: pageSwitch.visible ? (pageSwitch.trackWidth - pageSwitch.width) / 2 : 0
+
+                PageSwitch { id: pageSwitch; page: pageBody.shown }
+            }
+
+            Item {
+                id: pageView
+                y: head.y + head.height + Theme.px(12)
+                width: parent.width
+                height: root.availableHeight > 0
+                    ? Math.max(1, Math.min(pageBody.implicitHeight, root.availableHeight - y - Theme.px(20)))
+                    : pageBody.implicitHeight
+
+                Flickable {
+                    id: pageFlick
+                    anchors.fill: parent
+                    contentWidth: width
+                    contentHeight: pageBody.implicitHeight
+                    interactive: contentHeight > height + 1
+                    boundsBehavior: Flickable.StopAtBounds
+                    flickableDirection: Flickable.VerticalFlick
+                    clip: interactive
+
+                    Loader {
+                        id: pageBody
+                        // Kept while the page leaves.
+                        property string shown: "sound"
+                        readonly property var titles: ({
+                            sound: I18n.tr("Sound"), network: I18n.tr("Wi-Fi"), bluetooth: I18n.tr("Bluetooth"),
+                            power: Battery.isLaptop ? I18n.tr("Battery") : I18n.tr("Power mode"),
+                            session: I18n.tr("Power")
+                        })
+                        x: root.inset
+                        width: pageFlick.width - 2 * x
+                        active: sub.visible && root.visible
+                        sourceComponent: shown === "network" ? networkPage : shown === "bluetooth" ? bluetoothPage
+                            : shown === "power" ? powerPage : shown === "session" ? sessionPage : soundPage
+
+                        Binding on shown {
+                            when: root.page !== "main"
+                            value: root.page
+                            restoreMode: Binding.RestoreNone
+                        }
+                        onShownChanged: pageFlick.contentY = 0
+                    }
+                }
+
+                ScrollChrome {
+                    anchors.fill: parent
+                    target: pageFlick
+                    edgeColor: root.surfaceColor
+                }
+            }
         }
     }
 
-    DrawerSessionFooter {
-        id: sessionFooter
-        compact: root.compact
-        headerPowerOpener: compactHeader.powerButton
-        width: parent.width
-        bottomInset: root.padding
+    // The keyboard's focus stays in view.
+    function revealFocus(item) {
+        const flick = [bodyFlick, pageFlick].find(view => {
+            for (let cursor = item; cursor; cursor = cursor.parent) {
+                if (cursor === view.contentItem)
+                    return true;
+            }
+            return false;
+        });
+        if (!flick || !flick.interactive || !FocusModality.keyboard)
+            return;
+        const top = item.mapToItem(flick.contentItem, 0, 0).y, margin = Theme.px(24);
+        let next = flick.contentY;
+        if (top + item.height + margin > next + flick.height)
+            next = top + item.height + margin - flick.height;
+        if (top - margin < next)
+            next = top - margin;
+        flick.contentY = Math.max(0, Math.min(next, flick.contentHeight - flick.height));
     }
 
     Connections {
         target: root.Window.window
         enabled: target !== null
         function onActiveFocusItemChanged() {
-            const item = root.Window.window
-                ? root.Window.window.activeFocusItem : null;
+            const item = root.Window.window ? root.Window.window.activeFocusItem : null;
             if (item)
-                root.revealFocus(item);
+                Qt.callLater(() => root.revealFocus(item));
         }
     }
 
+    Component { id: soundPage; DrawerSound {} }
+    Component { id: networkPage; DrawerNetwork {} }
+    Component { id: bluetoothPage; DrawerBluetooth {} }
+    Component { id: powerPage; DrawerPower {} }
     Component {
-        id: overviewTab
-        DrawerOverview {
-            compact: root.compact
-            bodyHeightBudget: root.bodyHeightBudget
-            onSessionConfirmRequested: (action, origin, version) =>
-                sessionFooter.ask(action, origin, version)
+        id: sessionPage
+        SessionPage {
+            id: sessionView
+            wanted: root.sessionWanted !== "" ? root.sessionWanted
+                : notice.restartPending ? (notice.shutdownRequired ? "shutdown" : "reboot") : ""
+            release: notice.updateRelease
+            Component.onCompleted: root.sessionItem = sessionView
+            Component.onDestruction: root.sessionItem = null
         }
-    }
-
-    Component {
-        id: soundTab
-        DrawerSound {}
-    }
-
-    Component {
-        id: networkTab
-        DrawerNetwork {}
-    }
-
-    Component {
-        id: bluetoothTab
-        DrawerBluetooth {}
-    }
-
-    Component {
-        id: powerTab
-        DrawerPower {}
-    }
-
-    Component {
-        id: notificationsTab
-        DrawerNotifications {}
     }
 }

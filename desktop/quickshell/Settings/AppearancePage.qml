@@ -88,15 +88,16 @@ SettingsPage {
     // intentionally referenced rather than repeated here so a future palette
     // refresh cannot leave the active color without a selected swatch.
     readonly property var accentChoices: [Settings.defaults.accent,
-        "#70afff", "#2864c7", "#9ecbeb", "#a992e0", "#79b88b", "#d3b47e", "#e8837a"]
+        "#dc1e37", "#52b4ff", "#70afff", "#2864c7", "#9ecbeb", "#a992e0", "#79b88b", "#d3b47e", "#e8837a"]
     // A custom hue gets a swatch of its own. Never lose the one tab stop.
     readonly property var swatches: ["wallpaper"].concat(accentChoices,
         accentChoices.includes(Settings.accent) ? [] : [Settings.accent])
     readonly property var accentNames: {
-        const names = { "#70afff": I18n.tr("Aurora blue"), "#2864c7": I18n.tr("Lake blue"),
+        const names = { "#dc1e37": I18n.tr("Cybex red"), "#52b4ff": I18n.tr("Bright blue"),
+            "#70afff": I18n.tr("Aurora blue"), "#2864c7": I18n.tr("Lake blue"),
             "#9ecbeb": I18n.tr("Sky"), "#a992e0": I18n.tr("Lavender"), "#79b88b": I18n.tr("Sage"),
             "#d3b47e": I18n.tr("Sand"), "#e8837a": I18n.tr("Coral") };
-        names[Settings.defaults.accent] = I18n.tr("Default");
+        names[Settings.defaults.accent] = I18n.tr("Black and white");
         return names;
     }
     readonly property int accentHue: SettingsHelpers.hexHue(Settings.accent, 204)
@@ -408,7 +409,8 @@ SettingsPage {
                                 width: parent.width - Theme.scaled(9)
                                 height: width
                                 radius: width / 2
-                                color: swatch.wallpaper || !swatch.modelData ? Theme.chip : swatch.modelData
+                                color: swatch.wallpaper || !swatch.modelData ? Theme.chip
+                                    : SettingsHelpers.accentFor(swatch.modelData, Settings.effectiveMode)
                                 border.width: 1
                                 border.color: Theme.hairlineSoft
                                 Common.Sym {
@@ -430,7 +432,8 @@ SettingsPage {
                             }
                             SettingsTooltip {
                                 visible: swatchMouse.containsMouse || Theme.focusWidth(swatch.activeFocus) > 0
-                                text: swatch.wallpaper ? swatch.name : swatch.name + " · " + swatch.modelData.toUpperCase()
+                                text: swatch.wallpaper || swatch.modelData === Settings.defaults.accent ? swatch.name
+                                    : swatch.name + " · " + swatch.modelData.toUpperCase()
                             }
                             MouseArea {
                                 id: swatchMouse

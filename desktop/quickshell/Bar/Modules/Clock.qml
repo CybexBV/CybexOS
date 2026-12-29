@@ -61,14 +61,11 @@ BarModule {
             text: Qt.formatDateTime(root.currentDate, Settings.clock24
                 ? (Settings.modOpts.clock.seconds ? "HH:mm:ss" : "HH:mm")
                 : (Settings.modOpts.clock.seconds ? "h:mm:ss AP" : "h:mm AP"))
-            // The time is an instrument reading: Geist Mono, per the
-            // edge-drawer design's numeric face.
-            font.family: Theme.fontNumeric
+            font.family: Theme.fontMenu
             font.pixelSize: Theme.typography.bar
-            font.weight: Theme.weightBold
-            font.letterSpacing: 0.3
+            font.weight: Theme.weightMedium
             font.features: Theme.tabularNumberFeatures
-            color: Theme.barTextHi
+            color: chip.filled ? chip.fg : Theme.barTextHi
         }
 
         Divider {
@@ -84,9 +81,10 @@ BarModule {
             text: I18n.formatDate(root.currentDate, Settings.modOpts.clock.dateFormat)
             font.family: Theme.fontMenu
             font.pixelSize: Theme.typography.bar
-            font.weight: Theme.weightSemibold
+            font.weight: Theme.weightMedium
             font.features: Theme.tabularNumberFeatures
-            color: Theme.barTextMid
+            color: chip.quietFg
+            opacity: chip.filled ? 0.7 : 1
         }
     }
 }

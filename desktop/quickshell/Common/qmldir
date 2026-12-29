@@ -83,6 +83,8 @@ UserWidgetHost UserWidgetHost.qml
 OmarchyBarApi OmarchyBarApi.qml
 AnimatedText AnimatedText.qml
 HSlider HSlider.qml
+LevelBlocks LevelBlocks.qml
+LineSlider LineSlider.qml
 SurfaceMotion SurfaceMotion.qml
 Sym Sym.qml
 BrandIcon BrandIcon.qml

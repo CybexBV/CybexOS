@@ -49,10 +49,9 @@ Singleton {
         }
     }
 
-    // The audio and control popouts carry the same meter; the pill would
+    // The sound panel and the Control Center carry the same bar; this one would
     // only double it underneath while one of them is on screen.
-    readonly property bool suppressed: Popouts.open
-        && (Popouts.currentName === "audio" || Popouts.currentName === "control")
+    readonly property bool suppressed: Popouts.levelsInView
 
     // The media panel carries the player's own slider, as the audio panel
     // does the output's.

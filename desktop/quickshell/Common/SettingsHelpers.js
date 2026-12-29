@@ -14,19 +14,20 @@ var VERSION = 36;
 var BAR_STYLES = ["hug", "floating", "attached"];
 var PALETTE_MODES = ["wallpaper", "fixed"];
 
-// The edge drawer's tabs, in default strip order. Overview is the drawer's
-// front door — the Cybex OS button and the session footer live there — so it
-// can be reordered but never disabled.
-var DRAWER_TAB_IDS = ["overview", "sound", "network", "bluetooth", "power",
-    "notifications"];
+// The tiles a person can put on the Control Center, in the order Settings
+// lists them (ControlTiles.js names each), and those it starts with.
+var CONTROL_TILE_IDS = ["dark", "focus", "night", "awake", "screenshot", "record",
+    "game", "dictate", "colour", "ocr", "shortcuts"];
+var DEFAULT_CONTROL_TILES = ["dark", "focus", "night", "awake", "screenshot", "record",
+    "game", "colour"];
 
-// How hovering a status glyph treats the drawer. "open" is the desktop-menu
-// default: a click latches the session, then crossing switches tabs in place.
+// How hovering a status glyph treats the Control Center. "open" is the
+// desktop-menu default: a click latches the session, then crossing another
+// glyph opens what that one is for.
 var DRAWER_HOVER_MODES = ["off", "open", "always"];
 
-// The Overview tab's optional sections; machine stats and the session footer
-// are fixed. A section added later (`processes`, Top processes) needs no
-// schema change: normalization fills a missing section in, on.
+// The Control Center's optional sections; its foot is fixed. A section added
+// later needs no schema change: normalization fills a missing one in, on.
 var DRAWER_OVERVIEW_KEYS = ["media", "sliders", "tiles", "updates", "processes"];
 // Idle timeout choices in minutes, 0 meaning never. scripts/hypridle-config.py
 // accepts exactly these values when it renders the idle configuration.
@@ -248,8 +249,11 @@ var ASSISTANT_HISTORY = ["month", "forever", "session"];
 var ASSISTANT_NOTIFY = ["closed", "always", "never"];
 // What the retired desktop character kept in shell.json: its size, hover,
 // fade, tuck, position, workspace and whether it was out. Ask Cybex is a
-// panel with none of these; a save drops them from the file.
-var RETIRED_KEYS = ["assistantSize", "assistantHover", "assistantFade", "assistantTuck",
+// panel with none of these; a save drops them from the file. So does the
+// Control Center's tab strip and the choice between it and the compact
+// layout (`drawerTabs`, `compactControls`): it has one layout since 2026-12.
+var RETIRED_KEYS = ["drawerTabs", "compactControls",
+    "assistantSize", "assistantHover", "assistantFade", "assistantTuck",
     "assistantTuckHintSeen", "assistantShown", "assistantScreen", "assistantX", "assistantY",
     "assistantWorkspace", "assistantAllWorkspaces"];
 
@@ -344,48 +348,21 @@ function defaultModOpts() {
     };
 }
 
-function defaultDrawerTabs() {
-    return DRAWER_TAB_IDS.map(function(id) {
-        return { id: id, on: true };
-    });
-}
-
 function defaultDrawerOverview() {
     var out = {};
     DRAWER_OVERVIEW_KEYS.forEach(function(key) { out[key] = true; });
     return out;
 }
 
-// Sanitize the persisted drawer tab strip: known ids only, first occurrence
-// wins, ids the file has never seen are appended in default order, and
-// Overview can never be switched off.
-function normalizeDrawerTabs(raw) {
-    var list = (Array.isArray(raw) || raw instanceof Array) ? raw : [];
-    var seen = {};
-    var next = [];
-    list.forEach(function(entry) {
-        var id = entry ? entry.id : undefined;
-        if (DRAWER_TAB_IDS.indexOf(id) === -1 || seen[id])
-            return;
-        seen[id] = true;
-        next.push({
-            id: id,
-            on: id === "overview" ? true
-                : typeof entry.on === "boolean" ? entry.on : true
-        });
+// The switches on the Control Center, in the person's order: known ids, each
+// once. An empty list is a choice too; only a value that is no list at all
+// falls back to the defaults.
+function normalizeControlTiles(raw) {
+    if (!(Array.isArray(raw) || raw instanceof Array))
+        return DEFAULT_CONTROL_TILES.slice();
+    return raw.filter(function(id, index) {
+        return CONTROL_TILE_IDS.indexOf(id) !== -1 && raw.indexOf(id) === index;
     });
-    DRAWER_TAB_IDS.forEach(function(id) {
-        if (!seen[id]) {
-            // Introduce Bluetooth beside Network without disturbing saved order
-            // or visibility. An explicitly positioned Bluetooth stays put.
-            var networkIndex = next.findIndex(function(tab) { return tab.id === "network"; });
-            if (id === "bluetooth" && networkIndex !== -1)
-                next.splice(networkIndex + 1, 0, { id: id, on: true });
-            else
-                next.push({ id: id, on: true });
-        }
-    });
-    return next;
 }
 
 function normalizeDrawerOverview(raw) {
@@ -411,22 +388,22 @@ function defaults() {
         shellFontSize: 14,
         shellScale: 100,
         surfaceBorderMode: "accent",
-        surfaceBorderColor: "#52b4ff",
+        surfaceBorderColor: "#f3f2ec",
         surfaceBorderWidth: 0,
         surfaceBorderOpacity: 100,
         surfaceCornerRadius: 16,
         pluginScale: 100,
         pluginBorderMode: "inherit",
-        pluginBorderColor: "#52b4ff",
+        pluginBorderColor: "#f3f2ec",
         pluginBorderWidth: 2,
         pluginBorderOpacity: 100,
         pluginRadius: -1,
         pluginThemeOverrides: {},
         textScale: "default",
         interfaceDensity: "default",
-        // The accent and palette below are the Cybex OS flagship Obsidian Glass
-        // theme's (themes/cybexos/theme.json), as applying it sets them: a fresh
-        // installation looks like Cybex OS. Its bar is the default preset,
+        // The accent and palette below are the Cybex OS theme's
+        // (themes/cybexos/theme.json), as applying it sets them: black and
+        // off-white, the installer's own colours. Its bar is the default preset,
         // the shell's own base, so the bar matches the terminal.
         // theme-helpers.test.cjs keeps the two equal.
         barColorMode: "default",
@@ -435,9 +412,9 @@ function defaults() {
         barCustomLightness: 8,
         barHeight: 34,
         barRadius: 12,
-        font: "inter",
+        font: "grotesk",
         iconStyle: "system",
-        accent: "#52b4ff",
+        accent: "#f3f2ec",
         paletteMode: "fixed",
         // The named theme applied last ("" for none) and its explicit
         // palette, copied in when it was applied (ThemeHelpers.js). The
@@ -489,11 +466,10 @@ function defaults() {
         notifPopupGroups: 3,
         notifPopupPerGroup: 3,
         notifFullscreen: "away",
-        drawerTabs: defaultDrawerTabs(),
+        controlTiles: DEFAULT_CONTROL_TILES.slice(),
         drawerOverview: defaultDrawerOverview(),
         drawerHover: "open",
-        compactControls: true,
-        drawerWidth: 410,
+        drawerWidth: 370,
         // The Control Center button's icon, and whether the fish prompt
         // shows it too (off: the prompt keeps the operating system's icon).
         controlIcon: "cybex",
@@ -644,6 +620,8 @@ function mixHex(from, to, amount) { return ColorHelpers.mixHex(from, to, amount)
 function foregroundFor(background) { return ColorHelpers.foregroundFor(background); }
 function disabledTone(background, foreground) { return ColorHelpers.disabledTone(background, foreground); }
 function ensureContrast(value, background, target) { return ColorHelpers.ensureContrast(value, background, target); }
+function accentFor(accent, mode) { return ColorHelpers.accentFor(accent, mode); }
+function containerShare(accent, dark) { return ColorHelpers.containerShare(accent, dark); }
 function stateTokens(accent, reference, dark) { return ColorHelpers.stateTokens(accent, reference, dark); }
 function barPalette(background) { return ColorHelpers.barPalette(background); }
 function popoutBg(barColor, fallbackBackground, textFaint, dark, cardAlpha, chipAlpha, lightInk) {
@@ -656,9 +634,9 @@ function defaultThemePalette() { return ColorHelpers.defaultThemePalette(); }
 // The default look's palette: Cybex OS Obsidian Glass colours. An empty
 // palette (defaultThemePalette) is what normalization falls back to.
 function defaultAppearancePalette() {
-    return { mode: "dark", background: "#0f1219", surface: "#161a24",
-        surfaceRaised: "#1e2432", text: "#f4f7fc", textMuted: "#c2cad8",
-        textDim: "#98a3b8", red: "#ff6b81", amber: "#ffc266", green: "#4ee29c" };
+    return { mode: "dark", background: "#0b0b0d", surface: "#131315",
+        surfaceRaised: "#1b1b1e", text: "#f3f2ec", textMuted: "#bab9b4",
+        textDim: "#94938f", red: "#f0304a", amber: "#f2c14e", green: "#6fcf97" };
 }
 function themePaletteIn(value) { return ColorHelpers.themePaletteIn(value); }
 function themeIdIn(value) { return ColorHelpers.themeIdIn(value); }
@@ -1184,10 +1162,9 @@ function merge(raw) {
         notifPopupGroups: intIn(parsed.notifPopupGroups, 1, 5, 1, d.notifPopupGroups),
         notifPopupPerGroup: intIn(parsed.notifPopupPerGroup, 1, 5, 1, d.notifPopupPerGroup),
         notifFullscreen: enumIn(parsed.notifFullscreen, ["away", "show"], d.notifFullscreen),
-        drawerTabs: normalizeDrawerTabs(parsed.drawerTabs),
+        controlTiles: normalizeControlTiles(parsed.controlTiles),
         drawerOverview: normalizeDrawerOverview(parsed.drawerOverview),
         drawerHover: enumIn(parsed.drawerHover, DRAWER_HOVER_MODES, d.drawerHover),
-        compactControls: boolIn(parsed.compactControls, d.compactControls),
         drawerWidth: intIn(parsed.drawerWidth, 320, 480, 10, d.drawerWidth),
         controlIcon: controlIconIn(parsed.controlIcon, d.controlIcon),
         controlIconPrompt: boolIn(parsed.controlIconPrompt, d.controlIconPrompt),
@@ -1385,7 +1362,8 @@ var exported = {
     BAR_COLOR_CHOICES: BAR_COLOR_CHOICES,
     BAR_COLOR_IDS: BAR_COLOR_IDS,
     BAR_COLOR_PRESETS: BAR_COLOR_PRESETS,
-    DRAWER_TAB_IDS: DRAWER_TAB_IDS,
+    CONTROL_TILE_IDS: CONTROL_TILE_IDS,
+    DEFAULT_CONTROL_TILES: DEFAULT_CONTROL_TILES,
     DRAWER_HOVER_MODES: DRAWER_HOVER_MODES,
     DRAWER_OVERVIEW_KEYS: DRAWER_OVERVIEW_KEYS,
     IDLE_LOCK_MINS: IDLE_LOCK_MINS,
@@ -1399,9 +1377,8 @@ var exported = {
     defaults: defaults,
     defaultMods: defaultMods,
     defaultModOpts: defaultModOpts,
-    defaultDrawerTabs: defaultDrawerTabs,
     defaultDrawerOverview: defaultDrawerOverview,
-    normalizeDrawerTabs: normalizeDrawerTabs,
+    normalizeControlTiles: normalizeControlTiles,
     normalizeDrawerOverview: normalizeDrawerOverview,
     normalizeMods: normalizeMods,
     normalizeModOpts: normalizeModOpts,
@@ -1433,6 +1410,9 @@ var exported = {
     semanticPalette: semanticPalette,
     THEME_PALETTE_KEYS: THEME_PALETTE_KEYS,
     defaultThemePalette: defaultThemePalette,
+    INK_ACCENT: ColorHelpers.INK_ACCENT,
+    accentFor: accentFor,
+    containerShare: containerShare,
     defaultAppearancePalette: defaultAppearancePalette,
     themePaletteIn: themePaletteIn,
     themeIdIn: themeIdIn,

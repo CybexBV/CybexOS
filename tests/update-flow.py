@@ -190,7 +190,8 @@ IPC = '''
         }
         function trigger(name: string): void {
             const item = shell.updateItem(name);
-            if (item && item.enabled) item.triggered();
+            if (item && item.enabled)
+                (item.triggered || item.clicked || item.pressed)();
         }
         // Settings → Updates chooses the channel; Software Update has no switch.
         function channel(name: string): void { Updates.setChannel(name); }
@@ -244,9 +245,9 @@ IPC = '''
                 details: !!shell.updateItem("updateChanges"),
                 restartChip: !!shell.updateItem("updateRestartChip"),
                 sourcesLabel: (shell.updateItem("updateSourcesLabel") || {text: null}).text,
-                overviewRestart: !!shell.updateItem("overviewUpdateRestart"),
-                overviewReview: !!shell.updateItem("overviewUpdateReview"),
-                sessionQuestion: !!shell.updateItem("drawerSessionConfirm"),
+                notice: (shell.updateItem("controlNoticeAction") || {label: null}).label,
+                sessionPage: !!shell.updateItem("session-reboot"),
+                sessionQuestion: !!shell.updateItem("sessionConfirm"),
                 automaticToggle: !!shell.updateItem("updateAutomatic"),
                 restartSuggested: !!shell.updateItem("updateRestartSuggested"),
                 betaSwitch: !!shell.updateItem("updateBeta"),
@@ -406,7 +407,8 @@ def main():
             mouse.move(100, 700)
             session.call('popouts','open','control')
             session.wait(lambda:session.state().get('panel')=='control','control center')
-            session.trigger('overviewUpdateReview')
+            session.wait(lambda:session.state().get('notice')=='Review','the update on the Control Center')
+            session.trigger('controlNoticeAction')
             session.wait(lambda:session.state().get('window') and not session.state().get('popout'),
                 'shared review from control center')
             assert not session.calls(), session.calls()
@@ -631,25 +633,26 @@ def main():
             session.wait(lambda:session.records('session.jsonl')==[['reboot']],'restart requested through the session action')
 
             # Control Center offers the same restart as its one primary
-            # action, and asks in the pinned session row before it acts.
+            # action, which opens its session page; Restart there asks first.
             # Counted from here: the window's request above can land twice
             # under this harness, which is not what this part checks.
             time.sleep(2)
             restarts = len(session.records('session.jsonl'))
             session.call('popouts','open','control')
-            session.wait(lambda:session.state().get('panel')=='control' and session.state().get('overviewRestart'),
-                'Overview offers the staged restart')
-            assert not session.state()['overviewReview'], 'a staged restart is the one action'
-            session.trigger('overviewUpdateRestart')
-            session.wait(lambda:session.state().get('sessionQuestion'),'the session row asks first')
+            session.wait(lambda:session.state().get('panel')=='control' and session.state().get('notice')=='Restart…',
+                'the Control Center offers the staged restart as its one action')
+            session.trigger('controlNoticeAction')
+            session.wait(lambda:session.state().get('sessionPage'),'the session page')
+            session.trigger('session-reboot')
+            session.wait(lambda:session.state().get('sessionQuestion'),'Restart asks first')
             time.sleep(1)
             assert len(session.records('session.jsonl'))==restarts, ('asking must not restart', session.records('session.jsonl'))
-            session.trigger('drawerSessionCancel')
+            session.trigger('sessionCancel')
             session.wait(lambda:not session.state().get('sessionQuestion'),'cancelled question')
-            assert session.state()['popout'], 'cancelling keeps the drawer open'
-            session.trigger('overviewUpdateRestart')
-            session.wait(lambda:session.state().get('sessionQuestion'),'the session row asks again')
-            session.trigger('drawerSessionConfirm')
+            assert session.state()['popout'], 'cancelling keeps the Control Center open'
+            session.trigger('session-reboot')
+            session.wait(lambda:session.state().get('sessionQuestion'),'Restart asks again')
+            session.trigger('sessionConfirm')
             session.wait(lambda:session.records('session.jsonl')[restarts:]==[['reboot']] and not session.state().get('popout'),
                 'confirmed restart through the same session action')
 

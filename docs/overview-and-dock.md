@@ -166,15 +166,14 @@ could put the dock under the bar.
 
 ## Top processes
 
-The Control Center's Overview tab ends with the five busiest processes,
-under the system summary and its CPU and memory meters. When the drawer is
-short (a 1280×720 laptop) it lists three, decided from the drawer's height so
-the list does not jump as other cards come and go. **CPU** and **Memory**
-choose the ranking. CPU is each process's share of the whole machine since the
-previous reading, on the same scale as the CPU meter. The list is read every
-two seconds only while it is on screen, by one short-lived helper
-(`desktop/quickshell/scripts/processes`) that uses shell builtins only. Hide it
-under the Control Center widget's **Overview** settings (**Top processes**).
+A press on the Control Center's readings opens the three busiest apps under
+them, and another closes them; the choice holds for the session. **Processor**
+and **Memory** choose the ranking. Processor is each process's share of the
+whole machine since the previous reading, on the same scale as the number above
+it. The list is read every two seconds only while it is on screen, by one
+short-lived helper (`desktop/quickshell/scripts/processes`) that uses shell
+builtins only. Hide it with the readings under the Control Center widget's
+**Contents** settings (**Readings**).
 
 The × on a row ends one of your own processes after a confirmation. It shows
 while the pointer is over the row, while it has keyboard focus (Tab reaches

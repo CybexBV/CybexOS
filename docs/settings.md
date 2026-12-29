@@ -211,8 +211,8 @@ running trial and drops edits that were not applied.
 ## Alpine desktop
 
 Open **Appearance → Alpine desktop** and choose **Lake · Light** or **Aurora · Dark**. **Full look**
-pairs the picture with its colours, a full-width glass bar, system icons and the
-compact Control Center. It leaves your dock, widgets, custom shortcuts, fonts,
+pairs the picture with its colours, a full-width glass bar and system icons.
+It leaves your dock, widgets, custom shortcuts, fonts,
 rotation schedule and accessibility preferences alone. High contrast keeps panels
 solid. **Undo** restores the whole change for eight seconds.
 
@@ -220,14 +220,16 @@ Choose **Wallpaper only** first to keep the current layout and colours.
 For the colours alone, choose **Alpine Lake** or **Alpine Aurora** under
 **Colour themes**. Switching light or dark mode later leaves the picture alone.
 
-To use the quick controls with any theme, open **Bar & Control Center**, choose
-the **Control Center** widget and turn on **Compact Control Center** under
-**Behaviour**. Open a card for details. Escape returns to the quick controls.
-If you hide the cards or sliders, **More** keeps their detail pages available.
+## Control Center
+
+Open **Bar & Control Center** and choose the **Control Center** widget. **Tiles**
+says which are on it and in what order: drag one, or press Space and use the
+arrow keys. **Contents** hides whole parts. **Behaviour** says whether pointing
+at another menubar icon opens its panel, and how wide the Control Center is.
 
 ## Optical effects
 
-**Appearance → Motion & effects → Optical effects** (`opticalEffects`, on by default) adds optional GPU-accelerated glass rims, backlit OSD levels, wallpaper transitions, a living media aura, atmospheric weather skies, caustic dock lighting, the moving light in the dictation and Ask Cybex orbs, biometric touch halos, overview depth, a gliding launcher lens and a toast arrival sheen (`desktop/quickshell/Shaders/`, baked with `scripts/build-shaders`). It turns off automatically under **Reduce motion**, **High contrast**, **Power saver**, an idle session or software rendering.
+**Appearance → Motion & effects → Optical effects** (`opticalEffects`, on by default) adds optional GPU-accelerated glass rims, wallpaper transitions, a living media aura, atmospheric weather skies, caustic dock lighting, the moving light in the dictation and Ask Cybex orbs, biometric touch halos, overview depth, a gliding launcher lens and a toast arrival sheen (`desktop/quickshell/Shaders/`, baked with `scripts/build-shaders`). It turns off automatically under **Reduce motion**, **High contrast**, **Power saver**, an idle session or software rendering.
 
 Switching between dark and light also belongs to it: the whole screen melts from one look to the other, apps included (`Common/ScreenCover.qml`). A still picture of the screen covers it while the shell, the windows' borders and the apps change behind it, for 0.8 seconds at most, and then fades in 0.3 seconds. When no picture comes in that time, the change simply happens. **Game mode** turns it off too.
 

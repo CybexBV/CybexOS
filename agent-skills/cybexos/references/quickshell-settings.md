@@ -57,7 +57,7 @@ The stable top-level setting families are:
   `pointerHideTyping`, `pointerHideIdle` and `pointerShake`.
 - Notifications: the `notif*` keys: do not disturb, quiet hours, duration,
   position, density, icons, progress, body-line limit, history and grouping.
-- Composite layout: `drawerTabs`, `drawerOverview`, `drawerHover`,
+- Composite layout: `controlTiles`, `drawerOverview`, `drawerHover`,
   `drawerWidth`, `mods`, and `modOpts`. How often bar modules poll lives in
   their options: `modOpts.clock.pollMins`, `modOpts.weather.pollMins` and
   `modOpts.updates.pollMins`; there is no global polling cap.
@@ -71,7 +71,7 @@ The interface language is not a `shell.json` key: it follows the session's
 locale (Settings → Region & language, or `cybex region set --locale`).
 
 Always consult the active `merge()` and option validators for exact accepted
-values. Arrays such as `mods` and `drawerTabs` are complete ordered structures,
+values. Arrays such as `mods` and `controlTiles` are complete ordered structures,
 not partial patches. Do not set or lower the `v` field manually.
 
 ## When you are the assistant

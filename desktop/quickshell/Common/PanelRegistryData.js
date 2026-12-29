@@ -33,25 +33,27 @@
 //                        of centring it on its trigger (the edge drawer):
 //                        the right edge, or the left one when it opens from
 //                        the bar's left section (edgeSide)
-//   tab                  which Control Dashboard tab this name presents. Every
-//                        name that routes into Popovers/Drawer/DrawerPopover.qml
-//                        names one, which is also how the drawer knows what to
-//                        show
+//   tab                  what the Control Center or a status icon's panel
+//                        shows under this name: "overview" is the Control
+//                        Center itself, the rest are the pages of
+//                        Popovers/Drawer/StatusPopover.qml. The notifications'
+//                        routing reads it too (Notifs.drawerTab)
 
 var DRAWER_SOURCE = "Popovers/Drawer/DrawerPopover.qml";
+var STATUS_SOURCE = "Popovers/Drawer/StatusPopover.qml";
 var DAY_SHEET_SOURCE = "Popovers/DaySheetPopover.qml";
 var WEATHER_SOURCE = "Popovers/WeatherPopover.qml";
 
 var PANELS = [
-    // The Control Dashboard. One surface, six tabs; each established status
-    // popout name stays a valid IPC target and presents its tab of the drawer.
+    // The Control Center, which only its own button opens, and the small panel
+    // of each other status icon, under that icon (owner's decision, 2026-12-29).
     { name: "control", island: "right", moduleId: "control", source: DRAWER_SOURCE, attached: true, edge: "right", tab: "overview" },
-    { name: "audio", island: "right", moduleId: "vol", source: DRAWER_SOURCE, attached: true, edge: "right", tab: "sound" },
-    { name: "wifi", island: "right", moduleId: "wifi", source: DRAWER_SOURCE, attached: true, edge: "right", tab: "network" },
-    { name: "bluetooth", island: "right", moduleId: "bt", source: DRAWER_SOURCE, attached: true, edge: "right", tab: "bluetooth" },
-    { name: "tailscale", island: "right", moduleId: "", source: DRAWER_SOURCE, attached: true, edge: "right", tab: "network" },
-    { name: "battery", island: "right", moduleId: "batt", source: DRAWER_SOURCE, attached: true, edge: "right", tab: "power" },
-    { name: "notifications", island: "right", moduleId: "notifications", source: DRAWER_SOURCE, attached: true, edge: "right", tab: "notifications" },
+    { name: "audio", island: "right", moduleId: "vol", source: STATUS_SOURCE, attached: true, tab: "sound" },
+    { name: "wifi", island: "right", moduleId: "wifi", source: STATUS_SOURCE, attached: true, tab: "network" },
+    { name: "bluetooth", island: "right", moduleId: "bt", source: STATUS_SOURCE, attached: true, tab: "bluetooth" },
+    { name: "tailscale", island: "right", moduleId: "", source: STATUS_SOURCE, attached: true, tab: "network" },
+    { name: "battery", island: "right", moduleId: "batt", source: STATUS_SOURCE, attached: true, tab: "power" },
+    { name: "notifications", island: "right", moduleId: "notifications", source: STATUS_SOURCE, attached: true, tab: "notifications" },
 
     // The clock opens the calendar sheet; the optional weather pill opens its
     // own compact weather sheet. Both stay centred under the bar.
@@ -153,10 +155,14 @@ function drawerTab(name) {
     return panel && panel.tab ? panel.tab : "";
 }
 
-// The drawer's own tab strip navigates by reopening the panel name that
-// presents the wanted tab, so the popout host, the bar's held states and IPC
-// all stay in one name space. First declaration wins, which keeps the strip
-// on the canonical names (control/audio/wifi/battery/notifications/usage).
+// The page a status icon's panel shows under this name, "" for any other panel.
+function statusPage(name) {
+    var panel = byName(name);
+    return panel && panel.source === STATUS_SOURCE ? panel.tab : "";
+}
+
+// The panel name that presents a page. First declaration wins, which keeps the
+// canonical names (audio/wifi/battery/notifications).
 function nameForTab(tab) {
     for (var i = 0; i < PANELS.length; i++) {
         if (PANELS[i].tab === tab)
@@ -201,6 +207,7 @@ var exported = {
     edge: edge,
     edgeSide: edgeSide,
     drawerTab: drawerTab,
+    statusPage: statusPage,
     nameForTab: nameForTab,
     fillsBody: fillsBody,
     islandMap: islandMap,

@@ -112,12 +112,11 @@ def main():
         entry = shell / 'shell.qml'
         source = entry.read_text().replace('import "Common"', 'import "Common"\nimport "Common" as TestCommon\nimport "Popovers/Drawer" as TestDrawer').replace('SettingsWindow {}', 'SettingsWindow { id: wallpaperSettings }')
         source = source.replace('    id: shell', '''    id: shell
-    // The session row moved out of the Overview into the drawer's pinned
-    // footer (2026-11); its three labelled buttons (Lock, Power, More) must
-    // still fit at every scale.
-    TestDrawer.DrawerSessionFooter {
+    // The Control Center's session page: its rows and its button hold their
+    // words at every scale.
+    TestDrawer.SessionPage {
         id: drawerProbe
-        width: Theme.drawerWidth - Theme.panelPadding * 2
+        width: Theme.drawerWidth - Theme.px(40)
         visible: false
     }
     function focusNames(item) {
@@ -136,24 +135,12 @@ def main():
     IpcHandler {
         target: "wallpaper-test"
         function scale(value: int): void { Settings.set("shellScale", value); }
-        function footer(): string {
-            // The footer's zone: the child that holds the two button rows.
-            const footer = [...drawerProbe.children].find(child =>
-                [...(child.children || [])].filter(row => row.spacing !== undefined).length >= 2);
-            const buttons = [];
-            for (const row of footer.children) {
-                // The probe is not mapped; positioners need an explicit polish.
-                if (typeof row.forceLayout === "function")
-                    row.forceLayout();
-                for (const button of row.children || []) {
-                    if (button.accessibleName !== undefined)
-                        buttons.push(button);
-                }
-            }
-            return JSON.stringify({ height: footer.height, buttons: buttons.map(button => {
-                const at = button.mapToItem(footer, 0, 0);
-                return {name: button.accessibleName, top: at.y, bottom: at.y + button.height};
-            }) });
+        function session(): string {
+            const rows = [...drawerProbe.children].filter(row => String(row.objectName).startsWith("session-"));
+            return JSON.stringify(rows.map(row => {
+                const words = [...row.children].filter(child => child.spacing !== undefined && child.implicitHeight > 0);
+                return {name: row.objectName, height: row.height, needs: Math.max(...words.map(child => child.implicitHeight))};
+            }));
         }
         function tab(value: string): void { OnlineWallpapers.view = value; }
         function focusLocal(): void {
@@ -256,10 +243,9 @@ def main():
             wait(lambda: ipc('settings', 'open', 'wallpaper') == '', 'Settings IPC')
             for scale in (100, 125, 150, 200):
                 ipc('wallpaper-test', 'scale', str(scale))
-                bounds = json.loads(ipc('wallpaper-test', 'footer'))
-                assert len(bounds['buttons']) == 3, bounds
-                assert all(button['top'] >= 0 and button['bottom'] <= bounds['height'] - 1
-                           for button in bounds['buttons']), (scale, bounds)
+                rows = json.loads(ipc('wallpaper-test', 'session'))
+                assert len(rows) == 4, rows
+                assert all(0 < row['needs'] <= row['height'] for row in rows), (scale, rows)
             ipc('wallpaper-test', 'scale', '100')
             initial = wait(lambda: state().get('picker') and state(), 'default Wallhaven picker')
             assert initial['wall'] == '' and not initial['paletteReady'] and not initial['paletteBusy'], initial

@@ -36,6 +36,17 @@ Singleton {
         return Math.round(value * (scale === undefined ? contentScale : scale));
     }
 
+    // A length (`px`) or a text size (`type`) as the design has it, which is
+    // drawn at the standard 14 px text: it follows the text size and the
+    // density from there. What `scaled` takes was drawn at 12.
+    readonly property real designBase: 14 / 12
+    function px(value) {
+        return Math.round(value * contentScale / designBase);
+    }
+    function type(value) {
+        return Math.round(value * typeScale / designBase);
+    }
+
     function fitWidth(preferred, available, margin) {
         return ShellMetrics.fitWidth(preferred, available, margin || 0);
     }
@@ -54,19 +65,16 @@ Singleton {
         ? SettingsHelpers.themeSurfaces(Settings.themePalette) : null
 
     // ---- reference surfaces (opaque; used for contrast math) --------------
-    // The dark references are the edge-drawer redesign's warm charcoal: the
-    // panel surface matches the default bar colour exactly, so an attached
-    // drawer and the bar read as one continuous slab.
-    //
-    // Light mode mirrors that layering instead of inverting it: the large
-    // surfaces (the default bar, its attached panels, dialogs) rest on a soft
-    // grey near L* 93, and only small raised things — menus, a selected
-    // segment — come up toward white. Near-white slabs read as glare at
-    // desktop scale, and without a darker base nothing can look raised.
-    readonly property color darkBackground: "#0f1219"
-    readonly property color lightBackground: "#ebedf3"
-    readonly property color darkPopBg: "#161a24"
-    readonly property color lightPopBg: "#f4f6fa"
+    // The installer's black and off-white (owner's decision, 2026-12-29,
+    // docs/branding.md): near black with off-white on it, and paper with near
+    // black on it. Neither leans blue. The panel surface matches the default
+    // bar colour exactly, so a panel and the bar read as one material. In
+    // both modes a raised thing (a menu, a chosen segment) steps toward white,
+    // and what is grouped is a thin tint of the ink rather than a card.
+    readonly property color darkBackground: "#0b0b0d"
+    readonly property color lightBackground: "#f7f6f2"
+    readonly property color darkPopBg: "#131315"
+    readonly property color lightPopBg: "#fbfaf7"
     readonly property color background: paletteActive
         ? (dark ? Common.Palette.background : Common.Palette.surfaceContainerHigh)
         : themePaletteActive ? themeColors.background
@@ -74,8 +82,8 @@ Singleton {
     readonly property color popBg: paletteActive ? Common.Palette.surfaceContainerLow
         : themePaletteActive ? themeColors.surface
         : dark ? darkPopBg : lightPopBg
-    readonly property color darkMenuBg: "#1e2432"
-    readonly property color lightMenuBg: "#fbfcfe"
+    readonly property color darkMenuBg: "#1b1b1e"
+    readonly property color lightMenuBg: "#ffffff"
     readonly property color menuBg: paletteActive
         ? (dark ? Common.Palette.surfaceContainer : Common.Palette.surface)
         : themePaletteActive ? themeColors.surfaceRaised
@@ -111,16 +119,14 @@ Singleton {
         dark, darkCardAlpha, chipHoverAlpha, lightInk.toString())
 
     // ---- glass ------------------------------------------------------------
-    // Frosted obsidian glass in dark mode and airy studio glass in light mode,
-    // calibrated for crisp readability with fast 1-pass 5K@120Hz blur. The bar
-    // stays the lightest glass so wallpaper hues breathe gently through;
-    // popouts and panels sit denser so copy stays sharp over busy terminals.
+    // Dense, so a red wallpaper does not tint the bar or a panel pink and copy
+    // stays sharp over a busy terminal. The bar is the lightest of them.
     readonly property color glass: Qt.rgba(barBg.r, barBg.g, barBg.b,
-        dark ? 0.62 : 0.72)
+        dark ? 0.76 : 0.86)
     readonly property color glassPopout: Qt.rgba(popoutBg.r, popoutBg.g,
-        popoutBg.b, dark ? 0.78 : 0.86)
+        popoutBg.b, dark ? 0.88 : 0.92)
     readonly property color glassStrong: Qt.rgba(popBg.r, popBg.g, popBg.b,
-        dark ? 0.84 : 0.90)
+        dark ? 0.90 : 0.94)
     // Menus that float above a panel need to stay legible over it.
     readonly property color glassMenu: Qt.rgba(menuBg.r, menuBg.g, menuBg.b,
         dark ? 0.90 : 0.94)
@@ -129,7 +135,7 @@ Singleton {
     // fills below carry every group inside it. Denser than `glass` for the
     // same reason `glassStrong` is: it holds long copy over a busy wallpaper.
     readonly property color glassPanel: Qt.rgba(background.r, background.g,
-        background.b, dark ? 0.80 : 0.88)
+        background.b, dark ? 0.88 : 0.92)
     // Rendering uses semantic surface tokens. The raw glass colours above
     // remain the translucent variants; disabling glass swaps in opaque
     // references without making nested chip/tile fills opaque.
@@ -162,22 +168,22 @@ Singleton {
     // Full-screen scrim behind the shortcut sheet. It dims in both modes: a
     // pale wash in light mode brightened the whole screen behind a modal.
     readonly property color scrim: dark
-        ? Qt.rgba(10 / 255, 8 / 255, 22 / 255, 0.42)
-        : Qt.rgba(24 / 255, 22 / 255, 44 / 255, 0.28)
+        ? Qt.rgba(4 / 255, 4 / 255, 6 / 255, 0.56)
+        : Qt.rgba(20 / 255, 20 / 255, 22 / 255, 0.30)
 
     // Hairlines. Light mode draws them in ink: a white line on a pale
     // surface is invisible, and every edge then melts into one white field.
     readonly property color stroke: Settings.highContrast
         ? (dark ? Qt.rgba(1, 1, 1, 0.42) : Qt.rgba(0, 0, 0, 0.44))
         : paletteActive ? Common.Palette.outlineVariant
-        : dark ? Qt.rgba(0.88, 0.93, 1.0, 0.13) : Qt.rgba(lightInk.r, lightInk.g, lightInk.b, 0.13)
+        : dark ? Qt.rgba(0.953, 0.949, 0.925, 0.13) : Qt.rgba(lightInk.r, lightInk.g, lightInk.b, 0.13)
     readonly property color popBorder: stroke
     readonly property color hairline: stroke
     readonly property color hairlineSoft: paletteActive
         ? Qt.rgba(Common.Palette.outlineVariant.r, Common.Palette.outlineVariant.g,
             Common.Palette.outlineVariant.b, 0.32)
-        : dark ? Qt.rgba(0.88, 0.93, 1.0, 0.06)
-        : Qt.rgba(lightInk.r, lightInk.g, lightInk.b, 0.06)
+        : dark ? Qt.rgba(0.953, 0.949, 0.925, 0.075)
+        : Qt.rgba(lightInk.r, lightInk.g, lightInk.b, 0.085)
 
     // ---- menubar palette -------------------------------------------------
     // A chosen bar colour may deliberately disagree with the shell's global
@@ -212,11 +218,11 @@ Singleton {
     readonly property color barDotDim: barLightForeground
         ? Qt.rgba(1, 1, 1, 0.30) : Qt.rgba(0, 0, 0, 0.26)
     readonly property color barStroke: barLightForeground
-        ? Qt.rgba(0.88, 0.93, 1.0, 0.14) : Qt.rgba(0, 0, 0, 0.12)
+        ? Qt.rgba(0.953, 0.949, 0.925, 0.14) : Qt.rgba(0, 0, 0, 0.12)
     readonly property color barChip: barLightForeground
-        ? Qt.rgba(0.90, 0.94, 1.0, 0.065) : Qt.rgba(0.08, 0.10, 0.16, 0.055)
+        ? Qt.rgba(0.953, 0.949, 0.925, 0.065) : Qt.rgba(0.08, 0.08, 0.09, 0.055)
     readonly property color barChipHover: barLightForeground
-        ? Qt.rgba(0.90, 0.95, 1.0, 0.13) : Qt.rgba(0.08, 0.10, 0.16, 0.10)
+        ? Qt.rgba(0.953, 0.949, 0.925, 0.13) : Qt.rgba(0.08, 0.08, 0.09, 0.10)
 
     readonly property color barAccent: SettingsHelpers.ensureContrast(
         paletteActive ? Common.Palette.primary.toString() : Settings.effectiveAccent,
@@ -229,13 +235,13 @@ Singleton {
     readonly property color barAccentGlow: Qt.rgba(
         barAccent.r, barAccent.g, barAccent.b, 0.50)
     readonly property color barRed: SettingsHelpers.ensureContrast(
-        themePaletteActive ? themeColors.red : barLightForeground ? "#ff8f8f" : "#c22f2f",
+        themePaletteActive ? themeColors.red : barLightForeground ? "#ff8896" : "#b8162d",
         barBg.toString(), 4.5)
     readonly property var barRedPalette: SettingsHelpers.barPalette(barRed)
     readonly property color barRedFg: barRedPalette.foreground
     readonly property color barRedText: barRed
     readonly property color barAmber: SettingsHelpers.ensureContrast(
-        themePaletteActive ? themeColors.amber : barLightForeground ? "#ffc26e" : "#b5761e",
+        themePaletteActive ? themeColors.amber : barLightForeground ? "#f2c14e" : "#8a5b00",
         barBg.toString(), 4.5)
     readonly property color barRedBg: Qt.rgba(
         barRedText.r, barRedText.g, barRedText.b, 0.18)
@@ -266,7 +272,7 @@ Singleton {
     // Material's state-layer approach — in both palette modes. Tonal
     // container fills could not recess: on the light base the highest
     // container is the base itself, so hover and tiles disappeared.
-    readonly property color lightInk: paletteActive ? Common.Palette.surfaceInk : themePaletteActive ? themeColors.ink : "#141926"
+    readonly property color lightInk: paletteActive ? Common.Palette.surfaceInk : themePaletteActive ? themeColors.ink : "#141416"
     readonly property real chipAlpha: 0.07
     readonly property real chipHoverAlpha: 0.13
     readonly property real tileAlpha: 0.06
@@ -274,13 +280,13 @@ Singleton {
         ? (paletteActive
             ? Qt.rgba(Common.Palette.surfaceContainer.r, Common.Palette.surfaceContainer.g,
                 Common.Palette.surfaceContainer.b, 0.56)
-            : Qt.rgba(0.92, 0.96, 1.0, 0.08))
+            : Qt.rgba(0.953, 0.949, 0.925, 0.08))
         : Qt.rgba(lightInk.r, lightInk.g, lightInk.b, chipAlpha)
     readonly property color chipHover: dark
         ? (paletteActive
             ? Qt.rgba(Common.Palette.surfaceContainerHigh.r, Common.Palette.surfaceContainerHigh.g,
                 Common.Palette.surfaceContainerHigh.b, 0.74)
-            : Qt.rgba(0.92, 0.96, 1.0, 0.16))
+            : Qt.rgba(0.953, 0.949, 0.925, 0.16))
         : Qt.rgba(lightInk.r, lightInk.g, lightInk.b, chipHoverAlpha)
     readonly property color tile: dark
         ? (paletteActive
@@ -296,7 +302,7 @@ Singleton {
     // Occupied workspace pips are functional state, not decorative furniture:
     // keep them well above dotDim while the focused pip remains uniquely accent.
     readonly property color wsOccupied: dark
-        ? Qt.rgba(1, 1, 1, 0.72) : Qt.rgba(28 / 255, 26 / 255, 46 / 255, 0.62)
+        ? Qt.rgba(1, 1, 1, 0.72) : Qt.rgba(20 / 255, 20 / 255, 22 / 255, 0.62)
 
     // Aliases, so every popover keeps reading one vocabulary. There are no
     // cards left in the shell's dialogs, so the names that used to mean "a
@@ -347,24 +353,24 @@ Singleton {
     // their spacing (7, 5.7, 5 and 4.6:1 there) and are verified by
     // tests/quickshell/typography.test.cjs; `dotDim` is the one decorative
     // token and must never carry copy.
-    readonly property color darkTextHi: "#f4f7fc"
-    readonly property color darkTextMid: "#c2cad8"
-    readonly property color darkTextLow: "#adb6c7"
-    readonly property color darkTextDim: "#a1abc0"
-    readonly property color darkTextFaint: "#98a3b8"
-    readonly property color darkIcon: "#cfd6e4"
+    readonly property color darkTextHi: "#f3f2ec"
+    readonly property color darkTextMid: "#bab9b4"
+    readonly property color darkTextLow: "#a7a6a2"
+    readonly property color darkTextDim: "#9a9995"
+    readonly property color darkTextFaint: "#929190"
+    readonly property color darkIcon: "#dddcd6"
     // Disabled content, about 3:1 on the same reference (textDisabled).
-    readonly property color darkTextDisabled: "#788194"
+    readonly property color darkTextDisabled: "#737271"
 
     // The light ladder is held against `lightBackground` under a hovered
     // chip, the darkest surface copy sits on, rather than a lighter panel.
-    readonly property color lightTextHi: "#141926"
-    readonly property color lightTextMid: "#394156"
-    readonly property color lightTextLow: "#464e64"
-    readonly property color lightTextDim: "#4b536a"
-    readonly property color lightTextFaint: "#505870"
-    readonly property color lightIcon: "#2e3548"
-    readonly property color lightTextDisabled: "#6e7588"
+    readonly property color lightTextHi: "#141416"
+    readonly property color lightTextMid: "#454544"
+    readonly property color lightTextLow: "#4f4f4d"
+    readonly property color lightTextDim: "#555553"
+    readonly property color lightTextFaint: "#5a5a58"
+    readonly property color lightIcon: "#2c2c2e"
+    readonly property color lightTextDisabled: "#7a7975"
 
     // A theme's own ladder keeps its colours wherever they read and lifts
     // the rest to the same floors (SettingsHelpers.themeTextPalette).
@@ -395,8 +401,8 @@ Singleton {
         : dark ? darkTextDisabled : lightTextDisabled
     // Decorative only — empty workspace pips and inactive rails.
     readonly property color dotDim: dark
-        ? Qt.rgba(245 / 255, 244 / 255, 251 / 255, 0.30)
-        : Qt.rgba(28 / 255, 26 / 255, 46 / 255, 0.26)
+        ? Qt.rgba(243 / 255, 242 / 255, 236 / 255, 0.30)
+        : Qt.rgba(20 / 255, 20 / 255, 22 / 255, 0.26)
     // Copy drawn on top of the accent or on a photographic tile.
     readonly property color textOnAccent: accentFg
 
@@ -407,8 +413,8 @@ Singleton {
     // on light panels. Keep the user's color and resolve copy independently.
     readonly property color accentText: SettingsHelpers.ensureContrast(
         accent.toString(), copyReferenceBg.toString(), 4.5)
-    // Derived rather than fixed white: the blue brand accent needs
-    // dark ink on it, and any pale fixed accent has the same problem. A
+    // Derived rather than fixed white: off-white, the standard accent, needs
+    // dark ink on it, and so does any other pale one. A
     // theme's own background is that ink wherever it reads on the accent:
     // the Prompt theme's charcoal on its pale grey, as the prompt draws it.
     readonly property color accentFg: paletteActive
@@ -422,7 +428,8 @@ Singleton {
     // calmer opaque container mixed into the panel reference, so a vivid fixed
     // choice or wallpaper palette cannot turn broad UI areas fluorescent.
     readonly property color accentContainer: SettingsHelpers.mixHex(
-        popBg.toString(), accent.toString(), dark ? 0.46 : 0.30)
+        popBg.toString(), accent.toString(),
+        SettingsHelpers.containerShare(accent.toString(), dark))
     readonly property color accentContainerFg: SettingsHelpers.foregroundFor(
         accentContainer.toString())
     readonly property color accentSoft: paletteActive
@@ -439,31 +446,31 @@ Singleton {
 
     // A theme supplies its own status hues; its fills tint with them.
     readonly property color red: paletteActive ? Common.Palette.errorRole
-        : themePaletteActive ? themeColors.red : "#ff6b6b"
+        : themePaletteActive ? themeColors.red : dark ? "#f0304a" : "#dc1e37"
     readonly property color redText: paletteActive
         ? SettingsHelpers.ensureContrast(Common.Palette.errorRole.toString(),
             copyReferenceBg.toString(), 4.5)
         : themePaletteActive
         ? SettingsHelpers.ensureContrast(themeColors.red, copyReferenceBg.toString(), 4.5)
-        : dark ? "#ff8f8f" : "#c22f2f"
+        : dark ? "#ff8896" : "#b8162d"
     readonly property color redBg: paletteActive
         ? Qt.rgba(Common.Palette.errorContainer.r, Common.Palette.errorContainer.g,
             Common.Palette.errorContainer.b, 0.68)
         : themePaletteActive ? Qt.rgba(red.r, red.g, red.b, 0.18)
-        : Qt.rgba(1, 107 / 255, 107 / 255, 0.18)
+        : Qt.rgba(red.r, red.g, red.b, 0.18)
     readonly property color redBgSoft: paletteActive
         ? Qt.rgba(Common.Palette.errorContainer.r, Common.Palette.errorContainer.g,
             Common.Palette.errorContainer.b, 0.42)
         : themePaletteActive ? Qt.rgba(red.r, red.g, red.b, 0.10)
-        : Qt.rgba(1, 107 / 255, 107 / 255, 0.10)
+        : Qt.rgba(red.r, red.g, red.b, 0.10)
     readonly property color redBorder: paletteActive ? Common.Palette.outlineVariant
         : themePaletteActive ? Qt.rgba(red.r, red.g, red.b, 0.38)
-        : Qt.rgba(1, 107 / 255, 107 / 255, 0.38)
+        : Qt.rgba(red.r, red.g, red.b, 0.38)
 
     // The hues the amber and green fills tint with; also what their copy
     // starts from before the contrast floor.
     readonly property color amberSeed: themePaletteActive ? themeColors.amber
-        : dark ? "#ffc26e" : "#b5761e"
+        : dark ? "#f2c14e" : "#8a5b00"
     readonly property color amber: SettingsHelpers.ensureContrast(
         amberSeed.toString(), copyReferenceBg.toString(), 4.5)
     readonly property color amberBg: Qt.rgba(amberSeed.r, amberSeed.g, amberSeed.b,
@@ -474,7 +481,7 @@ Singleton {
         dark ? 0.38 : 0.35)
 
     readonly property color okSeed: themePaletteActive ? themeColors.green
-        : dark ? "#63d68c" : "#1f9d57"
+        : dark ? "#6fcf97" : "#1f8a4f"
     readonly property color ok: SettingsHelpers.ensureContrast(
         okSeed.toString(), copyReferenceBg.toString(), 4.5)
     readonly property color connected: ok
@@ -483,8 +490,7 @@ Singleton {
 
     // The recessed console surface sits below the surrounding tiles.
     readonly property color well: dark
-        ? Qt.rgba(16 / 255, 14 / 255, 28 / 255, 0.55)
-        : Qt.rgba(24 / 255, 22 / 255, 44 / 255, 0.05)
+        ? Qt.rgba(0, 0, 0, 0.45) : Qt.rgba(20 / 255, 20 / 255, 22 / 255, 0.05)
 
     // Accent at an arbitrary alpha, for the few fills outside the standard
     // tints. Tracks the settings accent like accentSoft does.
@@ -638,7 +644,9 @@ Singleton {
     // chip corner. `surfaceRadius` stays where it is: it is the compositor's
     // window rounding (desktop/hypr/looknfeel.lua) and the Hug corners
     // that have to match it, not a shell-internal design choice.
-    readonly property int popRadius: panelRadius
+    // A panel that floats is rounder than the windows under it: half as much
+    // again (24 at the standard 16).
+    readonly property int popRadius: Math.round(panelRadius * 1.5)
     // Concentric corners (2026-11-24 review): something inset by `inset`
     // inside a surface whose corner is `outer` takes `outer - inset`, so the
     // two curves share a centre, but never less than `minimum` (4 by
@@ -661,7 +669,7 @@ Singleton {
     readonly property int assistantRowRadius: Math.round(panelRadius * 0.5)
     readonly property int assistantPointRadius: Math.round(panelRadius * 0.25)
     // Gap between the bar's inner edge and the top of a panel hanging from it.
-    readonly property int popGap: 6
+    readonly property int popGap: 10
 
     // ---- dialog metrics ----------------------------------------------------
     // A dialog answers to the bar rather than to the card system above: it
@@ -671,13 +679,13 @@ Singleton {
     // does not drag every thread row up with it.
     readonly property color surfaceBorderBase: Settings.surfaceBorderMode === "custom"
         ? Settings.surfaceBorderColor : Settings.surfaceBorderMode === "subtle" ? stroke : accent
-    // Light mode's edges (2026-11 review). A pale popover, launcher, toast or
-    // bar tooltip over a pale window dissolves into it, and a compositor
-    // shadow is not guaranteed, so with no border chosen light mode draws a
-    // 1 px ink edge around every floating surface. Dark mode keeps its
-    // borderless look, and a border the user chose replaces the edge.
-    readonly property color surfaceEdge: Qt.rgba(lightInk.r, lightInk.g, lightInk.b, 0.18)
-    readonly property bool surfaceEdgeShown: !dark && !Settings.highContrast
+    // The hairline around everything that floats (a panel, the launcher, a
+    // toast, a tooltip), in both modes: a pale one over a pale window dissolves
+    // into it, a black one over a black window too (owner's design,
+    // 2026-12-29), and a compositor shadow is not guaranteed. A border the
+    // person chose replaces it.
+    readonly property color surfaceEdge: dark ? stroke : Qt.rgba(lightInk.r, lightInk.g, lightInk.b, 0.18)
+    readonly property bool surfaceEdgeShown: !Settings.highContrast
         && Settings.surfaceBorderWidth === 0
     readonly property color surfaceBorderColor: surfaceEdgeShown ? surfaceEdge
         : Qt.rgba(surfaceBorderBase.r, surfaceBorderBase.g, surfaceBorderBase.b,
@@ -691,16 +699,16 @@ Singleton {
     // macOS Liquid Glass. Solid dark mode stays borderless.
     readonly property int cardEdgeWidth: dark ? (glassActive ? 1 : 0) : 1
     readonly property color cardEdge: dark
-        ? (glassActive ? Qt.rgba(0.86, 0.94, 1.0, 0.14) : "transparent")
+        ? (glassActive ? Qt.rgba(0.953, 0.949, 0.925, 0.10) : "transparent")
         : Qt.rgba(lightInk.r, lightInk.g, lightInk.b, 0.14)
     readonly property color cardSheenTop: dark
-        ? Qt.rgba(0.92, 0.97, 1.0, glassActive ? 0.08 : 0.0)
+        ? Qt.rgba(1, 1, 1, glassActive ? 0.03 : 0.0)
         : Qt.rgba(1, 1, 1, glassActive ? 0.55 : 0.0)
     readonly property color cardSheenEdge: dark
-        ? Qt.rgba(0.92, 0.97, 1.0, glassActive ? 0.18 : 0.0)
+        ? Qt.rgba(1, 1, 1, glassActive ? 0.10 : 0.0)
         : Qt.rgba(1, 1, 1, glassActive ? 0.75 : 0.0)
     readonly property color orbRimInactive: dark
-        ? Qt.rgba(0.88, 0.94, 1.0, glassActive ? 0.16 : 0.0)
+        ? Qt.rgba(0.953, 0.949, 0.925, glassActive ? 0.13 : 0.0)
         : Qt.rgba(lightInk.r, lightInk.g, lightInk.b, 0.14)
     readonly property int panelRadius: Settings.surfaceCornerRadius
     readonly property int panelPadding: scaled(14)

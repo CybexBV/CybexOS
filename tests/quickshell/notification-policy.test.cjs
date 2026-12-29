@@ -123,7 +123,7 @@ function service(){
         localSerial:0,historyGeneration:0,historyProcess:{running:false},historyWrite:{stop(){}},fingerprintImage:()=>'',
         I18n:{tr:s=>s},queue,
         // The drawer collision rule: closed unless a test opens it.
-        drawerState:{open:false,tab:'',screen:'',side:'right',tabEnabled:true},
+        drawerState:{open:false,tab:'',screen:'',side:'right'},
         unreadKeys:[],pinnedKeys:[],arrivalKey:'',overflow:[],arrivalLife:{restart(){},stop(){}}};
     context.root=context;
     context.groupHoldQueue=Holds.create(context.Qt.callLater,groups=>{context.heldGroups=groups;});

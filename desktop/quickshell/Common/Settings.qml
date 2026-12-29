@@ -121,10 +121,9 @@ Singleton {
     property int notifPopupGroups: defaults.notifPopupGroups
     property int notifPopupPerGroup: defaults.notifPopupPerGroup
     property string notifFullscreen: defaults.notifFullscreen
-    property var drawerTabs: defaults.drawerTabs
+    property var controlTiles: defaults.controlTiles
     property var drawerOverview: defaults.drawerOverview
     property string drawerHover: defaults.drawerHover
-    property bool compactControls: defaults.compactControls
     property int drawerWidth: defaults.drawerWidth
     property string controlIcon: defaults.controlIcon
     property bool controlIconPrompt: defaults.controlIconPrompt
@@ -202,7 +201,7 @@ Singleton {
     // Fixed choices stay available while wallpaper mode is active. Theme
     // selects Palette's roles when they are ready and falls back to these
     // values without changing paletteMode when Matugen is unavailable.
-    readonly property string effectiveAccent: accent
+    readonly property string effectiveAccent: SettingsHelpers.accentFor(accent, effectiveMode)
     readonly property string effectiveBarColor: SettingsHelpers.resolveBarColor(
         barColorMode, effectiveMode, barCustomHue, barCustomSaturation, barCustomLightness)
 
@@ -380,7 +379,7 @@ Singleton {
         // The dock moved to Workspaces & dock with its switches (2026-10).
         workspaces: ["dock", "dockAutoHide", "dockPinned"],
         plugins: [],
-        drawer: ["drawerTabs", "drawerOverview", "drawerHover", "drawerWidth", "compactControls",
+        drawer: ["controlTiles", "drawerOverview", "drawerHover", "drawerWidth",
             "controlIcon", "controlIconPrompt"],
         notifications: ["notifDnd", "notifDndUntilMs", "notifQuiet", "notifQuietStart", "notifQuietEnd",
             "notifDuration", "notifPosition", "notifDensity", "notifIcons",
@@ -687,21 +686,13 @@ Singleton {
         mods = SettingsHelpers.normalizeMods({ left: left, center: center, right: right });
     }
 
-    function setDrawerTabEnabled(id, on) {
-        clearUndo();
-        markExplicit("drawerTabs");
-        drawerTabs = SettingsHelpers.normalizeDrawerTabs(drawerTabs.map(tab =>
-            tab.id === id ? ({ id: tab.id, on: on }) : tab));
-    }
-
-    function setDrawerTabOrder(ids) {
-        clearUndo();
-        markExplicit("drawerTabs");
-        const held = {};
-        for (const tab of drawerTabs)
-            held[tab.id] = tab.on;
-        drawerTabs = SettingsHelpers.normalizeDrawerTabs(ids.map(id =>
-            ({ id: id, on: held[id] !== false })));
+    // The Control Center's switches: `index` puts one there, an index below
+    // zero takes it off.
+    function placeControlTile(id, index) {
+        const next = controlTiles.filter(item => item !== id);
+        if (index >= 0)
+            next.splice(Math.min(index, next.length), 0, id);
+        set("controlTiles", next);
     }
 
     function setDrawerOverviewKey(key, on) {
@@ -1306,10 +1297,9 @@ Singleton {
     onNotifPopupGroupsChanged: scheduleSave()
     onNotifPopupPerGroupChanged: scheduleSave()
     onNotifFullscreenChanged: scheduleSave()
-    onDrawerTabsChanged: scheduleSave()
+    onControlTilesChanged: scheduleSave()
     onDrawerOverviewChanged: scheduleSave()
     onDrawerHoverChanged: scheduleSave()
-    onCompactControlsChanged: scheduleSave()
     onDrawerWidthChanged: scheduleSave()
     onControlIconChanged: {
         scheduleSave();

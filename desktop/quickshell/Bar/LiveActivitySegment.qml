@@ -38,6 +38,7 @@ Row {
 
     BarChip {
         id: chip
+        fillsHeld: false
 
         readonly property real fixedParts: leftPadding + rightPadding + glyph.width + spacing
             + (pulseDot.visible ? pulseDot.width + spacing : 0)

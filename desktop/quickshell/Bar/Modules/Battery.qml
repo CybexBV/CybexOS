@@ -88,11 +88,11 @@ BarModule {
             visible: Settings.modOpts.batt.showPct && !root.compact
             anchors.verticalCenter: parent.verticalCenter
             text: root.level + "%"
-            font.family: Theme.fontNumeric
+            font.family: Theme.fontMenu
             font.pixelSize: Theme.typography.bar
-            font.weight: Theme.weightBold
+            font.weight: Theme.weightMedium
             font.features: Theme.tabularNumberFeatures
-            color: root.critical ? Theme.barRedText
+            color: chip.filled ? chip.fg : root.critical ? Theme.barRedText
                 : root.low ? Theme.barAmber : Theme.barTextMid
         }
     }

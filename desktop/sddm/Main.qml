@@ -31,7 +31,7 @@ Rectangle {
     readonly property color muted: setting("muted", "#b3afa4")
     readonly property color stroke: setting("stroke", "#3a3936")
     readonly property color fill: Qt.rgba(0x20 / 255, 0x1e / 255, 0x1b / 255, 0.85)
-    readonly property color accent: setting("accent", "#60a5fa")
+    readonly property color accent: setting("accent", "#f3f2ec")
     readonly property color red: setting("red", "#ff8f8f")
     readonly property color amber: setting("amber", "#f2c14e")
     readonly property string uiFont: setting("font", "Space Grotesk")
@@ -292,8 +292,8 @@ Rectangle {
                 focalX: ambientAura.width / 2
                 focalY: ambientAura.height * 0.46
                 centerRadius: ambientAura.width * 0.48
-                GradientStop { position: 0.0; color: "#1c60a5fa" }
-                GradientStop { position: 0.45; color: "#0960a5fa" }
+                GradientStop { position: 0.0; color: "#0ef3f2ec" }
+                GradientStop { position: 0.45; color: "#05f3f2ec" }
                 GradientStop { position: 1.0; color: "#00000000" }
             }
             PathRectangle {
@@ -358,7 +358,7 @@ Rectangle {
             gradient: Gradient {
                 orientation: Gradient.Horizontal
                 GradientStop { position: 0.0; color: "#00ffffff" }
-                GradientStop { position: 0.5; color: root.busy ? "#6660a5fa" : "#22ffffff" }
+                GradientStop { position: 0.5; color: root.busy ? "#66f3f2ec" : "#22ffffff" }
                 GradientStop { position: 1.0; color: "#00ffffff" }
             }
         }

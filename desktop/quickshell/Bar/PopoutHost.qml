@@ -37,8 +37,9 @@ Item {
     // Panels whose instance may outlive a close, so reopening them skips
     // incubation entirely. Entry criteria: every piece of state the view
     // holds is derived from a singleton, and nothing in it keeps working
-    // while it is hidden. At most one slot is kept warm at a time (latchSlot).
-    readonly property var warmNames: ["control", "calendar", "notes"]
+    // while it is hidden. Both slots may stay warm; opening
+    // another warm panel takes the one that is not in front (latchSlot).
+    readonly property var warmNames: ["control", "audio", "calendar", "notes"]
 
     function isWarmSlot(slot) {
         return warmNames.some(warm => sameSource(warm, nameFor(slot)))
@@ -604,19 +605,23 @@ Item {
     }
 
     function prewarmDefault() {
-        // Prewarm the shared edge drawer asynchronously after FirstFrame on the
-        // focused/primary host only while BarPopoutWindow is hidden (zero Claims).
+        // Build the two panels most opened ahead of time, after FirstFrame, on
+        // the focused/primary host and only while BarPopoutWindow is hidden
+        // (zero Claims): the Control Center, and the one the status icons share.
         if (!primaryHost || Popouts.open || presented || slotAName !== "")
             return;
         if (host.width <= 1)
             return;
         const env = envelope();
-        slotAName = "control";
-        loaderA.setSource(sources["control"], {
+        const first = {
             drawBackground: false,
             availableWidth: env.availableWidth,
             availableHeight: env.availableHeight
-        });
+        };
+        slotAName = "control";
+        loaderA.setSource(sources["control"], first);
+        slotBName = "audio";
+        loaderB.setSource(sources["audio"], first);
     }
 
     Connections {
@@ -869,44 +874,6 @@ Item {
             }
         }
 
-        // Trigger-aligned specular beam along the bar-facing edge: sweeps smoothly
-        // along the glass rim as the card morphs from one bar trigger to another.
-        Rectangle {
-            id: anchorBeam
-            visible: Theme.opticalEffects && host.presented
-            z: 51
-            width: Math.min(Math.max(Theme.scaled(56), surface.width * 0.36), Theme.scaled(132))
-            height: 2
-            x: Math.max(surface.radius, Math.min(surface.width - surface.radius - width,
-                origin.value - width * 0.5))
-            y: host.bottomBar ? surface.height - height : 0
-            opacity: Theme.dark ? 0.85 : 0.7
-            gradient: Gradient {
-                orientation: Gradient.Horizontal
-                GradientStop { position: 0.0; color: "transparent" }
-                GradientStop {
-                    position: 0.35
-                    color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, Theme.dark ? 0.42 : 0.38)
-                }
-                GradientStop {
-                    position: 0.5
-                    color: Theme.dark
-                        ? Qt.rgba(0.92, 0.97, 1.0, 0.72)
-                        : Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.62)
-                }
-                GradientStop {
-                    position: 0.65
-                    color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, Theme.dark ? 0.42 : 0.38)
-                }
-                GradientStop { position: 1.0; color: "transparent" }
-            }
-        }
-
-        OpticalRim {
-            anchors.fill: surface
-            z: 50
-            radius: surface.radius
-        }
     }
 
     // The layer-shell input region. Rectangular and untransformed — a mask

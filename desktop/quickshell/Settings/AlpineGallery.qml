@@ -51,7 +51,7 @@ Column {
                     : (night ? I18n.tr("Aurora · Dark") : I18n.tr("Lake · Light"))
                 readonly property bool chosen: Settings.wall.startsWith("theme-alpine-" + modelData)
                     && (gallery.wallpaperOnly || (Themes.current.value === "alpine-" + modelData
-                        && !Themes.current.modified && Settings.compactControls && Settings.glassEnabled
+                        && !Themes.current.modified && Settings.glassEnabled
                         && Settings.iconStyle === "system" && Settings.barStyle === "attached"))
                 readonly property color ink: night ? "#242c40" : "#f6f8fc"
                 readonly property color accent: night ? "#70afff" : "#2864c7"

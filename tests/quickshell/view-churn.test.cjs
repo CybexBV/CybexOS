@@ -28,7 +28,7 @@ test("drawer Bluetooth rows survive discovery churn", () => {
 test("drawer Sound rows survive streams coming and going", () => {
     const drawer = read("Popovers/Drawer/DrawerSound.qml");
 
-    assert.match(drawer, /model:\s*ScriptModel \{\s*values:\s*root\.visibleSinks\s*\}/);
+    assert.match(read("Popovers/Drawer/OutputList.qml"), /model:\s*ScriptModel \{\s*values:\s*root\.visibleSinks\s*\}/);
     assert.match(drawer, /model:\s*ScriptModel \{\s*values:\s*root\.readyStreams\s*\}/);
     assert.doesNotMatch(drawer, /model:\s*root\.(?:visibleSinks|readyStreams)\b/,
         "a fresh node array as the model rebuilds every row, a dragged slider included");
@@ -45,7 +45,8 @@ test("the Sound tab samples the mic meter and releases a muted source", () => {
     assert.match(drawer,
         /Timer \{\s*interval:\s*66\s*repeat:\s*true\s*running:\s*inputPeak\.enabled\s*onTriggered:\s*root\.micPeak = Format\.clamp01\(inputPeak\.peak\)/);
     assert.match(drawer, /if \(!running\)\s*root\.micPeak = 0;/);
-    assert.match(drawer, /width:\s*Math\.round\(parent\.width \* root\.micPeak\)/);
+    assert.match(drawer, /peak:\s*root\.micPeak/);
+    assert.match(read("Common/LineSlider.qml"), /width: Math\.round\(parent\.width \* Math\.min\(1, root\.peak\)\)/);
     assert.equal((drawer.match(/inputPeak\.peak/g) ?? []).length, 1,
         "only the sampling timer may read the live peak");
 });
@@ -93,10 +94,8 @@ test("roving keyboard pickers move focus before they commit", () => {
         /onClicked:\s*\{\s*navItem\.forceActiveFocus\(\);\s*Settings\.selectPage\(navItem\.modelData\.id\);/,
         "settings rail clicks");
 
-    const tabs = read("Popovers/Drawer/DrawerTabs.qml");
-    const activate = tabs.slice(tabs.indexOf("function activateTab("));
-    order(activate, "if (target) target.forceActiveFocus();",
-        "Popouts.openPanel(name, Popouts.island);", "drawer tabs");
+    order(read("Popovers/Drawer/PanelSegments.qml"), "segments.itemAt(next).forceActiveFocus();",
+        "root.choose(next);", "a popover's segmented choice");
     const wallpaper = read("Settings/WallpaperGrid.qml");
     order(wallpaper.slice(wallpaper.indexOf("function focusItem(")),
         "item.forceActiveFocus();", "currentIndex = next;", "wallpaper grid");

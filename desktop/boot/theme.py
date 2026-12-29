@@ -27,7 +27,7 @@ BACKGROUND = '#000000'
 CARD, CARD_LINE = '#141518', '#26282d'
 INK, TEXT, FOG, MUTED, FAINT = '#f3f2ec', '#e4e3dd', '#9a9c95', '#9c9e97', '#7f817a'
 KEY_LINE, KEY_TEXT = '#34363c', '#c9c8c2'
-ACCENT, AMBER = '#60a5fa', '#f2c14e'
+ACCENT, AMBER = '#f3f2ec', '#f2c14e'
 ANCHOR = '38%'
 CANVAS = 900
 # Rows are 42 px high on a 44 px pitch. GRUB draws the selection's padding
@@ -136,8 +136,8 @@ class Theme:
         self.nine('menu', (40, 40), (CARD_PAD, CARD_PAD),
                   f'<rect x=".5" y=".5" width="39" height="39" rx="12" fill="{CARD}" stroke="{CARD_LINE}"/>')
         self.nine('select', (40, 30), (SEL_X, SEL_Y),
-                  f'<rect x=".5" y=".5" width="39" height="29" rx="7" fill="{ACCENT}" fill-opacity="0.16" '
-                  f'stroke="{ACCENT}" stroke-opacity="0.6"/>')
+                  f'<rect x=".5" y=".5" width="39" height="29" rx="7" fill="{ACCENT}" fill-opacity="0.12" '
+                  f'stroke="{ACCENT}" stroke-opacity="0.5"/>')
         self.nine('item', (40, 30), (SEL_X, SEL_Y), '')
         # The thumb overlays an empty frame in the card's right padding.
         self.nine('frame', (3, 3), (1, 1), '')

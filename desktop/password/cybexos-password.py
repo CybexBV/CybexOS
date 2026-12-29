@@ -44,7 +44,7 @@ class PasswordDialog(QDialog):
 dialog = PasswordDialog()
 dialog.setWindowTitle('Change your Cybex OS password')
 dialog.setMinimumWidth(440)
-dialog.setStyleSheet('QDialog{background:#1a1b1e;color:#f3f2ec} QLabel,QCheckBox{color:#f3f2ec} QLineEdit{background:#242528;color:#f3f2ec;border:1px solid #525358;border-radius:7px;padding:12px} QPushButton{background:#60a5fa;color:#1a1b1e;border:0;border-radius:7px;padding:12px;font-weight:bold}')
+dialog.setStyleSheet('QDialog{background:#0b0b0d;color:#f3f2ec} QLabel,QCheckBox{color:#f3f2ec} QLineEdit{background:#1b1b1e;color:#f3f2ec;border:1px solid #444444;border-radius:7px;padding:12px} QPushButton{background:#f3f2ec;color:#0b0b0d;border:0;border-radius:7px;padding:12px;font-weight:bold}')
 layout = QVBoxLayout(dialog)
 layout.setContentsMargins(28, 28, 28, 28)
 layout.setSpacing(16)

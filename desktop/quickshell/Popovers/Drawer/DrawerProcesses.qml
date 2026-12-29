@@ -4,13 +4,11 @@ import "../../Common"
 import "../../Common/ProcessListHelpers.js" as ProcessListHelpers
 import "../../Common/SysInfoHelpers.js" as SysInfoHelpers
 import "DrawerFormat.js" as DrawerFormat
-import ".."
 
-// Overview's Top processes: the busiest processes by CPU or by memory, read
-// only while this list is on screen (Common/ProcessList.qml). Five rows, or
-// three when the drawer is short (`maxRows`, set by DrawerOverview). A row
-// offers End process for the person's own processes, behind a confirmation
-// that names the process and its PID; a process that ignores the request is
+// The busiest apps, under the Control Center's readings: by processor or by
+// memory, read only while this list is on screen (Common/ProcessList.qml).
+// Three rows. A row offers to end one of the person's own, behind a
+// confirmation that names it and its PID; one that ignores the request is
 // offered a force quit. The full picture is one click away in the system
 // monitor.
 //
@@ -25,12 +23,11 @@ import ".."
 Column {
     id: root
 
-    property int maxRows: 5
+    property int maxRows: 3
     // The control focus returns to when the confirmation is answered.
     property Item returnFocus: null
 
     width: parent ? parent.width : 0
-    spacing: Theme.scaled(2)
 
     // Keyed on visibility, not construction: the drawer's `control`
     // instance stays latched by the popout host.
@@ -82,13 +79,14 @@ Column {
         width: parent.width
         height: Math.max(heading.height, modeSwitch.height)
 
-        SectionLabel {
+        PanelCaption {
             id: heading
+            topPadding: Theme.px(4)
             anchors.left: parent.left
             anchors.right: modeSwitch.left
             anchors.rightMargin: Theme.controlSpacing
             anchors.verticalCenter: parent.verticalCenter
-            text: I18n.tr("TOP PROCESSES")
+            text: I18n.tr("Busiest now")
         }
 
         // Sort by CPU share or by memory; a view choice, not a setting.
@@ -100,7 +98,7 @@ Column {
 
             Repeater {
                 model: [
-                    { id: "cpu", label: I18n.tr("CPU") },
+                    { id: "cpu", label: I18n.tr("Processor") },
                     { id: "memory", label: I18n.tr("Memory") }
                 ]
 
@@ -143,8 +141,8 @@ Column {
                         anchors.centerIn: parent
                         text: segment.modelData.label
                         font.family: Theme.fontMenu
-                        font.pixelSize: Theme.typography.metadata
-                        font.weight: segment.taken ? Theme.weightSemibold : Theme.weightMedium
+                        font.pixelSize: Theme.typography.secondary
+                        font.weight: Theme.weightMedium
                         color: segment.taken ? Theme.textHi : Theme.textFaint
                     }
 
@@ -163,8 +161,7 @@ Column {
     Text {
         visible: !ProcessList.loaded || ProcessList.error !== ""
         width: parent.width
-        leftPadding: Theme.scaled(8)
-        text: ProcessList.error !== "" ? ProcessList.error : I18n.tr("Reading processes…")
+                text: ProcessList.error !== "" ? ProcessList.error : I18n.tr("Reading processes…")
         font.family: Theme.fontMenu
         font.pixelSize: Theme.typography.secondary
         color: ProcessList.error !== "" ? Theme.redText : Theme.textFaint
@@ -190,10 +187,11 @@ Column {
             readonly property bool revealed: slotHover.hovered || endButton.activeFocus || selected
 
             visible: row !== null
-            width: root.width
-            height: Theme.listRowHeight
-            radius: Theme.rowRadius
-            color: revealed ? Theme.chip : "transparent"
+            x: -Theme.px(8)
+            width: root.width + Theme.px(16)
+            height: Theme.px(34)
+            radius: Theme.px(10)
+            color: revealed ? Theme.hairlineSoft : "transparent"
 
             Accessible.role: Accessible.StaticText
             Accessible.name: row ? I18n.format("%1, CPU %2, memory %3", [label,
@@ -213,7 +211,7 @@ Column {
                 elide: Text.ElideRight
                 font.family: Theme.fontMenu
                 font.pixelSize: Theme.typography.primary
-                font.weight: Theme.weightMedium
+                font.weight: Theme.weightRegular
                 color: Theme.textHi
             }
 
@@ -225,7 +223,7 @@ Column {
                 width: Theme.scaled(48)
                 horizontalAlignment: Text.AlignRight
                 text: slot.row ? ProcessListHelpers.formatCpu(slot.row.cpu) : ""
-                font.family: Theme.fontNumeric
+                font.family: Theme.fontMenu
                 font.pixelSize: Theme.typography.secondary
                 font.features: Theme.tabularNumberFeatures
                 color: slot.byMemory ? Theme.textFaint : Theme.textHi
@@ -239,7 +237,7 @@ Column {
                 width: Theme.scaled(72)
                 horizontalAlignment: Text.AlignRight
                 text: slot.row ? SysInfoHelpers.formatIecBytes(slot.row.memory) : ""
-                font.family: Theme.fontNumeric
+                font.family: Theme.fontMenu
                 font.pixelSize: Theme.typography.secondary
                 font.features: Theme.tabularNumberFeatures
                 color: slot.byMemory ? Theme.textHi : Theme.textFaint
@@ -301,7 +299,7 @@ Column {
             Row {
                 spacing: Theme.scaled(16)
 
-                LinkText {
+                PanelLink {
                     text: ProcessList.confirming !== null ? I18n.tr("End process") : I18n.tr("Force quit")
                     onClicked: {
                         if (ProcessList.confirming !== null)
@@ -312,7 +310,7 @@ Column {
                     }
                 }
 
-                LinkText {
+                PanelLink {
                     id: cancelLink
                     text: I18n.tr("Cancel")
                     onClicked: {
@@ -328,8 +326,7 @@ Column {
         visible: ProcessList.notice !== ""
             || (ProcessList.ending !== null && ProcessList.ending.stage !== "stuck")
         width: parent.width
-        leftPadding: Theme.scaled(8)
-        wrapMode: Text.WordWrap
+                wrapMode: Text.WordWrap
         text: ProcessList.notice !== "" ? ProcessList.notice
             : ProcessList.ending !== null ? I18n.format("Ending %1…", [ProcessList.ending.name]) : ""
         font.family: Theme.fontMenu
@@ -343,10 +340,9 @@ Column {
         width: parent.width
         height: monitorLink.implicitHeight + Theme.scaled(6)
 
-        LinkText {
+        PanelLink {
             id: monitorLink
-            anchors.right: parent.right
-            anchors.rightMargin: Theme.scaled(4)
+            quiet: true
             anchors.bottom: parent.bottom
             text: I18n.tr("Open system monitor")
             onClicked: root.openMonitor()

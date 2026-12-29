@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "id": "obsidian",
+  "name": "Obsidian",
+  "mode": "dark",
+  "accent": "#52b4ff",
+  "palette": {
+    "background": "#0f1219",
+    "surface": "#161a24",
+    "surfaceRaised": "#1e2432",
+    "text": "#f4f7fc",
+    "textMuted": "#c2cad8",
+    "textDim": "#98a3b8",
+    "red": "#ff6b81",
+    "amber": "#ffc266",
+    "green": "#4ee29c"
+  },
+  "author": "Cybex OS",
+  "license": "MIT",
+  "source": "https://github.com/CybexBV/CybexOS",
+  "description": "Cool slate glass with a luminous cyan accent, the default until 1.0.97"
+}

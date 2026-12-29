@@ -58,6 +58,7 @@ BarModule {
 
         host: root.host
         panelName: "media"
+        fillsHeld: false
         isle: root.isle
         anchorItem: root.groupAnchor ?? mediaChip
         leftPadding: 4

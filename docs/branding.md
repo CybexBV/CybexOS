@@ -25,7 +25,7 @@ Plymouth is packaged and selected by the shared NixOS installation module for
 the ISO and installed system. Its wordmark is 189×44 (378×88 at double
 density), approximately 66% of the 286-pixel password field width and retaining
 the source aspect ratio. Password masking, callback, display recentering and boot
-progress behavior are preserved. Selected items in menus and controls are blue;
+progress behavior are preserved. Selected items in menus and controls are off-white;
 the boot splash's progress bar is a 220×4 hairline on a dark `#1E2025` track,
 filled in warm white `#F3F2EC` with a brand-red `#DC1E37` leading tip that
 echoes the wordmark's X.
@@ -62,7 +62,7 @@ shown while a hidden menu loads the system, cannot use any other colour.
 `desktop/boot/theme.py` builds the GRUB theme at Nix build time for both the ISO
 and installed systems: a card of Space Grotesk entries (GRUB's 1-bit PF2 fonts,
 one fixed size) with Tabler 3.48.0 icons (`desktop/boot/icons.json`, refreshed
-by `scripts/update-installer-icons`) and a tinted blue selection. Headings, key
+by `scripts/update-installer-icons`) and a tinted off-white selection. Headings, key
 hints and notices are static, so they are pre-rendered with anti-aliasing in
 Space Grotesk and JetBrains Mono. GRUB sizes a list from its theme, so each
 list comes in row variants that the menus choose. The ISOLINUX screen for a
@@ -73,7 +73,7 @@ Qt 6 greeter (`desktop/sddm`, packaged by `nix/packages/sddm-theme.nix` and
 chosen in `nix/modules/desktop.nix`): black, the brand's wordmark
 (`logo/svg/cybexos-logo-on-dark.svg`) at the splash's size with its centre
 38% from the top, and 40 pixels under it a password field like the lock
-screen's, 286 pixels wide. Its outline turns blue while SDDM checks the
+screen's, 286 pixels wide. Its outline lights up while SDDM checks the
 password and red when it is refused, with "Wrong password. Try again." below.
 Under the field is the name of the account that logs in, the last one used;
 with more than one account, clicking it (or Tab and Enter) opens a list to
@@ -156,7 +156,7 @@ they are VM qualification, not of physical displays.
 ### The Control Center button and the prompt icon
 
 The Control Center button ends the bar's right column by default; moved to
-the left section, its drawer opens on that side instead. Settings ->
+the left section, it opens the Control Center on that side instead. Settings ->
 Bar & Control Center -> Control Center -> Button icon chooses its icon: the
 Cybex OS mark (the default), the operating system's logo (NixOS), or any
 Nerd Font icon, searched by name in `desktop/quickshell/assets/nerd-icons`
@@ -175,11 +175,25 @@ prompt its own per-distribution icon, so a Distrobox shows its distribution.
 
 The graphical installer is black, off-white and red (owner's decision,
 2026-12-23): red is the logo's and the erase button's, amber means "this needs
-you", and nothing is blue. The welcome guide follows it. The text installer,
-password dialog and brand controls use blue with charcoal text. New desktop
-preferences, the Cybex OS theme, terminal fallback, window borders and lock
-screen default to blue. Existing personal preferences and selectable wallpaper palettes remain
-user owned; this source update never rewrites them.
+you", and nothing is blue. The welcome guide follows it, and since 2026-12-29
+so does the rest of the system (owner's decision): the desktop, the boot menus,
+the login and lock screens, the terminals' colours and the password dialog.
+
+- **Black and white is the standard accent.** It is one choice, stored as the
+  off-white `#f3f2ec` and drawn as near black (`#161618`) on a light desktop
+  (`SettingsHelpers.accentFor`). What is on or chosen is filled with it. Red,
+  blue and the other colours stay a choice in Settings → Appearance.
+- **Surfaces** are near black `#0b0b0d` or paper `#f7f6f2`, and neither leans
+  blue. Groups are a thin tint of the ink and hairlines, not cards.
+- **Red** is the X, "now" (the point at the end of the battery's line) and
+  shutting down. **Amber** needs you. Any other colour comes from apps and
+  pictures.
+- **Obsidian**, the slate and cyan look from before, is one of the themes.
+
+Somebody who never chose a colour follows the new standard; whoever chose one
+keeps it, because `shell.json` stores only what a person set. The boot splash's
+glitch keeps its red and blue ghosts: that is what a torn video signal looks
+like.
 
 This targets fresh installations under the repository lifecycle contract.
 There are no old-name aliases or in-place conversion scripts. The previous

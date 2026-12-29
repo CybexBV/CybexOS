@@ -22,6 +22,12 @@ Singleton {
     // while a panel is open leaves it where it was drawn.
     property rect anchorRect: Qt.rect(0, 0, 0, 0)
 
+    // The page the Control Center is on (DrawerPopover): "main", or one deeper.
+    property string controlPage: "main"
+    // Whether the panel on screen carries the volume and brightness itself.
+    readonly property bool levelsInView: open && (currentName === "audio"
+        || (currentName === "control" && (controlPage === "main" || controlPage === "sound")))
+
     // Emitted once per state change, after every property has settled, so
     // the island hosts never observe a half-updated (name, island) pair.
     signal changed

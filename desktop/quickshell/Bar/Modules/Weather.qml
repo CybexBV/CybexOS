@@ -57,13 +57,13 @@ BarModule {
             // Weather.temp is 0 with nothing loaded, and "0°" is a reading. A
             // dash is not.
             text: Weather.ready ? Weather.temp + "°" : "—"
-            font.family: Theme.fontNumeric
+            font.family: Theme.fontMenu
             font.pixelSize: Theme.typography.bar
-            font.weight: Theme.weightBold
+            font.weight: Theme.weightMedium
             font.features: Theme.tabularNumberFeatures
             // Dimmed while offline, so a forecast that has stopped being
             // refreshed does not read as current.
-            color: Weather.offline ? Theme.barTextFaint : Theme.barTextMid
+            color: chip.filled ? chip.fg : Weather.offline ? Theme.barTextFaint : Theme.barTextMid
         }
 
         Text {
@@ -75,7 +75,7 @@ BarModule {
             font.family: Theme.fontMenu
             font.pixelSize: Theme.typography.bar
             font.weight: Theme.weightSemibold
-            color: Theme.barTextLow
+            color: chip.filled ? chip.fg : Theme.barTextLow
         }
     }
 }
