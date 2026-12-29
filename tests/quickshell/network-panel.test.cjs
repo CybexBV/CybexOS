@@ -169,35 +169,28 @@ test("one disposable network overlay is registered at shell scope", () => {
     assert.match(state, /function close\(\)/);
     assert.match(state, /Popouts\.close\(\)/);
     assert.match(state, /Launcher\.close\(\)/);
-    assert.match(overlay, /open:\s*NetworkOverlayState\.open/);
-    // Its page is there from its opening until it has faded away, and then
-    // gone with whatever it held.
-    assert.match(overlay, /if \(NetworkOverlayState\.open \|\| !present\)\s*page\.source = "";/);
-    assert.match(overlay, /onPresentChanged: if \(!present\) load\(\)/);
-    assert.match(overlay, /onDismissed:\s*NetworkOverlayState\.close\(\)/);
-    const dialog = read("Dialogs/DialogWindow.qml");
-    assert.match(dialog, /Keys\.onEscapePressed: if \(!root\.takeBack\(\)\) root\.dismissed\(\)/);
-    assert.match(dialog, /onCleared: if \(root\.shown\) root\.dismissed\(\)/, "a click beside it");
-    assert.match(dialog, /readonly property bool away: NetworkOverlayState\.authenticationActive/, "it makes way for the password box");
+    assert.match(overlay, /active:\s*NetworkOverlayState\.open/);
+    assert.match(overlay, /sourceComponent:\s*NetworkOverlayState\.page === "qr" \? qrPage\s*:\s*NetworkOverlayState\.page === "tailscale" \? tailscalePage : speedPage/);
+    assert.match(overlay, /Keys\.onEscapePressed:\s*NetworkOverlayState\.close\(\)/);
+    assert.match(overlay, /onClicked:\s*NetworkOverlayState\.close\(\)/);
 });
 
 test("QR generation is immediate and sustained speed tests support device switching", () => {
-    const share = read("Dialogs/WifiShare.qml"), speed = read("Dialogs/SpeedTest.qml");
-    assert.match(share, /stdinEnabled:\s*true/);
-    assert.match(share, /Component\.onCompleted:[\s\S]{0,600}start\(\)/);
-    assert.match(share, /pendingRequest = \{[\s\S]{0,100}uuid: info\.uuid/);
-    assert.match(share, /Component\.onDestruction:[\s\S]{0,200}matrix = \[\]/);
-    assert.match(speed, /visible: root\.devices\.length > 1/, "a choice only where there is one");
-    assert.match(speed, /NetworkOverlayState\.selectSpeedInterface\(interfaceName\);\s*NetworkSpeed\.start\(interfaceName\)/);
-    assert.match(speed, /label:\s*NetworkSpeed\.testing\s*\?\s*"Stop"\s*:\s*"Test again"/);
-    // A Process that goes with its page is killed on the spot, before the
-    // helper has ended its transfers: it stays, and is asked to stop.
-    assert.doesNotMatch(speed, /Process \{/);
-    assert.match(speed, /Component\.onDestruction: NetworkSpeed\.stop\(\)/);
-    const meter = read("Common/NetworkSpeed.qml");
-    assert.match(meter, /^pragma Singleton/);
-    assert.match(meter, /network-speedtest\.py", "--interface", root\.interfaceName\]/);
-    assert.match(meter, /function stop\(\) \{[\s\S]{0,140}speedProc\.signal\(15\)/);
+    const overlay = read("NetworkOverlayWindow.qml");
+    assert.match(overlay, /stdinEnabled:\s*true/);
+    assert.match(overlay, /Component\.onCompleted:[\s\S]{0,400}startQr\(\)/);
+    assert.match(overlay, /pendingQrRequest = \{[\s\S]{0,100}uuid: info\.uuid/);
+    assert.doesNotMatch(overlay, /Reveal password & QR/);
+    assert.doesNotMatch(overlay, /id:\s*passwordProc/);
+    assert.match(overlay, /Component\.onDestruction:[\s\S]{0,200}matrix = \[\]/);
+    assert.match(overlay, /text:\s*"TEST DEVICE"/);
+    assert.match(overlay, /function chooseInterface\(interfaceName\)/);
+    assert.match(overlay, /NetworkOverlayState\.selectSpeedInterface\(selectedInterface\)/);
+    assert.match(overlay, /command:\s*\["python3", root\.speedHelper, "--interface"/);
+    assert.match(overlay, /speedProc\.signal\(15\)/);
+    assert.match(overlay,
+        /label:\s*speedProc\.running\s*\?\s*"Cancel"\s*:\s*"Run Again"/);
+    assert.match(overlay, /component SpeedDial:/);
 
     const speedHelper = read("scripts/network-speedtest.py");
     assert.match(speedHelper, /api\.fast\.com\/netflix\/speedtest\/v2/);
@@ -206,20 +199,4 @@ test("QR generation is immediate and sustained speed tests support device switch
     assert.match(speedHelper, /rx_bytes/);
     assert.match(speedHelper, /tx_bytes/);
     assert.match(speedHelper, /"--interface", interface/);
-});
-
-test("the speed test's line, numbers and words come from what was measured", () => {
-    const N = load("NetworkHelpers.js");
-    assert.deepEqual([0, 0.04, 9.44, 9.96, 47.2, 412.6].map(N.speedText), ["0", "0.0", "9.4", "10", "47", "413"]);
-    assert.deepEqual(N.speedLine([], 20, 300, 40), []);
-    assert.deepEqual(N.speedLine([0, 0], 20, 300, 40), [], "nothing passed yet");
-    const line = N.speedLine([50, 100], 4, 400, 100);
-    assert.deepEqual(line.map(point => Math.round(point.x)), [0, 100, 200], "it grows to the right");
-    assert.deepEqual(line.map(point => Math.round(point.y)), [100, 57, 14], "the highest sets the height");
-    assert.equal(N.speedLine([1, 2, 3], 2, 300, 40).at(-1).x, 300, "more than were promised still fit");
-    assert.deepEqual([100, 1000, 2500, 0, undefined].map(N.linkSpeed), ["100 Mbit/s", "1 Gbit/s", "2.5 Gbit/s", "", ""]);
-    assert.deepEqual([82, 55, 35, 5, -1, undefined].map(signal => N.signalWords("Studio", signal)),
-        ["%1, strong signal", "%1, good signal", "%1, fair signal", "%1, weak signal", "%1", "%1"]);
-    assert.deepEqual(N.helperResult("not json"), { success: false, error: "" });
-    assert.deepEqual(N.helperResult('{"success":true}'), { success: true });
 });

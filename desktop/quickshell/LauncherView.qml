@@ -1233,7 +1233,7 @@ Surface {
                 Repeater {
                     model: resultRow.keys
 
-                    delegate: KeyCap {
+                    delegate: LauncherKeycap {
                         required property string modelData
                         anchors.verticalCenter: trailing.verticalCenter
                         label: modelData
@@ -1364,7 +1364,7 @@ Surface {
                 Repeater {
                     model: hint.keys
 
-                    delegate: KeyCap {
+                    delegate: LauncherKeycap {
                         required property string modelData
                         label: modelData
                     }

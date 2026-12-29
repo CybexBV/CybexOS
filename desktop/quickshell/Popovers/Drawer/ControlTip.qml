@@ -11,7 +11,6 @@ Loader {
 
     property string text: ""
     property bool wanted: false
-    property int delay: 500
 
     active: wanted && text !== ""
     sourceComponent: Controls.ToolTip {
@@ -19,7 +18,7 @@ Loader {
         parent: root.parent
         visible: true
         text: root.text
-        delay: root.delay
+        delay: 500
         timeout: -1
         margins: Theme.scaled(6)
         padding: 0

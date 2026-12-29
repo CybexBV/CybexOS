@@ -81,12 +81,12 @@ test("+n more counts what each output's stack kept off, once, while that stack l
 function service() {
     const source = read("Common/Notifs.qml");
     const queue = [];
-    const context = { Helpers: H, Policy: P, Smart: S, Own: load("NotifOwn.js"), Format: load("Format.js"), console, Date,
+    const context = { Helpers: H, Policy: P, Smart: S, Format: load("Format.js"), console, Date,
         NotificationUrgency: { Normal: 1, Critical: 2 }, BrandIcons: { has: () => false },
         Settings: { notifHistoryCount: 50, notifDedupeSeconds: 10, notifBurstLimit: 5,
             notifPopupGroups: 3, notifPopupPerGroup: 3, notifFullscreen: "away", notifDuration: 8,
             notifPosition: "top-right", notifHistoryHours: 24 },
-        Screens: { focused: { name: "one" } }, Quickshell: { screens: [{ name: "one" }, { name: "two" }], env: () => "/home/me" },
+        Screens: { focused: { name: "one" } }, Quickshell: { screens: [{ name: "one" }, { name: "two" }] },
         Qt: { callLater: fn => { if (!queue.includes(fn)) queue.push(fn); } },
         entries: [], toasts: [], snoozes: [], burstEvents: [], heldGroups: {}, fullscreenOutputs: [], rings: 0,
         dnd: false, quietActive: false, localSerial: 0, historyGeneration: 0,
@@ -104,7 +104,7 @@ function service() {
     for (const name of ["describe", "remoteSource", "publish", "updateEntry", "removeEntry", "hideToast",
         "dismiss", "invoke", "defaultAction", "secondaryActions", "canActivate", "activate", "timeoutFor",
         "send", "queueHistory", "scheduleRetention", "routeToDrawer", "unpin", "noteOverflow",
-        "updateNotice", "primaryAction", "fileActions", "holdGroup"]) {
+        "updateNotice", "primaryAction", "holdGroup"]) {
         const match = source.match(new RegExp("^    function " + name + "\\([^]*?^    }", "m"));
         assert.ok(match, name);
         vm.runInContext(match[0], context);
@@ -254,16 +254,17 @@ test("every labelled sender action is offered; default and close never are", () 
 
 // ---- the surfaces ------------------------------------------------------------
 
-test("toasts take the keyboard only to type a reply, and point at the drawer's tab", () => {
+test("toasts never take keyboard focus and point at the drawer's tab", () => {
     const toasts = read("NotificationToasts.qml");
-    assert.match(toasts, /WlrLayershell\.keyboardFocus:\s*root\.typist === null \? WlrKeyboardFocus\.None/);
-    assert.doesNotMatch(toasts, /keyboardEnabled/, "their cards are not on the way of the Tab key");
+    assert.match(toasts, /WlrLayershell\.keyboardFocus:\s*WlrKeyboardFocus\.None/);
+    assert.match(toasts, /keyboardEnabled:\s*false/);
     assert.match(toasts, /overflowCount:\s*Notifs\.toastOverflow\[root\.screenName\] \|\| 0/);
     assert.match(toasts, /I18n\.format\("\+%1 more", \[root\.overflowCount\]\)/);
     assert.match(toasts, /Popouts\.openPanel\("notifications", undefined, undefined, root\.screenName\)/);
-    assert.doesNotMatch(toasts.slice(toasts.indexOf("id: moreChip")), /activeFocusOnTab: true|forceActiveFocus/);
-    // Expiry pauses while the pointer is on the deck.
-    assert.match(toasts, /readonly property bool held:\s*opened \|\| deckHover\.hovered/);
+    assert.doesNotMatch(toasts.slice(toasts.indexOf("id: moreChip")), /activeFocusOnTab|forceActiveFocus/);
+    assert.match(toasts, /onActivated:\s*Notifs\.activate\(slot\.modelData\)/);
+    // Expiry pauses while the pointer is on the deck (that hover is `expanded`).
+    assert.match(toasts, /readonly property bool expanded:\s*expandedByUser \|\| deckHover\.hovered/);
 });
 
 test("the arrival strip never takes focus; the critical banner can be handled from the keyboard", () => {
@@ -284,6 +285,8 @@ test("the arrival strip never takes focus; the critical banner can be handled fr
 
 test("the list's cards are dismissed one by one, and focus goes on to the next", () => {
     const centre = read("Popovers/Drawer/DrawerNotifications.qml");
+    assert.match(centre, /target:\s*Theme\.scaled\(24\)/);
+    assert.match(centre, /closeAlways:\s*true/);
     assert.match(centre, /onCloseRequested:\s*root\.dismiss\(row\)/);
     assert.match(centre, /function dismiss\(row\)[\s\S]*?Qt\.callLater\(\(\) => root\.focusCardAt\(index\)\)/,
         "focus returns to the neighbouring card after a keyboard dismiss");
@@ -373,7 +376,6 @@ test("the toast overlay applies the guide rule and draws an edge over dark windo
     assert.match(toasts, /anchors\.bottomMargin: root\.listPad \+ root\.headroom/);
     assert.match(toasts, /NotifPolicy\.guideInset\([\s\S]*?Guide\.Kiosk\.zoom, root\.onTop\)/);
     // A hairline at least, and the person's panel border when they set one.
-    assert.match(toasts, /border\.color: root\.edge/);
     assert.match(toasts, /border\.width: Math\.max\(1, Theme\.surfaceBorderWidth\)/);
     assert.match(toasts, /Theme\.surfaceBorderWidth > 0 \? Theme\.surfaceBorderColor : Theme\.stroke/);
 });
@@ -437,10 +439,9 @@ test("the toast surface takes its band from the assistant rule", () => {
 test("notification close and group buttons answer to a 32 px target", () => {
     const card = read("Common/NotifCard.qml");
     const button = read("Common/NotifButton.qml");
-    assert.match(card, /readonly property real reach: Math\.min\(0, \(target - Theme\.inlineActionHeight\) \/ 2\)/);
-    assert.match(card, /id: cornerMouse\s*anchors\.fill: parent\s*anchors\.leftMargin: corner\.leftReach\s*anchors\.rightMargin: corner\.rightReach\s*anchors\.topMargin: trailing\.reach\s*anchors\.bottomMargin: trailing\.reach/);
-    assert.match(card, /id: moreButton[\s\S]{0,200}leftReach: trailing\.reach/);
-    assert.match(card, /id: closeButton[\s\S]{0,200}rightReach: trailing\.reach/);
+    assert.match(card, /readonly property real hitInset: Math\.min\(0,\s*\(target - Theme\.inlineActionHeight\) \/ 2\)/);
+    for (const id of ["closeMouse", "disclosureMouse"])
+        assert.match(card, new RegExp(`id: ${id}\\s*anchors\\.fill: parent\\s*anchors\\.leftMargin:[^\\n]*\\s*anchors\\.rightMargin:[^\\n]*\\s*anchors\\.topMargin: trailing\\.hitInset\\s*anchors\\.bottomMargin: trailing\\.hitInset`), id);
     assert.match(button, /hitInsetY: Math\.min\(0, \(height - Theme\.inlineActionHeight\) \/ 2\)/);
     // The monogram well is the shared coloured tile.
     assert.match(read("Common/NotifIcon.qml"), /Monogram\.tile\(entry\.displayAppName \|\| entry\.appName \|\| "", Theme\.dark\)/);

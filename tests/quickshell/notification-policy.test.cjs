@@ -114,14 +114,14 @@ test('persistence never copies code-bearing alternate fields, images or executab
 function service(){
     const source=fs.readFileSync(path.join(shellDir,'Common/Notifs.qml'),'utf8');
     const queue=[];
-    const context={Helpers:H,Policy:P,Smart:S,Own:load('NotifOwn.js'),Format:load('Format.js'),console,Date, NotificationUrgency:{Normal:1,Critical:2},
+    const context={Helpers:H,Policy:P,Smart:S,Format:load('Format.js'),console,Date, NotificationUrgency:{Normal:1,Critical:2},
         BrandIcons:{has:()=>false},Settings:{notifHistoryCount:50,notifDedupeSeconds:10,notifBurstLimit:5,
             notifPopupGroups:3,notifPopupPerGroup:3,notifFullscreen:'away',notifDuration:8,
             notifPosition:'top-right'},
-        Screens:{focused:{name:'one'}},Quickshell:{screens:[{name:'one'}],env:()=>'/home/me'},Qt:{callLater:fn=>{if(!queue.includes(fn))queue.push(fn);}},
+        Screens:{focused:{name:'one'}},Quickshell:{screens:[{name:'one'}]},Qt:{callLater:fn=>{if(!queue.includes(fn))queue.push(fn);}},
         entries:[],toasts:[],snoozes:[],burstEvents:[],heldGroups:{},fullscreenOutputs:[],dnd:false,quietActive:false,rings:0,
         localSerial:0,historyGeneration:0,historyProcess:{running:false},historyWrite:{stop(){}},fingerprintImage:()=>'',
-        I18n:{tr:s=>s,format:(s,args)=>args.reduce((text,arg,i)=>text.replace('%'+(i+1),arg),s)},queue,
+        I18n:{tr:s=>s},queue,
         // The drawer collision rule: closed unless a test opens it.
         drawerState:{open:false,tab:'',screen:'',side:'right',tabEnabled:true},
         unreadKeys:[],pinnedKeys:[],arrivalKey:'',overflow:[],arrivalLife:{restart(){},stop(){}}};
@@ -137,7 +137,7 @@ function service(){
         'defaultAction','secondaryActions','canActivate','timeoutFor','send','clearAll',
         'historyReply','queueHistory','pruneHistory','scheduleRetention','setDndMode','setDnd','scheduleDndTick',
         'snoozeSource','unsnooze','scheduleSnoozes','holdGroup',
-        'routeToDrawer','unpin','noteOverflow','activate','updateNotice','primaryAction','fileActions','moveFile','revise']){
+        'routeToDrawer','unpin','noteOverflow','activate','updateNotice','primaryAction']){
         const match=source.match(new RegExp('^    function '+name+'\\([^]*?^    }','m'));
         assert.ok(match,name);
         vm.runInContext(match[0],context);
@@ -484,42 +484,4 @@ test('actual restore has no dead handles, ignores obsolete reads, retains curren
     assert.equal(restored.image,'');assert.equal(c.canActivate(restored),false);
     assert.ok(!JSON.stringify(restored).includes('482913'));
     assert.ok(c.secondaryActions(restored).every(a=>a.kind==='snooze'));
-});
-
-test('the shell\'s own message: its buttons run here, and one that must be seen passes every gate',()=>{
-    const c=service(); let ran=0;
-    const offers=[{id:'save',text:'Save power',tone:'primary',run:()=>{ran++;}},{id:'fine',text:'Fine for now',tone:'quiet'}];
-    c.dnd=true; c.fullscreenOutputs=['one'];
-    c.send({appName:'Battery',summary:'20% left',offers});
-    assert.equal(c.toasts.length,0,'an ordinary one waits like any other');
-    const key=c.send({appName:'Battery',summary:'4% left',urgency:2,offers,through:true});
-    assert.equal(c.toasts.length,1); assert.equal(c.toasts[0].key,key);
-    const items=c.secondaryActions(c.toasts[0]);
-    assert.deepEqual(Array.from(items.slice(0,2),item=>[item.kind,item.text,item.tone]),[['offer','Save power','primary'],['offer','Fine for now','quiet']]);
-    assert.equal(c.primaryAction(c.toasts[0],items),items[0]);
-    // It keeps telling the truth while it is up.
-    c.revise(key,{summary:'3% left',body:'About 4 minutes.',offers:offers.slice(1)});
-    assert.equal(c.toasts[0].displaySummary,'3% left'); assert.equal(c.entries[0].offers.length,1);
-    c.invoke(c.toasts[0],items[0]);
-    assert.equal(ran,0,'an offer that has gone does nothing');
-    c.revise(key,{summary:'3% left',body:'',offers});
-    c.invoke(c.toasts[0],items[0]);
-    assert.equal(ran,1); assert.equal(c.entries.some(entry=>entry.key===key),false,'and the message is done with');
-});
-
-test('a message about a file offers to open it, show it and throw it away; its sender\'s click opens it already',()=>{
-    const c=service(), image='/home/me/Pictures/Screenshots/a.png';
-    const kinds=entry=>Array.from(c.secondaryActions(entry)).map(item=>item.kind||item.text).filter(kind=>kind!=='snooze');
-    c.receive(sender('Screenshot saved','',{appName:'Screenshot',appIcon:image,
-        actions:[{identifier:'default',text:'Edit'},{identifier:'0',text:'Edit'}]}));
-    assert.deepEqual(kinds(c.entries[0]),['Edit','show-file','bin-file']);
-    c.receive(sender('Recording saved','',{appName:'Screen recording',hints:{'x-cybexos-file':'/home/me/Videos/a.mp4'}}));
-    assert.deepEqual(kinds(c.entries[0]),['open-file','show-file','bin-file']);
-    assert.equal(c.secondaryActions(c.entries[0])[0].text,'Play');
-    c.receive(sender('From the web','',{appName:'Google Chrome',image,hints:{'x-kde-origin-name':'https://chat.example'}}));
-    assert.deepEqual(kinds(c.entries[0]),[],'a website never hands over a file');
-    const binned={...c.entries[1],file:'',binned:{place:'/home/me/.local/share/Trash/files/a.mp4',path:'/home/me/Videos/a.mp4'}};
-    assert.deepEqual(kinds(binned),['undo-bin']);
-    assert.deepEqual(kinds({...c.entries[2],file:'',binned:binned.binned}),['undo-bin'],'and its sender\'s Edit has nothing left to edit');
-    assert.deepEqual(kinds({...binned,binned:{...binned.binned,place:''}}),[],'another disk\'s bin has no way back from here');
 });

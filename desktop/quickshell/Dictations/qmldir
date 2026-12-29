@@ -1,5 +1,0 @@
-# Sibling-type resolution inside Dictations/: every *.qml type here must be
-# listed, qmldir.test.cjs enforces it.
-AllDictations AllDictations.qml
-DictationEntry DictationEntry.qml
-DictationSuggestion DictationSuggestion.qml

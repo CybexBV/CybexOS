@@ -151,17 +151,13 @@ test("the hotspot group is one switch, a name and a join card", () => {
 
     const state = read("Common/NetworkOverlayState.qml");
     assert.match(state, /function openHotspot\(screen, ssid, uuid\)[\s\S]{0,400}?hotspot: true[\s\S]{0,80}?root\.page = "qr";/);
-    const share = read("Dialogs/WifiShare.qml");
-    assert.match(share, /hidden: Boolean\(info\.hidden\),\s*reveal: security\.password/);
-    assert.match(share, /root\.password = root\.security\.password && typeof result\.password === "string" \? result\.password : "";/);
-    assert.match(share, /Component\.onDestruction: \{[\s\S]{0,160}?password = "";/,
+    const overlay = read("NetworkOverlayWindow.qml");
+    assert.match(overlay, /readonly property bool reveal: info\.hotspot === true/);
+    assert.match(overlay, /hidden: Boolean\(info\.hidden\),\s*reveal: reveal/);
+    assert.match(overlay, /qr\.password = qr\.reveal && typeof result\.password === "string" \? result\.password : "";/);
+    assert.match(overlay, /Component\.onDestruction: \{[\s\S]{0,160}?password = "";/,
         "the password goes with the card, like the matrix");
-    assert.match(share, /root\.hotspot \? "Your hotspot\. Scan it to join"/);
-    const secret = read("Dialogs/SecretTile.qml");
-    assert.match(secret, /text: root\.revealed \? root\.secret : "•"\.repeat\(12\)/, "hidden, and not saying how long it is");
-    assert.match(secret, /wl-copy --sensitive/, "the clipboard's history leaves it out");
-    assert.match(secret, /onStarted: write\(root\.secret \+ "\\n"\)/, "over stdin, never on a command line");
-    assert.doesNotMatch(secret, /command:[^\n]*root\.secret/);
+    assert.match(overlay, /qrInfo\.hotspot \? "Join the hotspot" : "Share Wi-Fi"/);
 });
 
 test("the folder dialog can choose one file for an import", () => {

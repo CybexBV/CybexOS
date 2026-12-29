@@ -450,7 +450,7 @@ test('numbered action labels translate through their stem, everywhere the editor
     assert.equal(actionLabel({}, 'Switch to workspace 10'), 'Switch to workspace 10');
     const shell = path.join(root, 'desktop/quickshell');
     for (const name of ['Settings/ShortcutRow.qml', 'Settings/ShortcutKeyboardMap.qml', 'Settings/ShortcutRecorder.qml',
-        'Dialogs/ShortcutGroup.qml', 'Welcome/ShortcutsStep.qml'])
+        'ShortcutsOverlay.qml', 'Welcome/ShortcutsStep.qml'])
         assert.doesNotMatch(fs.readFileSync(path.join(shell, name), 'utf8'), /I18n\.tr\([\w.]*\.label\)/, name);
 });
 
@@ -480,13 +480,13 @@ test('the editor explains locked keys and the overlay offers a retry', () => {
     const page = read('Settings/ShortcutsPage.qml');
     assert.match(page, /Helpers\.lockedKeys\(row\)\.length > 0\)\s+text: I18n\.tr\("Keys with a lock/, 'one lock note per group');
     assert.match(page, /visible: applyBar\.shown && !SettingsChanges\.reviewOpen && !form\.opened/, 'one primary while the Add form is open');
-    const sheet = read('Dialogs/ShortcutSheet.qml');
+    const sheet = read('ShortcutsOverlay.qml');
     assert.match(sheet, /I18n\.tr\("Couldn't read your shortcuts right now\."\)/);
-    assert.match(sheet, /reason: root\.standing === "error" \? Session\.shortcutsError : ""/, 'the technical reason stays, as the smaller line');
+    assert.match(sheet, /text: Session\.shortcutsError\s/, 'the technical reason stays, as the smaller line');
     assert.match(sheet, /onTriggered: Session\.refreshShortcuts\(\)/);
-    assert.match(read('Dialogs/DialogWindow.qml'), /FocusModalityObserver \{\}\s*\}\s*$/);
+    assert.match(sheet, /FocusModalityObserver \{\}\s*\}\s*$/);
     for (const name of ['Settings/ShortcutsPage.qml', 'Settings/ShortcutRecorder.qml', 'Settings/ShortcutRow.qml',
-        'Settings/ShortcutKeyboardMap.qml', 'Settings/ShortcutCustomForm.qml', 'ShortcutsOverlay.qml', 'Dialogs/ShortcutSheet.qml', 'Dialogs/ShortcutGroup.qml',
+        'Settings/ShortcutKeyboardMap.qml', 'Settings/ShortcutCustomForm.qml', 'ShortcutsOverlay.qml',
         'Welcome/ShortcutChangesSheet.qml', 'Welcome/ShortcutsStep.qml'])
         assert.doesNotMatch(read(name), /I18n\.(?:tr|format)\("[^"]*Hyprland/, `${name} names the compositor in visible copy`);
 });

@@ -39,13 +39,6 @@ ShellRoot {
         function defaults(role: string): void { Software.showDefaults(role); }
     }
 
-    // `cybexos-password`. Only opens the dialog: what is typed there never
-    // comes over here.
-    IpcHandler {
-        target: "password"
-        function open(): void { PasswordChange.show(null); }
-    }
-
     // Hyprland dispatches this in-process. Super+Space no longer waits for a
     // new `qs ipc` client process to start and connect before opening.
     GlobalShortcut {
@@ -116,7 +109,7 @@ ShellRoot {
     GlobalShortcut {
         appid: "quickshell"
         name: "captureStudioToggle"
-        description: I18n.tr("Open Capture")
+        description: I18n.tr("Toggle Capture Studio")
         onPressed: CaptureStudio.toggle()
     }
 
@@ -443,13 +436,6 @@ ShellRoot {
         function brightness(): void {
             Osd.brightnessChanged();
         }
-        function keyboard(): void {
-            Osd.keyboardLightChanged();
-        }
-        function status(): string {
-            return JSON.stringify({ shown: Osd.active, kind: Osd.kind, caps: Osd.capsOn,
-                layouts: Osd.layoutChoices, track: Osd.track ? Osd.track.trackTitle : "" });
-        }
     }
 
     // What covers the whole screen for a moment (ScreenCover.qml). hypridle
@@ -753,7 +739,7 @@ ShellRoot {
     WindowSwitcherWindow {}
     LazyLoader {
         id: networkOverlayLoader
-        readonly property bool wanted: NetworkOverlayState.open && shell.warming === 0
+        readonly property bool wanted: NetworkOverlayState.open
         readonly property string target: "NetworkOverlayWindow.qml"
         active: false
         function ensure() {
@@ -788,17 +774,6 @@ ShellRoot {
         onWantedChanged: ensure()
         Component.onCompleted: ensure()
     }
-    LazyLoader {
-        id: passwordLoader
-        readonly property bool wanted: PasswordChange.open && shell.warming === 0
-        readonly property string target: "PasswordWindow.qml"
-        active: false
-        function ensure() {
-            if (wanted && !active) { source = target; active = true; }
-        }
-        onWantedChanged: ensure()
-        Component.onCompleted: ensure()
-    }
     PolkitWindow {}
 
     // The webcam bubble exists only for a --webcam recording: the window,
@@ -807,7 +782,7 @@ ShellRoot {
     // avoids pulling QtMultimedia in during login startup.
     LazyLoader {
         id: webcamLoader
-        readonly property bool wanted: Recorder.webcamWanted && shell.warming === 0
+        readonly property bool wanted: Recorder.webcamWanted
         readonly property string target: "WebcamOverlay.qml"
         active: false
         function sync() {
@@ -820,7 +795,7 @@ ShellRoot {
 
     LazyLoader {
         id: captureStudioLoader
-        readonly property bool wanted: (CaptureStudio.open || CaptureStudio.leaving) && shell.warming === 0
+        readonly property bool wanted: CaptureStudio.open
         readonly property string target: "CaptureStudioWindow.qml"
         active: false
         function sync() {
@@ -837,7 +812,7 @@ ShellRoot {
         id: assistantLoader
         active: false
         source: "AssistantWindow.qml"
-        property bool wanted: Assistant.shown && shell.warming === 0
+        property bool wanted: Assistant.shown
         onWantedChanged: if (wanted) active = true
         Component.onCompleted: if (wanted) active = true
     }
@@ -854,10 +829,6 @@ ShellRoot {
     property bool prewarmed: false
     property bool systemServicesStarted: false
     property var _warmComponents: []
-    // How many of those are still being compiled. A window asked for in that
-    // moment waits for it: made from a type that is not ready yet, it would
-    // stay empty.
-    property int warming: 0
 
     // Attach system D-Bus singletons (PowerProfiles, UPower, NetworkManager,
     // BlueZ) only once the bar has drawn its first frame, orchestrated here
@@ -868,7 +839,6 @@ ShellRoot {
         systemServicesStarted = true;
         PowerProfileState.ensure();
         Battery.ensure();
-        BatteryWarning.start();
         WifiState.ensure();
         BluetoothState.ensure();
     }
@@ -884,14 +854,8 @@ ShellRoot {
         // Pre-compile component prototypes only (zero instances, zero idle cost).
         const urls = ["OverviewView.qml", "AssistantWindow.qml", "CaptureStudioWindow.qml"];
         const compiled = [];
-        for (const u of urls) {
-            const component = Qt.createComponent(Qt.resolvedUrl(u), Component.Asynchronous);
-            compiled.push(component);
-            if (component.status !== Component.Loading)
-                continue;
-            warming++;
-            component.statusChanged.connect(() => warming--);
-        }
+        for (const u of urls)
+            compiled.push(Qt.createComponent(Qt.resolvedUrl(u), Component.Asynchronous));
         _warmComponents = compiled;
     }
 

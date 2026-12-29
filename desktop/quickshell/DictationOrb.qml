@@ -7,7 +7,6 @@ import Quickshell.Wayland
 import "Common"
 import "Common/KeybindEditor.js" as KeybindEditor
 import "Common/VoiceLevel.js" as VoiceLevel
-import "Popovers"
 
 // A dictation on screen (docs/dictation.md): a small glass orb that listens.
 // The light inside it follows the voice; it gathers into one soft glow that
@@ -445,7 +444,8 @@ PanelWindow {
         // Not blurred behind (looknfeel.lua), so nearly solid.
         color: Qt.alpha(Theme.background, Settings.highContrast ? 1 : 0.94)
         border.width: Math.max(1, Theme.surfaceBorderWidth)
-        border.color: Theme.surfaceBorderWidth > 0 ? Theme.surfaceBorderColor : Theme.popBorder
+        border.color: root.problem ? Theme.redBorder : asks ? Theme.amberBorder
+            : Theme.surfaceBorderWidth > 0 ? Theme.surfaceBorderColor : Theme.popBorder
         opacity: shown ? 1 : 0
 
         Behavior on opacity {
@@ -459,17 +459,6 @@ PanelWindow {
             id: captionRow
             anchors.centerIn: parent
             spacing: Theme.controlSpacing
-
-            // The orb's colour, small: the words stay easy to read.
-            Rectangle {
-                id: captionMark
-                anchors.verticalCenter: parent.verticalCenter
-                visible: root.problem || caption.asks || root.doneNote || root.phase === "copied"
-                width: Theme.scaled(7)
-                height: width
-                radius: width / 2
-                color: root.problem ? Theme.redText : caption.asks ? Theme.amber : Theme.ok
-            }
 
             Image {
                 id: captionIcon
@@ -486,7 +475,6 @@ PanelWindow {
                 id: captionLine
                 anchors.verticalCenter: parent.verticalCenter
                 width: Math.min(implicitWidth, root.maxCaptionWidth - Theme.scaled(28)
-                    - (captionMark.visible ? captionMark.width + Theme.controlSpacing : 0)
                     - (captionIcon.visible ? captionIcon.width + Theme.controlSpacing : 0)
                     - (actionButton.visible ? actionButton.width + Theme.controlSpacing : 0))
                 text: caption.line
@@ -494,11 +482,10 @@ PanelWindow {
                 wrapMode: Text.WordWrap
                 maximumLineCount: 2
                 elide: Text.ElideRight
-                // Beside a mark or an icon, two lines start under each other.
-                horizontalAlignment: captionMark.visible || captionIcon.visible ? Text.AlignLeft : Text.AlignHCenter
+                horizontalAlignment: Text.AlignHCenter
                 font.family: Theme.fontMenu
                 font.pixelSize: Theme.typography.secondary
-                color: Theme.textHi
+                color: root.problem ? Theme.redText : caption.asks ? Theme.amber : Theme.textHi
             }
 
             // Which of an app's windows it is.
@@ -515,19 +502,38 @@ PanelWindow {
             }
 
             // Copy original, or Open history for words that were not typed.
-            PanelButton {
+            Rectangle {
                 id: actionButton
-                objectName: "dictationAction"
                 anchors.verticalCenter: parent.verticalCenter
                 visible: caption.button !== ""
-                label: caption.button
-                onTriggered: {
-                    if (root.action === "")
-                        return;
-                    if (root.phase === "done")
-                        Dictation.copyOriginal();
-                    else
-                        Dictation.openHistory();
+                width: actionLabel.implicitWidth + Theme.scaled(16)
+                height: actionLabel.implicitHeight + Theme.scaled(6)
+                radius: height / 2
+                color: actionMouse.containsMouse ? Theme.hoverFillStrong : Theme.hoverFill
+                Accessible.role: Accessible.Button
+                Accessible.name: caption.button
+
+                Text {
+                    id: actionLabel
+                    anchors.centerIn: parent
+                    text: caption.button
+                    font.family: Theme.fontMenu
+                    font.pixelSize: Theme.typography.metadata
+                    color: Theme.accentText
+                }
+
+                MouseArea {
+                    id: actionMouse
+                    anchors.fill: parent
+                    enabled: root.action !== ""
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: {
+                        if (root.phase === "done")
+                            Dictation.copyOriginal();
+                        else
+                            Dictation.openHistory();
+                    }
                 }
             }
         }

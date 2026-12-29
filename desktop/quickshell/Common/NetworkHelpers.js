@@ -265,53 +265,6 @@ function classifySecurity(value) {
         identity: false, supported: false, shareable: false, qrType: "" };
 }
 
-// How well a network comes in, as the words that follow its name.
-function signalWords(name, signal) {
-    var percent = Number(signal);
-    if (signal === undefined || signal === null || !isFinite(percent) || percent < 0)
-        return "%1";
-    return percent >= 75 ? "%1, strong signal" : percent >= 55 ? "%1, good signal"
-        : percent >= 35 ? "%1, fair signal" : "%1, weak signal";
-}
-
-// A cable's own speed: "1 Gbit/s", "2.5 Gbit/s", "100 Mbit/s".
-function linkSpeed(mbps) {
-    var value = Number(mbps) || 0;
-    return value <= 0 ? "" : value >= 1000 ? Number((value / 1000).toFixed(1)) + " Gbit/s" : value + " Mbit/s";
-}
-
-// Megabits a second as a person reads them: 9.4, 47, 413.
-function speedText(mbps) {
-    var value = Math.max(0, Number(mbps) || 0);
-    return value.toFixed(value > 0 && value < 9.95 ? 1 : 0);
-}
-
-// The speed test's line, from nothing at the left edge. It has its full width
-// from the start, so it grows to the right instead of being squeezed; the
-// highest measurement sets the height.
-function speedLine(samples, expected, width, height) {
-    var count = Math.max(1, Number(expected) || 1, samples.length);
-    var most = samples.reduce(function(top, value) { return Math.max(top, value); }, 0);
-    var room = height * 0.86;
-    if (samples.length === 0 || most <= 0)
-        return [];
-    return [{ x: 0, y: height }].concat(samples.map(function(value, index) {
-        return { x: (index + 1) / count * width, y: height - Math.max(0, value) / most * room };
-    }));
-}
-
-// What a helper printed, or why that was nothing to go on.
-function helperResult(body) {
-    try {
-        var value = JSON.parse(body);
-        if (value && typeof value === "object")
-            return value;
-    } catch (error) {
-        // Said below.
-    }
-    return { success: false, error: "" };
-}
-
 function signalOf(network) {
     var value = Number(network && (network.signal !== undefined
         ? network.signal : network.signalStrength));
@@ -692,11 +645,6 @@ var exported = {
     interfaceName: interfaceName,
     selectPrimaryInterface: selectPrimaryInterface,
     calculateRates: calculateRates,
-    signalWords: signalWords,
-    linkSpeed: linkSpeed,
-    speedText: speedText,
-    speedLine: speedLine,
-    helperResult: helperResult,
     updatePingHistory: updatePingHistory,
     pingStats: pingStats,
     formatBytes: formatBytes,

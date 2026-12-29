@@ -79,7 +79,7 @@ test("tidy-up can be skipped for the words as said, and the original is a click 
 
 test("the history opens from the menubar, a shortcut and Settings, and gives the keyboard back", () => {
     // Keyboard first, then the dismissal grab, as the launcher does on Hyprland 0.56.
-    assert.match(history, /WlrLayershell\.keyboardFocus: !shown \|\| claim\.lettingGo \? WlrKeyboardFocus\.None\s*: dismissalGrab\.active \? WlrKeyboardFocus\.OnDemand : WlrKeyboardFocus\.Exclusive/);
+    assert.match(history, /WlrLayershell\.keyboardFocus: !shown \? WlrKeyboardFocus\.None\s*: dismissalGrab\.active \? WlrKeyboardFocus\.OnDemand : WlrKeyboardFocus\.Exclusive/);
     assert.match(history, /HyprlandFocusGrab \{\s*id: dismissalGrab\s*active: root\.shown && root\.dismissalGrabReady\s*windows: \[root\]\s*onCleared: Dictation\.closeHistory\(\)/);
     // Typing an entry again closes the history first, so the words go below.
     assert.match(dictation, /function typeEntry\(id\) \{\s*closeHistory\(\);\s*historyCommand\(\["type", id\]\);/);
@@ -360,43 +360,4 @@ test("Alt+Shift+Space types the last dictation again", () => {
     assert.match(orb, /Keybindings\.keysFor\("dictation\.again"\)/);
     assert.match(orb, /item: root\.action !== "" \? caption : null/);
     assert.match(orb, /readonly property var goal: listening \? DictationTarget : working \? Dictation\.target : null/);
-});
-
-test("the history lists its dictations by day, with what is asked once around them", () => {
-    const H = load("DictationHistoryHelpers.js");
-    const at = (day, hour) => new Date(2026, 11, day, hour).getTime() / 1000;
-    const entries = [{ id: "c", time: at(28, 12), text: "The invoice is right", app: "Thunderbird", words: 4 },
-        { id: "b", time: at(28, 9), text: "Released tonight", app: "Slack", words: 2, status: "held" },
-        { id: "a", time: at(27, 23), text: "Best small speakers", app: "Firefox", words: 3 }];
-    const kinds = rows => rows.map(row => row.id || row.kind).join(" ");
-    const list = (query, suggested, from = entries) => H.rows(from, H.searched(from), query, suggested);
-    assert.equal(kinds(H.rows(entries, [], "", true)), "suggestion day c b day a all");
-    // A search is about the words and the app, and nothing else is in the way.
-    assert.equal(kinds(list(" INVOICE", true)), "day c");
-    assert.equal(kinds(list("firefox", false)), "day a");
-    assert.equal(kinds(list("nothing", true)), "");
-    assert.equal(kinds(list("", true, [])), "");
-    // The list keeps its rows by key, so no two are the same.
-    const rows = H.rows(entries, [], "", true);
-    assert.equal(new Set(rows.map(row => row.key)).size, rows.length);
-    // The arrows skip what is no dictation.
-    assert.deepEqual([[-1, 1], [2, 1], [3, 1], [5, 1], [2, -1], [rows.length, -1]].map(([from, step]) => H.nextEntry(rows, from, step)), [2, 3, 5, -1, -1, 5]);
-    const now = new Date(2026, 11, 28, 13).getTime();
-    assert.deepEqual([at(28, 0), at(27, 23), at(26, 23)].map(time => H.dayOf(time, now)), ["today", "yesterday", "earlier"]);
-});
-
-test("this week's words are the ones typed since Monday", () => {
-    const H = load("DictationHistoryHelpers.js");
-    const entry = (day, words, status = "typed") => ({ time: new Date(2026, 11, day, 9).getTime() / 1000, words, status });
-    // 21 December 2026 is a Monday.
-    const entries = [entry(27, 7), entry(24, 5, "copied"), entry(21, 100), entry(20, 1000), entry(23, 9, "failed"), entry(22, 9, "held")];
-    assert.equal(H.weekWords(entries, new Date(2026, 11, 27, 23).getTime()), 112);
-    assert.equal(H.weekWords(entries, new Date(2026, 11, 28, 1).getTime()), 0, "a new week starts empty");
-    assert.equal(H.weekWords([], Date.now()), 0);
-});
-
-test("a deleted dictation goes for good only once Undo is gone", () => {
-    assert.match(dictation, /function deleteEntry\(id\) \{\s*if \(discarded !== id\)\s*letGo\(\);\s*discarded = id;\s*\}/);
-    assert.match(dictation, /function closeHistory\(\) \{\s*historyOpen = false;\s*letGo\(\);/);
-    assert.match(dictation, /Component\.onDestruction: \{\s*if \(discarded !== ""\)\s*Quickshell\.execDetached\(\["python3", script, "history", "delete", discarded\]\);/);
 });

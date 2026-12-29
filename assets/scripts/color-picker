@@ -55,4 +55,4 @@ done
 icon=()
 [ -n "$swatch" ] && icon=(--icon="$swatch")
 notify-send --app-name="Colour picker" "${icon[@]}" \
-  "Colour copied" "$color" 9>&- 2>/dev/null || true
+  "Copied $color" "Colour copied to the clipboard" 9>&- 2>/dev/null || true

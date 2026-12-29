@@ -178,7 +178,7 @@ FocusScope {
     }
     function owners(list) { return nameList(list.map(row => I18n.actionLabel(row.label))); }
     // "Group: Label" for hardware keys, whose label alone ("Volume up") says little.
-    function holders(list) { return nameList(list.map(row => I18n.tr(Helpers.groupName(row.group)) + ": " + I18n.actionLabel(row.label))); }
+    function holders(list) { return nameList(list.map(row => I18n.tr(row.group) + ": " + I18n.actionLabel(row.label))); }
     readonly property string comboText: combo === "" ? "" : Editor.display(combo).join(" + ")
     readonly property string targetName: actionLabel === "" ? I18n.tr("this shortcut") : I18n.actionLabel(actionLabel)
     readonly property string status: {

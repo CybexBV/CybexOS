@@ -256,8 +256,7 @@ var ASSISTANT_NOTIFY = ["closed", "always", "never"];
 // panel with none of these; a save drops them from the file. So does the
 // Control Center's tab strip and the choice between it and the compact
 // layout (`drawerTabs`, `compactControls`): it has one layout since 2026-12.
-// And a message no longer counts down the time it has left (`notifProgress`).
-var RETIRED_KEYS = ["drawerTabs", "compactControls", "notifProgress",
+var RETIRED_KEYS = ["drawerTabs", "compactControls",
     "assistantSize", "assistantHover", "assistantFade", "assistantTuck",
     "assistantTuckHintSeen", "assistantShown", "assistantScreen", "assistantX", "assistantY",
     "assistantWorkspace", "assistantAllWorkspaces"];
@@ -460,6 +459,7 @@ function defaults() {
         notifPosition: "top-right",
         notifDensity: "default",
         notifIcons: true,
+        notifProgress: true,
         notifBodyLines: 2,
         // History remains in memory unless the user explicitly opts in.
         notifHistoryPersist: false,
@@ -1156,6 +1156,7 @@ function merge(raw) {
         notifDensity: enumIn(parsed.notifDensity,
             ["compact", "default", "roomy"], d.notifDensity),
         notifIcons: boolIn(parsed.notifIcons, d.notifIcons),
+        notifProgress: boolIn(parsed.notifProgress, d.notifProgress),
         notifBodyLines: intIn(parsed.notifBodyLines, 0, 3, 1, d.notifBodyLines),
         notifHistoryPersist: boolIn(parsed.notifHistoryPersist, d.notifHistoryPersist),
         notifHistoryCount: intIn(parsed.notifHistoryCount, 10, 200, 1, d.notifHistoryCount),

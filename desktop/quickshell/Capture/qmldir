@@ -1,8 +1,0 @@
-# Sibling-type resolution inside Capture/: every *.qml type here must be
-# listed, qmldir.test.cjs enforces it.
-CaptureShelf CaptureShelf.qml
-CaptureThumb CaptureThumb.qml
-CaptureTile CaptureTile.qml
-CaptureTiles CaptureTiles.qml
-PictureLevel PictureLevel.qml
-RecordingTile RecordingTile.qml

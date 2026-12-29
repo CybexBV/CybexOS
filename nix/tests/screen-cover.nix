@@ -14,8 +14,7 @@
 # into the bell, dismissed ones, a turning page, and the overview following
 # three fingers on a touchpad (touchpad.py). The test only holds that they end
 # where they should with a clean log; it films each as frames beside its log,
-# for a person to look at. And the window switcher, the dock's menu and the
-# overview: only here do they show real windows, and give one the keyboard.
+# for a person to look at.
 #
 # The display is fixed at 1280×800 and drawn by Hyprland's software renderer,
 # so this says nothing of how smooth a real GPU is.
@@ -308,78 +307,6 @@ in pkgs.testers.runNixOSTest {
         press("meta_l", "1")
         time.sleep(0.5)
         machine.wait_until_fails("systemctl is-active cxo-touchpad", timeout=20)
-
-    with subtest("the window switcher, the dock's menu and the overview go to a window"):
-        def active(name, timeout=8.0):
-            return wait(lambda: hypr("activewindow").get("class") == name, timeout)
-
-        def hold(name, down):
-            send({"type": "key", "data": {"down": down, "key": {"type": "qcode", "data": name}}})
-            time.sleep(0.05)
-
-        # Three windows: two here, and one on workspace 3.
-        user("${terminal "cxo-map" "\\n  Bodo\\n  Moskenes\\n  Reine\\n"}")
-        assert active("cxo-map", 20), hypr("clients")
-        user("${dispatch "restore" ''hl.dsp.focus({ window = "class:cxo-second" })''}")
-        time.sleep(1.5)
-        user("${dispatch "map" ''hl.dsp.focus({ window = "class:cxo-map" })''}")
-        assert active("cxo-map")
-        time.sleep(1)
-        # A quick Alt+Tab goes to the window used before, and back.
-        press("alt", "tab")
-        assert active("cxo-second"), hypr("activewindow")
-        press("alt", "tab")
-        assert active("cxo-map"), hypr("activewindow")
-        # Held, it shows the windows, and Escape goes nowhere.
-        hold("alt", True)
-        press("tab")
-        time.sleep(1.5)
-        assert layers("qs-switcher")
-        dump("switcher")
-        press("right")
-        time.sleep(0.6)
-        dump("switcher-next")
-        press("esc")
-        hold("alt", False)
-        assert wait(lambda: not layers("qs-switcher"), 5), "the switcher stayed"
-        assert active("cxo-map"), "Escape went somewhere"
-
-        # The menu of the last icon in the dock. It holds the keyboard, and
-        # the window gets it after that.
-        user("${dispatch "leave-map" ''hl.dsp.focus({ window = "class:cxo-second" })''}")
-        assert active("cxo-second")
-        time.sleep(1.5)
-        dock = layers("qs-dock")[0]
-        move(640, 300, 0.3)
-        move(dock["x"] + dock["w"] - 174, dock["y"] + dock["h"] - 43, 0.6)
-        dump("dock-name")
-        for down in (True, False):
-            send({"type": "btn", "data": {"down": down, "button": "right"}})
-            time.sleep(0.06)
-        assert wait(lambda: layers("qs-dock-menu"), 5), "the dock's menu did not open"
-        time.sleep(1)
-        dump("dock-menu")
-        press("ret")
-        assert wait(lambda: not layers("qs-dock-menu"), 5), "the dock's menu stayed"
-        assert active("cxo-map"), ("its first window did not get the keyboard", hypr("activewindow"))
-
-        move(640, 700, 0.3)
-        press("meta_l", "tab")
-        assert wait(lambda: layers("qs-overview"), 5)
-        time.sleep(2)
-        dump("overview")
-        # Up to the strip, along it to the last workspace, and its window.
-        press("up")
-        press("right")
-        time.sleep(1.2)
-        dump("overview-strip")
-        press("down")
-        press("ret")
-        assert wait(lambda: not layers("qs-overview"), 8), "the overview stayed"
-        assert wait(lambda: hypr("activeworkspace")["id"] == 3, 5), hypr("activeworkspace")
-        user("${dispatch "close-map" ''hl.dsp.window.close({ window = "class:cxo-map" })''}")
-        press("meta_l", "1")
-        time.sleep(0.5)
 
     with subtest("the calendar turns its pages"):
         ipc("popouts", "open", "calendar")

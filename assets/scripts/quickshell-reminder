@@ -168,7 +168,8 @@ fire_reminder() {
 
   # notify-send returns nonzero when no notification server is available.
   # Keep the canonical record in that case so restore can retry it later.
-  if ! notify-send --app-name="Reminders" --icon=alarm -- "$message"; then
+  if ! notify-send --app-name="Quickshell Reminders" --icon=alarm \
+      "Reminder" "$message"; then
     printf 'quickshell-reminder: notification delivery failed; reminder retained\n' >&2
     return 1
   fi

@@ -561,8 +561,6 @@ Singleton {
     readonly property int fontDayNumber: Typography.pixels(fontBaseSize, 3.3)
     // The track on the Music panel's cover, read from across the desk.
     readonly property int fontTrack: Typography.pixels(fontBaseSize, 1.5)
-    // The one number a dialog is about: what the speed test measured.
-    readonly property int fontReading: Typography.pixels(fontBaseSize, 2.57)
     // Monospaced faces set wider than they are tall, so a measure that reads
     // comfortably at 1.45 in the proportional faces runs together in JetBrains
     // Mono. Space Grotesk's large x-height and tight default leading want a
@@ -662,8 +660,6 @@ Singleton {
     // than the panels beside it, and one tile shape for everything on it.
     readonly property int controlPanelRadius: Math.round(panelRadius * 1.5)
     readonly property int controlTileRadius: Math.round(panelRadius * 1.125)
-    // A message over the desktop: a panel of one card.
-    readonly property int controlCardRadius: Math.round(panelRadius * 1.25)
     readonly property int controlMarkRadius: Math.round(panelRadius * 0.8)
     readonly property int controlRowRadius: Math.round(panelRadius * 0.7)
     readonly property int controlGap: scaled(7)

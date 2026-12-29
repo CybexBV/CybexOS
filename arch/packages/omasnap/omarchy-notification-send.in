@@ -9,9 +9,8 @@
 #   [options] HEADLINE [DESCRIPTION] [--exec PROGRAM ARGS... |
 #     --action LABEL PROGRAM WORDS... [--action ...] [--with ARGS...]]
 #
-# --exec is the card's click, and its Edit button. Each --action is a button,
-# the first also the click, and the --with arguments are appended to every
-# action's command.
+# --exec is the card's click. Each --action is a button, the first also the
+# click, and the --with arguments are appended to every action's command.
 # A chosen command runs as its own words, never through a shell.
 set -euo pipefail
 
@@ -118,24 +117,8 @@ done
 case $urgency in low|normal|critical) ;; *) urgency=low ;; esac
 [[ $expire =~ ^-?[0-9]+$ ]] || expire=-1
 
-# Cards name their sender: Omasnap's are the desktop's screenshots, and they
-# say what happened in the desktop's words (Common/NotifOwn.js translates and
-# marks them).
-if [[ $app_name == omasnap ]]; then
-  app_name=Screenshot
-  place="In another folder"
-  [[ $image != "$HOME/Pictures/"* ]] || place="In Pictures"
-  case $headline in
-    "Screenshot saved and copied")
-      headline="Screenshot saved"
-      if [[ $place == "In Pictures" ]]; then description="Copied, and in Pictures"; else description="Copied, and in another folder"; fi
-      ;;
-    "Screenshot saved") [[ $description != "Click to edit" ]] || description=$place ;;
-    "Screenshot copied to clipboard") headline="Screenshot copied" description="Paste it anywhere" ;;
-    "Copied text from screenshot") headline="Text copied" ;;
-    "Screenshot failed: "*) description=${headline#*: } headline="The screenshot failed" ;;
-  esac
-fi
+# Cards name their sender: Omasnap's are the desktop's screenshots.
+[[ $app_name == omasnap ]] && app_name=Screenshot
 arguments=(--app-name="$app_name" --urgency="$urgency" --expire-time="$expire")
 # The capture is the card's picture, as the screenshot notifications were.
 if [[ -n $image ]]; then
@@ -145,7 +128,7 @@ elif [[ -n $icon ]]; then
 fi
 ((transient)) && arguments+=(--transient)
 if ((${#exec_args[@]} > 0)); then
-  arguments+=(--action="default=Edit" --action="0=Edit")
+  arguments+=(--action="default=Edit")
 elif ((${#labels[@]} > 0)); then
   arguments+=(--action="default=${labels[0]}")
   for index in "${!labels[@]}"; do
@@ -160,7 +143,7 @@ fi
 # notify-send waits while the card offers actions and prints the chosen one.
 chosen=$(@notify-send@ "${arguments[@]}" -- "$headline" "$description") || exit 0
 case $chosen in
-  default|0)
+  default)
     if ((${#exec_args[@]} > 0)); then
       exec "${exec_args[@]}"
     fi

@@ -63,7 +63,7 @@ test("the OSD wheel waits for a real reading before stepping brightness", () => 
     // Brightness is -1 until something reads it (nothing does at login), so
     // a step computed from it would set the display to about 4 %.
     const osd = read("OsdWindow.qml");
-    const wheel = osd.slice(osd.indexOf("function step(steps)"));
+    const wheel = osd.slice(osd.indexOf("onWheel:"));
     const guard = wheel.indexOf("SysInfo.brightness < 0");
     assert.ok(guard > 0, "the wheel must check for an unread brightness");
     assert.ok(guard < wheel.indexOf("SysInfo.setBrightness("),
@@ -148,41 +148,6 @@ esac
             { env: { ...process.env, PATH: dir + ":" + process.env.PATH, XDG_RUNTIME_DIR: dir, ...env }, encoding: "utf8" }).stdout.trim();
         assert.equal(get({ PANEL: "1" }), "72");
         assert.equal(get({}), "");
-    } finally {
-        fs.rmSync(dir, { recursive: true });
-    }
-});
-
-test("the keyboard's light moves by its own steps, and says so", () => {
-    const { spawnSync } = require("node:child_process");
-    const dir = fs.mkdtempSync(path.join(require("node:os").tmpdir(), "brightness-"));
-    try {
-        const lamp = path.join(dir, "lamp"), pings = path.join(dir, "pings");
-        fs.writeFileSync(path.join(dir, "brightnessctl"), `#!/bin/sh
-now=$(cat "${lamp}")
-case " $* " in
-  *" set "*) [ "$2" = "--device=tpacpi::kbd_backlight" ] || exit 1; for last; do :; done; echo "$last" > "${lamp}" ;;
-  *) [ "$MAX" -gt 0 ] || exit 1; echo "tpacpi::kbd_backlight,leds,$now,0%,$MAX" ;;
-esac
-`, { mode: 0o755 });
-        fs.writeFileSync(path.join(dir, "cybexos-runtime"), `#!/bin/sh\necho "$*" >> "${pings}"\n`, { mode: 0o755 });
-        const press = (max, from, ...words) => {
-            fs.writeFileSync(lamp, String(from));
-            fs.writeFileSync(pings, "");
-            const run = spawnSync("bash", [path.join(shellDir, "../../assets/scripts/brightness-control"), "keyboard", ...words],
-                { env: { ...process.env, PATH: dir + ":" + process.env.PATH, XDG_RUNTIME_DIR: dir, MAX: String(max) }, encoding: "utf8" });
-            return [run.status, Number(fs.readFileSync(lamp, "utf8")), fs.readFileSync(pings, "utf8").trim()];
-        };
-        assert.deepEqual(press(2, 1, "up"), [0, 2, "ipc osd keyboard"]);
-        assert.deepEqual(press(2, 2, "up"), [0, 2, "ipc osd keyboard"], "the end still answers");
-        assert.deepEqual(press(2, 0, "down"), [0, 0, "ipc osd keyboard"]);
-        assert.deepEqual(press(2, 2, "cycle"), [0, 0, "ipc osd keyboard"]);
-        assert.deepEqual(press(3, 1, "cycle"), [0, 2, "ipc osd keyboard"]);
-        assert.deepEqual(press(255, 100, "up"), [0, 126, "ipc osd keyboard"], "a long range by a tenth");
-        assert.deepEqual(press(3, 0, "set", "66"), [0, 2, "ipc osd keyboard"]);
-        assert.deepEqual(press(0, 0, "up"), [1, 0, ""], "a keyboard without one");
-        assert.equal(press(3, 0, "set", "bright")[0], 2);
-        assert.equal(press(3, 0)[0], 2);
     } finally {
         fs.rmSync(dir, { recursive: true });
     }

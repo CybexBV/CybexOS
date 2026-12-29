@@ -226,7 +226,7 @@ EOF
     for module in Keybindings.qml KeybindingsModel.js KeybindEditor.js OpticalRim.qml WallpaperMorph.qml VoiceOrb.qml AssistantOrb.qml; do
       test -r "$out/share/cybexos/runtime/quickshell/Common/$module"
     done
-    for shader in specular_rim wallpaper_morph weather_sky rounded_picture voice_orb biometric_halo; do
+    for shader in specular_rim wallpaper_morph weather_sky dock_caustic voice_orb biometric_halo; do
       test -r "$out/share/cybexos/runtime/quickshell/Shaders/$shader.frag.qsb"
     done
     for state in ready listening thinking; do

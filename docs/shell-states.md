@@ -113,18 +113,8 @@ The Control Center, Today, Notes and Music are one family (owner's design,
   and what a typed line becomes keep theirs: they are states.
 - **Errors:** plain words first; a technical reason follows, quieter.
 
-**What opens over the desktop** is the same family (owner's design,
-2026-12-28): Capture, Dictations and the dictation offer, a Wi-Fi's code, the
-speed test, Tailscale, the shortcuts, changing the password and "More
-widgets". Each is one glass card whose first line is a `PanelHead` (a mark in
-the subject's colour, its name, a line that says something, closing it last).
-The desktop behind it is not dimmed. Escape takes back a step first, such as a
-search, then closes it. A key is a `KeyCap`, progress a `ProgressLine`.
-Messages, Alt+Tab, the overview and the dock with its menu are drawn from the
-same tiles and tokens; a message's corner is `Theme.controlCardRadius`.
-
-Settings, Software and Software Update keep `ActionButton`, with the accent for
-their one action.
+Dialogs and notices keep `ActionButton`, with the accent for their one action.
+"More widgets", the menu for a narrow menubar, is a plain list.
 
 Text on the accent is the theme's own background where that reads at 4.5:1
 (`Theme.accentFg`): the Prompt theme's charcoal on its pale grey.
@@ -149,8 +139,7 @@ Text on the accent is the theme's own background where that reads at 4.5:1
   (`WorkspaceMotion.CELL_WIDTH`), and the layout button beside them is one
   cell. Every icon-only target names itself in a tooltip.
 - **Running out of room:** the right cluster outranks the clock, the clock
-  the workspaces, and the workspaces the media chip. The name of the app in
-  use goes first (`BarGeometry.fitWithLabel`). Then the media title
+  the workspaces, and the workspaces the media chip. The media title first
   shortens so the chip ends 12 px short of the centre group, then goes, then
   the chip moves to **More** before the clock or the right cluster lose
   anything (`BarGeometry.fitMenubar` over `LayoutHelpers.fitBar`). Bar height,
@@ -247,28 +236,8 @@ administrator (before and after:
   place until it hands over to the password.
 - **What went wrong** is said under the field: a wrong password (the box also
   shakes, not under Reduce motion), or Caps Lock, read from the letters typed.
-- It has the panels' corners (`controlPanelRadius`), a mark in the colour of
-  what is asked (`PolkitHelpers.TINTS`, amber for a program nobody described)
-  and a field cut into the card, white in daylight. Its buttons are `flat`.
-
-## Changing your password
-
-`Dialogs/PasswordPage.qml` in `PasswordWindow.qml`, from **Settings →
-Security** or `cybexos-password` in a terminal. It asks for the password you
-have now and the new one, which has to be 8 characters or more, and changes the
-one you sign in with and the one that opens the disk together.
-
-- **The work is a worker's:** `cybexos-password-worker` (`lifecycle/cybexos/password.py`),
-  started through pkexec, so polkit asks for permission first. Both passwords go
-  to its stdin as one JSON object, once, and the lines are emptied as they are
-  sent. They are never in an argument, the environment, a log or a file, and
-  the shell's IPC can only open the dialog.
-- **It keeps the keyboard** and stays when something else is clicked, and it can't be
-  closed while the worker is busy. It makes way for the password box and comes
-  back after it.
-- **Every answer has plain words** (`Common/PasswordHelpers.js`). A new message
-  in the worker needs an entry there; `password-change.test.cjs` compares the
-  two.
+- Its corners are the assistant's rounder family (`assistantBlockRadius`)
+  and its buttons are `flat`, as in the approved mockup.
 
 ## Control Center
 
@@ -410,81 +379,16 @@ Center's width, corners and tiles.
   other key or value blocks the file instead of being dropped
   (`Common/NotesHelpers.js`).
 
-## On-screen indicators
-
-What a key just did, for a moment, at the middle of the screen's edge
-(`OsdWindow.qml`, `Indicators/`, `Common/Osd.qml`; owner's design, 2026-12-28).
-There is one at a time, and the next key's takes its place where it is. The
-compositor keeps it clear of the menubar and the dock.
-
-- **A level is a fader lying down**, with its name and its number written in
-  it: the volume (named after the output) in the colour of the cover that is
-  playing and in the accent otherwise, brightness in cream and, with Night
-  light on, as warm as that makes the screen, one app's own volume with the
-  app's icon, and the light behind the keys. Muted keeps the level without
-  its colour, as the Control Center does. It can be dragged and scrolled, and
-  stays while it is held. Pushed past its end it gives 3 px.
-- **Everything else is said in words:** the microphone, and who can hear it
-  ("Google Chrome can hear you", "Nobody can hear you"); Caps Lock, for
-  whoever wants that back (it is the Compose key here); the song a media key
-  came to. The keyboard's layouts stand beside each other,
-  with the one in use raised. These take no clicks.
-- **Only news is shown.** A layout Hyprland repeats after reading its
-  configuration, a device PipeWire has just bound and anything the open
-  Control Center or Music panel shows itself stay silent.
-- **Where it comes from:** PipeWire for sound, brightness-control over IPC,
-  the kernel's `brightness_hw_changed` for a lamp the laptop itself switches,
-  and Hyprland's socket for the keys (`cybexos-…` events from
-  `desktop/hypr/bindings.lua`) and the layout. Nothing polls.
-
-## Menus of tray icons
-
-A right-click on a tray icon, or a click on one that only has a menu, opens
-the app's menu as a panel under it (`Popovers/TrayMenuPopover.qml`,
-`TrayMenuList.qml`): the app's name, its entries with their ticks and icons,
-and a submenu in place, under the row that opens it. The arrows move, Right
-and Left open and close a submenu, Enter chooses. Quickshell's own
-`QsMenuAnchor` draws Qt widgets, which the shell does not load.
-
 ## Notifications
 
-- **Card** (`Common/NotifCard.qml`, owner's design, 2026-12-28): the same one
-  in toasts and the Control Center's full list:
-  - the app's icon by itself, one of Cybex OS's own marks
-    (`Common/NotifOwn.js`), or a monogram when there is neither;
-  - the title, what it says (two lines when the card has buttons), and the
-    app's name, small;
-  - up to two buttons (`PanelButton`). Only a code's Copy and the next step of
-    one of Cybex OS's own messages take the accent.
-  - At the top right the time, or how far something is. Under the pointer or
-    on focus it gives its place to **⋯** and **×**. **⋯** shows the whole text,
-    the further actions and the snoozes. A card never changes size because the
-    pointer is on it.
+- **Card:** the same card in toasts and the Control Center's full list:
+  - an app icon, or a monogram when there is none;
+  - the app name and time on one line, then the title on its own line;
+  - the body, two lines when the card has buttons;
+  - up to two action buttons, the rest under **More**.
 
-  Clicking the body runs the default action and dismisses the card; a message
-  without one unfolds a text that was cut off.
-- **What a message is about** comes first:
-  - a verification code is the content itself, in large figures;
-  - a picture lies across the top of a toast, when it is a file of the person's
-    own (under their home and in no hidden folder; a face or a cover an app
-    keeps is not). **Show** and the bin come with it, **Undo** after the bin
-    (`scripts/file-bin.py`). A film names its file in the hint
-    `x-cybexos-file` and sends a still as its picture;
-  - a message whose app takes replies has a field to answer in. Toasts never
-    take keyboard focus by themselves: only a click in that field does, and
-    Escape, sending, or a click elsewhere gives the keyboard back. For the rest
-    the keyboard path is the Control Center.
-- **Critical:** only its mark is red, or carries a small red warning. It stays
-  until it is dismissed.
-- **Several from one app** are one toast: the newest, or the one that waits to
-  be dismissed, with the edges of the others behind it. **Show all 3** puts the
-  others in a tile inside it, each with its own × and ⋯; **Clear** and the × of
-  a closed stack dismiss them all. The pointer on it only holds the time.
-- **Cybex OS's own messages** say once what happened ("Text copied" /
-  "Oosterdoksstraat 80") and are translated by the shell, whoever sends them.
-  `Notifs.send` also takes `offers`, buttons that run in the shell, and
-  `through`, for the one message that nothing may hold back
-  ([the battery's](power.md#the-battery-is-nearly-empty)).
+  Clicking the body runs the default action and dismisses the card. Toasts
+  never take keyboard focus; the keyboard path is the Control Center.
 - **On the Control Center** the two newest show at a glance, one line each
   (`ControlNotes`); the bell, Super+N or "2 more" shows them all.
 - **The full list:** repeated notifications from one app fold into one row:
@@ -492,7 +396,7 @@ and Left open and close a submenu, Enter chooses. Quickshell's own
   a header with **Show less**; its × clears the whole group. A critical
   notification never folds. Folding is presentation only, so unread counts,
   the arrival strip and the critical banner are unchanged
-  (`NotifPolicy.historyFold`). ⋯ and × answer to 32 px targets.
+  (`NotifPolicy.historyFold`). The × buttons are drawn at 24 px and answer to 32 px.
 - **Collision rule:** when the Control Center is open on the output and side
   where toasts appear, and it shows notifications, a new arrival does not
   toast (`NotifPolicy.drawerRoute`). It lands at the top of its list. While a
@@ -515,8 +419,10 @@ and Left open and close a submenu, Enter chooses. Quickshell's own
   the Control Center's family of shapes ([assistant](assistant.md#the-panel)).
 - **Toast edge:** a toast floats over any window, so it always draws an
   edge: the panel border when one is set, otherwise a 1 px hairline, and a
-  shadow while glass is off. In daylight the cards are white rather than the
-  shell's grey. "+2 more", for what does not fit, is a pill of the same glass.
+  shadow while glass is off. Its × and the group buttons answer to a 32 px
+  target around the drawn control. The group buttons above a stack (Expand
+  group, Dismiss group) float on windows and the wallpaper too, so they take
+  the cards' surface and edge, as the overflow chip does.
 - **Focus:** one name everywhere for silencing pop-ups ("Do Not Disturb"
   before 2026-11): the Overview tile, the Notifications tab's switch,
   Settings, the bar and the launcher.

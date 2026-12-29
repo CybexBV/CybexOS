@@ -111,6 +111,7 @@ Singleton {
     property string notifPosition: defaults.notifPosition
     property string notifDensity: defaults.notifDensity
     property bool notifIcons: defaults.notifIcons
+    property bool notifProgress: defaults.notifProgress
     property int notifBodyLines: defaults.notifBodyLines
     property bool notifHistoryPersist: defaults.notifHistoryPersist
     property int notifHistoryCount: defaults.notifHistoryCount
@@ -383,7 +384,7 @@ Singleton {
             "controlIcon", "controlIconPrompt"],
         notifications: ["notifDnd", "notifDndUntilMs", "notifQuiet", "notifQuietStart", "notifQuietEnd",
             "notifDuration", "notifPosition", "notifDensity", "notifIcons",
-            "notifBodyLines", "osd", "notifHistoryPersist",
+            "notifProgress", "notifBodyLines", "osd", "notifHistoryPersist",
             "notifHistoryCount", "notifHistoryHours", "notifHistoryBytes",
             "notifDedupeSeconds", "notifBurstLimit", "notifPopupGroups",
             "notifPopupPerGroup", "notifFullscreen"],
@@ -1287,6 +1288,7 @@ Singleton {
     onNotifPositionChanged: scheduleSave()
     onNotifDensityChanged: scheduleSave()
     onNotifIconsChanged: scheduleSave()
+    onNotifProgressChanged: scheduleSave()
     onNotifBodyLinesChanged: scheduleSave()
     onNotifHistoryPersistChanged: scheduleSave()
     onNotifHistoryCountChanged: scheduleSave()

@@ -6,15 +6,44 @@ const { shellDir } = require("./shell.cjs");
 
 // The toast overlay and the notification centre drew the same card anatomy
 // twice, ~180 lines each, and the copies had drifted. Common/NotifCard.qml is
-// now the only one: what it says and how is decided there, and a caller gives
-// it only its surface, its padding and what it is allowed to show.
+// now the only one; each surface supplies its own `style` object because the
+// two differ almost entirely in type, and typography.test.cjs pins that split
+// per file.
+//
+// A `style` object is a plain `var`, so a missing key is `undefined` at
+// runtime with nothing to catch it — not a parse error, not a qmllint
+// warning, just a card that silently draws at size 0 or with no font. The
+// main assertion below is therefore that every key NotifCard reads is one
+// every caller supplies.
 
 const CARD = path.join("Common", "NotifCard.qml");
 const CENTRE = path.join("Popovers", "Drawer", "DrawerNotifications.qml");
-const TOASTS = "NotificationToasts.qml";
+const CALLERS = ["NotificationToasts.qml", CENTRE];
 
 function read(rel) {
     return fs.readFileSync(path.join(shellDir, rel), "utf8");
+}
+
+// Keys the card actually reads, as `card.style.<key>`.
+function keysRead() {
+    return new Set([...read(CARD).matchAll(/\bcard\.style\.(\w+)/g)].map(m => m[1]));
+}
+
+// Keys a caller's `readonly property var cardStyle: ({ … })` supplies.
+function keysSupplied(rel) {
+    const source = read(rel);
+    const start = source.indexOf("readonly property var cardStyle: ({");
+    assert.notEqual(start, -1, `${rel} must declare a cardStyle object`);
+    const open = source.indexOf("{", start);
+    let depth = 0;
+    let end = -1;
+    for (let i = open; i < source.length; i++) {
+        if (source[i] === "{") depth++;
+        else if (source[i] === "}" && --depth === 0) { end = i; break; }
+    }
+    assert.notEqual(end, -1, `${rel}: cardStyle object is unterminated`);
+    const body = source.slice(open + 1, end);
+    return new Set([...body.matchAll(/^\s*(\w+):/gm)].map(m => m[1]));
 }
 
 test("web notification icons resolve locally without sender-triggered lookup processes or network fetches", () => {
@@ -33,40 +62,84 @@ test("web notification icons resolve locally without sender-triggered lookup pro
         "a known web origin must never fall back to the browser's product logo");
 });
 
-test("both surfaces draw the one card, in the one shell face", () => {
-    for (const rel of [TOASTS, CENTRE]) {
-        assert.match(read(rel), /\bNotifCard \{/, rel);
-        assert.doesNotMatch(read(rel), /displaySummary|displayBody/, `${rel} leaves the words to the card`);
+test("every style key the card reads is supplied by every caller", () => {
+    const needed = keysRead();
+    assert.ok(needed.size >= 10,
+        `only found ${needed.size} style keys — has NotifCard stopped using card.style.*?`);
+    for (const rel of CALLERS) {
+        const supplied = keysSupplied(rel);
+        const missing = [...needed].filter(key => !supplied.has(key)).sort();
+        assert.deepEqual(missing, [], `${rel} leaves these style keys undefined`);
+        const unused = [...supplied].filter(key => !needed.has(key)).sort();
+        assert.deepEqual(unused, [], `${rel} supplies style keys nothing reads`);
     }
-    const card = read(CARD);
-    assert.doesNotMatch(card, /font\.family: (?!Theme\.fontMenu)/, "never the mono face");
-    assert.doesNotMatch(card, /font\.pixelSize: (?!Theme\.typography\.)/, "sizes are the shell's own");
 });
 
-test("a card keeps its size under the pointer; More shows the whole text and every action", () => {
+test("both surfaces take the one shell face, as typography.test.cjs requires", () => {
+    // The toast and the notification centre draw the same card; they used to
+    // hand it two different faces, which is how the same notification read as
+    // two different products depending on where you saw it.
+    const toast = keysSuppliedSource("NotificationToasts.qml");
+    const centre = keysSuppliedSource(CENTRE);
+    assert.match(toast, /face:\s*Theme\.fontMenu/,
+        "the toast style must follow the Typography setting");
+    assert.match(centre, /face:\s*Theme\.fontMenu/,
+        "the centre style must follow the menu font");
+    // The centre is a popover, so every size it names must be a Theme token —
+    // the 12px floor is enforced there and nowhere else.
+    assert.doesNotMatch(centre.replace(/^\s*(bodyLines|bodyLeading):.*$/gm, ""),
+        /:\s*\d+(?:\.\d+)?\s*,?$/m,
+        "the centre style names a raw text size instead of a Theme token");
+});
+
+test("toast hover and a history disclosure reveal the full notification text", () => {
     const card = read(CARD);
-    // What the pointer changes is what it covers: the time makes way.
-    const uses = [...card.matchAll(/card\.(?:lit|hovered)\b/g)].map(match =>
-        card.slice(card.lastIndexOf("\n", match.index) + 1, card.indexOf("\n", match.index)).trim());
-    assert.deepEqual([...new Set(uses)].sort(), ["enabled: card.lit", "opacity: card.lit ? 0 : 1", "opacity: card.lit ? 1 : 0"]);
-    assert.equal((card.match(/elide: card\.moreOpen \? Text\.ElideNone : Text\.ElideRight/g) || []).length, 2,
-        "the title and the text both stop eliding");
-    assert.match(card, /maximumLineCount: card\.moreOpen \? 2147483647 : Helpers\.TITLE_LINES/);
-    assert.match(card, /maximumLineCount: card\.moreOpen \? 2147483647 : Math\.max\(1, card\.lines\)/,
+    const toast = read("NotificationToasts.qml");
+    const centre = read(CENTRE);
+
+    assert.match(card, /property bool expandTextOnHover:\s*false/);
+    assert.match(card, /property bool allowTextExpansion:\s*false/);
+    assert.match(card, /property bool textExpandedByUser:\s*false/);
+    assert.match(card,
+        /readonly property bool textExpanded:\s*textExpandedByUser\s*\n\s*\|\| \(expandTextOnHover && hovered\)/);
+    assert.equal((card.match(
+        /elide:\s*card\.textExpanded \? Text\.ElideNone : Text\.ElideRight/g
+    ) || []).length, 3,
+    "the app name, summary, and body must all stop eliding while expanded");
+    assert.match(card,
+        /maximumLineCount:\s*card\.textExpanded\s*\n\s*\? 2147483647\s*:\s*Math\.max\(1, card\.bodyLines\)/,
         "the body line preference is only a collapsed-state limit");
-    assert.match(card, /lines: Helpers\.bodyLineLimit\(bodyLines, actions\.hasButtons\)/,
+    assert.match(card,
+        /readonly property int bodyLines:\s*Helpers\.bodyLineLimit\(card\.style\.bodyLines,\s*\n\s*notificationActions\.hasButtons\)/,
         "a card with buttons gives a body line back (NotifHelpers.bodyLineLimit)");
-    assert.match(card, /hasMore: moreOpen \|\| textTruncated \|\| actions\.shownMore\.length > 0/);
-    assert.match(card, /moreOpen: card\.moreOpen/);
-    assert.match(card, /onEntryKeyChanged: moreOpen = false/, "another message starts closed");
+    assert.match(card,
+        /id:\s*summary[\s\S]*?wrapMode:\s*Text\.Wrap\s*\n\s*maximumLineCount:\s*card\.textExpanded\s*\n\s*\? 2147483647 : Helpers\.TITLE_LINES/,
+        "the title has its own line and wraps to two");
+    assert.match(toast, /expandTextOnHover:\s*true/);
+    assert.doesNotMatch(centre, /expandTextOnHover:\s*true/,
+        "hovering through notification history should keep its layout stable");
+    assert.match(centre, /allowTextExpansion:\s*true/,
+        "history rows must expose the explicit full-text disclosure");
+    assert.match(card,
+        /showTextDisclosure:\s*allowTextExpansion\s*\n\s*&& \(textExpandedByUser \|\| textTruncated\)/,
+        "the disclosure should only be visible when text is cut off or open");
+    assert.match(card,
+        /expandWidth:\s*card\.allowTextExpansion\s*\n\s*\? target \+ gap : 0/,
+        "history cards must reserve a stable slot so truncation cannot form a geometry loop");
+    // Drawer targets are 24 px and its × stays beside the time; the toast's
+    // × takes the time's place on hover.
+    assert.match(card, /width:\s*trailing\.target\s*\n\s*height:\s*width/);
+    assert.match(card, /readonly property bool closeBeside:\s*card\.style\.closeAlways/);
+    assert.match(card, /name:\s*card\.textExpandedByUser\s*\n\s*\? "expand_less" : "expand_more"/);
+    assert.match(card, /Accessible\.name:\s*card\.textExpandedByUser\s*\n\s*\? I18n\.tr\("Collapse notification text"\)\s*\n\s*:\s*I18n\.tr\("Show full notification"\)/);
+    assert.match(card, /onClicked:\s*\{[\s\S]*?card\.toggleTextExpansion\(\);[\s\S]*?\}/,
+        "the disclosure must consume its own click instead of invoking the notification");
 });
 
-test("a verification code is the content, and only the toast shows a picture across the card", () => {
-    const card = read(CARD);
-    assert.match(card, /!entry\.restored && \(entry\.codes \|\| \[\]\)\.length > 0/);
-    assert.match(card, /visible: text !== "" && \(card\.moreOpen \|\| card\.lines > 0 && card\.code === ""\)/);
-    assert.match(card, /property bool pictures: false/);
-    assert.match(read(TOASTS), /pictures: true/);
-    assert.doesNotMatch(read(CENTRE), /pictures:/);
-    assert.match(card, /onFailed: card\.pictureFailed = true/, "a picture that is gone gives way to the icon");
-});
+function keysSuppliedSource(rel) {
+    const source = read(rel);
+    const start = source.indexOf("readonly property var cardStyle: ({");
+    const end = source.indexOf("})", start);
+    assert.ok(start !== -1 && end !== -1, `${rel} must declare a cardStyle object`);
+    return source.slice(start, end);
+}

@@ -219,28 +219,6 @@ function fitMenubar(fitBar, options, gap) {
     return result;
 }
 
-// The same, with the name of the app in use after the left section
-// (`label` wide, 0 for none), which is the first thing to give way: it shows
-// only where nothing else has to go or move for it. Both answers come from
-// the widths alone, never from whether the name is there now; asking that
-// made the bar show it, lose the media chip for it, and hide it again.
-function fitWithLabel(fitBar, options, gap, label) {
-    if (label > 0) {
-        var widths = options.widths || {}, wide = {};
-        for (var key in options)
-            wide[key] = options[key];
-        wide.widths = { left: (Number(widths.left) || 0) + label, center: widths.center, right: widths.right };
-        var fitted = fitMenubar(fitBar, wide, gap);
-        if (fitted.compact.length === 0 && fitted.overflow.length === 0 && !fitted.centerOffset) {
-            fitted.label = true;
-            return fitted;
-        }
-    }
-    var result = fitMenubar(fitBar, options, gap);
-    result.label = false;
-    return result;
-}
-
 var exported = {
     STYLES: STYLES,
     MEDIA_GAP: MEDIA_GAP,
@@ -255,8 +233,7 @@ var exported = {
     popoutAnchorDepth: popoutAnchorDepth,
     tooltipNudge: tooltipNudge,
     priorityFit: priorityFit,
-    fitMenubar: fitMenubar,
-    fitWithLabel: fitWithLabel
+    fitMenubar: fitMenubar
 };
 
 if (typeof module !== "undefined" && module.exports)

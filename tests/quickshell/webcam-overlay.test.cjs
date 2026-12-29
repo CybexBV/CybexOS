@@ -120,7 +120,7 @@ test("the bubble is a round, input-masked overlay inside the recorded area", () 
     assert.match(overlay, /Recorder\.webcamCorner = CaptureHelpers\.nearestCorner\(/);
     // One notice at most, whatever went wrong.
     assert.match(overlay, /if \(root\.told\)\s*return;\s*root\.told = true;/);
-    assert.match(overlay, /appName: "Screen recording", summary: what, body: I18n\.tr\("Recording without you in it"\)/);
+    assert.match(overlay, /No camera found\. Recording without the webcam\./);
     assert.match(overlay, /onErrorOccurred: \{\s*root\.failed = true;/);
     assert.match(overlay, /visible: root\.targetScreen !== null && root\.cameraDevice !== null && !root\.failed/);
 });

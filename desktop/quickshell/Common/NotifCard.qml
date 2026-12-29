@@ -1,51 +1,56 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell.Services.Notifications
-import "../Popovers"
 import "NotifHelpers.js" as Helpers
-import "NotifSmart.js" as Smart
 
-// The notification card (owner's design, 2026-12-28), drawn by the toast
-// overlay and by the Control Center's full list: the app's icon by itself ·
-// the title, two lines at most · what it says · the app's name, small ·
-// a field to reply in and up to two buttons (NotifActions). At the top right
-// is the time, or how far something is; under the pointer or on focus it gives
-// its place to More, which unfolds the whole text and the further actions, and
-// to ×. A card never changes size because the pointer is on it. A
-// verification code is the content itself, in large figures, and a picture
-// lies across the top of a toast (`pictures`).
-//
-// Only the mark of a critical message is coloured. A card can stand for
-// others from the same app: the toast says so in its title (`others`) and has
-// their rows and the stack's own buttons under it (`rest`), the list shows
-// their number (`groupCount`).
+// The notification card anatomy (2026-11), drawn by both the toast overlay
+// and the drawer's Notifications tab: source icon (monogram fallback) · a
+// meta line with the app and its time · the title on its own line, two lines
+// at most · the body, which gives up a line once the card carries buttons ·
+// up to two action buttons, the rest under More (NotifActions). Toasts show
+// × in place of the time while hovered; the drawer keeps its 24 px expand
+// and dismiss buttons beside it, each answering to a 32 px target. A nested
+// centre row (showApp false) folds its title into the meta line, under a
+// header that already names the app. A card standing for a folded group
+// (groupCount above 1) shows the count and says so to assistive technology.
 //
 // Surface chrome stays with the caller. This is a Rectangle, so `color`,
-// `border` and `radius` are set at the call site the ordinary way.
+// `border` and `radius` are set at the call site the ordinary way, and extra
+// children — the toast's countdown bar, the centre's nested separator —
+// parent into it like any other child.
+//
+// Callers share Theme.typography.notification for message copy. The style
+// object carries presentation differences (targets, timestamps, line limits).
 Rectangle {
     id: card
 
     required property var entry
+    required property var style
     property real nowMs: 0
-    property int padH: Theme.scaled(12)
-    property int padV: Theme.scaled(12)
-    property int bodyLines: 3
+    property int padH: 12
+    property int padV: 12
+    // The centre hides the icon exactly when it hides the app name (a nested
+    // row under a source header already says which app it came from); the
+    // toast hides it on the Notifications settings page's own switch.
     property bool showIcon: true
-    // A row under another card of the same app: its title and text alone.
-    property bool nested: false
-    property bool pictures: false
+    property bool showApp: true
     property int groupCount: 1
     property bool groupUrgent: false
-    // How many more of this app wait under it, and whether those are out of
-    // sight: this card's own buttons then wait with them, under More.
-    property int others: 0
-    property bool folded: false
-    property Component rest: null
+    property int iconExtent: 28
+    property int iconSize: 28
+    property bool framedIcon: false
+    // The icon well's fill: a step above whatever the card itself is.
+    property color iconWell: Theme.chip
+    // Toasts can trade their compact resting height for the complete text
+    // while the pointer is holding their expiry timer. History rows instead
+    // opt into an explicit disclosure so merely moving through them never
+    // reflows the panel.
+    property bool expandTextOnHover: false
+    property bool allowTextExpansion: false
+    property bool textExpandedByUser: false
     // Notification history participates in keyboard traversal; toast windows
-    // deliberately do not request keyboard focus, except to type a reply.
+    // deliberately do not request keyboard focus.
     property bool keyboardEnabled: false
-    // More has been pressed: the whole text and every action.
-    property bool moreOpen: false
 
     signal activated
     signal closeRequested
@@ -54,67 +59,58 @@ Rectangle {
         || entry.urgency === NotificationUrgency.Critical
     readonly property bool hovered: cardHover.hovered
     readonly property bool holdsFocus: activeFocus || closeButton.activeFocus
-        || moreButton.activeFocus || actions.hasFocusedAction || typing
-    readonly property NotifReply replyField: reply.item as NotifReply
-    readonly property bool typing: replyField !== null && replyField.typing
-    readonly property bool lit: hovered || holdsFocus
-
-    readonly property string title: {
-        const text = entry.displaySummary === "Verification notification" ? I18n.tr("Verification notification")
-            : entry.displaySummary || entry.displayAppName || "";
-        return others > 0 ? I18n.format("%1, and %2 more", [text, others]) : text;
-    }
-    readonly property string body: entry.displayBody === "Content redacted" ? I18n.tr("Content redacted") : entry.displayBody || ""
-    readonly property string code: !entry.restored && (entry.codes || []).length > 0 ? String(entry.codes[0]) : ""
-    readonly property real progress: entry.progress === true && entry.progressValue >= 0
-        ? Math.min(100, entry.progressValue) : -1
-    property bool pictureFailed: false
-    readonly property bool pictured: pictures && !pictureFailed && (entry.picture || "") !== ""
-    readonly property bool iconShown: showIcon && !nested && !pictured
-    readonly property int iconExtent: Theme.scaled(34)
-    readonly property int indent: iconShown ? iconExtent + Theme.scaled(11) : 0
-    readonly property int lines: Helpers.bodyLineLimit(bodyLines, actions.hasButtons)
-    readonly property bool textTruncated: heading.truncated || (bodyText.visible ? bodyText.truncated : body !== "")
-    readonly property bool hasMore: moreOpen || textTruncated || actions.shownMore.length > 0
-    readonly property bool actionable: groupCount > 1 || folded || Notifs.canActivate(entry)
+        || textDisclosure.activeFocus || notificationActions.hasFocusedAction
+    readonly property bool textExpanded: textExpandedByUser
+        || (expandTextOnHover && hovered)
+    readonly property bool textTruncated: header.truncated
+        || (summary.visible && summary.truncated)
+        || (bodyText.visible && bodyText.truncated)
+    readonly property bool showTextDisclosure: allowTextExpansion
+        && (textExpandedByUser || textTruncated)
+    readonly property bool actionable: groupCount > 1 || Notifs.canActivate(entry)
+    readonly property int bodyLines: Helpers.bodyLineLimit(card.style.bodyLines,
+        notificationActions.hasButtons)
     // Real, not int: a card's height is text metrics plus padding and lands
     // on fractions, and truncating it costs a pixel that then shifts every
     // card below this one.
-    readonly property real contentHeight: content.implicitHeight + card.padV * 2
+    readonly property real contentHeight: cardContent.implicitHeight + card.padV * 2
 
     height: contentHeight
     activeFocusOnTab: keyboardEnabled
     Accessible.role: actionable ? Accessible.Button : Accessible.StaticText
     Accessible.name: entry.displaySummary
-        ? I18n.format("%1: %2", [entry.displayAppName || I18n.tr("Notification"), title])
-        : title || I18n.tr("Notification")
-    Accessible.description: body
-        + (progress >= 0 ? " · " + Math.round(progress) + "%" : "")
+        ? I18n.format("%1: %2", [entry.displayAppName || I18n.tr("Notification"), entry.displaySummary])
+        : entry.displayAppName || I18n.tr("Notification")
+    Accessible.description: (entry.displayBody || "")
         + ((entry.occurrences || 1) > 1
             ? " · " + I18n.format("Repeated %1 times", [entry.occurrences]) : "")
         + (groupCount > 1 ? " · " + I18n.format("%1 notifications", [groupCount]) : "")
-    Accessible.onPressAction: card.press()
-
-    Keys.onPressed: event => {
-        if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space)
-            card.press();
-        else if (card.keyboardEnabled && event.key === Qt.Key_Delete)
-            card.closeRequested();
-        else if (card.keyboardEnabled && (event.key === Qt.Key_Right || event.key === Qt.Key_Down))
-            card.moveFocus(card, true);
-        else if (card.keyboardEnabled && (event.key === Qt.Key_Left || event.key === Qt.Key_Up))
-            card.moveFocus(card, false);
-        else
-            return;
-        event.accepted = true;
-    }
-
-    // What it is about; a message that opens nothing shows all it says.
-    function press() {
+    Accessible.onPressAction: {
         if (card.actionable)
             card.activated();
-        else if (card.moreOpen || card.textTruncated)
-            card.moreOpen = !card.moreOpen;
+    }
+
+    Keys.onPressed: event => {
+        if (card.actionable && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter
+                || event.key === Qt.Key_Space)) {
+            card.activated();
+            event.accepted = true;
+        } else if (card.keyboardEnabled && event.key === Qt.Key_Delete) {
+            card.closeRequested();
+            event.accepted = true;
+        } else if (card.keyboardEnabled
+                && (event.key === Qt.Key_Right || event.key === Qt.Key_Down)) {
+            card.moveFocus(card, true);
+            event.accepted = true;
+        } else if (card.keyboardEnabled
+                && (event.key === Qt.Key_Left || event.key === Qt.Key_Up)) {
+            card.moveFocus(card, false);
+            event.accepted = true;
+        }
+    }
+
+    function toggleTextExpansion() {
+        textExpandedByUser = !textExpandedByUser;
     }
 
     function moveFocus(item, forward) {
@@ -123,10 +119,7 @@ Rectangle {
             next.forceActiveFocus();
     }
 
-    readonly property string entryKey: entry.key || ""
-    onEntryKeyChanged: moreOpen = false
-    readonly property string pictureSource: entry.picture || ""
-    onPictureSourceChanged: pictureFailed = false
+    onEntryChanged: textExpandedByUser = false
 
     HoverHandler {
         id: cardHover
@@ -134,12 +127,12 @@ Rectangle {
 
     MouseArea {
         anchors.fill: parent
-        enabled: card.actionable || card.moreOpen || card.textTruncated
+        enabled: card.actionable
         cursorShape: Qt.PointingHandCursor
         onClicked: {
             if (card.keyboardEnabled)
                 card.forceActiveFocus();
-            card.press();
+            card.activated();
         }
     }
 
@@ -151,332 +144,614 @@ Rectangle {
         border.color: Theme.focusRing
     }
 
-    Column {
-        id: content
+    TextMetrics {
+        id: stampReserve
+        // The widest relative time this card shows, so the meta line keeps
+        // its width as "now" becomes "12m".
+        font.family: card.style.stampFace
+        font.pixelSize: card.style.stampSize
+        font.weight: Theme.weightMedium
+        text: "88m"
+    }
+
+    Row {
+        id: cardContent
         x: card.padH
         y: card.padV
         width: parent.width - card.padH * 2
+        spacing: card.showIcon ? Theme.scaled(10) : 0
 
-        Loader {
-            active: card.pictured
-            visible: active
-            width: parent.width
-            height: active ? Theme.scaled(126) : 0
-            sourceComponent: Item {
-                NotifPicture {
-                    width: parent.width
-                    height: Theme.scaled(116)
-                    source: card.pictureSource
-                    film: !!card.entry.file && !Smart.isPicture(card.entry.file)
-                    onFailed: card.pictureFailed = true
-                }
-            }
-        }
-
-        Item {
-            width: parent.width
-            height: Math.max(words.height, card.iconShown ? card.iconExtent : 0)
-
-            NotifIcon {
-                visible: card.iconShown
-                width: card.iconExtent
-                height: card.iconExtent
-                iconSize: card.iconExtent
-                entry: card.entry
-                urgent: card.urgent
-                badged: true
-                mark: card.code !== "" ? ({ glyph: "key", tint: "#3b82f6" }) : null
-            }
-
-            Column {
-                id: words
-                x: card.indent
-                width: parent.width - card.indent
-
-                Text {
-                    id: heading
-                    width: parent.width - (card.pictured ? 0 : trailing.width - card.padH + trailing.anchors.rightMargin + Theme.scaled(4))
-                    text: card.title
-                    textFormat: Text.PlainText
-                    wrapMode: Text.Wrap
-                    maximumLineCount: card.moreOpen ? 2147483647 : Helpers.TITLE_LINES
-                    elide: card.moreOpen ? Text.ElideNone : Text.ElideRight
-                    font.family: Theme.fontMenu
-                    font.pixelSize: Theme.typography.primary
-                    font.weight: Theme.weightSemibold
-                    lineHeight: 1.15
-                    color: Theme.textHi
-                }
-
-                Text {
-                    visible: card.code !== ""
-                    topPadding: Theme.scaled(4)
-                    width: parent.width
-                    text: Helpers.spacedCode(card.code)
-                    textFormat: Text.PlainText
-                    elide: Text.ElideRight
-                    font.family: Theme.fontMenu
-                    font.pixelSize: Theme.typography.display
-                    font.weight: Theme.weightSemibold
-                    font.features: Theme.tabularNumberFeatures
-                    font.letterSpacing: 1.6
-                    color: Theme.textHi
-                }
-
-                Text {
-                    id: bodyText
-                    visible: text !== "" && (card.moreOpen || card.lines > 0 && card.code === "")
-                    topPadding: Theme.scaled(1)
-                    width: parent.width
-                    text: card.body
-                    textFormat: Text.PlainText
-                    wrapMode: Text.Wrap
-                    maximumLineCount: card.moreOpen ? 2147483647 : Math.max(1, card.lines)
-                    elide: card.moreOpen ? Text.ElideNone : Text.ElideRight
-                    font.family: Theme.fontMenu
-                    font.pixelSize: Theme.typography.primary
-                    lineHeight: 1.15
-                    color: card.nested ? Theme.textHi : Theme.textMid
-                }
-
-                // The icon says whose it is where a bar says how far it is,
-                // and a picture says it itself.
-                Text {
-                    visible: text !== ""
-                    topPadding: Theme.scaled(2)
-                    width: parent.width
-                    text: [card.nested || card.pictured || card.progress >= 0 || card.title === card.entry.displayAppName ? "" : card.entry.displayAppName,
-                        (card.entry.occurrences || 1) > 1 ? I18n.format("Repeated %1 times", [card.entry.occurrences]) : ""]
-                        .filter(part => part).join(" · ")
-                    textFormat: Text.PlainText
-                    elide: Text.ElideRight
-                    font.family: Theme.fontMenu
-                    font.pixelSize: Theme.typography.metadata
-                    color: Theme.textDim
-                }
-
-                Item {
-                    visible: card.progress >= 0
-                    width: parent.width
-                    height: Theme.scaled(8) + bar.height
-
-                    ProgressLine {
-                        id: bar
-                        anchors.bottom: parent.bottom
-                        width: parent.width
-                        value: Math.max(0, card.progress) / 100
-                        accessibleName: card.title
-                    }
-                }
-            }
-        }
-
-        // Answering in place. A message folded under others is answered once
-        // they are out.
-        Item {
-            visible: reply.active
-            x: card.indent
-            width: parent.width - card.indent
-            height: reply.height + Theme.scaled(10)
-
-            Loader {
-                id: reply
-                active: !card.folded && card.groupCount === 1 && card.entry.live === true
-                    && !!card.entry.notif && card.entry.notif.hasInlineReply === true
-                anchors.bottom: parent.bottom
-                width: parent.width
-                sourceComponent: NotifReply {
-                    name: Helpers.replyName(card.entry.displaySummary)
-                    hint: card.entry.notif ? String(card.entry.notif.inlineReplyPlaceholder || "") : ""
-                    onSent: message => Notifs.reply(card.entry, message)
-                    onEscaped: {
-                        input.focus = false;
-                        if (card.keyboardEnabled)
-                            card.forceActiveFocus();
-                    }
-                }
-            }
-        }
-
-        NotifActions {
-            id: actions
-            x: card.indent
-            width: parent.width - card.indent
-            topPadding: Theme.scaled(10)
+        NotifIcon {
+            visible: card.showIcon
+            width: card.iconExtent
+            height: card.iconExtent
+            iconSize: card.iconSize
+            framed: card.framedIcon
+            wellColor: card.iconWell
             entry: card.entry
-            moreOpen: card.moreOpen
-            folded: card.folded || card.groupCount > 1
-            nested: card.nested
-            keyboardEnabled: card.keyboardEnabled
+            urgent: card.urgent
         }
 
-        Loader {
-            width: parent.width
-            active: card.rest !== null && card.others > 0
-            visible: active
-            sourceComponent: card.rest
-        }
-    }
+        Column {
+            width: cardContent.width
+                - (card.showIcon ? card.iconExtent + cardContent.spacing : 0)
+            spacing: Theme.scaled(2)
 
-    // ---- the time, and what takes its place --------------------------------
-    Item {
-        id: trailing
+            // Line 1: the source and its time. Its trailing controls keep
+            // one target height so the title below never moves on hover.
+            Item {
+                width: parent.width
+                height: Math.max(header.implicitHeight, trailing.height)
 
-        readonly property real target: Theme.scaled(25)
-        readonly property real gap: Theme.scaled(2)
-        readonly property real buttons: target * 2 + gap
-        // Drawn small, each answers to a 32 px target; where the two sit side
-        // by side they meet halfway.
-        readonly property real reach: Math.min(0, (target - Theme.inlineActionHeight) / 2)
+                Text {
+                    id: header
+                    textFormat: Text.PlainText
+                    anchors.left: parent.left
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: parent.width - trailing.width - Theme.controlSpacing
+                    text: card.showApp ? card.entry.displayAppName
+                        : (card.entry.displaySummary || card.entry.displayAppName)
+                    font.family: card.style.face
+                    font.pixelSize: card.showApp
+                        ? Theme.typography.metadata : card.style.header
+                    font.weight: card.showApp
+                        ? Theme.weightMedium : Theme.weightSemibold
+                    color: card.showApp ? Theme.textLow : Theme.textHi
+                    wrapMode: card.textExpanded ? Text.Wrap : Text.NoWrap
+                    elide: card.textExpanded ? Text.ElideNone : Text.ElideRight
+                }
 
-        anchors.right: parent.right
-        anchors.rightMargin: card.nested ? 0 : Theme.scaled(7)
-        width: (card.groupCount > 1 ? countPill.width + Theme.scaled(5) : 0) + buttons
-        height: target
-        y: Math.max(0, Math.round(card.padV + (firstLine.height * heading.lineHeight - target) / 2))
+                // [count] [time | ×] [expand] for toasts and nested rows,
+                // [count] [expand] [time] [×] for the drawer, whose × is
+                // always there. An expand slot is reserved whenever the
+                // card allows one: letting `textTruncated` add its width
+                // creates a binding loop at runtime.
+                Item {
+                    id: trailing
 
-        FontMetrics {
-            id: firstLine
-            font: heading.font
-        }
+                    readonly property real target: card.style.target
+                    readonly property real gap: Theme.scaled(2)
+                    readonly property bool closeBeside: card.style.closeAlways
+                    readonly property real countWidth: card.groupCount > 1
+                        ? countPill.width + gap : 0
+                    readonly property real stampWidth: Math.ceil(Math.max(
+                        stampReserve.advanceWidth, stamp.implicitWidth))
+                    readonly property real stampSlot: closeBeside
+                        ? stampWidth : Math.max(stampWidth, target)
+                    readonly property real expandWidth: card.allowTextExpansion
+                        ? target + gap : 0
+                    readonly property real expandX: closeBeside
+                        ? countWidth : countWidth + stampSlot + gap
+                    readonly property real stampRight: closeBeside
+                        ? countWidth + expandWidth + stampSlot
+                        : countWidth + stampSlot
+                    // × and the disclosure keep their drawn size, but each
+                    // answers to at least a 32 px target (negative margins:
+                    // the hit area reaches past the drawing). Where the two
+                    // sit side by side, 2 px apart, they meet halfway.
+                    readonly property real hitInset: Math.min(0,
+                        (target - Theme.inlineActionHeight) / 2)
+                    readonly property bool adjacent: !closeBeside && card.allowTextExpansion
 
-        // A folded card reads as one that opens: a bare number did not say so
-        // (2026-11-24 review, round 2).
-        Rectangle {
-            id: countPill
-            visible: card.groupCount > 1
-            anchors.verticalCenter: parent.verticalCenter
-            width: countText.implicitWidth + countChevron.width + Theme.scaled(12)
-            height: Theme.chipInnerHeight
-            radius: height / 2
-            color: Theme.controlTileHover
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: countWidth + expandWidth + stampSlot
+                        + (closeBeside ? gap + target : 0)
+                    height: target
+
+                    // Collapsed-group count. The toast never groups, so this
+                    // never renders there. Outlined, with a chevron, so a
+                    // folded card reads as one that opens (2026-11-24 review,
+                    // round 2: a bare number did not say so).
+                    Rectangle {
+                        id: countPill
+                        visible: card.groupCount > 1
+                        anchors.left: parent.left
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: countText.implicitWidth + countChevron.width + 14
+                        height: Theme.chipInnerHeight
+                        radius: Theme.chipRadius
+                        color: "transparent"
+                        border.width: 1
+                        border.color: Theme.stroke
+
+                        Sym {
+                            id: countChevron
+                            anchors.right: parent.right
+                            anchors.rightMargin: 5
+                            anchors.verticalCenter: parent.verticalCenter
+                            name: "expand_more"
+                            size: card.style.pill
+                            color: Theme.textDim
+                        }
+
+                        Text {
+                            id: countText
+                            anchors.left: parent.left
+                            anchors.leftMargin: 7
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: card.groupCount
+                            font.family: card.style.face
+                            font.pixelSize: card.style.pill
+                            font.weight: Theme.weightMedium
+                            font.features: Theme.tabularNumberFeatures
+                            color: Theme.textMid
+                        }
+                    }
+
+                    // A toast's time and × share one spot, so the card never
+                    // reflows when the pointer enters.
+                    Text {
+                        id: stamp
+                        x: trailing.stampRight - width
+                        anchors.verticalCenter: parent.verticalCenter
+                        opacity: trailing.closeBeside
+                            || !(card.hovered || closeButton.activeFocus) ? 1 : 0
+                        text: Notifs.timeAgo(card.entry.arrived, card.nowMs)
+                        font.family: card.style.stampFace
+                        font.pixelSize: card.style.stampSize
+                        font.weight: Theme.weightMedium
+                        font.features: Theme.tabularNumberFeatures
+                        color: Theme.textLow
+
+                        Behavior on opacity {
+                            NumberAnimation {
+                                duration: Theme.chipFadeDuration / 2
+                                easing.type: Easing.OutCubic
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        id: textDisclosure
+
+                        visible: card.showTextDisclosure
+                        x: trailing.expandX
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: trailing.target
+                        height: width
+                        radius: Theme.chipRadius
+                        color: disclosureMouse.containsMouse || activeFocus
+                            ? Theme.hoverFillStrong : "transparent"
+                        activeFocusOnTab: visible && card.keyboardEnabled
+                        border.width: Theme.focusWidth(activeFocus)
+                        border.color: Theme.focusRing
+
+                        Accessible.role: Accessible.Button
+                        Accessible.name: card.textExpandedByUser
+                            ? I18n.tr("Collapse notification text")
+                            : I18n.tr("Show full notification")
+                        Accessible.onPressAction: card.toggleTextExpansion()
+
+                        Keys.onPressed: event => {
+                            if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter
+                                    || event.key === Qt.Key_Space) {
+                                card.toggleTextExpansion();
+                                event.accepted = true;
+                            } else if (event.key === Qt.Key_Right || event.key === Qt.Key_Down) {
+                                card.moveFocus(textDisclosure, true);
+                                event.accepted = true;
+                            } else if (event.key === Qt.Key_Left || event.key === Qt.Key_Up) {
+                                card.moveFocus(textDisclosure, false);
+                                event.accepted = true;
+                            }
+                        }
+
+                        Sym {
+                            anchors.centerIn: parent
+                            name: card.textExpandedByUser
+                                ? "expand_less" : "expand_more"
+                            size: card.style.close
+                            color: disclosureMouse.containsMouse
+                                || textDisclosure.activeFocus
+                                ? Theme.textHi : Theme.textDim
+                        }
+
+                        MouseArea {
+                            id: disclosureMouse
+                            anchors.fill: parent
+                            anchors.leftMargin: trailing.adjacent ? -trailing.gap / 2 : trailing.hitInset
+                            anchors.rightMargin: trailing.hitInset
+                            anchors.topMargin: trailing.hitInset
+                            anchors.bottomMargin: trailing.hitInset
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                textDisclosure.forceActiveFocus();
+                                card.toggleTextExpansion();
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        id: closeButton
+
+                        readonly property bool shown: trailing.closeBeside
+                            || card.hovered || activeFocus
+
+                        x: trailing.closeBeside ? trailing.width - width
+                            : trailing.stampRight - width
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: trailing.target
+                        height: width
+                        radius: Theme.chipRadius
+                        opacity: shown ? 1 : 0
+                        color: closeMouse.containsMouse || activeFocus
+                            ? Theme.hoverFillStrong : "transparent"
+                        activeFocusOnTab: card.keyboardEnabled
+                        border.width: Theme.focusWidth(activeFocus)
+                        border.color: Theme.focusRing
+                        Accessible.role: Accessible.Button
+                        Accessible.name: card.groupCount > 1
+                            ? (card.entry.displayAppName
+                                ? I18n.format("Dismiss %1 notifications from %2",
+                                    [card.groupCount, card.entry.displayAppName])
+                                : I18n.format("Dismiss %1 notifications", [card.groupCount]))
+                            : card.entry.displayAppName
+                            ? I18n.format("Dismiss notification from %1", [card.entry.displayAppName])
+                            : I18n.tr("Dismiss notification from this app")
+                        Accessible.onPressAction: card.closeRequested()
+
+                        Keys.onPressed: event => {
+                            if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter
+                                    || event.key === Qt.Key_Space
+                                    || event.key === Qt.Key_Delete) {
+                                card.closeRequested();
+                                event.accepted = true;
+                            } else if (event.key === Qt.Key_Right || event.key === Qt.Key_Down) {
+                                card.moveFocus(closeButton, true);
+                                event.accepted = true;
+                            } else if (event.key === Qt.Key_Left || event.key === Qt.Key_Up) {
+                                card.moveFocus(closeButton, false);
+                                event.accepted = true;
+                            }
+                        }
+
+                        Sym {
+                            anchors.centerIn: parent
+                            name: "close"
+                            size: card.style.close
+                            color: closeMouse.containsMouse
+                                ? Theme.textHi : card.style.closeColor
+                        }
+
+                        MouseArea {
+                            id: closeMouse
+                            anchors.fill: parent
+                            anchors.leftMargin: trailing.hitInset
+                            anchors.rightMargin: trailing.adjacent ? -trailing.gap / 2 : trailing.hitInset
+                            anchors.topMargin: trailing.hitInset
+                            anchors.bottomMargin: trailing.hitInset
+                            enabled: closeButton.shown
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                if (card.keyboardEnabled)
+                                    closeButton.forceActiveFocus();
+                                card.closeRequested();
+                            }
+                        }
+
+                        Behavior on opacity {
+                            NumberAnimation {
+                                duration: Theme.chipFadeDuration / 2
+                                easing.type: Easing.OutCubic
+                            }
+                        }
+                    }
+
+                }
+            }
+
+            // Line 2: the title on its own line.
+            Text {
+                id: summary
+                textFormat: Text.PlainText
+                visible: card.showApp && card.entry.displaySummary !== ""
+                width: parent.width
+                text: card.entry.displaySummary === "Verification notification"
+                    ? I18n.tr("Verification notification") : card.entry.displaySummary || ""
+                font.family: card.style.face
+                font.pixelSize: card.style.header
+                font.weight: Theme.weightSemibold
+                color: Theme.textHi
+                wrapMode: Text.Wrap
+                maximumLineCount: card.textExpanded
+                    ? 2147483647 : Helpers.TITLE_LINES
+                elide: card.textExpanded ? Text.ElideNone : Text.ElideRight
+            }
 
             Text {
-                id: countText
-                x: Theme.scaled(7)
-                anchors.verticalCenter: parent.verticalCenter
-                text: card.groupCount
-                font.family: Theme.fontMenu
-                font.pixelSize: Theme.typography.metadata
-                font.weight: Theme.weightMedium
-                font.features: Theme.tabularNumberFeatures
-                color: Theme.textMid
+                id: bodyText
+                textFormat: Text.PlainText
+                visible: text !== "" && card.bodyLines > 0
+                width: parent.width
+                text: card.entry.displayBody === "Content redacted"
+                    ? I18n.tr("Content redacted") : card.entry.displayBody || ""
+                font.family: card.style.face
+                font.pixelSize: card.style.body
+                color: card.urgent ? Theme.textHi : card.style.bodyColor
+                wrapMode: Text.Wrap
+                maximumLineCount: card.textExpanded
+                    ? 2147483647 : Math.max(1, card.bodyLines)
+                elide: card.textExpanded ? Text.ElideNone : Text.ElideRight
+                lineHeight: card.style.bodyLeading
             }
 
-            Sym {
-                id: countChevron
-                anchors.right: parent.right
-                anchors.rightMargin: Theme.scaled(4)
-                anchors.verticalCenter: parent.verticalCenter
-                name: "expand_more"
-                size: Theme.iconSmall
+            Text {
+                visible: (card.entry.occurrences || 1) > 1
+                text: I18n.format("Repeated %1 times", [card.entry.occurrences || 1])
+                font.family: card.style.face
+                font.pixelSize: card.style.pill
                 color: Theme.textDim
             }
-        }
 
-        Text {
-            id: stamp
-            anchors.right: parent.right
-            anchors.rightMargin: Math.max(0, card.padH + Theme.scaled(1) - parent.anchors.rightMargin)
-            anchors.verticalCenter: parent.verticalCenter
-            visible: !card.nested && !card.pictured
-            opacity: card.lit ? 0 : 1
-            text: card.progress >= 0 ? Math.round(card.progress) + "%" : Notifs.timeAgo(card.entry.arrived, card.nowMs)
-            font.family: Theme.fontMenu
-            font.pixelSize: Theme.typography.metadata
-            font.features: Theme.tabularNumberFeatures
-            color: Theme.textDim
+            // Determinate progress bar for senders reporting hints.value / x-kde-progress.
+            Loader {
+                readonly property real pct: card.entry.progress === true
+                    && typeof card.entry.progressValue === "number"
+                    && card.entry.progressValue >= 0
+                    ? Math.max(0, Math.min(100, card.entry.progressValue)) : -1
+                active: pct >= 0
+                visible: active
+                width: parent.width
+                height: active ? Theme.scaled(16) : 0
 
-            Behavior on opacity {
-                NumberAnimation { duration: Theme.chipFadeDuration; easing.type: Easing.OutCubic }
+                sourceComponent: Item {
+                    id: progressBlock
+                    readonly property real pct: card.entry.progress === true
+                        && typeof card.entry.progressValue === "number"
+                        && card.entry.progressValue >= 0
+                        ? Math.max(0, Math.min(100, card.entry.progressValue)) : -1
+                    width: parent ? parent.width : 0
+                    height: Theme.scaled(16)
+
+                    Rectangle {
+                        anchors.left: parent.left
+                        anchors.right: progressLabel.left
+                        anchors.rightMargin: Theme.scaled(8)
+                        anchors.verticalCenter: parent.verticalCenter
+                        height: Theme.scaled(4)
+                        radius: height / 2
+                        color: Theme.hairline
+                        clip: true
+
+                        Rectangle {
+                            anchors.left: parent.left
+                            anchors.top: parent.top
+                            anchors.bottom: parent.bottom
+                            width: progressBlock.pct >= 0
+                                ? parent.width * (progressBlock.pct / 100) : 0
+                            radius: parent.radius
+                            color: Theme.accent
+
+                            Behavior on width {
+                                enabled: !Theme.reducedMotion
+                                NumberAnimation { duration: Theme.brief; easing.type: Easing.OutCubic }
+                            }
+                        }
+                    }
+
+                    Text {
+                        id: progressLabel
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: progressBlock.pct >= 0 ? Math.round(progressBlock.pct) + "%" : ""
+                        font.family: Theme.fontNumeric
+                        font.pixelSize: Theme.typography.metadata
+                        font.weight: Theme.weightMedium
+                        font.features: Theme.tabularNumberFeatures
+                        color: Theme.textMid
+                    }
+                }
             }
-        }
 
-        CornerButton {
-            id: moreButton
-            anchors.right: closeButton.left
-            anchors.rightMargin: trailing.gap
-            visible: card.hasMore
-            leftReach: trailing.reach
-            glyph: card.moreOpen ? "expand_less" : "more_horiz"
-            accessibleName: card.moreOpen ? I18n.tr("Show less") : I18n.tr("More actions")
-            onClicked: card.moreOpen = !card.moreOpen
-        }
+            // Prominent one-tap OTP / verification code copy pill: always visible
+            // on unread OTP cards without needing to hover or hunt under More.
+            Loader {
+                readonly property string code: !card.entry.restored
+                    && card.groupCount === 1
+                    && (card.entry.codes || []).length > 0
+                    ? String(card.entry.codes[0]) : ""
+                readonly property Item pillItem: item as Item
+                active: code !== ""
+                visible: active
+                width: active && pillItem ? pillItem.width : 0
+                height: active && pillItem ? pillItem.height : 0
 
-        CornerButton {
-            id: closeButton
-            anchors.right: parent.right
-            glyph: "close"
-            rightReach: trailing.reach
-            readonly property int all: card.folded ? card.others + 1 : card.groupCount
-            accessibleName: all > 1 ? I18n.format("Dismiss %1 notifications from %2", [all, card.entry.displayAppName])
-                : I18n.format("Dismiss notification from %1", [card.entry.displayAppName])
-            onClicked: card.closeRequested()
-        }
-    }
+                sourceComponent: Rectangle {
+                    id: otpPill
+                    readonly property string code: !card.entry.restored
+                        && card.groupCount === 1
+                        && (card.entry.codes || []).length > 0
+                        ? String(card.entry.codes[0]) : ""
+                    readonly property bool copied: code !== "" && Notifs.lastCopiedCode === code
 
-    // There for the pointer and the keyboard alike.
-    component CornerButton: Rectangle {
-        id: corner
+                    width: Math.min(cardContent.width, otpRow.implicitWidth + Theme.scaled(18))
+                    height: Math.max(Theme.scaled(28), otpRow.implicitHeight + Theme.scaled(8))
+                    radius: Theme.chipRadius + 2
+                    color: copied
+                        ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, Theme.dark ? 0.28 : 0.20)
+                        : otpMouse.containsMouse
+                            ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, Theme.dark ? 0.24 : 0.16)
+                            : Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, Theme.dark ? 0.14 : 0.10)
+                    border.width: 1
+                    border.color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b,
+                        copied ? 0.65 : 0.35)
+                    activeFocusOnTab: visible && card.keyboardEnabled
+                    Accessible.role: Accessible.Button
+                    Accessible.name: copied
+                        ? I18n.tr("Verification code copied")
+                        : I18n.format("Copy code %1", [code])
+                    Accessible.onPressAction: if (otpPill.code !== "")
+                        Notifs.invoke(card.entry, { kind: "copy-code", value: otpPill.code })
 
-        property string glyph: ""
-        property string accessibleName: ""
-        property real leftReach: -trailing.gap / 2
-        property real rightReach: -trailing.gap / 2
-        signal clicked()
+                    Keys.onPressed: event => {
+                        if (otpPill.code !== "" && (event.key === Qt.Key_Return
+                                || event.key === Qt.Key_Enter || event.key === Qt.Key_Space)) {
+                            Notifs.invoke(card.entry, { kind: "copy-code", value: otpPill.code });
+                            event.accepted = true;
+                        }
+                    }
 
-        width: trailing.target
-        height: width
-        radius: Theme.controlRowRadius
-        // On a picture it needs a ground of its own.
-        color: card.pictured ? Theme.surfaceMenu : Theme.controlTileHover
-        opacity: card.lit ? 1 : 0
-        activeFocusOnTab: card.keyboardEnabled && visible
-        border.width: Theme.focusWidth(activeFocus)
-        border.color: Theme.focusRing
-        Accessible.role: Accessible.Button
-        Accessible.name: accessibleName
-        Accessible.onPressAction: corner.clicked()
+                    Row {
+                        id: otpRow
+                        anchors.centerIn: parent
+                        spacing: Theme.scaled(6)
 
-        Behavior on opacity {
-            NumberAnimation { duration: Theme.chipFadeDuration; easing.type: Easing.OutCubic }
-        }
+                        Sym {
+                            anchors.verticalCenter: parent.verticalCenter
+                            name: otpPill.copied ? "check" : "content_copy"
+                            size: Theme.iconSmall
+                            color: Theme.accentText
+                        }
 
-        Keys.onPressed: event => {
-            if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space)
-                corner.clicked();
-            else if (event.key === Qt.Key_Delete)
-                card.closeRequested();
-            else if (event.key === Qt.Key_Right || event.key === Qt.Key_Down)
-                card.moveFocus(corner, true);
-            else if (event.key === Qt.Key_Left || event.key === Qt.Key_Up)
-                card.moveFocus(corner, false);
-            else
-                return;
-            event.accepted = true;
-        }
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: otpPill.code
+                            font.family: Theme.fontNumeric
+                            font.pixelSize: Theme.typography.control
+                            font.weight: Theme.weightBold
+                            font.features: Theme.tabularNumberFeatures
+                            font.letterSpacing: 0.6
+                            color: Theme.textHi
+                            Accessible.ignored: true
+                        }
 
-        Sym {
-            anchors.centerIn: parent
-            name: corner.glyph
-            size: Theme.iconMedium
-            color: cornerMouse.containsMouse ? Theme.textHi : Theme.textMid
-        }
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: otpPill.copied ? I18n.tr("Copied") : I18n.tr("Copy")
+                            font.family: Theme.fontMenu
+                            font.pixelSize: Theme.typography.metadata
+                            font.weight: Theme.weightSemibold
+                            color: Theme.accentText
+                            Accessible.ignored: true
+                        }
+                    }
 
-        MouseArea {
-            id: cornerMouse
-            anchors.fill: parent
-            anchors.leftMargin: corner.leftReach
-            anchors.rightMargin: corner.rightReach
-            anchors.topMargin: trailing.reach
-            anchors.bottomMargin: trailing.reach
-            enabled: card.lit
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            onClicked: {
-                if (card.keyboardEnabled)
-                    corner.forceActiveFocus();
-                corner.clicked();
+                    MouseArea {
+                        id: otpMouse
+                        anchors.fill: parent
+                        enabled: otpPill.visible
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: Notifs.invoke(card.entry, { kind: "copy-code", value: otpPill.code })
+                    }
+                }
+            }
+
+            // Inline quick-reply field for interactive drawers (never steals
+            // focus on floating NotificationToasts where keyboardEnabled is false).
+            Loader {
+                readonly property bool available: card.keyboardEnabled
+                    && card.groupCount === 1
+                    && card.entry.live === true
+                    && !!card.entry.notif
+                    && card.entry.notif.hasInlineReply === true
+                active: available
+                visible: active
+                width: parent.width
+                height: active ? Theme.scaled(32) : 0
+
+                sourceComponent: Rectangle {
+                    id: replyBox
+                    width: parent ? parent.width : 0
+                    height: Theme.scaled(32)
+                    radius: Theme.chipRadius + 2
+                    color: Theme.chip
+                    border.width: replyInput.activeFocus ? Theme.focusWidth(true) : 1
+                    border.color: replyInput.activeFocus ? Theme.focusRing : Theme.stroke
+
+                    TextInput {
+                        id: replyInput
+                        anchors.left: parent.left
+                        anchors.leftMargin: Theme.scaled(10)
+                        anchors.right: sendReplyBtn.left
+                        anchors.rightMargin: Theme.scaled(6)
+                        anchors.verticalCenter: parent.verticalCenter
+                        enabled: replyBox.visible
+                        font.family: Theme.fontMenu
+                        font.pixelSize: Theme.typography.secondary
+                        color: Theme.textHi
+                        selectionColor: Theme.accent
+                        selectedTextColor: Theme.accentFg
+                        clip: true
+                        Keys.onReturnPressed: {
+                            if (text.trim() !== "") {
+                                Notifs.reply(card.entry, text);
+                                text = "";
+                            }
+                        }
+
+                        Text {
+                            visible: replyInput.text === ""
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: parent.width
+                            text: card.entry.notif && card.entry.notif.inlineReplyPlaceholder
+                                ? String(card.entry.notif.inlineReplyPlaceholder)
+                                : I18n.tr("Reply…")
+                            font: replyInput.font
+                            color: Theme.textDim
+                            elide: Text.ElideRight
+                            Accessible.ignored: true
+                        }
+                    }
+
+                    Rectangle {
+                        id: sendReplyBtn
+                        anchors.right: parent.right
+                        anchors.rightMargin: Theme.scaled(4)
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: Math.max(Theme.scaled(44), sendReplyText.implicitWidth + Theme.scaled(12))
+                        height: Theme.scaled(24)
+                        radius: Theme.chipRadius
+                        color: replyInput.text.trim() !== "" ? Theme.accent : Theme.chipHover
+                        activeFocusOnTab: replyBox.visible
+                        Accessible.role: Accessible.Button
+                        Accessible.name: I18n.tr("Send reply")
+                        Accessible.onPressAction: {
+                            if (replyInput.text.trim() !== "") {
+                                Notifs.reply(card.entry, replyInput.text);
+                                replyInput.text = "";
+                            }
+                        }
+
+                        Text {
+                            id: sendReplyText
+                            anchors.centerIn: parent
+                            text: I18n.tr("Send")
+                            font.family: Theme.fontMenu
+                            font.pixelSize: Theme.typography.metadata
+                            font.weight: Theme.weightSemibold
+                            color: replyInput.text.trim() !== "" ? Theme.accentFg : Theme.textMid
+                            Accessible.ignored: true
+                        }
+
+                        MouseArea {
+                            anchors.fill: parent
+                            enabled: replyBox.visible && replyInput.text.trim() !== ""
+                            cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                            onClicked: {
+                                Notifs.reply(card.entry, replyInput.text);
+                                replyInput.text = "";
+                            }
+                        }
+                    }
+                }
+            }
+
+            NotifActions {
+                id: notificationActions
+                width: parent.width
+                topPadding: Theme.scaled(6)
+                entry: card.entry
+                available: card.groupCount === 1
+                reveal: card.groupCount === 1 && (card.hovered || card.activeFocus
+                    || closeButton.activeFocus || textDisclosure.activeFocus
+                    || notificationActions.hasFocusedAction)
+                keyboardEnabled: card.keyboardEnabled
+                face: card.style.face
+                pixelSize: card.style.pill
             }
         }
     }

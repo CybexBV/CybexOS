@@ -5,7 +5,6 @@ import QtQuick.Shapes
 import ".."
 import "../../Common"
 import "../../Common/StatusHelpers.js" as StatusHelpers
-import "../../Popovers/Drawer"
 
 // Now-playing chip: the cover, the track, and a play/pause button ringed by
 // the track's progress.
@@ -97,11 +96,6 @@ BarModule {
                 tile: true
                 player: root.others.find(other => other.trackArtUrl !== "") ?? root.others[0] ?? null
                 markColor: Theme.barTextLow
-            }
-
-            CoverColour {
-                source: root.playing && root.player ? root.player.trackArtUrl || "" : ""
-                onKnownChanged: if (known) Media.rememberColour(source, found)
             }
 
             MediaArt {

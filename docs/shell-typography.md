@@ -17,7 +17,7 @@ buttons, and **JetBrains Mono** for labels, keycaps, versions and data.
 | --- | --- | --- |
 | `Theme.fontMenu` | Space Grotesk (the Interface font setting) | Headings, body copy, buttons, rows, tooltips |
 | `Theme.fontNumeric` | JetBrains Mono | Readings (clock, percentages, meters), versions, tables of values, code |
-| `Theme.fontLabel` | JetBrains Mono | Uppercase section labels and kickers (`Settings/SectionHeader`, `Ui/PanelSectionHeader`) |
+| `Theme.fontLabel` | JetBrains Mono | Uppercase section labels and kickers (`Popovers/SectionLabel`, `Settings/SectionHeader`, `Ui/PanelSectionHeader`) |
 | `Theme.fontMono` | JetBrains Mono | Keycaps and other strictly monospaced text |
 
 `fontMenu` follows Settings → Appearance → Text & size → Interface font, whose choices are
@@ -40,11 +40,10 @@ vendored copy) and `nerd-fonts.jetbrains-mono`, both in
 ## Readable defaults
 
 Since 2026-09-26 the default base is **14 logical pixels**. Normal labels,
-controls, navigation, bar readings and (since 2026-12-28) messages on the
-desktop are 14px; secondary descriptions and tooltips are 13px; captions,
-section labels and metadata are 12px. Titles and OSD text are 16px, and
-headings (including launcher queries and results) are 18px. These are the
-sizes at 100% interface scale and default
+controls, navigation and bar readings are 14px; secondary descriptions and
+tooltips are 13px; captions, section labels and metadata are 12px. Titles,
+notifications and OSD text are 16px, and headings (including launcher queries
+and results) are 18px. These are the sizes at 100% interface scale and default
 text size; explicit smaller settings and plugin overrides remain available.
 
 Native and plugin surfaces use the same resolver. The Omarchy multipliers

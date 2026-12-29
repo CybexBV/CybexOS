@@ -221,21 +221,6 @@ function playbackStreams(nodes) {
     });
 }
 
-// Streams that take sound in: who hears the microphone. The shell's own level
-// meters and its dictation are not somebody listening.
-function listeningStreams(nodes) {
-    return values(nodes).filter(function(node) {
-        return node && node.isStream && !isPlaybackStream(node) && node.audio
-            && !isQuickshellCapture(node) && !isTuningNode(node)
-            && !/quickshell|voxtype|cybexos/i.test(nodeName(node));
-    });
-}
-
-// "Google Chrome input" is what Chrome calls its own microphone stream.
-function listenerLabel(node) {
-    return node ? friendlyStreamLabel(rawStreamLabel(node).replace(/\s+input$/i, "")) : "";
-}
-
 function friendlyStreamLabel(label) {
     label = text(label).trim();
     if (!label)
@@ -492,8 +477,6 @@ var exported = {
     isPlaybackStream: isPlaybackStream,
     isTuningNode: isTuningNode,
     playbackStreams: playbackStreams,
-    listeningStreams: listeningStreams,
-    listenerLabel: listenerLabel,
     friendlyStreamLabel: friendlyStreamLabel,
     streamLabelIsGeneric: streamLabelIsGeneric,
     rawStreamLabel: rawStreamLabel,

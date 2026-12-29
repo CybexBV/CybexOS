@@ -55,10 +55,6 @@ function webAppEntryId(appId, apps) {
     return matches.length === 1 ? "cybexos-webapp-" + matches[0].id : "";
 }
 
-function list(value) {
-    return Array.isArray(value) || value instanceof Array ? value : [];
-}
-
 function validId(id) {
     return typeof id === "string" && DESKTOP_ID.test(id);
 }
@@ -290,14 +286,23 @@ function displayKeys(apps) {
         ? pinned.concat(["|"], others) : pinned.concat(others);
 }
 
-// What an item's menu offers below its windows, in order (Windows/DockMenu.qml
-// has the words).
+// The context menu's entries for an item, in order.
 function menuActions(app, pins) {
     if (!app)
         return [];
+    var out = [];
     var launchable = validId(app.entryId);
-    var out = launchable ? ["launch", isPinned(pins, app.entryId) ? "unpin" : "pin"] : [];
-    return list(app.windows).length > 0 ? out.concat(["close"]) : out;
+    var count = (Array.isArray(app.windows) || app.windows instanceof Array) ? app.windows.length : 0;
+    if (launchable)
+        out.push({ id: "launch", label: "New window", glyph: "add" });
+    if (launchable)
+        out.push(isPinned(pins, app.entryId)
+            ? { id: "unpin", label: "Unpin from dock", glyph: "pin" }
+            : { id: "pin", label: "Pin to dock", glyph: "pin" });
+    if (count > 0)
+        out.push({ id: "close", label: count === 1 ? "Close window" : "Close " + count + " windows",
+            glyph: "close" });
+    return out;
 }
 
 // Where each app's icon will be once the dock has settled, from the middle of
@@ -312,7 +317,7 @@ function iconPlaces(keys, m) {
     var places = {};
     list.forEach(function(key) {
         if (key !== "|")
-            places[key] = { x: at + span(key) / 2, y: m.hidden ? -1 : -(m.offset + m.dockHeight / 2) };
+            places[key] = { x: at + span(key) / 2, y: m.hidden ? -1 : -(m.offset + m.dockHeight / 2 + m.lift) };
         at += span(key);
     });
     return places;

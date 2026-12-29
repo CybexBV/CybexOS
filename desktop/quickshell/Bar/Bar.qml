@@ -84,8 +84,7 @@ PanelWindow {
     }
     property point tooltipPointerPosition: Qt.point(-1, -1)
     readonly property int safetyGutter: 8
-    // Room for a tooltip under the bar, and for the few pixels it rises by.
-    readonly property int closedHeight: Theme.barTopMargin + Theme.barHeight + Theme.tooltipHeight + Theme.scaled(8)
+    readonly property int closedHeight: Theme.barTopMargin + Theme.barHeight + 34
     readonly property string outputName: screen ? screen.name : ""
     readonly property bool popoutHost: outputName !== ""
         && Popouts.hostScreenName === outputName
@@ -685,9 +684,6 @@ PanelWindow {
         return result;
     }
 
-    // Room for the name of the app in use, once everything else has its own.
-    property bool appNameFits: false
-
     function recomputeFit() {
         const entries = measuredSlots();
         const centerExtents = reconstructedCenterExtents(entries);
@@ -695,13 +691,12 @@ PanelWindow {
         // rules: its title shrinks to the room before the centre group, and
         // the chip goes to More before the clock or the right cluster give
         // anything up (docs/shell-states.md).
-        const named = activeAppRow.visible ? activeAppRow.width + leftSection.spacing : 0;
-        const result = BarGeometry.fitWithLabel(LayoutHelpers.fitBar, {
+        const result = BarGeometry.fitMenubar(LayoutHelpers.fitBar, {
             width: width,
             sideMargin: Theme.barSideMargin + Theme.barPadding,
             gutter: safetyGutter,
             widths: {
-                left: reconstructedWidth(leftSection.width - named, "left", entries),
+                left: reconstructedWidth(leftSection.width, "left", entries),
                 center: reconstructedWidth(centerCluster.width, "center", entries),
                 right: reconstructedWidth(rightSection.width
                     - (overflowIds.length > 0
@@ -710,8 +705,7 @@ PanelWindow {
             centerExtents: centerExtents,
             entries: entries,
             overflowWidth: Theme.chipHeight + Theme.barSpacing
-        }, Theme.scaled(12), activeAppRow.wanted ? activeAppRow.natural + leftSection.spacing : 0);
-        appNameFits = result.label;
+        }, Theme.scaled(12));
         if (JSON.stringify(compactIds) !== JSON.stringify(result.compact))
             compactIds = result.compact;
         if (JSON.stringify(overflowIds) !== JSON.stringify(result.overflow))
@@ -1162,29 +1156,18 @@ PanelWindow {
                 }
                 readonly property bool onFocusedScreen: barWindow.outputName !== ""
                     && Screens.focused !== null && barWindow.outputName === Screens.focused.name
-                readonly property bool wanted: onFocusedScreen && appName !== "" && barWindow.width >= 1100
-                // As wide as it is with its name whole, shown or not.
-                readonly property real natural: nameRule.width + spacing + Math.max(nameChip.hitMinWidth,
-                    nameChip.hPadding * 2 + Math.min(Math.ceil(nameSize.advanceWidth), Theme.scaled(168)))
-                visible: wanted && barWindow.appNameFits
+                visible: onFocusedScreen && appName !== "" && barWindow.width >= 1100
+                    && barWindow.compactIds.length === 0 && barWindow.overflowIds.length === 0
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: Theme.barSpacing
-                onWantedChanged: barWindow.scheduleFit()
-                onNaturalChanged: barWindow.scheduleFit()
-
-                TextMetrics {
-                    id: nameSize
-                    font: nameText.font
-                    text: activeAppRow.appName
-                }
+                onVisibleChanged: barWindow.scheduleFit()
+                onImplicitWidthChanged: barWindow.scheduleFit()
 
                 Divider {
-                    id: nameRule
                     kind: "rule"
                 }
 
                 BarChip {
-                    id: nameChip
                     host: barWindow
                     isle: "left"
                     radius: height / 2
@@ -1194,7 +1177,6 @@ PanelWindow {
                     onClicked: Overview.toggle(barWindow.screen)
 
                     AnimatedText {
-                        id: nameText
                         anchors.verticalCenter: parent.verticalCenter
                         width: Math.min(implicitWidth, Theme.scaled(168))
                         text: activeAppRow.appName
