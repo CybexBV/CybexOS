@@ -16,6 +16,10 @@ Surface {
     // Something hangs over it, about to be dropped.
     readonly property bool offered: Shelf.offered
 
+    // Nobody hears the end of a drag whose page is gone, and the island waits
+    // for it before it watches for clicks beside it again.
+    Component.onDestruction: Shelf.dragging = false
+
     // Dropped somewhere, or let go over nothing: then it stays open.
     function landed(item, action) {
         item.Drag.active = false;

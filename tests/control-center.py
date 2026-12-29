@@ -279,7 +279,7 @@ LOOK = """
                 brightness: SysInfo.brightness, output: Audio.outputName, profile: PowerProfileState.profile, dnd: Notifs.dnd,
                 night: SysInfo.nightLight, awake: SysInfo.idleInhibitMode, playing: Media.playing, busiest: DrawerViewState.busiest,
                 notes: Notifs.count, toasts: Notifs.toasts.length, dark: Theme.dark, settings: Settings.panelOpen === true,
-                level: Popouts.levelsInView, key: Osd.active, kind: Osd.kind,
+                level: Popouts.levelsInView, key: Osd.active, kind: Osd.kind, carrying: Shelf.dragging,
                 still: Math.abs(cardH.value - renderedH) < 0.5 && Math.abs(cardX.value - renderedX) < 0.5 && openProgress > 0.99 });
         }
         function workspace(number: int): void {
@@ -914,6 +914,19 @@ def moments(session):
     session.place("shelfRemove0")
     time.sleep(0.6)
     session.screenshot("shelf.png")
+    # The page goes away while a file is on its way out of it: the island must
+    # not wait for the end of that drag, or no click beside it closes anything.
+    session.pointer.button(True)
+    session.travel(first["x"] + 40, 500)
+    session.until("a file on its way", carrying=True)
+    session.ask("popouts", "close")
+    session.until("the page to be gone", open=False, settled=True, carrying=False)
+    session.pointer.button(False)
+    away()
+    tap("islandShelf")
+    session.until("the shelf again", open=True, shown="shelf", settled=True)
+    first = session.place("shelfFile0")
+    session.travel(first["x"] + first["width"] / 2, first["y"] + first["height"] / 2)
     tap("shelfRemove0")
     session.wait(lambda: not session.answer("item", "shelfFile1"), "one of them to leave")
     assert session.answer("item", "shelfFile0") and len(list(shots.iterdir())) == 2, "the file itself stays"

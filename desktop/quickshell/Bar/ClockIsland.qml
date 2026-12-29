@@ -195,8 +195,12 @@ Item {
             }
         }
     }
+    // A drag out of the shelf leaves the island by itself: the page it came
+    // from stays until the drag is over.
+    readonly property bool vacated: !hover.hovered && !press.active && !drop.containsDrag && !Shelf.dragging
+    onVacatedChanged: leaveIfNeeded()
     function leaveIfNeeded() {
-        if (peeking && !hover.hovered && !press.active && !drop.containsDrag)
+        if (peeking && vacated)
             leave.restart();
         else
             leave.stop();
@@ -204,22 +208,18 @@ Item {
     Timer {
         id: leave
         interval: 290
-        onTriggered: if (root.open && root.peeking && !hover.hovered && !press.active && !drop.containsDrag)
+        onTriggered: if (root.open && root.peeking && root.vacated)
             Popouts.close()
     }
     HoverHandler {
         id: hover
         blocking: false
-        onHoveredChanged: {
-            root.host.islandHovered = hovered;
-            root.leaveIfNeeded();
-        }
+        onHoveredChanged: root.host.islandHovered = hovered
         onPointChanged: root.host.tooltipPointerPosition = point.position
     }
     PointHandler {
         id: press
         target: null
-        onActiveChanged: root.leaveIfNeeded()
     }
 
     // A file held over the island opens the shelf; let go, and it lies there.
@@ -239,11 +239,9 @@ Item {
                 Popouts.openPanel("shelf", "center", undefined, root.host.outputName);
             }
         }
-        onExited: root.leaveIfNeeded()
         onDropped: event => {
             if (Shelf.put(event.urls) || Shelf.fetch(event.getDataAsString("application/vnd.portal.filetransfer")))
                 event.accept(Qt.CopyAction);
-            root.leaveIfNeeded();
         }
     }
 
