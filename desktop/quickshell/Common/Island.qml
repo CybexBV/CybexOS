@@ -3,7 +3,8 @@ import QtQuick
 import Quickshell
 
 // What the clock's island (Bar/ClockIsland.qml) takes over from windows of
-// their own: messages, the volume and the brightness. It can only do that
+// their own: messages, the volume and the brightness; and what it says that
+// nothing else does (IslandEvents.qml). It can only do that
 // where it is in view. A fullscreen app and the welcome guide lie over it, and
 // there the corner messages and the level at the screen's edge still show.
 Singleton {
@@ -21,10 +22,44 @@ Singleton {
         return Settings.islandNotices && inView(screenName);
     }
 
-    // With a page open the level shows where it did before: the page would
-    // otherwise move down and up again under the pointer.
+    // In the clock's own line, so an open page doesn't move for them.
     function showsLevels(screenName) {
-        return Settings.islandLevels && inView(screenName)
-            && !(Popouts.open && Popouts.hostScreenName === screenName);
+        return Settings.islandLevels && inView(screenName);
+    }
+
+    function showsShots(screenName) {
+        return Settings.islandShots && inView(screenName);
+    }
+
+    function showsEvents(screenName) {
+        return Settings.islandEvents && inView(screenName);
+    }
+
+    // Plays one of the things that can happen, without the key, the device or
+    // the sender: `cybexos-runtime ipc island play headphones`. For trying out
+    // the island and for tests; nothing on the machine changes.
+    readonly property var acts: ({
+        volume: () => Osd.show("volume"),
+        brightness: () => Osd.show("brightness"),
+        headphones: () => IslandEvents.tell({ kind: "headphones", glyph: "headphones", text: "WH-1000XM6", note: "74%" }),
+        output: () => IslandEvents.tell({ kind: "output", glyph: "speaker", text: Audio.outputName, note: "" }),
+        charger: () => IslandEvents.tell(IslandEvents.chargerLine()),
+        message: () => Notifs.send({ appName: "Signal", summary: "Sam", body: "Still on for lunch at 12:30?" }),
+        messages: () => [["Signal", "Sam", "Still on for lunch at 12:30?"], ["Mail", "Invoice 2041", "It is due on Friday."],
+            ["Calendar", "Stand-up in 10 minutes", "Room 2"]].forEach(item =>
+                Notifs.send({ appName: item[0], summary: item[1], body: item[2] })),
+        critical: () => Notifs.send({ appName: "Power", summary: "Battery at 5%", body: "Plug in the charger.", urgency: 2 }),
+        reminder: () => Notifs.send({ appName: I18n.tr("Reminder"), summary: "Call the garage", reminder: "demo" }),
+        screenshot: () => {
+            const last = Shelf.items.find(item => item.from === "shot");
+            if (last)
+                Shelf.present(last.path);
+        }
+    })
+    function play(what) {
+        if (!Object.prototype.hasOwnProperty.call(acts, what))
+            return "one of: " + Object.keys(acts).join(", ");
+        acts[what]();
+        return "ok";
     }
 }

@@ -438,6 +438,16 @@ ShellRoot {
         }
     }
 
+    // One of the things that can happen in the clock's island, without the
+    // key, the device or the sender it takes (Common/Island.qml).
+    IpcHandler {
+        target: "island"
+
+        function play(what: string): string {
+            return Island.play(what);
+        }
+    }
+
     // What covers the whole screen for a moment (ScreenCover.qml). hypridle
     // dims before its lock and wakes at the first input; cybexos-session-action
     // goes black before the apps close, and clears that if the session stays.
