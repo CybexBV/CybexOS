@@ -223,7 +223,7 @@ LOOK = """
                 for (let i = 0; i < kids.length; i++)
                     walk(kids[i]);
             };
-            walk(host.island || host.panelRoot);
+            walk(host.island || (Popouts.open ? host.panelRoot : host.bar.contentItem));
             if (!found)
                 return "{}";
             const at = found.mapToItem(null, 0, 0);
@@ -832,8 +832,59 @@ def island(session):
     session.open()
 
 
+def install_widget(session):
+    """Start the shell with a personal widget enabled, as on a reboot."""
+    for key in ("CYBEXOS_PLUGIN_ROOT", "CYBEXOS_USER_CONFIG_ROOT"):
+        session.env.pop(key, None)
+    package = session.home / ".local/share/cybexos/plugins/personal.qualification"
+    package.mkdir(parents=True)
+    (package / "manifest.json").write_text(json.dumps({
+        "id": package.name, "name": "Qualification", "version": "1.0.0", "apiVersion": 1, "entrypoint": "Widget.qml",
+    }))
+    (package / "Widget.qml").write_text("""import QtQuick
+Text {
+    id: root
+    objectName: "testPersonalWidget"
+    required property var pluginApi
+    property int clicks: 0
+    text: pluginApi.settings.label + " " + clicks
+    Component.onCompleted: console.log("ISLAND_WIDGET_START:" + pluginApi.version + ":" + pluginApi.settings.label)
+    MouseArea { anchors.fill: parent; onClicked: root.clicks++ }
+}
+""")
+    session.preferences.with_name("plugins.json").write_text(json.dumps({"v": 1, "plugins": {package.name: {
+        "enabled": True, "section": "right", "order": 2, "width": 120, "settings": {"label": "persistent-widget"},
+    }}}))
+
+
+def widgets(session):
+    """The same widget starts at login and survives page eviction and style changes."""
+    marker = "ISLAND_WIDGET_START:1:persistent-widget"
+    session.until("island by default", island=True, open=False)
+    session.wait(lambda: marker in session.log(), "the personal widget to start at login", timeout=10)
+    assert not session.answer("item", "testPersonalWidget")
+    session.open("workspaces")
+    assert session.place("testPersonalWidget")["text"] == "persistent-widget 0"
+    session.click("testPersonalWidget")
+    session.wait(lambda: session.place("testPersonalWidget")["text"] == "persistent-widget 1", "the widget to count the click")
+    session.open("control")
+    session.open("calendar")
+    session.open("workspaces")
+    assert session.place("testPersonalWidget")["text"] == "persistent-widget 1"
+    session.ask("popouts", "close")
+    session.until("the clock to settle", open=False, settled=True)
+    session.ask("control-center", "set", "barStyle", '"hug"')
+    session.until("the full bar", island=False)
+    assert session.place("testPersonalWidget")["text"] == "persistent-widget 1"
+    session.ask("control-center", "resetStyle")
+    session.until("reset to Island", island=True, open=False)
+    session.open("workspaces")
+    assert session.place("testPersonalWidget")["text"] == "persistent-widget 1"
+    assert session.log().count(marker) == 1
+
+
 # Each in a session of its own, so they run side by side (main).
-PARTS = {part.__name__: part for part in (front, pages, tiles, ending, notes, states, icons, daylight, keys, fraction, island)}
+PARTS = {part.__name__: part for part in (front, pages, tiles, ending, notes, states, icons, daylight, keys, fraction, island, widgets)}
 
 
 def main(parts=PARTS, session_type=ControlCenter, script=__file__, about=__doc__):
@@ -863,7 +914,9 @@ def main(parts=PARTS, session_type=ControlCenter, script=__file__, about=__doc__
         cover = Path(temporary) / "cover.svg"
         shutil.copyfile(ROOT / "tests/fixtures/control-center/cover.svg", cover)
         session = session_type(Path(temporary), cover)
-        if session_type is ControlCenter and options.part != "island":
+        if options.part == "widgets":
+            install_widget(session)
+        if session_type is ControlCenter and options.part not in ("island", "widgets"):
             # These parts drive the full bar's icons and their anchored panels.
             session.preferences.write_text(json.dumps({"v": 30, "barStyle": "hug"}) + "\n")
         if options.part == "island":

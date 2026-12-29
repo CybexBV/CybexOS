@@ -13,7 +13,11 @@ for supported UI modules, installation, and limits.
 
 ## Menubar placement
 
-Drag a visible plugin widget to move it between the left, center, and right
+Island shows personal widgets in **Workspaces and tools**. Enabled widgets
+start at login on each screen. Closing the panel or switching bar styles
+keeps the same widgets running, including their timers.
+
+On the full bar, drag a visible plugin widget to move it between the left, center, and right
 sections, or reorder it within a section's plugin area. The insertion marker
 shows its destination; releasing outside the bar cancels the move. Plugins
 remain grouped in their section's plugin area rather than interleaving with

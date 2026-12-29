@@ -10,9 +10,8 @@ Row {
 
     property string section: "right"
     property var barHost: null
-    property bool loadWidgets: true
-    readonly property var entries: loadWidgets
-        ? UserPlugins.enabledWidgets.filter(plugin => (plugin.section || "right") === section) : []
+    property Item toolsLane: null
+    readonly property var entries: UserPlugins.enabledWidgets.filter(plugin => (plugin.section || "right") === section)
     property string screenName: ""
     property real availableWidth: 320
     readonly property var themeValues: ({
@@ -21,7 +20,9 @@ Row {
         fontSize: Theme.typography.bar, typography: Theme.typography, reducedMotion: Theme.reducedMotion
     })
     spacing: Theme.barSpacing
-    visible: root.entries.length > 0 || (section === "right" && (UserPlugins.error !== "" || Object.keys(OmarchyPlugins.errors).length > 0))
+    readonly property bool populated: root.entries.length > 0
+        || (section === "right" && (UserPlugins.error !== "" || Object.keys(OmarchyPlugins.errors).length > 0))
+    visible: populated
     readonly property var hiddenWidgets: root.entries.filter((plugin, index) => !fits(index))
     // Settings polling must not destroy timer state or close an open popup.
     readonly property string widgetIdsJson: JSON.stringify(root.entries.map(plugin => plugin.key))

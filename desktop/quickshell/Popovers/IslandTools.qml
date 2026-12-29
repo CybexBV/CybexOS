@@ -74,15 +74,15 @@ Surface {
                     delegate: Item {
                         id: lane
                         required property string modelData
+                        readonly property Bar.UserWidgets widgets: root.bar ? root.bar.pluginsFor(modelData) : null
                         width: parent ? parent.width : 0
                         height: Theme.barHeight
-                        visible: widgets.entries.length > 0 || (modelData === "right" && (UserPlugins.error !== "" || Object.keys(OmarchyPlugins.errors).length > 0))
-                        Bar.UserWidgets {
-                            id: widgets
-                            barHost: root.bar
-                            screenName: root.bar.outputName
-                            section: lane.modelData
-                            availableWidth: lane.width
+                        visible: !!widgets && widgets.populated
+                        Binding {
+                            target: lane.widgets
+                            property: "toolsLane"
+                            value: lane
+                            when: !!lane.widgets && root.bar.islandMode
                         }
                     }
                 }
