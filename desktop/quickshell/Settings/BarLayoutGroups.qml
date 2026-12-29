@@ -192,9 +192,15 @@ Column {
         }
         SwitchRow {
             width: parent.width
+            label: I18n.tr("Show devices in the island")
+            settingKey: "islandEvents"
+            description: I18n.tr("One line when headphones connect, the sound goes elsewhere or the charger goes in")
+        }
+        SwitchRow {
+            width: parent.width
             label: I18n.tr("Screenshots on the shelf")
             settingKey: "islandShots"
-            description: I18n.tr("Keeps the last six of today at hand, beside the files you drop on the island")
+            description: I18n.tr("Shows a new one under the clock and keeps the last six of today at hand, beside the files you drop on the island")
         }
     }
 
