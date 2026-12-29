@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { load } = require("./shell.cjs");
+const { load, shellDir } = require("./shell.cjs");
 
 // When windows get the strip beside the island: only where nothing they draw
 // would lie under it.
@@ -48,6 +48,14 @@ test("one colour, a slow gradient down and a line across are empty; words are no
     assert.ok(!picture(320, 20, (x, y) => y > 6 && y < 13 && x > 100 && x < 160 && x % 4 < 2 ? [220, 220, 220] : [30, 30, 34]), "a word");
     assert.ok(!picture(320, 20, x => x < 160 ? [30, 30, 34] : [70, 70, 80]), "the edge of a tab");
     assert.ok(!S.empty([], 0, 0), "nothing seen is not empty");
+    assert.ok(!S.empty(new Uint8ClampedArray(320 * 20 * 4), 320, 20), "nor is a picture that never came");
+});
+
+test("the picture is read at its own size, at every scale of the screen", () => {
+    const reader = require("node:fs").readFileSync(require("node:path").join(shellDir, "Bar/IslandSpace.qml"), "utf8").match(/Canvas \{[^]*$/)[0];
+    // A Canvas holds as much as it is large; a grabbed picture is as sharp as the screen.
+    assert.match(reader, /width: patch\.width\s+height: patch\.height/);
+    assert.match(reader, /drawImage\(url, 0, 0, width, height\)/);
 });
 
 test("a workspace gets the strip after two clear looks and loses it at once", () => {

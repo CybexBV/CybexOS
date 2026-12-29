@@ -150,6 +150,9 @@ Singleton {
         }
         if (!message || !Helpers.NAMES[message.agent] || !(message.pids && message.pids.length >= 0))
             return;
+        // It was connected outside this shell.
+        if (programsKnown && !program(message.agent).connected)
+            run(["status"]);
         const key = Helpers.sessionKey(message);
         if (!heard[message.agent])
             heard = Object.assign({}, heard, { [message.agent]: true });
@@ -255,7 +258,9 @@ Singleton {
     // Which are still there. Asked when the list opens, and now and then while
     // one is at work: a program that was killed says nothing.
     function check() {
-        if (connected && !survey.running)
+        if (!connected)
+            run(["status"]);
+        else if (!survey.running)
             survey.running = true;
     }
     Process {

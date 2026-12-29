@@ -21,6 +21,8 @@ Item {
     required property real reachLeft
     required property real reachRight
     required property real depth
+    // Words right under its edge are too close to read, and a tab too low to hit.
+    readonly property real air: Theme.px(12)
 
     readonly property string output: host.outputName
     readonly property real strip: host.strip
@@ -131,7 +133,7 @@ Item {
             return;
         const middle = monitor.x + host.width / 2;
         const found = Helpers.under(windows, { workspace: looking, top: monitor.y, strip: free ? 0 : strip,
-            island: { left: middle - reachLeft - 6, right: middle + reachRight + 6, depth: depth + 2 } });
+            island: { left: middle - reachLeft - 6, right: middle + reachRight + 6, depth: depth + air } });
         // Nothing there at all: the next window has to be looked at first.
         const tiled = windows.some(item => item.workspace && item.workspace.id === looking && !item.floating);
         if (!tiled || found.some(item => Helpers.terminal(item.appClass))) {
@@ -217,9 +219,9 @@ Item {
         }
         Canvas {
             id: reader
-            width: 1
-            height: 1
-            canvasSize: Qt.size(Math.max(1, patch.width), Math.max(1, patch.height))
+            // What it can hold is its own size, whatever canvasSize says.
+            width: patch.width
+            height: patch.height
             property var picture: null
             property string url: ""
             function read(result) {
@@ -240,7 +242,8 @@ Item {
                 }
                 const width = patch.width, height = patch.height;
                 paper.clearRect(0, 0, width, height);
-                paper.drawImage(url, 0, 0);
+                // The picture is as sharp as the screen: on a 2x one it is twice as large.
+                paper.drawImage(url, 0, 0, width, height);
                 const clear = Helpers.empty(paper.getImageData(0, 0, width, height).data, width, height);
                 picture = null;
                 root.seen(clear);

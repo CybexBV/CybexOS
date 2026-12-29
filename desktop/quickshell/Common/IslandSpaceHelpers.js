@@ -39,6 +39,7 @@ function under(windows, options) {
 
 // Nothing is drawn there: each row of the picture is one colour. A header with
 // a line under it still counts; words, tabs and icons don't.
+// Where the picture itself has nothing, it failed or isn't known: no.
 function empty(data, width, height) {
     var stray = 0;
     for (var y = 0; y < height; y++) {
@@ -54,7 +55,7 @@ function empty(data, width, height) {
         }
         for (var i = 0; i < width; i++) {
             var pixel = row + i * 4;
-            if (Math.abs(data[pixel] - data[best]) > NEAR || Math.abs(data[pixel + 1] - data[best + 1]) > NEAR
+            if (data[pixel + 3] === 0 || Math.abs(data[pixel] - data[best]) > NEAR || Math.abs(data[pixel + 1] - data[best + 1]) > NEAR
                     || Math.abs(data[pixel + 2] - data[best + 2]) > NEAR)
                 stray++;
         }
