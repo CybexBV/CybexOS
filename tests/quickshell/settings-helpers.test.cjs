@@ -478,9 +478,11 @@ test("the clock island is the default and saved bar styles survive an update", (
     for (const raw of [{}, { v: 30, clock24: false }, { v: H.VERSION }]) {
         const settings = H.merge(raw);
         assert.equal(settings.barStyle, "island");
+        assert.equal(settings.islandTracks, true);
         const saved = JSON.parse(H.serializeDocument(settings, raw, H.overrideKeys(raw)));
         assert.ok(!("barStyle" in saved), "an inherited style stays unset");
     }
+    assert.equal(H.merge({ islandTracks: false }).islandTracks, false);
     for (const barStyle of ["hug", "floating", "attached", "island"]) {
         const raw = { v: 36, barStyle };
         const settings = H.merge(raw);

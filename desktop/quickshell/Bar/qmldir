@@ -13,9 +13,12 @@ BarTooltip BarTooltip.qml
 ClockIsland ClockIsland.qml
 IslandButton IslandButton.qml
 IslandClock IslandClock.qml
+IslandDictation IslandDictation.qml
 IslandLine IslandLine.qml
 IslandShot IslandShot.qml
+IslandTrack IslandTrack.qml
 IslandTray IslandTray.qml
+IslandWorkspaces IslandWorkspaces.qml
 Cluster Cluster.qml
 ControlIconGlyph ControlIconGlyph.qml
 Divider Divider.qml

@@ -16,7 +16,7 @@ Item {
     required property real pageWidth
     required property real pageHeight
     required property bool ready
-    readonly property alias flashing: clock.flashing
+    readonly property alias flashing: places.flashing
     readonly property alias body: pageClip
     readonly property alias hitRegion: hit
     readonly property bool bottomEdge: Settings.position === "bottom"
@@ -114,8 +114,21 @@ Item {
     }
     readonly property var plan: Helpers.rest(marks, { step: step, gap: Theme.px(5),
         room: Math.max(0, limit / 2 - side - pad), texts: 2, most: 3 })
-    readonly property real leftSide: side + pad + plan.left
-    readonly property real rightSide: side + pad + plan.right
+    // A whole row replaces both the time and its marks. The page header
+    // and its hit targets never move out from under the pointer.
+    readonly property bool changingTrack: IslandEvents.showingTrack && IslandEvents.trackScreen === host.outputName
+        && Island.inView(host.outputName)
+    readonly property bool dictating: host.outputName !== "" && Island.dictationScreen === host.outputName
+    readonly property Item moment: open ? null : Helpers.winner([
+        clock.notice,
+        dictating ? { kind: "dictation", item: voice } : null,
+        places.flashing ? { kind: "workspace", item: places } : null,
+        changingTrack ? { kind: "track", item: track } : null
+    ].filter(Boolean))?.item ?? null
+    readonly property real extra: moment === voice ? voice.extra : 0
+    readonly property real halfRow: moment ? Math.min(limit, moment.implicitWidth) / 2 : 0
+    readonly property real leftSide: moment ? halfRow : side + pad + plan.left
+    readonly property real rightSide: moment ? halfRow : side + pad + plan.right
     // While something shows under the clock, the island is as wide as that,
     // and the same on both sides of it.
     readonly property real spread: tray.active ? Math.max(leftSide, rightSide, tray.wantedWidth / 2) : 0
@@ -123,11 +136,12 @@ Item {
     readonly property real restRight: Math.max(rightSide, spread)
     readonly property bool settled: !unfold.moving && !depth.moving && !breadth.moving
         && !leftWing.moving && !rightWing.moving && !traySpring.moving && !clockSpring.moving
+        && !roll.moving && !places.moving && !caption.moving
 
     Binding {
         target: root.host
         property: "islandBusy"
-        value: tray.active || clock.lineOn
+        value: tray.active || clock.lineOn || root.moment !== null
     }
 
     // The card handles Escape inside its own pages. Header actions and the
@@ -137,6 +151,12 @@ Item {
             Popouts.close();
             event.accepted = true;
         }
+    }
+
+    onMomentChanged: {
+        if (moment)
+            row.shown = moment;
+        clock.dismiss();
     }
 
     function blend(a, b) { return a + (b - a) * progress; }
@@ -249,9 +269,11 @@ Item {
     Spring { id: breadth; to: root.panelWidth; live: root.progress > 0 }
     Spring { id: depth; to: root.panelHeight; live: root.progress > 0 }
     Spring { id: clockSpring; to: root.clockWidth; live: root.host.animationsReady }
+    Spring { id: roll; to: root.moment ? 1 : 0; near: 0.002; length: Theme.steady }
     Spring { id: traySpring; to: tray.wantedHeight; live: root.host.animationsReady }
-    readonly property real lineBottom: blend(restHeight, headerHeight)
-    readonly property real drawnHeight: blend(restHeight, depth.value) + traySpring.value
+    Spring { id: caption; to: root.extra; live: root.host.animationsReady }
+    readonly property real lineBottom: blend(restHeight, headerHeight) + caption.value
+    readonly property real drawnHeight: blend(restHeight, depth.value) + traySpring.value + caption.value
     readonly property real drawnLeft: blend(leftWing.value, breadth.value / 2)
     readonly property real drawnRight: blend(rightWing.value, breadth.value / 2)
 
@@ -261,7 +283,7 @@ Item {
         x: root.centre - (root.open ? root.panelWidth / 2 : root.restLeft)
         y: root.bottomEdge ? root.height - height : 0
         width: root.open ? root.panelWidth : root.restLeft + root.restRight
-        height: root.host.hidden ? 8 : (root.open ? root.panelHeight : root.restHeight) + tray.wantedHeight
+        height: root.host.hidden ? 8 : (root.open ? root.panelHeight : root.restHeight + root.extra) + tray.wantedHeight
     }
 
     Item {
@@ -286,7 +308,7 @@ Item {
             height: root.drawnHeight
             bottomEdge: root.bottomEdge
             header: root.lineBottom
-            corner: Theme.px(16) + Theme.px(9) * Math.max(root.progress, Math.min(1, traySpring.value / Theme.px(40)))
+            corner: Theme.px(16) + Theme.px(9) * Math.max(root.progress, Math.min(1, (traySpring.value + caption.value) / Theme.px(40)))
         }
 
         // A fixed-width panel behind a moving clip. No layout of the calendar
@@ -340,13 +362,73 @@ Item {
             y: root.bottomEdge ? parent.height - height : 0
             expanded: root.open
             pinned: root.pinned
-            busy: tray.active
+            busy: tray.active || root.moment !== null
+            enabled: !root.moment
+            opacity: 1 - roll.value
+            visible: opacity > 0
+            transform: Translate { y: -roll.value * root.restHeight * 0.5 }
             onPeek: if (!root.capture.length) root.visit(true)
             onActivate: root.pinOrDismiss()
             onVisit: panel => root.page(panel)
             onSettings: {
                 Popouts.close();
                 Settings.togglePanel(undefined, root.host.outputName);
+            }
+        }
+
+        // The contents have their final widths throughout the roll. Only
+        // the clip follows the moving sides.
+        Item {
+            id: row
+            property Item shown: null
+            width: Math.min(root.drawnLeft, root.drawnRight) * 2
+            height: root.restHeight + caption.value
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: root.bottomEdge ? parent.height - height : 0
+            clip: true
+            opacity: roll.value
+            visible: opacity > 0
+            enabled: !!root.moment
+
+            IslandDictation {
+                id: voice
+                host: root.host
+                objectName: "islandVoice"
+                visible: root.dictating
+                lineHeight: root.restHeight
+                bottomEdge: root.bottomEdge
+                anchors.horizontalCenter: parent.horizontalCenter
+                y: (bottomEdge ? parent.height - height : 0) + (1 - roll.value) * lineHeight * 0.5
+                width: Math.min(implicitWidth, root.limit)
+                height: implicitHeight
+            }
+
+            IslandTrack {
+                id: track
+                objectName: "islandTrack"
+                visible: row.shown === track
+                anchors.horizontalCenter: parent.horizontalCenter
+                y: (1 - roll.value) * height * 0.5
+                width: Math.min(implicitWidth, root.limit)
+                height: root.restHeight
+                onVisit: root.page("media")
+            }
+
+            IslandWorkspaces {
+                id: places
+                objectName: "islandJourney"
+                current: clock.workspace
+                host: root.host
+                visible: row.shown === places
+                anchors.horizontalCenter: parent.horizontalCenter
+                y: (1 - roll.value) * height * 0.5
+                width: Math.min(implicitWidth, root.limit)
+                height: root.restHeight
+                WheelHandler {
+                    target: null
+                    acceptedDevices: PointerDevice.AllDevices
+                    onWheel: event => clock.turn(event)
+                }
             }
         }
 
@@ -392,9 +474,9 @@ Item {
             bottomEdge: root.bottomEdge
             noteShown: kept.text ? 1 - Math.min(1, root.progress * 1.6) : 0
             noteLimit: root.noteLimit
-            opacity: coverage * (persist ? (offered ? 1 : 1 - reveal) : offered ? reveal : 0)
+            opacity: (1 - roll.value) * coverage * (persist ? (offered ? 1 : 1 - reveal) : offered ? reveal : 0)
             visible: opacity > 0
-            enabled: root.open ? offered && reveal > 0.65 : persist && root.progress < 0.25
+            enabled: root.open ? offered && reveal > 0.65 : !root.moment && persist && root.progress < 0.25
             filled: checkable && on && !recording && root.open
         }
 

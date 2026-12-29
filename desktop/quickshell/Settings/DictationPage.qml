@@ -626,7 +626,7 @@ SettingsPage {
                 ]
                 current: page.opts.dictationAutoStop
                 dirty: page.dirty("dictationAutoStop")
-                hint: I18n.tr("Silence ends the dictation and types your words. The shortcut, Escape and a click on the orb always do.")
+                hint: I18n.tr("The shortcut, Escape or a click on the voice meter or orb also finishes dictation.")
                 onPicked: value => page.setOpt("dictationAutoStop", value)
                 onResetRequested: page.resetOpt("dictationAutoStop")
             }
@@ -641,7 +641,7 @@ SettingsPage {
                 ].concat(page.opts.dictationOrb === "custom" ? [{value: "custom", label: I18n.tr("Where you dragged it")}] : [])
                 current: page.opts.dictationOrb
                 dirty: page.dirty("dictationOrb")
-                hint: I18n.tr("Where the orb floats while you dictate. You can also drag it.")
+                hint: I18n.tr("When the island is unavailable, the orb appears here. You can also drag it.")
                 onPicked: value => page.setOpt("dictationOrb", value)
                 onResetRequested: page.resetOpt("dictationOrb")
             }
@@ -649,7 +649,7 @@ SettingsPage {
             SwitchRow {
                 width: parent.width
                 label: I18n.tr("Live text")
-                description: I18n.tr("Show your words while you speak, beside the orb and in Ask Cybex. Keeps the speech model loaded, which uses more memory.")
+                description: I18n.tr("Show your words in the island, by the orb or in Ask Cybex. Keeps the speech model loaded, which uses more memory.")
                 checked: page.opts.dictationLiveText
                 dirty: page.dirty("dictationLiveText")
                 onToggled: value => page.setOpt("dictationLiveText", value)
@@ -761,7 +761,7 @@ SettingsPage {
                 SettingsHint {
                     width: parent.width
                     text: page.opts.dictationTidy === "polish"
-                        ? I18n.format("Rewrites into clean sentences and follows your own corrections (\"no wait\"). %1 does it, which takes a few seconds: only the text goes to it, never the recording. Click the orb meanwhile to type the words as said.", [page.agentLabel])
+                        ? I18n.format("Rewrites into clean sentences and follows your own corrections (\"no wait\"). %1 does it, which takes a few seconds: only the text goes to it, never the recording. Click the island or orb to type the words as said.", [page.agentLabel])
                         : page.opts.dictationTidy === "basic"
                             ? I18n.tr("Takes out um, uh and words said twice, and adds capitals and a full stop, on this computer, instantly. Corrections (above) apply too.")
                             : I18n.tr("Types what was heard. Corrections (above) still apply.")

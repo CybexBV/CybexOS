@@ -1,12 +1,8 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
-import Quickshell.Hyprland
 import "../Common"
-import "../Common/WorkspaceHelpers.js" as WorkspaceHelpers
 
-// The workspace borrows the date's slot for one second. Neither half of
-// the clock measures that temporary content, even on a burst of switches.
 // The volume, the brightness and small news take the whole line for a moment:
 // the time rolls up and away and comes back (IslandLine.qml).
 Item {
@@ -27,14 +23,13 @@ Item {
     // buttons must not open a page in its place.
     property bool busy: false
     readonly property bool over: pointer.over
-    readonly property bool flashing: flash.running
     // How wide the line would like the clock to be, 0 while the time shows.
     readonly property alias lineWidth: line.wanted
     readonly property bool lineOn: line.on
+    readonly property alias notice: line.line
     readonly property bool seconds: Settings.modOpts.clock.seconds
     readonly property date now: seconds ? secondClock.date : WallClock.date
     readonly property int workspace: DesktopWorkspaces.activeWorkspaceId(outputName)
-    property int previous: 0
     property point settled: Qt.point(0, 0)
     property real wheelSum: 0
 
@@ -89,23 +84,6 @@ Item {
     }
     Component.onDestruction: if (placedOn) WindowFlights.setBar(placedOn, null)
 
-    Component.onCompleted: previous = workspace
-    onWorkspaceChanged: {
-        if (previous > 0 && workspace > 0 && previous !== workspace) {
-            flash.restart();
-            host.revealWorkspace();
-        }
-        previous = workspace;
-    }
-    Timer { id: flash; interval: 1100 }
-
-    Spring {
-        id: roll
-        to: flash.running ? 1 : 0
-        near: 0.002
-        length: Theme.brief
-    }
-
     Rectangle {
         anchors.fill: parent
         color: "transparent"
@@ -146,76 +124,20 @@ Item {
             font.weight: Theme.weightSemibold
             font.features: Theme.tabularNumberFeatures
             color: Theme.barTextHi
-            opacity: dateLabel.text ? 1 : 1 - roll.value
         }
 
-        Item {
-            x: dateLabel.text ? time.x + time.width + Theme.px(10) : 0
-            width: Math.max(0, face.width - x - (dateLabel.text ? time.x : 0))
-            height: parent.height
-            clip: true
-
-            Text {
-                id: dateLabel
-                width: parent.width
-                y: (parent.height - height) / 2 - roll.value * height
-                opacity: 1 - roll.value
-                text: Settings.modOpts.clock.showDate ? I18n.formatDate(root.now, Settings.modOpts.clock.dateFormat) : ""
-                font.family: Theme.fontMenu
-                font.pixelSize: Theme.typography.secondary
-                font.weight: Theme.weightMedium
-                color: Theme.barTextDim
-                elide: Text.ElideRight
-            }
-
-            Row {
-                id: places
-                anchors.horizontalCenter: parent.horizontalCenter
-                y: (parent.height - height) / 2 + (1 - roll.value) * height
-                opacity: roll.value
-                visible: opacity > 0
-                spacing: Theme.px(6)
-                readonly property var entries: visible ? WorkspaceHelpers.barEntries(DesktopWorkspaces.snapshot,
-                    root.outputName, Hyprland.workspaces.values, Settings.modOpts.ws.minSlots,
-                    Settings.modOpts.ws.hideEmpty, root.workspace) : []
-                readonly property int current: entries.findIndex(item => item.id === root.workspace)
-                readonly property int count: Math.min(3, entries.length,
-                    Math.max(0, Math.floor((parent.width - number.width - spacing) / Theme.px(15))))
-                readonly property int first: Math.max(0, Math.min(current - 1, entries.length - count))
-                Text {
-                    id: number
-                    text: String(places.entries[places.current]?.label || root.workspace)
-                    font.family: Theme.fontMenu
-                    font.pixelSize: Theme.typography.secondary
-                    font.weight: Theme.weightSemibold
-                    color: Theme.barTextHi
-                    Accessible.name: I18n.format("Workspace %1", [text])
-                }
-                Repeater {
-                    model: places.current >= 0 ? places.count : 0
-                    delegate: Item {
-                        id: dot
-                        required property int index
-                        readonly property int key: places.entries[places.first + index]?.id ?? 0
-                        readonly property bool current: key === root.workspace
-                        readonly property bool occupied: current || DesktopWorkspaces.minimizedOn(key) > 0
-                            || Hyprland.workspaces.values.some(ws => ws.id === key && WorkspaceHelpers.occupied(ws))
-                        width: Theme.px(9)
-                        height: number.height
-                        Rectangle {
-                            anchors.centerIn: parent
-                            width: dot.current ? Theme.px(12) : height
-                            height: Theme.px(7)
-                            radius: height / 2
-                            color: dot.current ? Theme.barTextHi : dot.occupied ? Theme.barTextDim : "transparent"
-                            border.width: dot.occupied ? 0 : 1
-                            border.color: Theme.barTextDim
-                        }
-                    }
-                }
-            }
+        Text {
+            id: dateLabel
+            x: time.x + time.width + Theme.px(10)
+            anchors.verticalCenter: parent.verticalCenter
+            width: Math.max(0, face.width - x - time.x)
+            text: Settings.modOpts.clock.showDate ? I18n.formatDate(root.now, Settings.modOpts.clock.dateFormat) : ""
+            font.family: Theme.fontMenu
+            font.pixelSize: Theme.typography.secondary
+            font.weight: Theme.weightMedium
+            color: Theme.barTextDim
+            elide: Text.ElideRight
         }
-
     }
 
     // Only the clock arms dwell. Aiming past the clock at a tab restarts
@@ -237,6 +159,21 @@ Item {
             && !Popouts.open)
             root.peek()
     }
+    function turn(wheel) {
+        dismiss();
+        wheelSum += wheel.angleDelta.y ? wheel.angleDelta.y / 120 : wheel.pixelDelta.y / 40;
+        const steps = Math.trunc(wheelSum);
+        wheelSum -= steps;
+        wheel.accepted = true;
+        if (line.level) {
+            if (steps !== 0)
+                line.turn(steps);
+            return;
+        }
+        for (let i = 0; i < Math.min(10, Math.abs(steps)); i++)
+            DesktopWorkspaces.next(steps > 0 ? -1 : 1, outputName);
+    }
+
     MouseArea {
         id: mouse
         anchors.fill: parent
@@ -266,20 +203,6 @@ Item {
                 root.activate();
             }
         }
-        onWheel: wheel => {
-            root.dismiss();
-            root.wheelSum += wheel.angleDelta.y ? wheel.angleDelta.y / 120 : wheel.pixelDelta.y / 40;
-            const steps = Math.trunc(root.wheelSum);
-            root.wheelSum -= steps;
-            wheel.accepted = true;
-            // Over a level it goes on with that level.
-            if (line.level) {
-                if (steps !== 0)
-                    line.turn(steps);
-                return;
-            }
-            for (let i = 0; i < Math.min(10, Math.abs(steps)); i++)
-                DesktopWorkspaces.next(steps > 0 ? -1 : 1, root.outputName);
-        }
+        onWheel: wheel => root.turn(wheel)
     }
 }

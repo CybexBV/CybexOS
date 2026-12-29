@@ -138,7 +138,9 @@ you reset **Style** in **Bar & Control Center → Layout**.
 
 With the Island style, the **Island** group on the same page says what the
 island shows besides the time: live information, notifications, volume and
-brightness, devices that connect, and new screenshots.
+brightness, Spotify track changes, devices that connect, and new screenshots.
+To show dictated words under the voice meter, turn on **Live text** under
+**Assistant → Dictation**.
 
 The Bar page's **Hug** style joins the bar to the screen edge with two
 inverted corners in the bar's colour. The two corners on the opposite edge

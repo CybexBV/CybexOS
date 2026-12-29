@@ -192,6 +192,12 @@ Column {
         }
         SwitchRow {
             width: parent.width
+            label: I18n.tr("Show Spotify tracks in the island")
+            settingKey: "islandTracks"
+            description: I18n.tr("Briefly shows the title and artist when the song changes")
+        }
+        SwitchRow {
+            width: parent.width
             label: I18n.tr("Show devices in the island")
             settingKey: "islandEvents"
             description: I18n.tr("One line when headphones connect, the sound goes elsewhere or the charger goes in")
