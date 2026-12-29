@@ -64,6 +64,8 @@ PanelWindow {
     property bool islandHovered: false
     // Something shows under its clock: a bar that hides stays until it is over.
     property bool islandBusy: false
+    // Someone writes an answer in it: it has the keyboard until they are done.
+    property bool islandTyping: false
     readonly property bool tooltipPointerInside: islandMode ? islandHovered : barHover.hovered
     onIslandModeChanged: {
         if (popoutActive)

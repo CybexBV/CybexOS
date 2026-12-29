@@ -135,7 +135,7 @@ test("detached solid surfaces draw drop shadows only when glass is inactive", ()
 test("menubar content uses its colour-derived palette", () => {
     // The island's cards lie under its line, on the popout surface
     // (IslandOutline.qml), like every page.
-    const exempt = new Set(["BarTooltip.qml", "PopoutHost.qml", "IslandTray.qml"]);
+    const exempt = new Set(["BarTooltip.qml", "PopoutHost.qml", "IslandTray.qml", "IslandShot.qml"]);
     const globalPalette = /Theme\.(?:glass|chip|chipHover|wsOccupied|dotDim|stroke|icon|textHi|textMid|textLow|textDim|textFaint|accent|accentFg|accentGlow|red|redText|redBg|amber|amberBg|wxSun|wxMoon|wxCloud|wxFog|wxRain|wxSnow|wxStorm)\b/;
 
     for (const file of qmlFiles("Bar")) {

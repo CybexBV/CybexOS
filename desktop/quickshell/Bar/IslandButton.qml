@@ -1,5 +1,7 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls as Controls
+import QtQuick.Shapes
 import "../Common"
 
 // One hit target per action for its entire life. Only the clock can open
@@ -29,6 +31,10 @@ Item {
     property color noteColor: Theme.barTextMid
     // The mark's own colour, for what asks for attention.
     property color tone: "transparent"
+    // How much of its time is left, drawn around the mark; -1 for none.
+    property real ring: -1
+    // The mark's middle, from that of the button: words push it aside.
+    readonly property real markOffset: (face.width - row.width) / 2
     // A picture instead of the glyph, such as a cover.
     property Component art: null
     readonly property bool over: pointer.over
@@ -86,7 +92,7 @@ Item {
         Behavior on scale { NumberAnimation { duration: Theme.pressDuration; easing.type: Easing.OutCubic } }
         Item {
             id: face
-            width: root.recording ? Theme.px(10) : root.art ? Theme.px(22) : root.glyph !== "" ? Theme.type(18) : 0
+            width: root.recording ? Theme.px(10) : root.ring >= 0 ? Theme.px(21) : root.art ? Theme.px(22) : root.glyph !== "" ? Theme.type(18) : 0
             height: parent.height
 
             Sym {
@@ -94,11 +100,54 @@ Item {
                 anchors.centerIn: parent
                 visible: !root.recording && !root.art && root.glyph !== ""
                 name: root.glyph
-                size: Theme.type(18)
+                size: root.ring >= 0 ? Theme.type(12) : Theme.type(18)
                 blend: true
                 color: root.filled ? Theme.barBg
                     : root.selected || root.on || pointer.over ? Theme.barTextHi
                     : root.tone.a > 0 ? root.tone : Theme.barTextDim
+            }
+            Loader {
+                anchors.centerIn: parent
+                width: parent.width
+                height: width
+                active: root.ring >= 0
+                sourceComponent: Shape {
+                    id: dial
+                    readonly property real radius: width / 2 - Theme.px(1)
+                    preferredRendererType: Shape.CurveRenderer
+                    property real part: Math.max(0.02, root.ring)
+                    Behavior on part {
+                        enabled: !Theme.reducedMotion
+                        NumberAnimation { duration: Theme.calm; easing.type: Easing.OutCubic }
+                    }
+                    ShapePath {
+                        strokeWidth: Theme.px(2)
+                        strokeColor: Theme.barDotDim
+                        fillColor: "transparent"
+                        PathAngleArc {
+                            centerX: dial.width / 2
+                            centerY: dial.height / 2
+                            radiusX: dial.radius
+                            radiusY: dial.radius
+                            sweepAngle: 360
+                        }
+                    }
+                    // It empties the way a clock turns.
+                    ShapePath {
+                        strokeWidth: Theme.px(2)
+                        strokeColor: Theme.barTextHi
+                        fillColor: "transparent"
+                        capStyle: ShapePath.RoundCap
+                        PathAngleArc {
+                            centerX: dial.width / 2
+                            centerY: dial.height / 2
+                            radiusX: dial.radius
+                            radiusY: dial.radius
+                            startAngle: -90
+                            sweepAngle: -360 * dial.part
+                        }
+                    }
+                }
             }
             Loader {
                 anchors.centerIn: parent

@@ -27,11 +27,16 @@ Item {
 
     readonly property real pad: Theme.px(10)
     readonly property real step: Math.max(32, Theme.px(36))
-    readonly property real clockWidth: Math.min(clock.implicitWidth, width * 0.53)
+    // The clock's own width, which an open page is laid out around.
+    readonly property real clockRoom: Math.min(clock.implicitWidth, width * 0.53)
+    // While a line takes its place it gets the room that needs. Not over an
+    // open page: that would push its buttons away from under the pointer.
+    readonly property real clockWidth: open || progress > 0.01 ? clockRoom
+        : Math.max(clockRoom, Math.min(clock.lineWidth, limit - 2 * pad))
     readonly property real restHeight: Theme.barHeight
     readonly property real lineHeight: Math.max(restHeight, Theme.px(48))
     readonly property real limit: Math.max(1, width - 2 * Theme.px(16))
-    readonly property real naturalWidth: clockWidth + 2 * (6 * step + pad)
+    readonly property real naturalWidth: clockRoom + 2 * (6 * step + pad)
     readonly property bool stacked: naturalWidth > limit
     readonly property real headerHeight: lineHeight + (stacked ? step + Theme.px(4) : 0)
     readonly property real panelWidth: Math.min(limit, Math.max(naturalWidth, ready ? pageWidth : 0))
@@ -65,6 +70,7 @@ Item {
     readonly property string recordNote: Settings.modOpts.indicators.recordingShowElapsed ? Recorder.elapsedLabel : ""
     readonly property string awakeNote: info && SysInfo.idleInhibited && SysInfo.idleInhibitRemainingSecs > 0
         ? I18n.format("%1 min", [Math.max(1, Math.ceil(SysInfo.idleInhibitRemainingSecs / 60))]) : ""
+    readonly property string reminderNote: Reminders.close ? I18n.format("%1 min", [Reminders.minutesLeft]) : ""
     // Their lengths, so that a second going by lays nothing out again.
     readonly property string recordShape: Helpers.shape(recordNote)
 
@@ -91,9 +97,11 @@ Item {
         add(told("dictation") !== null, "voice", -1, 4, 90, words("dictation"));
         add(assistant !== null, "assistant", -1, 5, !assistant ? 0 : assistant.kind === "assistant-wait" ? 95
             : assistant.kind === "assistant-ready" ? 63 : 50, words("assistant"));
-        add(told("reminder") !== null, "reminder", -1, 6, 70, words("reminder"));
-        add(info && (Shelf.fresh !== "" || Shelf.placed > 0), "shelf", -1, 3, Shelf.fresh !== "" ? 57 : 45,
-            Shelf.fresh === "" ? String(Shelf.placed) : "", true);
+        // Far off it only waits; its last hour is worth a place here.
+        add(Reminders.close, "reminder", -1, 6, 70, info ? reminderNote : "");
+        // While its card is open a screenshot isn't on the shelf yet.
+        const shot = Shelf.fresh !== "" && Shelf.fresh !== Shelf.card;
+        add(info && (shot || Shelf.placed > 0), "shelf", -1, 3, shot ? 57 : 45, shot ? "" : String(Shelf.placed), true);
         add(awake, "awake", 1, 1, 35, awakeNote);
         add(focusOn, "focus", 1, 2, 40, "");
         add(Recorder.active, "record", 1, 3, 100, recordShape);
@@ -114,12 +122,12 @@ Item {
     readonly property real restLeft: Math.max(leftSide, spread)
     readonly property real restRight: Math.max(rightSide, spread)
     readonly property bool settled: !unfold.moving && !depth.moving && !breadth.moving
-        && !leftWing.moving && !rightWing.moving && !traySpring.moving
+        && !leftWing.moving && !rightWing.moving && !traySpring.moving && !clockSpring.moving
 
     Binding {
         target: root.host
         property: "islandBusy"
-        value: tray.active
+        value: tray.active || clock.lineOn
     }
 
     // The card handles Escape inside its own pages. Header actions and the
@@ -240,6 +248,7 @@ Item {
     Spring { id: rightWing; to: root.restRight; live: root.host.animationsReady }
     Spring { id: breadth; to: root.panelWidth; live: root.progress > 0 }
     Spring { id: depth; to: root.panelHeight; live: root.progress > 0 }
+    Spring { id: clockSpring; to: root.clockWidth; live: root.host.animationsReady }
     Spring { id: traySpring; to: tray.wantedHeight; live: root.host.animationsReady }
     readonly property real lineBottom: blend(restHeight, headerHeight)
     readonly property real drawnHeight: blend(restHeight, depth.value) + traySpring.value
@@ -318,13 +327,14 @@ Item {
             width: Math.min(root.drawnLeft, root.drawnRight) * 2
             anchors.horizontalCenter: parent.horizontalCenter
             y: root.bottomEdge ? root.height - root.lineBottom - height : root.lineBottom
+            onFolded: (card, mark) => flyer.fly(card, mark)
         }
 
         IslandClock {
             id: clock
             objectName: "islandClock"
             host: root.host
-            width: root.clockWidth
+            width: clockSpring.value
             height: root.blend(root.restHeight, root.lineHeight)
             anchors.horizontalCenter: parent.horizontalCenter
             y: root.bottomEdge ? parent.height - height : 0
@@ -333,6 +343,7 @@ Item {
             busy: tray.active
             onPeek: if (!root.capture.length) root.visit(true)
             onActivate: root.pinOrDismiss()
+            onVisit: panel => root.page(panel)
             onSettings: {
                 Popouts.close();
                 Settings.togglePanel(undefined, root.host.outputName);
@@ -438,10 +449,11 @@ Item {
             slot: -3
             key: "shelf"
             glyph: "inbox"
-            art: Shelf.fresh !== "" && !root.open ? shot : null
-            note: Shelf.fresh === "" ? String(Shelf.placed) : ""
+            readonly property bool pictured: Shelf.fresh !== "" && Shelf.fresh !== Shelf.card
+            art: pictured && !root.open ? shot : null
+            note: pictured ? "" : String(Shelf.placed)
             dot: root.open && Shelf.count > 0
-            label: Shelf.fresh !== "" ? I18n.tr("New screenshot on the shelf") : I18n.tr("Shelf")
+            label: pictured ? I18n.tr("New screenshot on the shelf") : I18n.tr("Shelf")
             selected: root.host.popoutOpen("shelf")
             onTriggered: root.page("shelf")
             Component {
@@ -461,6 +473,7 @@ Item {
             }
         }
         Action {
+            id: bell
             objectName: "islandBell"
             slot: -2
             key: "bell"
@@ -587,10 +600,12 @@ Item {
             onTriggered: Assistant.toggleWork(root.host.outputName)
         }
         Action {
+            objectName: "islandReminder"
             slot: 0
             key: "reminder"
             glyph: "alarm"
-            note: root.words("reminder")
+            ring: Reminders.left
+            note: root.info ? root.reminderNote : ""
             label: Reminders.tooltip
             onTriggered: root.page("reminders")
         }
@@ -654,7 +669,72 @@ Item {
             label: I18n.tr("Everything that is going on")
             onTriggered: root.page("activity")
         }
-        More { side: "left" }
+        More { id: folded; side: "left" }
         More { side: "right" }
+
+        // What folds away goes on to the mark that counts it: the picture of a
+        // message to the bell, a screenshot to the shelf, or to "+2" where the
+        // mark itself has no place.
+        Item {
+            id: flyer
+            objectName: "islandFlyer"
+            property var card: null
+            property point from: Qt.point(0, 0)
+            property Action goal: null
+            readonly property real small: Theme.px(18)
+            readonly property real part: flight.value
+
+            function fly(card, mark) {
+                const shot = card.entry === null;
+                const target = shot ? shelf : bell;
+                if (Theme.reducedMotion || root.host.hidden || root.open)
+                    return;
+                from = mark.mapToItem(stage, mark.width / 2, mark.height / 2);
+                width = mark.width;
+                height = mark.height;
+                flyer.card = card;
+                goal = target;
+                flight.release(0, 0);
+            }
+
+            // The mark may come up only now, and move over for it.
+            readonly property Action landing: !goal ? null : goal.persist ? goal : folded.persist ? folded : null
+            readonly property point to: landing ? Qt.point(root.centre + landing.resting + landing.markOffset,
+                landing.y + landing.height / 2) : from
+
+            Spring { id: flight; value: 1; to: 1; near: 0.004; length: Theme.calm }
+
+            visible: card !== null && landing !== null && flight.moving
+            opacity: Math.min(1, (1 - part) * 4)
+            scale: 1 + (small / Math.max(1, Math.max(width, height)) - 1) * Math.min(1, part)
+            x: from.x + (to.x - from.x) * part - width / 2
+            y: from.y + (to.y - from.y) * part - height / 2
+
+            Loader {
+                anchors.fill: parent
+                active: flyer.visible && flyer.card.entry !== null
+                sourceComponent: NotifIcon {
+                    entry: flyer.card.entry
+                    iconSize: Theme.scaled(24, Theme.typeScale)
+                    framed: true
+                }
+            }
+            Loader {
+                anchors.fill: parent
+                active: flyer.visible && flyer.card.entry === null
+                sourceComponent: ClippingRectangle {
+                    radius: Theme.px(8)
+                    color: Theme.barChipHover
+                    Image {
+                        anchors.fill: parent
+                        source: ShelfHelpers.uri(flyer.card.path)
+                        sourceSize: Qt.size(Theme.px(260), 0)
+                        fillMode: Image.PreserveAspectCrop
+                        cache: false
+                        mipmap: true
+                    }
+                }
+            }
+        }
     }
 }

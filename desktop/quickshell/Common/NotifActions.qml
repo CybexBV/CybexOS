@@ -106,6 +106,7 @@ Column {
             id: pill
 
             required property var modelData
+            objectName: "notifAction-" + (modelData.kind || "sender")
             // Its row says whether it is showing and which pill leads. Taken
             // from the parent imperatively: a delegate being torn down loses
             // its parent after this file's ids are gone, and a binding on

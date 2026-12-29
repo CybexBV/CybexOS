@@ -407,6 +407,13 @@ Singleton {
             entry.notif.expire();
     }
 
+    // Out of the way and not read: it is counted under the bell again, also
+    // when the pointer lay on it for long enough to read it.
+    function putAway(entry) {
+        missedKeys = Policy.markKey(missedKeys, entry.key);
+        hideToast(entry, true);
+    }
+
     function dismiss(entry) {
         if (entry.reminder) {
             answer(entry, 0);
@@ -635,6 +642,10 @@ Singleton {
         const display = Policy.targetScreen(sourceDeck ? sourceDeck.screenName
             : (Screens.focused ? Screens.focused.name : ""), Quickshell.screens, fullscreenOutputs, Settings.notifFullscreen);
         if (!display)
+            return entry;
+        // The island has a card of its own for a screenshot (Shelf.qml).
+        if (entry.appName === "Screenshot" && entry.appIcon !== "" && typeof Island !== "undefined"
+                && Island.showsShots(display))
             return entry;
         const critical = stays(entry);
         const route = inIsland(display)

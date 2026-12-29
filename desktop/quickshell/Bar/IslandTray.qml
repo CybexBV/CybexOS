@@ -1,18 +1,18 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import Quickshell.Services.Notifications
 import "../Common"
 import "../Common/Format.js" as Format
 import "../Common/IslandHelpers.js" as Helpers
 
-// The room that opens under the clock for something that happens now: the
-// volume or the brightness for as long as its keys are pressed, and one message
-// at a time. The island makes the room and draws the surface (ClockIsland.qml);
-// this decides what is in it and for how long.
+// The room that opens under the clock for something that happens now: one card
+// at a time, a message, a reminder or a screenshot. The island makes the room
+// and draws the surface (ClockIsland.qml); this decides what is in it and for
+// how long. What goes first is in the one list of IslandHelpers.js.
 //
-// A message waits for the pointer, for the level that is in its place and for
-// a critical one to be handled. When its time is up it folds into the clock,
-// where the bell counts it until the list is opened.
+// A card waits for the pointer, and a critical one and a reminder for an
+// answer. The wheel goes through the others that wait. When its time is up, or
+// it is swiped to the edge of the screen, it folds into the clock, where the
+// bell counts it until the list is opened; swiped aside, it is gone.
 Item {
     id: root
 
@@ -23,34 +23,49 @@ Item {
     required property real drawn
     property bool bottomEdge: false
 
+    // A card's picture goes on to its mark beside the clock: which card, from
+    // where and how large.
+    signal folded(var card, Item mark)
+
     readonly property string screenName: host.outputName
-    readonly property bool levelOn: Osd.active && Island.showsLevels(screenName)
-    readonly property string moment: levelOn ? "level" : notice !== null ? "notice" : ""
-    readonly property bool active: moment !== ""
-    readonly property real wantedWidth: moment === "level" ? level.width + 2 * Theme.px(24)
-        : moment !== "" ? cardWidth + 2 * margin : 0
-    readonly property real wantedHeight: moment === "level" ? Theme.px(46)
-        : moment === "notice" ? card.height + above + (more > 0 ? rest.height : margin) : 0
+    readonly property bool active: notice !== null
+    readonly property real wantedWidth: active ? cardWidth + 2 * margin : 0
+    readonly property real wantedHeight: active ? card.height + above + (crowd ? rest.height : margin) : 0
     readonly property real margin: Theme.px(8)
     // The clock's own line leaves enough air above it.
     readonly property real above: Theme.px(1)
     readonly property real cardWidth: Math.max(1, Math.min(limit - 2 * margin, Theme.px(430)))
 
-    // ---- which message ----------------------------------------------------
+    // ---- which card -------------------------------------------------------
     readonly property var toasts: Island.showsNotices(screenName)
         ? Notifs.toasts.filter(entry => entry.screenName === screenName) : []
+    // A page that is open stays where it is; the screenshot waits for it.
+    readonly property string shot: Shelf.cardScreen === screenName && Island.showsShots(screenName)
+        && !host.popoutActive ? Shelf.card : ""
+    readonly property var cards: (shot !== "" ? [{ key: "shot:" + shot, sourceKey: "shot", kind: "screenshot",
+        path: shot, entry: null }] : []).concat(toasts.map(entry => ({ key: entry.key, sourceKey: entry.sourceKey,
+            kind: entry.reminder ? "reminder" : Notifs.stays(entry) ? "critical" : "message", path: "", entry: entry })))
     property var turn: ({ key: "", since: 0, seen: [] })
-    readonly property var notice: toasts.find(entry => entry.key === turn.key) ?? null
-    readonly property bool critical: notice !== null && notice.urgency === NotificationUrgency.Critical
+    readonly property var notice: cards.find(item => item.key === turn.key) ?? null
+    readonly property bool critical: notice !== null && notice.kind === "critical"
+    readonly property bool stays: notice !== null && Helpers.stays(notice.kind)
     // Drawn until the room has closed around it.
-    property var entry: null
-    // Nothing is taken away from under the pointer.
-    readonly property bool held: over.hovered || swipe.active || levelOn
+    property var shown: null
+    // The message on it, as it is now: a sender can change it in place.
+    property var message: null
+    // Nothing is taken away from under the pointer, or while it is worked on.
+    readonly property bool held: over.hovered || swipe.active || lift.active || replying
+        || notice !== null && notice.kind === "screenshot" && (Shelf.answer === "reading" || Shelf.dragging)
     // The others that wait here, and those the group bounds kept off.
-    readonly property int more: notice ? toasts.length - 1 + (Notifs.toastOverflow[screenName] || 0) : 0
-    readonly property int repeats: notice ? notice.occurrences || 1 : 0
+    readonly property int more: notice ? cards.length - 1 + (Notifs.toastOverflow[screenName] || 0) : 0
+    readonly property int repeats: notice && notice.entry ? notice.entry.occurrences || 1 : 0
+    // The wheel went through them: which one of them this is.
+    property bool leafed: false
+    // What it went past has been seen, and goes along when this one goes.
+    property var passed: []
+    readonly property bool crowd: more > 0
 
-    onToastsChanged: Qt.callLater(root.advance)
+    onCardsChanged: Qt.callLater(root.advance)
     onHeldChanged: {
         pace();
         if (!held)
@@ -61,8 +76,7 @@ Item {
     function advance() {
         if (held && notice)
             return;
-        const next = Helpers.nextNotice(toasts.map(item => ({ key: item.key, sourceKey: item.sourceKey,
-            critical: item.urgency === NotificationUrgency.Critical })), turn, Date.now());
+        const next = Helpers.nextNotice(cards, turn, Date.now());
         again.stop();
         if (next.wait > 0) {
             again.interval = next.wait;
@@ -70,26 +84,51 @@ Item {
         }
         const other = next.key !== turn.key;
         turn = { key: next.key, since: next.since, seen: next.seen };
-        if (other)
-            begin();
         for (const key of next.retire)
             retire(key);
+        if (other) {
+            leafed = false;
+            way = 1;
+            begin();
+        }
     }
 
+    // Its time is up: it stays under its mark, and its picture goes there.
     function retire(key) {
-        const gone = Notifs.toasts.find(item => item.key === key);
-        if (gone)
-            Notifs.hideToast(gone, true);
+        const gone = cards.find(item => item.key === key);
+        if (!gone)
+            return;
+        leave(gone);
+        if (gone.entry)
+            Notifs.hideToast(gone.entry, true);
+        else
+            Shelf.putAway();
+    }
+
+    function leave(gone) {
+        const face = gone.entry ? messageFace.item as NotifCard : null, picture = gone.entry ? null : shotFace.item as IslandShot;
+        if (shown && shown.key === gone.key && drawn > 1 && (face && face.showIcon || picture))
+            folded(gone, face ? face.mark : picture.mark);
     }
 
     // Its time is up, and that of the earlier ones it stood for.
     function finish() {
-        if (!notice || critical)
+        if (!notice || stays)
             return;
-        for (const item of Helpers.group(toasts, notice)) {
-            if (item.urgency !== NotificationUrgency.Critical)
-                retire(item.key);
-        }
+        const done = Helpers.group(cards, notice).filter(item => !Helpers.stays(item.kind)).map(item => item.key);
+        for (const key of done.concat(passed.filter(item => done.indexOf(item) < 0)))
+            retire(key);
+        passed = [];
+    }
+
+    function putAway() {
+        if (!notice || stays)
+            return;
+        leave(notice);
+        if (notice.entry)
+            Notifs.putAway(notice.entry);
+        else
+            Shelf.putAway();
     }
 
     Timer {
@@ -97,14 +136,65 @@ Item {
         onTriggered: root.advance()
     }
 
+    // ---- through what waits -----------------------------------------------
+    // 1 forward and -1 back: the side a card comes from.
+    property int way: 1
+
+    function leaf(by) {
+        const next = Helpers.beside(cards, turn.key, by);
+        if (!notice || replying || next === turn.key)
+            return;
+        if (!stays && passed.indexOf(notice.key) < 0)
+            passed = passed.concat([notice.key]);
+        way = by;
+        leafed = true;
+        turn = { key: next, since: Date.now(), seen: [next].concat(turn.seen.filter(key => key !== next)) };
+        begin();
+    }
+
+    WheelHandler {
+        id: wheel
+        property real sum: 0
+        property double at: 0
+        acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+        enabled: root.cards.length > 1
+        onWheel: event => {
+            const now = Date.now();
+            sum = now - at > 400 ? event.angleDelta.y : sum + event.angleDelta.y;
+            // One card for one turn of the wheel, however far a touchpad goes.
+            if (Math.abs(sum) < 100 || now - at < Theme.calm && sum !== event.angleDelta.y)
+                return;
+            at = now;
+            root.leaf(sum < 0 ? 1 : -1);
+            sum = 0;
+        }
+    }
+
+    // ---- an answer --------------------------------------------------------
+    property string answering: ""
+    readonly property bool replying: answering !== "" && notice !== null && notice.key === answering && host.islandTyping
+
+    function startReply() {
+        answering = notice.key;
+        host.islandTyping = true;
+    }
+    function endReply() {
+        if (answering === "")
+            return;
+        answering = "";
+        host.islandTyping = false;
+    }
+
     // ---- how long ---------------------------------------------------------
     property real span: 0
     property double from: 0
+    readonly property real whole: !notice ? 0 : notice.entry ? Notifs.timeoutFor(notice.entry)
+        : Helpers.lasts(notice.kind)
 
     function begin() {
         if (!notice)
             return;
-        span = Notifs.timeoutFor(notice);
+        span = whole;
         life.stop();
         pace();
     }
@@ -114,7 +204,7 @@ Item {
             span = Math.max(Helpers.LEAST_SHOWN, span - (Date.now() - from));
             life.stop();
         }
-        if (notice && !critical && !held && span > 0) {
+        if (notice && !stays && !held && span > 0) {
             from = Date.now();
             life.interval = span;
             life.start();
@@ -127,77 +217,82 @@ Item {
     }
 
     // ---- what is drawn ----------------------------------------------------
-    // From one message to the next the words fade; the room itself moves.
+    // From one card to the next the words fade and move on a little; the room
+    // itself follows their height.
     onNoticeChanged: {
+        if (!notice || notice.key !== answering)
+            endReply();
+        keepMessage();
         if (!notice) {
             swap.stop();
-        } else if (!entry || entry.key === notice.key || drawn < 1 || Theme.reducedMotion) {
+            passed = [];
+            leafed = false;
+        } else if (!shown || shown.key === notice.key || drawn < 1 || Theme.reducedMotion) {
             swap.stop();
-            entry = notice;
+            shown = notice;
             card.shownFor = 1;
         } else if (!swap.running) {
             swap.start();
         }
     }
-    onDrawnChanged: if (drawn <= 0 && !notice) entry = null
+    onDrawnChanged: if (drawn <= 0 && !notice) shown = null
+    onShownChanged: keepMessage()
+    function keepMessage() {
+        if (shown && shown.entry)
+            message = notice && notice.key === shown.key ? notice.entry : shown.entry;
+    }
 
     SequentialAnimation {
         id: swap
-        NumberAnimation { target: card; property: "shownFor"; to: 0; duration: Theme.quick; easing.type: Easing.InQuad }
-        ScriptAction { script: if (root.notice) root.entry = root.notice }
-        NumberAnimation { target: card; property: "shownFor"; to: 1; duration: Theme.brief; easing.type: Easing.OutQuad }
-        onStopped: card.shownFor = 1
+        ParallelAnimation {
+            NumberAnimation { target: card; property: "shownFor"; to: 0; duration: Theme.quick; easing.type: Easing.InQuad }
+            NumberAnimation { target: card; property: "drift"; to: -root.way * Theme.px(8); duration: Theme.quick; easing.type: Easing.InQuad }
+        }
+        ScriptAction {
+            script: {
+                if (root.notice)
+                    root.shown = root.notice;
+                card.drift = root.way * Theme.px(8);
+            }
+        }
+        ParallelAnimation {
+            NumberAnimation { target: card; property: "shownFor"; to: 1; duration: Theme.brief; easing.type: Easing.OutQuad }
+            NumberAnimation { target: card; property: "drift"; to: 0; duration: Theme.brief; easing.type: Easing.OutCubic }
+        }
+        onStopped: {
+            card.shownFor = 1;
+            card.drift = 0;
+        }
     }
 
     readonly property real clearness: Format.clamp01((drawn / Math.max(1, wantedHeight || lastHeight) - 0.3) / 0.7)
     property real lastHeight: 1
-    property string lastMoment: ""
     onWantedHeightChanged: if (wantedHeight > 0) lastHeight = wantedHeight
-    onMomentChanged: if (moment !== "") lastMoment = moment
 
     height: drawn
     clip: true
     visible: drawn > 0.5
 
-    OsdLevel {
-        id: level
-        width: implicitWidth
-        height: Theme.px(46)
-        anchors.horizontalCenter: parent.horizontalCenter
-        y: root.bottomEdge ? parent.height - height : 0
-        block: Theme.px(12)
-        transform: Translate { x: level.give }
-        opacity: root.lastMoment === "level" ? root.clearness : 0
-        visible: opacity > 0
-        Behavior on opacity {
-            enabled: root.active && !Theme.reducedMotion
-            NumberAnimation { duration: Theme.quick }
-        }
-    }
-    MouseArea {
-        anchors.fill: parent
-        enabled: root.moment === "level"
-        visible: enabled
-        onWheel: wheel => level.turn(wheel.angleDelta.y / 120)
-    }
-    HoverHandler { id: over; enabled: root.moment === "notice" }
+    HoverHandler { id: over; enabled: root.active }
 
     // The pointer stayed on it: it has been read. Passing over it doesn't count.
     Timer {
         interval: Theme.slow
-        running: over.hovered && root.notice !== null
+        running: over.hovered && root.notice !== null && root.notice.entry !== null
         onTriggered: Notifs.handled(root.notice.key)
     }
 
-    // Behind this one: the list under the bell has them all.
+    // Behind this one: the wheel goes through them, the list under the bell
+    // has them all.
     Item {
         id: rest
-        visible: root.more > 0
+        objectName: "islandMore"
+        visible: root.crowd
         width: card.width
         height: Theme.px(26)
         anchors.horizontalCenter: parent.horizontalCenter
         y: card.y + card.height
-        opacity: card.opacity
+        opacity: root.clearness
         activeFocusOnTab: false
         Accessible.role: Accessible.Button
         Accessible.name: I18n.format("%1 more notifications", [root.more])
@@ -206,8 +301,11 @@ Item {
             Popouts.openPanel("notifications", "center", undefined, root.screenName);
         }
         Text {
+            objectName: "islandCount"
             anchors.centerIn: parent
-            text: I18n.format("+%1 more", [root.more])
+            text: root.leafed && root.cards.length > 1
+                ? I18n.format("%1 of %2", [Helpers.pile(root.cards).indexOf(root.turn.key) + 1, root.cards.length])
+                : I18n.format("+%1 more", [root.more])
             textFormat: Text.PlainText
             font.family: Theme.fontMenu
             font.pixelSize: Theme.typography.secondary
@@ -223,7 +321,7 @@ Item {
         }
         MouseArea {
             anchors.fill: parent
-            enabled: root.moment === "notice"
+            enabled: root.active
             cursorShape: Qt.PointingHandCursor
             onClicked: rest.open()
         }
@@ -232,43 +330,91 @@ Item {
     Item {
         id: card
         property real shownFor: 1
+        property real drift: 0
+        readonly property bool message: root.shown !== null && root.shown.entry !== null
         width: root.cardWidth
-        height: face.item ? (face.item as NotifCard).contentHeight : 0
+        height: message ? (messageFace.item ? (messageFace.item as NotifCard).contentHeight : 0)
+            : shotFace.item ? (shotFace.item as IslandShot).contentHeight : 0
         anchors.horizontalCenter: parent.horizontalCenter
-        y: root.bottomEdge ? parent.height - height - (root.more > 0 ? rest.height : root.margin) : root.above
-        opacity: root.lastMoment === "notice" ? root.clearness * shownFor
-            * Math.max(0.25, 1 - Math.abs(slide) / Math.max(1, width * 0.7)) : 0
+        y: root.bottomEdge ? parent.height - height - (root.crowd ? rest.height : root.margin) : root.above
+        opacity: root.clearness * shownFor * Math.max(0.25, 1 - Math.abs(slide) / Math.max(1, width * 0.7))
+            * Math.max(0.25, 1 - Math.abs(raised) / Math.max(1, height))
         visible: opacity > 0
-        enabled: root.moment === "notice"
+        enabled: root.active
+        // Aside and towards the edge of the screen, under a finger or the pointer.
         property real slide: 0
-        transform: Translate { x: card.slide }
+        property real raised: 0
+        transform: Translate { x: card.slide; y: card.raised + card.drift }
         Behavior on slide {
             enabled: !swipe.active && !Theme.reducedMotion
             NumberAnimation { duration: Theme.popoutFadeInDuration; easing.type: Easing.OutCubic }
+        }
+        Behavior on raised {
+            enabled: !lift.active && !Theme.reducedMotion
+            NumberAnimation { duration: Theme.popoutFadeInDuration; easing.type: Easing.OutCubic }
+        }
+
+        // One that waits for an answer gives a little and comes back.
+        function give(distance) {
+            return Math.max(-Theme.px(14), Math.min(Theme.px(14), distance * 0.2));
         }
 
         DragHandler {
             id: swipe
             target: null
             yAxis.enabled: false
+            enabled: !root.replying && !Shelf.dragging
             dragThreshold: Theme.scaled(10)
-            onTranslationChanged: if (active) card.slide = translation.x
+            onTranslationChanged: if (active)
+                card.slide = root.notice && root.notice.kind === "reminder" ? card.give(translation.x) : translation.x
             onActiveChanged: {
                 if (active)
                     return;
-                if (Math.abs(card.slide) >= card.width * 0.32 && root.notice)
-                    Notifs.dismiss(root.notice);
+                if (Math.abs(card.slide) >= card.width * 0.32 && root.notice) {
+                    if (root.notice.entry)
+                        Notifs.dismiss(root.notice.entry);
+                    else
+                        Shelf.putAway();
+                }
                 card.slide = 0;
+            }
+        }
+        DragHandler {
+            id: lift
+            readonly property int edge: root.bottomEdge ? 1 : -1
+            target: null
+            xAxis.enabled: false
+            enabled: !root.replying && !Shelf.dragging
+            dragThreshold: Theme.scaled(10)
+            onTranslationChanged: if (active)
+                card.raised = root.stays || translation.y * edge < 0 ? card.give(translation.y) : translation.y
+            onActiveChanged: {
+                if (active)
+                    return;
+                if (card.raised * edge >= Theme.px(28))
+                    root.putAway();
+                card.raised = 0;
             }
         }
 
         Loader {
-            id: face
+            id: shotFace
             anchors.fill: parent
-            active: root.entry !== null
+            active: root.shown !== null && !card.message
+            sourceComponent: IslandShot {
+                objectName: "islandShotCard"
+                host: root.host
+                path: root.shown ? root.shown.path : ""
+            }
+        }
+
+        Loader {
+            id: messageFace
+            anchors.fill: parent
+            active: card.message && root.message !== null
             sourceComponent: NotifCard {
                 objectName: "islandNotice"
-                entry: root.notice && root.entry && root.notice.key === root.entry.key ? root.notice : root.entry
+                entry: root.message
                 nowMs: WallClock.date.getTime()
                 style: ({
                     face: Theme.fontMenu,
@@ -292,6 +438,10 @@ Item {
                 iconSize: Theme.scaled(24, Theme.typeScale)
                 framedIcon: true
                 expandTextOnHover: true
+                replyOffered: true
+                replying: root.replying
+                onReplyAsked: root.startReply()
+                onReplyLeft: root.endReply()
                 radius: Theme.px(15)
                 color: root.critical ? Theme.redBgSoft : hovered && actionable ? Theme.hairlineSoft : "transparent"
                 border.width: root.critical ? 1 : 0
@@ -299,33 +449,33 @@ Item {
                 onActivated: {
                     if (Notifs.canActivate(entry))
                         Notifs.activate(entry);
-                    else
+                    else if (!entry.reminder)
                         Popouts.openPanel("notifications", "center", undefined, root.screenName);
                 }
                 onCloseRequested: Notifs.dismiss(entry)
+            }
+        }
 
-                Rectangle {
-                    visible: Settings.notifProgress && !root.critical
-                    anchors.bottom: parent.bottom
-                    x: parent.radius
-                    width: parent.width - 2 * x
-                    height: 2
-                    radius: 1
-                    color: Theme.activeFill
-                    Rectangle {
-                        id: remains
-                        height: parent.height
-                        radius: 1
-                        color: Theme.accent
-                        property real part: 1
-                        width: parent.width * part
-                        NumberAnimation on part {
-                            running: life.running && Settings.notifProgress
-                            from: root.notice ? Format.clamp01(root.span / Math.max(1, Notifs.timeoutFor(root.notice))) : 0
-                            to: 0
-                            duration: Math.max(1, root.span)
-                        }
-                    }
+        // How long it still stays.
+        Rectangle {
+            visible: Settings.notifProgress && !root.stays && root.active
+            anchors.bottom: parent.bottom
+            x: Theme.px(15)
+            width: parent.width - 2 * x
+            height: 2
+            radius: 1
+            color: Theme.activeFill
+            Rectangle {
+                height: parent.height
+                radius: 1
+                color: Theme.accent
+                property real part: 1
+                width: parent.width * part
+                NumberAnimation on part {
+                    running: life.running && Settings.notifProgress
+                    from: Format.clamp01(root.span / Math.max(1, root.whole))
+                    to: 0
+                    duration: Math.max(1, root.span)
                 }
             }
         }
