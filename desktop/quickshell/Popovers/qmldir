@@ -11,6 +11,7 @@ CalendarTimePicker CalendarTimePicker.qml
 DaySheetPopover DaySheetPopover.qml
 HDivider HDivider.qml
 IconButton IconButton.qml
+IslandActivity IslandActivity.qml
 IslandAgenda IslandAgenda.qml
 IslandPlayer IslandPlayer.qml
 IslandTools IslandTools.qml

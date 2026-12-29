@@ -11,6 +11,7 @@ BarPopoutWindow BarPopoutWindow.qml
 BarSheen BarSheen.qml
 BarTooltip BarTooltip.qml
 ClockIsland ClockIsland.qml
+IslandAsk IslandAsk.qml
 IslandButton IslandButton.qml
 IslandClock IslandClock.qml
 IslandTray IslandTray.qml

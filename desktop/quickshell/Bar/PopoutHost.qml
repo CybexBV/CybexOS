@@ -332,7 +332,7 @@ Item {
                 availableWidth: env.availableWidth,
                 availableHeight: env.availableHeight
             };
-            if (name === "workspaces")
+            if (["workspaces", "activity"].includes(name))
                 initial.bar = bar;
             loader.setSource(sources[name], initial);
             setNameFor(slot, name);

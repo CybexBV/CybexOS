@@ -697,7 +697,9 @@ def polish(text: str, agent: str, abandoned: Callable[[], bool] = lambda: False,
         if agent == "codex":
             message = POLISH_PROMPT + "\n\n" + message
         process = popen(command, cwd=scratch, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                        stderr=subprocess.PIPE, text=True, start_new_session=True)
+                        stderr=subprocess.PIPE, text=True, start_new_session=True,
+                        # Not one of the person's own sessions (agent-hook.py).
+                        env={**os.environ, "CYBEXOS_ASSISTANT": "1"})
         process.stdin.write(message)
         process.stdin.close()
         deadline = time.monotonic() + timeout

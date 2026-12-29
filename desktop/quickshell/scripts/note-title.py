@@ -165,6 +165,8 @@ def run_cli(command: list[str], prompt: str, directory: str) -> tuple[int, str, 
     global _child
     environment = {
         **os.environ,
+        # Not one of the person's own sessions (agent-hook.py).
+        "CYBEXOS_ASSISTANT": "1",
         "LC_ALL": "C.UTF-8",
         "NO_COLOR": "1",
         "PWD": directory,

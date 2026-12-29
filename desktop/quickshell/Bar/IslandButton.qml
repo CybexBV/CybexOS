@@ -31,6 +31,7 @@ Item {
     property color tone: "transparent"
     // A picture instead of the glyph, such as a cover.
     property Component art: null
+    readonly property bool over: pointer.over
     // Something new is behind it.
     property bool dot: false
     property bool bottomEdge: false
@@ -75,7 +76,8 @@ Item {
 
     Item {
         id: row
-        readonly property real noteWidth: root.note !== "" ? Math.min(Math.ceil(words.implicitWidth), root.noteLimit) : 0
+        // Measured apart: text that elides and wasn't in view yet says 0.
+        readonly property real noteWidth: root.note !== "" ? Math.min(Math.ceil(measure.advanceWidth), root.noteLimit) : 0
         anchors.centerIn: parent
         width: face.width + (noteWidth > 0 ? (gap + noteWidth) * root.noteShown : 0)
         height: parent.height
@@ -124,6 +126,11 @@ Item {
                 border.width: 1
                 border.color: Theme.barBg
             }
+        }
+        TextMetrics {
+            id: measure
+            font: words.font
+            text: root.note
         }
         Text {
             id: words

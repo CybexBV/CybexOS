@@ -3,6 +3,7 @@ import QtQuick
 import QtQuick.Effects
 import Quickshell
 import "../Common"
+import "../Common/AgentHelpers.js" as AgentHelpers
 import "../Common/Format.js" as Format
 import "../Common/IslandHelpers.js" as Helpers
 
@@ -80,6 +81,21 @@ Item {
     readonly property string recordNote: Settings.modOpts.indicators.recordingShowElapsed ? Recorder.elapsedLabel : ""
     readonly property string awakeNote: info && SysInfo.idleInhibited && SysInfo.idleInhibitRemainingSecs > 0
         ? I18n.format("%1 min", [Math.max(1, Math.ceil(SysInfo.idleInhibitRemainingSecs / 60))]) : ""
+    // Claude Code and Codex: the one state that matters most, of those whose
+    // window isn't the one in use.
+    readonly property var agents: Agents.summary
+    readonly property string agentNote: {
+        const many = agents.sessions.length;
+        const name = many ? AgentHelpers.SHORT[agents.sessions[0].agent] : "";
+        switch (agents.state) {
+        case "waiting": return many > 1 ? I18n.format("%1 questions", [many]) : I18n.format("%1 asks", [name]);
+        case "failed": return many > 1 ? I18n.format("%1 stopped", [many]) : I18n.format("%1 stopped", [name]);
+        case "finished": return many > 1 ? I18n.format("%1 done", [many]) : I18n.format("%1 is done", [name]);
+        case "working": return many > 1 ? I18n.format("%1 at work", [many])
+            : I18n.format("%1 min", [Math.max(1, AgentHelpers.minutes(agents.sessions[0].started, WallClock.date.getTime()))]);
+        }
+        return "";
+    }
     // Their lengths, so that a second going by lays nothing out again.
     readonly property string mediaShape: Helpers.shape(mediaNote)
     readonly property string recordShape: Helpers.shape(recordNote)
@@ -112,6 +128,8 @@ Item {
         add(awake, "awake", 1, 1, 35, awakeNote);
         add(focusOn, "focus", 1, 2, 40, "");
         add(Recorder.active, "record", 1, 3, 100, recordShape);
+        add(info && agents.state !== "", "agents", 1, 4,
+            ({ waiting: 96, failed: 64, finished: 62, working: 52 })[agents.state] ?? 0, agentNote);
         add(lowBattery, "battery", 1, 5, 85, batteryNote);
         add(info && Privacy.watching, "camera", 1, 6, 81, "");
         add(info && Privacy.listening, "listening", 1, 7, 80, "");
@@ -528,6 +546,15 @@ Item {
             y: clock.y + (clock.height - height) / 2
         }
         Action {
+            objectName: "islandActivity"
+            slot: 5
+            glyph: "bolt"
+            dot: root.open && root.plan.folded.left.length + root.plan.folded.right.length > 0
+            label: I18n.tr("Everything that is going on")
+            selected: root.host.popoutOpen("activity")
+            onTriggered: root.page("activity")
+        }
+        Action {
             objectName: "islandControl"
             slot: 6
             glyph: "tune"
@@ -563,6 +590,45 @@ Item {
             note: root.words("reminder")
             label: Reminders.tooltip
             onTriggered: root.page("reminders")
+        }
+        Action {
+            id: agent
+            objectName: "islandAgents"
+            slot: 0
+            key: "agents"
+            glyph: ""
+            art: brand
+            property string mark: ""
+            property string about: ""
+            // Kept while it leaves, when there is nothing to say any more.
+            readonly property var now: root.agents.sessions[0] ?? null
+            onNowChanged: if (now) { mark = AgentHelpers.BRANDS[now.agent]; about = AgentHelpers.title(now) }
+            readonly property bool waits: root.agents.state === "waiting"
+            noteColor: waits ? Theme.barAmber : root.agents.state === "failed" ? Theme.barRedText : Theme.barTextMid
+            note: root.agentNote
+            label: root.agents.sessions.length > 1
+                ? root.agents.sessions.map(item => AgentHelpers.title(item)).slice(0, 4).join(", ")
+                : waits ? I18n.format("%1 · Click to answer", [about])
+                : root.agents.state === "working" ? I18n.format("%1 · at work", [about]) : I18n.format("%1 · Click to open", [about])
+            onTriggered: button => {
+                const first = root.agents.sessions[0];
+                if (Agents.pending.length)
+                    Agents.unfold(root.host.outputName);
+                else if (first && root.agents.sessions.length === 1 && root.agents.state !== "working" && Agents.canOpen(first.key))
+                    Agents.open(first.key);
+                else
+                    root.page("activity");
+            }
+            Component {
+                id: brand
+                BrandIcon {
+                    name: agent.mark
+                    scale: 0.82
+                    colorized: true
+                    normalizeTintSource: true
+                    tint: agent.over && !agent.waits ? Theme.barTextHi : agent.noteColor
+                }
+            }
         }
         Action {
             objectName: "islandBattery"

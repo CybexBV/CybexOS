@@ -68,6 +68,9 @@ var PANELS = [
     // workspace page also carries the tools that live off the clock.
     { name: "nowplaying", island: "center", moduleId: "", source: "Popovers/IslandPlayer.qml" },
     { name: "workspaces", island: "center", moduleId: "", source: "Popovers/IslandTools.qml" },
+    // Everything that is going on, the person's Claude Code and Codex
+    // sessions first.
+    { name: "activity", island: "center", moduleId: "", source: "Popovers/IslandActivity.qml" },
     { name: "overflow", island: "right", moduleId: "", source: "Popovers/OverflowPopover.qml" },
     // The menu of a tray icon, whichever was asked for (Common/TrayMenu.qml).
     { name: "traymenu", island: "right", moduleId: "", source: "Popovers/TrayMenuPopover.qml" },
