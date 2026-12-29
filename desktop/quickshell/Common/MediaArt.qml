@@ -48,7 +48,12 @@ Item {
         id: coverLayer
         anchors.fill: parent
         visible: root.hasArt
-        layer.enabled: visible
+        // By whether there is a cover to load, never by whether it has loaded:
+        // on a screen that draws at 125 or 150 % every picture loads again as
+        // its window learns the scale, and a layer that goes away in that very
+        // moment takes an item from under Qt's own walk through the window.
+        // That crashed the shell at its start while music played.
+        layer.enabled: root.artUrl !== "" && !root.markOnly
         layer.effect: MultiEffect {
             maskEnabled: true
             maskSource: coverMask
@@ -118,7 +123,7 @@ Item {
         Behavior on tintAmount {
             NumberAnimation { duration: Theme.chipFadeDuration }
         }
-        layer.enabled: visible && tintAmount > 0.001
+        layer.enabled: tintAmount > 0.001
         layer.effect: MultiEffect {
             colorization: appMark.tintAmount
             colorizationColor: root.markHighlightColor
