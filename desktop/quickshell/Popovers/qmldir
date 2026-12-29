@@ -14,6 +14,7 @@ IconButton IconButton.qml
 IslandActivity IslandActivity.qml
 IslandAgenda IslandAgenda.qml
 IslandPlayer IslandPlayer.qml
+IslandShelf IslandShelf.qml
 IslandTools IslandTools.qml
 LinkText LinkText.qml
 MediaPopover MediaPopover.qml

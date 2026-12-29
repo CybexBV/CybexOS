@@ -2,10 +2,12 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Effects
 import Quickshell
+import Quickshell.Widgets
 import "../Common"
 import "../Common/AgentHelpers.js" as AgentHelpers
 import "../Common/Format.js" as Format
 import "../Common/IslandHelpers.js" as Helpers
+import "../Common/ShelfHelpers.js" as ShelfHelpers
 
 // The clock's centre is always the output centre. The two sides can have
 // different lengths at rest. A single spring unfolds both and carries the
@@ -129,6 +131,8 @@ Item {
         add(assistant !== null, "assistant", -1, 5, !assistant ? 0 : assistant.kind === "assistant-wait" ? 95
             : assistant.kind === "assistant-ready" ? 63 : 50, words("assistant"));
         add(told("reminder") !== null, "reminder", -1, 6, 70, words("reminder"));
+        add(info && (Shelf.fresh !== "" || Shelf.placed > 0), "shelf", -1, 3, Shelf.fresh !== "" ? 57 : 45,
+            Shelf.fresh === "" ? String(Shelf.placed) : "", true);
         add(mediaOn, "media", -1, 7, 58, mediaShape);
         add(awake, "awake", 1, 1, 35, awakeNote);
         add(focusOn, "focus", 1, 2, 40, "");
@@ -219,7 +223,7 @@ Item {
         }
     }
     function leaveIfNeeded() {
-        if (peeking && !hover.hovered && !press.active)
+        if (peeking && !hover.hovered && !press.active && !drop.containsDrag)
             leave.restart();
         else
             leave.stop();
@@ -227,7 +231,7 @@ Item {
     Timer {
         id: leave
         interval: 290
-        onTriggered: if (root.open && root.peeking && !hover.hovered && !press.active)
+        onTriggered: if (root.open && root.peeking && !hover.hovered && !press.active && !drop.containsDrag)
             Popouts.close()
     }
     HoverHandler {
@@ -243,6 +247,31 @@ Item {
         id: press
         target: null
         onActiveChanged: root.leaveIfNeeded()
+    }
+
+    // A file held over the island opens the shelf; let go, and it lies there.
+    DropArea {
+        id: drop
+        anchors.fill: hit
+        keys: ["text/uri-list"]
+        enabled: !Shelf.dragging
+        onContainsDragChanged: Shelf.offered = containsDrag
+        onEntered: drag => {
+            if (!drag.hasUrls || !ShelfHelpers.maybeFiles(drag.urls)) {
+                drag.accepted = false;
+                return;
+            }
+            if (Popouts.currentName !== "shelf" || !root.open) {
+                root.peeking = !root.open || root.peeking;
+                Popouts.openPanel("shelf", "center", undefined, root.host.outputName);
+            }
+        }
+        onExited: root.leaveIfNeeded()
+        onDropped: event => {
+            if (Shelf.put(event.urls) || Shelf.fetch(event.getDataAsString("application/vnd.portal.filetransfer")))
+                event.accept(Qt.CopyAction);
+            root.leaveIfNeeded();
+        }
     }
 
     // Opening, retargeting a page and adding an indicator are independent.
@@ -462,6 +491,34 @@ Item {
             label: I18n.tr("Workspaces and tools")
             selected: root.host.popoutOpen("workspaces")
             onTriggered: root.page("workspaces")
+        }
+        Action {
+            id: shelf
+            objectName: "islandShelf"
+            slot: -3
+            key: "shelf"
+            glyph: "inbox"
+            art: Shelf.fresh !== "" && !root.open ? shot : null
+            note: Shelf.fresh === "" ? String(Shelf.placed) : ""
+            dot: root.open && Shelf.count > 0
+            label: Shelf.fresh !== "" ? I18n.tr("New screenshot on the shelf") : I18n.tr("Shelf")
+            selected: root.host.popoutOpen("shelf")
+            onTriggered: root.page("shelf")
+            Component {
+                id: shot
+                ClippingRectangle {
+                    radius: Theme.px(5)
+                    color: Theme.barChipHover
+                    Image {
+                        anchors.fill: parent
+                        source: Shelf.fresh !== "" ? ShelfHelpers.uri(Shelf.fresh) : ""
+                        sourceSize: Qt.size(Theme.px(96), 0)
+                        fillMode: Image.PreserveAspectCrop
+                        asynchronous: true
+                        mipmap: true
+                    }
+                }
+            }
         }
         Action {
             objectName: "islandBell"

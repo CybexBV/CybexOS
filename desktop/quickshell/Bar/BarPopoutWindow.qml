@@ -54,7 +54,7 @@ PanelWindow {
     WlrLayershell.namespace: "qs-bar-popout"
 
     HyprlandFocusGrab {
-        active: root.live && Popouts.open && (!root.island || root.island.pinned)
+        active: root.live && Popouts.open && (!root.island || root.island.pinned && !Shelf.dragging)
         windows: [root.bar, root]
         onCleared: {
             // Deactivating the old output during an intentional handoff is

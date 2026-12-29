@@ -71,6 +71,8 @@ var PANELS = [
     // Everything that is going on, the person's Claude Code and Codex
     // sessions first.
     { name: "activity", island: "center", moduleId: "", source: "Popovers/IslandActivity.qml" },
+    // Files at hand, dropped on the island and dragged out of it again.
+    { name: "shelf", island: "center", moduleId: "", source: "Popovers/IslandShelf.qml" },
     { name: "overflow", island: "right", moduleId: "", source: "Popovers/OverflowPopover.qml" },
     // The menu of a tray icon, whichever was asked for (Common/TrayMenu.qml).
     { name: "traymenu", island: "right", moduleId: "", source: "Popovers/TrayMenuPopover.qml" },
