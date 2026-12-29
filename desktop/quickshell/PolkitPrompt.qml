@@ -242,10 +242,10 @@ FocusScope {
     }
 
     component DialogAction: SettingsUi.SettingsAction {
+        flat: true
         height: Theme.scaled(36)
         radius: Theme.chipRadius + 1
         sidePadding: filled ? Theme.scaled(16) : 8
-        textSize: Theme.typography.control
     }
 
     // Holds the keyboard while there is nothing to type: Escape still cancels,

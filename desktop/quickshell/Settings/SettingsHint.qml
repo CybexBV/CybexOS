@@ -4,8 +4,9 @@ import "../Common"
 // The one explanatory line in the settings workspace. A row's description, a
 // live status, a disabled row's reason and a group's footnote all read the
 // same: secondary type, aligned with the row labels, in the ink its `tone`
-// names. A warning or an error also starts with a glyph, so a problem is not
-// told apart from ordinary copy by colour alone.
+// names. A warning or an error also hangs a glyph in the modified-mark
+// gutter, so a problem is not told apart from ordinary copy by colour alone
+// and the copy itself never shifts off the label lane.
 Item {
     id: root
 
@@ -28,14 +29,12 @@ Item {
     readonly property color ink: tone === "error" ? Theme.redText
         : tone === "warning" ? Theme.amber
         : tone === "active" ? Theme.accentText
-        : Theme.textMid
-    readonly property int edgeX: root.inset ? Theme.settingsMarkInset : 0
-    readonly property int textX: edgeX + (root.flagged ? glyph.width + Theme.iconTextSpacing : 0)
+        : Theme.textFaint
+    readonly property int textX: root.inset ? Theme.settingsMarkInset
+        : root.flagged ? glyph.width + Theme.iconTextSpacing : 0
 
     visible: text !== ""
-    // On a tile of its own it has the air of a row; in a row, the row's.
-    readonly property int air: inset ? Theme.scaled(6) : 0
-    implicitHeight: visible ? air * 2 + body.implicitHeight + (detail === "" ? 0
+    implicitHeight: visible ? body.implicitHeight + (detail === "" ? 0
         : Theme.iconTextSpacing + detailToggle.height
             + (detailOpen ? Theme.iconTextSpacing + detailText.implicitHeight : 0)) : 0
     height: implicitHeight
@@ -45,8 +44,8 @@ Item {
     Sym {
         id: glyph
         visible: root.flagged
-        x: root.edgeX
-        y: root.air + Math.max(0, (body.lineHeightPx - height) / 2)
+        x: root.inset ? Math.max(0, (Theme.settingsMarkInset - width) / 2 - 2) : 0
+        y: Math.max(0, (body.lineHeightPx - height) / 2)
         name: root.tone === "error" ? "error" : "warning"
         size: Theme.iconSmall
         color: root.ink
@@ -58,8 +57,7 @@ Item {
         // rather than on a wrapped paragraph.
         readonly property real lineHeightPx: lineCount > 0 ? implicitHeight / lineCount : implicitHeight
         x: root.textX
-        y: root.air
-        width: Math.max(0, root.width - x - root.edgeX)
+        width: Math.max(0, root.width - x)
         text: root.text
         textFormat: Text.PlainText
         font.family: Theme.fontMenu
@@ -74,10 +72,10 @@ Item {
         id: detailToggle
         visible: root.detail !== ""
         x: root.textX - Theme.scaled(4)
-        y: root.air + body.implicitHeight + Theme.iconTextSpacing
+        y: body.implicitHeight + Theme.iconTextSpacing
         width: toggleRow.implicitWidth + Theme.scaled(10)
         height: Math.max(Theme.scaled(22), toggleRow.implicitHeight + Theme.scaled(4))
-        radius: Theme.concentricRadius(Theme.controlRowRadius, Theme.scaled(3))
+        radius: Theme.chipRadius
         color: "transparent"
         border.width: Theme.focusWidth(activeFocus)
         border.color: Theme.focusRing
@@ -144,7 +142,7 @@ Item {
         textFormat: Text.PlainText
         font.family: Theme.fontMono
         font.pixelSize: Theme.typography.metadata
-        color: Theme.textMid
+        color: Theme.textFaint
         wrapMode: Text.WrapAnywhere
     }
 }

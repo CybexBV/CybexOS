@@ -35,8 +35,10 @@ Column {
         property bool active: false
         z: -1
         anchors.fill: parent
-        radius: Theme.concentricRadius(Theme.controlTileRadius, Theme.scaled(3))
-        color: Theme.accentAlpha(0.16)
+        anchors.leftMargin: -6
+        anchors.rightMargin: -6
+        radius: Theme.rowRadius
+        color: Theme.accentAlpha(0.12)
         opacity: active ? 1 : 0
         Behavior on opacity { NumberAnimation { duration: Theme.chipFadeDuration } }
     }
@@ -78,7 +80,7 @@ Column {
             label: I18n.tr("Style")
             settingKey: "barStyle"
             resetKeys: ["barStyle", "gap", "barRadius"]
-            hint: page.floatingRowSought ? I18n.tr("Edge gap and Corner radius appear for the Floating style") : ""
+            hint: page.floatingRowSought ? "Edge gap and Corner radius appear for the Floating style" : ""
             model: [
                 { value: "hug", label: I18n.tr("Hug") },
                 { value: "floating", label: I18n.tr("Floating") },
@@ -96,6 +98,7 @@ Column {
             reveal: page.floating
             Column {
                 width: floatingReveal.width
+                spacing: Theme.settingsRowSpacing
                 SliderRow {
                     width: parent.width
                     label: I18n.tr("Edge gap")

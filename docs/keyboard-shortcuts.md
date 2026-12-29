@@ -65,7 +65,7 @@ filters narrow the list to **Changed** shortcuts, **Conflicts** (two shortcuts
 on the same keys, or a key Hyprland dropped when it loaded your changes) or
 **Hand-written** ones, which your `user.lua` binds. **Keyboard map** draws the
 `Super`+letter and `Super`+digit keys with what each one does: a key in use is
-raised and names its action, a free key is cut in with only its letter, a lock
+lit and names its action, a free key is plain with a dashed outline, a lock
 marks a protected key and an amber edge with a warning mark a key used twice.
 The welcome guide's map uses the same meanings and legend. A name too long
 for its key shows its group's icon; pointing at a key names it in full, and
@@ -127,7 +127,7 @@ Personal bindings that only `user.lua` defines, mouse drags and hardware keys
 are read-only. A Cybex OS shortcut that `user.lua` changed can still be edited
 here, and says that `user.lua` wins wherever both set the same keys.
 
-**Add shortcut**, or a free key on the keyboard map, adds your own
+**Add shortcut**, or a free (dashed) key on the keyboard map, adds your own
 shortcut. Choose what it opens: **An app** from your installed applications,
 **A website** (opened in your default browser), **A web app** (Slack,
 WhatsApp, YouTube, Google Photos, X and any others you installed), or **A

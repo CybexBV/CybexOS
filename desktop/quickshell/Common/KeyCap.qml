@@ -3,9 +3,6 @@ import QtQuick
 // A key as a small cap: a shortcut, or a hint for what a key does here.
 Rectangle {
     property string label: ""
-    property int textSize: Theme.typography.metadata
-    property color ink: Theme.textMid
-    readonly property real implicitLabel: caption.implicitWidth
 
     width: Math.max(height, caption.implicitWidth + Theme.scaled(11))
     height: Theme.scaled(17)
@@ -21,8 +18,8 @@ Rectangle {
         text: parent.label
         textFormat: Text.PlainText
         font.family: Theme.fontMenu
-        font.pixelSize: parent.textSize
+        font.pixelSize: Theme.typography.metadata
         font.weight: Theme.weightSemibold
-        color: parent.ink
+        color: Theme.textMid
     }
 }

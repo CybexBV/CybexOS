@@ -385,12 +385,12 @@ IPC = '''
         const item = shell.softwareItem(name);
         return item ? String(item.text) : null;
     }
-    function softwareTexts(name, key) {
+    function softwareTexts(name) {
         const result = [];
         for (let index = 0; ; index++) {
             const item = shell.softwareItem(name, index);
             if (!item) return result;
-            result.push(String(item[key || "text"]));
+            result.push(String(item.text));
         }
     }
     IpcHandler {
@@ -408,13 +408,12 @@ IPC = '''
             const picker = shell.softwareItem("softwareDefaultPicker");
             if (picker) picker.pick(option);
         }
-        function channel(value: string): void { shell.softwareItem("softwareDefaultChannels").chosen(value); }
+        function resetDefaults(): void { Software.resetDefaults(); }
         function search(text: string): void { Software.search(text); }
         function press(name: string, index: int): string {
             const item = shell.softwareItem(name, index);
             if (!item || !item.enabled) return "false";
-            // A button, the link at the end of a caption, a picture or a row.
-            (item.triggered || item.followed || item.opened || item.pressed)();
+            item.triggered();
             return "true";
         }
         function scrollTo(name: string, fraction: real): void {
@@ -425,11 +424,6 @@ IPC = '''
             const primary = shell.softwareItem("softwareQueuePrimary");
             const appPrimary = shell.softwareItem("softwareAppPrimary");
             const root = shell.softwareRoot();
-            const tabs = shell.softwareItem("softwareTabs");
-            const parts = shell.softwareItem("softwareSubcategories");
-            const note = shell.softwareItem("softwareAppDownload");
-            const pickerHead = shell.softwareItem("softwareDefaultPickerHead");
-            const flathubState = shell.softwareItem("softwareFlathubUpdateState");
             return JSON.stringify({open: Software.open, window: !!root, loaded: Software.loaded,
                 loadError: Software.loadError, view: Software.view, tab: Software.tab, page: Software.page,
                 phase: Software.phase, blockReason: Software.blockReason, flowError: Software.flowError,
@@ -444,22 +438,22 @@ IPC = '''
                 bar: !!shell.softwareItem("softwareQueueBar"),
                 primary: primary ? {text: primary.text, enabled: primary.enabled} : null,
                 appPrimary: appPrimary ? {text: appPrimary.text, enabled: appPrimary.enabled} : null,
-                note: note ? note.title : "", facts: shell.softwareTexts("softwareFact"),
-                source: shell.softwareText("softwareAppSourceText"), back: !!shell.softwareItem("softwareBack"), appName: shell.softwareText("softwareAppName"),
+                download: shell.softwareText("softwareAppDownload"), appName: shell.softwareText("softwareAppName"),
                 flathubOn: Software.flathubOn, flathubHits: Software.flathubHits.length,
                 flathubInstalled: Software.flathubInstalled.length,
                 flathubTask: Software.flathubTask ? Software.flathubTask.state : "",
                 flathubName: shell.softwareText("softwareFlathubName"),
+                flathubDownload: shell.softwareText("softwareFlathubDownload"),
                 flathubPrimary: shell.softwareItem("softwareFlathubPrimary") ? {text: shell.softwareItem("softwareFlathubPrimary").text,
                     enabled: shell.softwareItem("softwareFlathubPrimary").enabled} : null,
                 flathubError: !!shell.softwareItem("softwareFlathubError"),
-                flathubUpdateState: flathubState ? flathubState.title : null,
-                offered: !!shell.softwareItem("softwareAppFlathubOpen"),
+                flathubUpdateState: shell.softwareText("softwareFlathubUpdateState"),
+                appFlathub: !!shell.softwareItem("softwareAppFlathub"),
                 categoryTitle: shell.softwareText("softwareCategoryTitle"),
-                badge: tabs ? tabs.model[2].count : 0,
+                badge: shell.softwareText("softwareUpdatesBadge") !== null,
                 counts: {hero: shell.softwareCount(root, "softwareHero"), categories: shell.softwareCount(root, "softwareCategory"),
                     popular: shell.softwareCount(root, "softwarePopularApp"), rows: shell.softwareCount(root, "softwareAppRow"),
-                    subcategories: parts ? parts.model.length : 0,
+                    subcategories: shell.softwareCount(root, "softwareSubcategory"),
                     mine: shell.softwareCount(root, "softwareInstalledMine"), vendor: shell.softwareCount(root, "softwareInstalledVendor"),
                     personal: shell.softwareCount(root, "softwareInstalledPersonal"), other: shell.softwareCount(root, "softwareInstalledOther"),
                     updateRows: shell.softwareCount(root, "softwareUpdateRow"), upToDate: shell.softwareCount(root, "softwareUpToDate"),
@@ -472,8 +466,8 @@ IPC = '''
                     defaultCards: shell.softwareCount(root, "softwareDefaultCard"),
                     defaultOptions: shell.softwareCount(root, "softwareDefaultOption"),
                     appDefault: shell.softwareCount(root, "softwareAppDefault")},
-                defaults: shell.softwareTexts("softwareDefaultName"), defaultStatus: shell.softwareTexts("softwareDefaultCard", "status"),
-                viewer: !!Software.viewer, picker: Software.picker, pickerTitle: pickerHead ? pickerHead.title : null,
+                defaults: shell.softwareTexts("softwareDefaultName"), defaultStatus: shell.softwareTexts("softwareDefaultStatus"),
+                picker: Software.picker, pickerTitle: shell.softwareText("softwareDefaultPickerTitle"),
                 pickerNote: shell.softwareText("softwareDefaultPickerNote"), options: shell.softwareTexts("softwareDefaultOptionName"),
                 use: shell.softwareItem("softwareDefaultUse") ? {text: shell.softwareItem("softwareDefaultUse").text,
                     enabled: shell.softwareItem("softwareDefaultUse").enabled} : null,
@@ -628,11 +622,11 @@ def main():
             wait(lambda: state().get('window') and state().get('loaded') and state()['counts']['categories'] == 8, 'Explore')
             current = state()
             assert current['view'] == 'explore' and current['counts']['hero'] == 1, current
-            assert current['counts']['popular'] == 6 and not current['back'], current
+            assert current['counts']['popular'] == 8, current
             assert not session.calls(), 'opening Software checks or stages nothing'
             session.themed(shots, 'software-explore', check=True)
             session.call('software-test', 'scrollTo', 'softwareExplorePage', '1')
-            session.themed(shots, 'software-explore-end')
+            session.themed(shots, 'software-explore-collections')
 
             # ---- a category ------------------------------------------------
             session.call('software-test', 'category', 'create')
@@ -647,20 +641,12 @@ def main():
             # ---- an app page: checked on demand ----------------------------
             session.call('software-test', 'app', 'gimp')
             wait(lambda: state().get('appName') == 'GIMP' and state()['checks'].get('gimp') == 'prebuilt', 'GIMP page and check')
-            wait(lambda: 'To download: 182 MB' in state().get('facts', []), 'exact download')
-            assert state()['source'] == 'Open source, under GPL-3.0+. It comes ready to use from NixOS, which Cybex OS is built on.', state()
-            assert state()['note'] == '' and state()['back'], state()
+            wait(lambda: state().get('download') == 'Download ≈ 182 MB · ready to use', 'exact download')
             assert session.calls()[-1] == ['software', 'check', 'gimp'], session.calls()
             assert state()['counts']['screenshots'] == 3, state()
-            # Add only adds; the bar at the window's foot installs.
-            assert state()['appPrimary'] == {'text': 'Add', 'enabled': True}, state()
+            # Nothing queued: an app's own page installs in one step.
+            assert state()['appPrimary'] == {'text': 'Install', 'enabled': True}, state()
             session.themed(shots, 'software-app', settle=3.0)
-            # A picture at the window's size: Escape closes it, not the page.
-            if session.press('softwareScreenshot'):
-                wait(lambda: state().get('viewer'), 'pictures')
-                session.shot(shots, 'software-pictures-dark.png')
-                session.key('-k', 'Escape')
-                wait(lambda: not state().get('viewer') and state().get('appName') == 'GIMP', 'back from the pictures')
             # Escape goes back one page, to the category.
             session.key('-k', 'Escape')
             wait(lambda: state().get('view') == 'category', 'Escape goes back')
@@ -674,18 +660,14 @@ def main():
             assert session.press('softwarePackageAction')
             wait(lambda: state().get('queue') == ['hello:install'], 'hello added')
             session.themed(shots, 'software-search')
+            # With something queued, an app's own page joins the queue too.
             session.call('software-test', 'app', 'gimp')
             wait(lambda: state().get('appName') == 'GIMP'
-                 and (state().get('appPrimary') or {}).get('text') == 'Add', 'GIMP page again')
+                 and (state().get('appPrimary') or {}).get('text') == 'Add to queue', 'GIMP page with a queue')
             assert session.press('softwareAppPrimary')
             wait(lambda: state().get('queue') == ['hello:install', 'gimp:install']
-                 and state().get('appPrimary', {}).get('text') == 'Added', 'GIMP added')
-            # A second press takes it back.
-            assert session.press('softwareAppPrimary')
-            wait(lambda: state().get('queue') == ['hello:install'] and state()['title'] == 'hello', 'GIMP taken back')
-            assert session.press('softwareAppPrimary')
-            wait(lambda: state().get('detail') == '182 MB, ready to use. Keep looking around.' and state()['title'] == '2 apps',
-                 'what was added')
+                 and state().get('appPrimary', {}).get('text') == 'In queue', 'GIMP queued')
+            wait(lambda: 'ready to use' in (state().get('detail') or ''), 'queue bar summary')
             session.call('software-test', 'back')
             wait(lambda: state().get('view') == 'search', 'back to the search')
             # Typing anywhere searches; Escape clears the search.
@@ -698,7 +680,7 @@ def main():
             # Blender would compile: blocked calmly, the rest still installs.
             session.call('software-test', 'app', 'blender')
             wait(lambda: state()['checks'].get('blender') == 'compiles', 'blender checked')
-            wait(lambda: "hasn't finished building" in (state().get('note') or ''), 'compile explanation')
+            wait(lambda: "hasn't finished building" in (state().get('download') or ''), 'compile explanation')
             assert state()['appPrimary'] == {'text': 'Not ready yet', 'enabled': False}, state()
             session.shot(shots, 'software-app-not-prebuilt-dark.png')
             session.call('software-test', 'back')
@@ -724,14 +706,14 @@ def main():
             wait(lambda: state().get('phase') == 'preparing', 'preparing the change')
             stage = next(call for call in reversed(session.calls()) if call[:2] == ['software', 'stage'])
             assert stage[2] == {'packages': ['gimp', 'hello'], 'previous': []}, stage
-            wait(lambda: '96 MB of 230 MB' == state().get('detail'), 'download progress')
+            wait(lambda: 'Downloading · 96 MB of 230 MB' == state().get('detail'), 'download progress')
             session.shot(shots, 'software-installing-dark.png')
             software_change = {'packages': ['gimp', 'hello'], 'previous': []}
             session.status(state='ready', changeKind='software', requestId='c' * 32, transaction='a' * 32,
                            reviewToken='b' * 64, changes='gimp: ∅ → 3.0.6', packageChanges=[], software=software_change,
                            phase='Built and checked; review changes before applying')
             wait(lambda: state().get('phase') == 'ready' and state().get('primary', {}).get('text') == 'Install now', 'ready to install')
-            assert state()['title'] == 'hello and GIMP are ready to install', state()
+            assert state()['title'] == 'Ready to install hello, GIMP', state()
             session.themed(shots, 'software-ready')
             # A cancelled authorization keeps the prepared change.
             session.fixture(cancelUpdate=True)
@@ -743,7 +725,7 @@ def main():
             wait(lambda: state().get('phase') == 'done', 'installed', timeout=40)
             assert ['update', 'apply', 'a' * 32, 'b' * 64] in session.calls(), session.calls()
             wait(lambda: state().get('primary', {}).get('text') == 'Open GIMP', 'open the installed app')
-            assert state()['title'] == 'hello and GIMP are here', state()
+            assert state()['title'] == 'hello, GIMP installed', state()
             session.themed(shots, 'software-installed-bar')
             assert session.press('softwareQueuePrimary')
             wait(lambda: (session.home / 'launched.jsonl').exists(), 'GIMP opened through its desktop entry')
@@ -756,16 +738,10 @@ def main():
             current = state()['counts']
             assert current['vendor'] >= 7 and current['personal'] == 1 and current['other'] == 0, current
             session.themed(shots, 'software-installed-tab')
-            assert session.press('softwareOtherPackages')
-            wait(lambda: state()['counts']['other'] >= 4, 'other packages unfold')
-            session.call('software-test', 'scrollTo', 'softwareInstalledPage', '1')
-            session.shot(shots, 'software-installed-other-dark.png')
-            assert session.press('softwareOtherPackages')
-            session.call('software-test', 'scrollTo', 'softwareInstalledPage', '0')
             # Removing goes through the same list; the pending restart blocks it calmly.
             assert session.press('softwareInstalledRemove')
             wait(lambda: state().get('queue') == ['gimp:remove'], 'removal queued')
-            assert state()['title'] == 'Remove GIMP' and 'Restart your computer' in state()['detail'], state()
+            assert state()['title'] == '1 app to remove: GIMP' and 'Restart your computer' in state()['detail'], state()
             assert state()['primary']['enabled'] is False, state()
             session.shot(shots, 'software-remove-blocked-dark.png')
             assert session.press('softwareQueueClear')
@@ -791,10 +767,10 @@ def main():
             session.call('software-test', 'tab', 'explore')
             session.call('software-test', 'app', 'krita')
             wait(lambda: state()['checks'].get('krita') == 'prebuilt', 'krita checked')
+            # Nothing else queued: Install on the page checks and prepares at once.
+            assert state()['appPrimary'] == {'text': 'Install', 'enabled': True}, state()
             assert session.press('softwareAppPrimary')
-            wait(lambda: state().get('primary') == {'text': 'Install', 'enabled': True} and state()['title'] == 'Krita', 'krita added')
-            assert session.press('softwareQueuePrimary')
-            wait(lambda: state().get('phase') == 'preparing', 'preparing krita')
+            wait(lambda: state().get('phase') == 'preparing', 'preparing krita in one step')
             stage = next(call for call in reversed(session.calls()) if call[:2] == ['software', 'stage'])
             assert 'krita' in stage[2]['packages'], stage
             session.status(state='failed', changeKind='software', requestId='c' * 32, transaction='a' * 32,
@@ -807,6 +783,15 @@ def main():
             assert session.press('softwareQueueDismiss')
             wait(lambda: state().get('phase') == 'idle' and state().get('queue') == ['krita:install'], 'failure dismissed, list kept')
 
+            # Screenshots that app pages loaded may now illustrate the hero
+            # (Blender is first) and Editor's choice; nothing else fetched them.
+            session.call('software-test', 'tab', 'explore')
+            session.call('software-test', 'scrollTo', 'softwareExplorePage', '0')
+            session.themed(shots, 'software-explore-after-browsing', settle=2.0)
+            session.call('software-test', 'category', 'create')
+            wait(lambda: state().get('view') == 'category', 'category again')
+            session.themed(shots, 'software-category-after-browsing', settle=2.0)
+
             # ---- Flathub ---------------------------------------------------
             wait(lambda: state().get('flathubOn'), 'Flathub available')
             session.call('software-test', 'search', 'mail')
@@ -817,8 +802,7 @@ def main():
             wait(lambda: state().get('flathubName') == 'Thunderbird' and state()['counts']['flathubPermissions'] == 3,
                  'Flathub app page with its sandbox')
             assert state()['flathubPrimary'] == {'text': 'Install', 'enabled': True}, state()
-            assert state()['facts'] == ['To download: 126 MB', 'Version: 159.0', 'Licence: Open source',
-                                        'Updates: Here, under Updates'], state()
+            assert state()['flathubDownload'] == 'Download ≈ 126 MB · installs right away, for your account', state()
             session.themed(shots, 'software-flathub-app', settle=3.0)
             assert session.press('softwareFlathubPrimary')
             wait(lambda: (state().get('flathubPrimary') or {}).get('text') == 'Installing…', 'installing from Flathub')
@@ -827,7 +811,7 @@ def main():
             assert state()['queue'] == ['krita:install'] and state()['phase'] == 'idle', 'no system change is involved'
             session.shot(shots, 'software-flathub-installing-dark.png')
             wait(lambda: (state().get('flathubPrimary') or {}).get('text') == 'Open', 'installed from Flathub', timeout=20)
-            assert state()['facts'][0] == 'On this computer: For you', state()
+            assert state()['flathubDownload'] == 'Installed for you from Flathub', state()
             session.themed(shots, 'software-flathub-installed')
             assert session.press('softwareFlathubPrimary')
             wait(lambda: '["run", "org.mozilla.thunderbird"]' in (session.home / 'launched.jsonl').read_text(),
@@ -852,36 +836,36 @@ def main():
             session.themed(shots, 'software-updates-flathub')
             assert session.press('softwareFlathubUpdateAll')
             wait(lambda: state()['counts']['flathubUpdateRows'] == 0
-                 and state().get('flathubUpdateState') == 'Your Flathub apps are up to date', 'Flathub apps updated', timeout=20)
+                 and state().get('flathubUpdateState') == 'Your Flathub apps are up to date.', 'Flathub apps updated', timeout=20)
             update = next(call for call in reversed(session.calls()) if call[:3] == ['software', 'flathub', 'update'])
             assert update[-1] == 'org.vim.Vim', update
             # A catalogue app NixOS can't install yet points to Flathub; one
             # Flathub lacks says so on its page.
             session.call('software-test', 'tab', 'explore')
             session.call('software-test', 'app', 'blender')
-            wait(lambda: state().get('offered'), 'Flathub offered for a blocked app')
+            wait(lambda: state().get('appFlathub'), 'Flathub offered for a blocked app')
             session.shot(shots, 'software-app-flathub-offer-dark.png')
             assert session.press('softwareAppFlathubOpen')
             wait(lambda: state().get('flathubError'), "Flathub's answer shown on the page")
             session.call('software-test', 'back')
             session.call('software-test', 'app', 'gimp')
             wait(lambda: state().get('appName') == 'GIMP', 'GIMP page')
-            assert not state().get('offered'), 'an installable app is not sent elsewhere'
+            assert not state().get('appFlathub'), 'an installable app is not sent elsewhere'
 
             # ---- default apps ---------------------------------------------
             session.status(state='idle')
             session.fixture(verdicts={'ghostty': {'state': 'prebuilt', 'downloadBytes': 17610075}})
             session.call('software-test', 'tab', 'explore')
             session.call('software-test', 'scrollTo', 'softwareExplorePage', '0')
-            # Four jobs under the featured apps; "All ten" shows the rest in place.
-            wait(lambda: state()['counts']['defaultCards'] == 4 and state().get('roleKeys') == 10,
+            # Under the featured apps the jobs fold to one row; Show all opens all ten.
+            wait(lambda: 0 < state()['counts']['defaultCards'] < 10 and state().get('roleKeys') == 10,
                  'one row of jobs under the featured apps')
             assert session.press('softwareDefaultsMore')
             wait(lambda: state()['counts']['defaultCards'] == 10 and state().get('roleKeys') == 10
                  and not state().get('defaultsBusy'), 'ten jobs on Software\'s home')
             current = state()
-            assert current['defaults'][:4] == ['Google Chrome', 'Kitty', 'Files', 'Choose an app'], current['defaults']
-            assert current['defaultStatus'][0] == 'Cybex pick' and current['defaultStatus'][3] == 'Nothing set yet', current
+            assert current['defaults'][:5] == ['Google Chrome', 'Kitty', 'Text Editor', 'Files', 'Choose an app'], current['defaults']
+            assert current['defaultStatus'][0] == 'Cybex pick' and current['defaultStatus'][4] == 'Nothing set yet', current
             session.themed(shots, 'software-defaults')
             # An installed app takes over at once, with Undo.
             session.call('software-test', 'picker', 'browser')
@@ -899,7 +883,7 @@ def main():
             session.call('software-test', 'choose', 'ardia')
             wait(lambda: (state().get('pickerNote') or '').startswith('Downloads Ardia from its maker'), 'Ardia, Stable')
             session.shot(shots, 'software-defaults-ardia-dark.png')
-            session.call('software-test', 'channel', 'nightly')
+            assert session.press('softwareDefaultChannel-nightly')
             wait(lambda: (state().get('pickerNote') or '').startswith('Downloads Ardia Nightly from its maker'), 'Ardia Nightly')
             session.call('software-test', 'choose', 'firefox')
             wait(lambda: state().get('use') == {'text': 'Use Firefox', 'enabled': True}, 'Use Firefox')
@@ -920,7 +904,7 @@ def main():
             session.shot(shots, 'software-defaults-terminal-dark.png')
             assert session.press('softwareDefaultUse')
             wait(lambda: state().get('phase') == 'preparing' and state()['defaults'][1] == 'Ghostty'
-                 and state()['defaultStatus'][1] == 'Downloading, 42%', 'Ghostty installing')
+                 and state()['defaultStatus'][1] == 'Downloading · 42%', 'Ghostty installing')
             assert ['set', 'terminal', 'com.mitchellh.ghostty.desktop', '--when-installed'] in apps_calls(), apps_calls()
             stage = next(call for call in reversed(session.calls()) if call[:2] == ['software', 'stage'])
             assert 'ghostty' in set(stage[2]['packages']) - set(stage[2]['previous']), stage
@@ -928,7 +912,7 @@ def main():
             session.status(state='ready', changeKind='software', requestId='c' * 32, transaction='a' * 32,
                            reviewToken='b' * 64, changes='ghostty: ∅ → 1.3.1', packageChanges=[], software=stage[2],
                            phase='Built and checked; review changes before applying')
-            wait(lambda: state().get('phase') == 'ready' and state()['defaultStatus'][1] == 'Ready, finish below', 'ready')
+            wait(lambda: state().get('phase') == 'ready' and state()['defaultStatus'][1] == 'Ready · finish below', 'ready')
             assert session.press('softwareQueuePrimary')
             wait(lambda: state().get('toast') == 'Ghostty is now your terminal' and state()['defaultStatus'][1] == 'Your choice',
                  'Ghostty took over once installed', timeout=40)
@@ -941,14 +925,14 @@ def main():
             session.call('software-test', 'choose', 'thunderbird')
             wait(lambda: (state().get('pickerNote') or '').startswith('Installs Thunderbird from Flathub for your account only'), 'Flathub note')
             assert session.press('softwareDefaultUse')
-            wait(lambda: state()['defaults'][3] == 'Thunderbird' and state()['defaultStatus'][3] == 'Your choice'
+            wait(lambda: state()['defaults'][4] == 'Thunderbird' and state()['defaultStatus'][4] == 'Your choice'
                  and state().get('toast') == 'Thunderbird is now your email app', 'Thunderbird from Flathub', timeout=20)
             install = next(call for call in reversed(session.calls()) if call[:3] == ['software', 'flathub', 'install'])
             assert install[-1] == 'org.mozilla.Thunderbird', install
             # Back to Cybex OS's picks: every job this account chose.
-            assert session.press('softwareDefaultsReset')
+            session.call('software-test', 'resetDefaults')
             wait(lambda: state().get('toast') == "Back to Cybex OS's picks" and state()['defaults'][1] == 'Kitty'
-                 and state()['defaults'][3] == 'Choose an app', 'reset to Cybex picks')
+                 and state()['defaults'][4] == 'Choose an app', 'reset to Cybex picks')
             assert {tuple(call) for call in apps_calls() if call[0] == 'reset'} >= {('reset', 'terminal'), ('reset', 'mail')}
             # An app's own page offers the same switch.
             session.call('software-test', 'app', 'firefox')
@@ -971,10 +955,10 @@ def main():
                               if ('WARN' in line or 'ERROR' in line or welcome.ERRORS.search(line))
                               and any(name in line for name in mine)]
                     assert not errors, '\n'.join(errors)
-            print('PASS: Explore (worth a look, categories, popular), a category and subcategory, an app page '
+            print('PASS: Explore (hero, categories, collections, popular), a category and subcategory, an app page '
                   'checked on demand with screenshots, a blocked app that would compile, search with a checked package, '
                   'keyboard back/search/close, cancelled authorization, another change blocking, queue → check → stage → '
-                  'progress → ready → install → open, Installed and removal blocked by a pending restart, '
+                  'progress → ready → install → open, Installed groups and removal blocked by a pending restart, '
                   'Updates with a prepared update and up to date, a worker failure, and Flathub: search, an app page '
                   'with its sandbox, install → open, Installed and a confirmed removal, updates, and the offer on a blocked app; '
                   'default apps: an installed one at once with Undo, one installed from NixOS then used, one from Flathub, '

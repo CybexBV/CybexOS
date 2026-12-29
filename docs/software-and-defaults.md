@@ -1,9 +1,9 @@
 # Software and application defaults
 
 Open **Software** from the application launcher, **Settings → Applications**
-or `cybexos-software`. Its home shows apps worth a look and [what opens
-what](#default-apps), the apps doing each everyday job, which you can switch in
-a click. It has two sources. NixOS packages come first: they are
+or `cybexos-software`. Its home starts with [your default apps](#default-apps),
+the apps doing each everyday job, which you can switch in a click. It has two
+sources. NixOS packages come first: they are
 part of the system, staged and rolled back with it. [Flathub](#flathub) is the
 second: sandboxed apps installed for your account right away, outside system
 generations. [Programs from outside both](#programs-from-outside-nixos-and-flathub)
@@ -12,18 +12,17 @@ also run.
 ## Prebuilt only
 
 Cybex OS installs prebuilt packages. Free apps come from NixOS's binary cache
-(cache.nixos.org), and their page says **Open source**; nothing compiles on
-your computer. Unfree vendor apps (Spotify, Discord, Slack, Zoom, Obsidian,
+(cache.nixos.org) and are labelled **Open source**; nothing compiles on your
+computer. Unfree vendor apps (Spotify, Discord, Slack, Zoom, Obsidian,
 VS Code, Chrome and others) are never in the NixOS cache: Nix unpacks the
-vendor's own download, so their page says **The maker's own**. They are
+vendor's own download, so they are labelled **From the maker**. They are
 unavailable while proprietary apps are turned off for the machine. Brave
 Origin is Cybex OS's own package of Brave's download (`brave-origin`, from
-`nix/packages/optional.nix`): it is built the same way and described the same.
+`nix/packages/optional.nix`): it is built the same way and labelled the same.
 Everyday
 surfaces say this in plain words ("ready to use") rather than "prebuilt" or
-"nothing to compile", and only once the check below said so; an app page
-explains its source under its description, and a Flathub app's page does the
-same for Flathub.
+"nothing to compile"; an app page explains its source in one line under its
+heading, and a Flathub app's page does the same for Flathub.
 
 Before anything is staged, `cybex software check ATTR…` dry-runs the machine's
 own packages (`path:/etc/nixos#nixosConfigurations.cybexos.pkgs.ATTR`, the same
@@ -39,64 +38,72 @@ download beyond the default installation) is an estimate until then.
 
 ## Explore, categories and app pages
 
-The window is drawn from the shell's shared pieces
-([shell-states.md](shell-states.md#popovers)). Its first line has **Back** (only
-where there is somewhere to go back to), the search, **Explore**, **Installed**
-and **Updates** with the number of your apps an update changes, and closing.
-Closing never interrupts a change in flight. Where they don't fit beside each
-other, with very large text, the search takes a line of its own.
-
-**Explore** starts with apps worth a look (`featured` in `sources.json`), each on
-its own colour, darkened until white reads on it (`SoftwareHelpers.cover`). It
-turns by itself while nobody points at it. Then **What opens what**
-([default apps](#default-apps)), **Popular**, the most installed apps by
-Flathub's counts, and the categories, **By what you want to do**. A card shows
-an app's icon, name and one line, with **Add** or **Open**; the rest of it opens
-the app's page. The installer's software profiles are not offered here (owner's
-decision, 2026-12-28).
-
-A category page has its parts, two apps worth a look and every app by
-popularity. **An app's page** has its maker and kind, four facts (what there is
-to download, the version, the licence, how it updates), pictures, the
-description with where it comes from, and the small print: the exact licence,
-the package's name and the website. What stands in the way of adding it is said
-under its name, with **Get it from Flathub** beside it where Flathub has it. An
-app without an icon shows a monogram tile: its first letter on a colour derived
-from its name (`Common/Monogram.js`, shared with other surfaces).
+**Explore** leads with the featured apps. [Your default apps](#default-apps)
+follow as one row of cards, with **Show all** opening every job; then eight
+categories, collections built from the installer's profiles (**Add all to
+queue** adds a collection's missing apps), and the most popular apps by
+Flathub's install counts. The featured slide's main action is the shell's
+accent primary, as on an app's page (one primary style everywhere, 2026-11-24
+review), with a hairline in the slide's ink so its edge holds on a brand
+colour close to the accent; the slide draws the app's icon once. While the
+install queue's bar shows, its **Install** is the screen's one primary and
+the page's or slide's action steps back to secondary. An app without
+an icon shows a monogram tile: its first letter on a colour derived from its
+name (`Common/Monogram.js`, shared with other surfaces). A category page has subcategory
+filters, an Editor's choice and every app in it by popularity. An app page
+shows how it arrives, its licence, the download, its version in this system,
+its Nixpkgs attribute, a description and similar apps. The description is
+prose: at most 72 characters a line, at `Theme.proseLineHeight`. In a window
+under 800 px tall the screenshots stay within 220 px, so the description is in
+reach.
 
 The app catalogue (`desktop/software/catalogue.json` and its icons, see
 `desktop/software/README.md`) ships with Cybex OS in
 `/run/current-system/sw/share/cybexos/software`. Icons ship too. Screenshots
 are not shipped: Software loads them from Flathub's media server only when you
-open an app's page, and says so on that page.
+open an app's page, and says so on that page. Once a page has loaded a
+screenshot, the featured carousel and Editor's choice may show it for the rest
+of the session; otherwise they use the app's icon and brand colour.
 `cybex software catalogue` merges the shipped catalogue with the machine: what
 is installed and by whom, each app's version in the machine's own locked
 Nixpkgs (evaluated offline and cached per configuration identity), and whether
 an app is unavailable here.
 
 **Search** matches catalogue apps by name, summary, developer and category,
-then lists **Everything else in NixOS** from the machine's full Nixpkgs,
-including personal overlays. The first full search indexes package metadata locally and
+then lists **More packages** from the machine's full Nixpkgs, including
+personal overlays. The first full search indexes package metadata locally and
 takes a while; later searches use a cache that is invalidated when the machine
 configuration changes. Discovery neither refreshes inputs nor creates a second
-package universe. A package from that list is checked before Add is offered.
+package universe. A package from that list is checked before Install is
+offered.
 
-## What you added
+The header ends with Refresh and Close, the same small Close Settings draws
+in its header; closing never interrupts a change in flight. In a narrow
+window, where the search field's minimum width no longer fits
+beside **Explore**, **Installed** and **Updates**, the field folds to a
+search button. The button, typing, / or Ctrl+F opens it over the tabs;
+Escape, a click elsewhere or moving focus away folds it again, and the query
+and its results stay.
 
-One rule for the words: **Add** never installs anything, and **Install** always
-starts installing now. **Add** puts an app in a bar floating at the foot of the
-window and becomes **Added**, with a tick; a second press takes it back. You can
-keep looking around meanwhile. The bar shows what you added, how much there is
-to download and, once every app in it was checked, that it is ready to use.
+## The install queue
 
-**Install** checks everything in the bar again, then stages one change: the
-supervised worker builds the complete system from prebuilt packages, with its
-download progress in the same bar. When it is ready, **Install now** asks for
-authorization and applies it, the same serialized, checked deployment, trial
-boot, confirmation and rollback path as system updates. Your current system
-stays as a fallback. Then the bar says the app is here: **Open** starts it
-through its desktop entry, **Fine** puts the bar away. Restart when it suits
-you, as for any system change. Removing apps goes through the same bar.
+One rule for the words: **Install** always starts installing now (the queue's
+**Install N apps**, a Flathub app, **Install and use** for a default app, and
+an app's own page while nothing else is queued), and **Add to queue** only
+ever adds. On an app's page with the queue empty and no change in flight,
+**Install** adds the app and starts the queue's install at once, the same
+call as **Install 1 app**, so one app is one step (2026-11-24 review). With
+other apps queued the page says **Add to queue**, and cards, lists, the
+featured slide and collections always do. **Add to queue** puts an app in the
+queue at the bottom of the window (**In queue**, with a tick; press again to
+take it out); you can keep browsing. **Install N apps** checks the whole queue, then stages one
+change: the supervised worker builds the complete system from prebuilt
+packages, showing download progress. When it is ready, **Install now** asks
+for authorization and applies it, the same serialized, checked deployment,
+trial boot, confirmation and rollback path as system updates. Your current
+system stays as a fallback. Afterwards **Open** starts the app through its
+desktop entry; restart when convenient to finish, as for any system change.
+Removing apps uses the same queue.
 
 Closing Software does not cancel a change. Cancelled authorization, a worker
 failure, or a change started elsewhere (a system update being prepared or
@@ -108,14 +115,14 @@ was.
 
 ## Who installed what
 
-**Installed** lists apps on one tile, in this order, by owner from `/etc/cybexos/software.json`. Each
+**Installed** groups apps by owner, from `/etc/cybexos/software.json`. Each
 inventory package lists its `origins`: `software` (Software's selections),
 `cybexos` (Cybex OS's own modules), `nixos` (NixOS modules those enable) or
 `personal` (any other definition file: the machine's `/etc/nixos` modules and
 the inputs it imports).
 
-- Software's own selections and this account's Flathub apps: a bin removes them.
-- **Came with Cybex OS**: open only; they update with the system.
+- **Added by you**: Software's own selections. Remove or open them here.
+- **Included with Cybex OS**: open only; they update with the system.
 - **From your configuration**: personal modules; read-only here. Change them in
   `/etc/nixos`.
 
@@ -131,15 +138,14 @@ or alternate installation/update path is provided.
 
 Apps update together with the system in **Software Update**, all prebuilt. The
 **Updates** tab only reads: when an update has been prepared it lists the
-installed apps whose versions change (with a count on the tab), and **See it**
-opens Software Update to install it; otherwise it says your apps are up to
-date. **Check again** there looks for all of it: the system's updates, this
-account's Flathub apps and what is installed (`Software.checkAgain`).
+installed apps whose versions change (with a count on the tab) and opens
+Software Update to install it; otherwise it says your apps are up to date and
+can check for updates.
 
 ## Flathub
 
-Search lists **On Flathub** between the catalogue's apps and **Everything else
-in NixOS**: apps from [flathub.org](https://flathub.org) that the catalogue
+Search lists **From Flathub** between the catalogue's apps and **More
+packages**: apps from [flathub.org](https://flathub.org) that the catalogue
 does not already show, with a tick for a developer Flathub verified. An app's
 page loads its details, screenshots and download size from Flathub when it
 opens, and lists the sandbox access the app asks for (all your files, your
@@ -150,15 +156,17 @@ system, the network). **Install** starts at once, for your account only
 any runtime nothing else uses. The app's data in `~/.var/app` stays.
 
 A catalogue app NixOS cannot install yet (it would compile, or NixOS marks it
-unavailable) offers **Get it from Flathub** on its page, beside the reason and
-what Flathub's version is; the page makes no "ready to use" promise meanwhile. One already installed from Flathub opens from the catalogue as
+unavailable) offers **Get it from Flathub** on its page, beside the disabled
+action and under it the reason and the scope ("Flathub's version installs
+now, for your account only"); the page makes no "ready to use" promise
+meanwhile. One already installed from Flathub opens from the catalogue as
 well. NixOS remains the first
 source: an installable catalogue app is never sent elsewhere.
 
-**Installed** says **From Flathub** under such an app; ones installed for
+**Installed** groups Flathub apps under **From Flathub**; ones installed for
 everyone on the computer (`flatpak --system`, an administrator's choice) are
-listed read-only. **Updates** checks this account's Flathub apps when it
-opens, at most every ten minutes, or with **Check again**; **Update all** updates
+listed there read-only. **Updates** checks this account's Flathub apps when it
+opens, at most every ten minutes, or with **Check**; **Update all** updates
 them right away. Flathub apps are not part of Software Update's review, its
 trial boot or a system rollback.
 
@@ -195,27 +203,28 @@ offers another distribution's user space for the rest.
 
 ## Default apps
 
-Cybex OS picks the app for each everyday job, and **Explore** shows them under
-**What opens what**: the web browser, terminal, files and mail, and with **All
-ten** also the text editor, music, videos, documents (PDF), images and password
-manager. Each tile names the app doing the job; one you chose says **Your
-choice**. Nothing handles email links until you choose, so that tile
+Cybex OS picks the app for each everyday job, and **Software's home** shows
+them first, under **Your default apps**, above everything to discover. Ten
+cards cover the web browser, password manager, terminal, text editor, files,
+email, music, videos, documents (PDF) and images. Each card names the app doing the job and
+who chose it: **Cybex pick** (what the machine's configuration declares) or
+**Your choice**. Nothing handles email links until you choose, so that card
 says **Choose an app**. These choices are per account and apply at once.
 
-A tile opens the job's picker. It says what the job controls (Super+B and
+A card opens the job's picker. It says what the job controls (Super+B and
 private windows for the browser, Super+Return and Cybex OS's own terminal
 windows for the terminal, Super+E for files) and lists a short set of apps
 Cybex OS has checked work for it. For each one it shows what keeps working
 with Cybex OS and what doesn't, such as password manager integration, web apps in
 their own windows, or following the Cybex theme. It also shows how the app
-would arrive: **Here already**, **Open source** with its download, **From its
-maker**, or **From Flathub**. Installed apps that can do the job
+would arrive: already **Installed**, **Open source** with its download,
+**From the maker**, or **From Flathub**. Installed apps that can do the job
 but are not on the list follow under **Also on this computer**, and **Find
-another …** searches for more. The footer says what choosing
+another … in Software** searches for more. The footer says what choosing
 will do before you press anything.
 
 - **An installed app** takes over at once.
-- **A NixOS app** goes in the bar with what you added, which starts preparing the change
+- **A NixOS app** goes in the install queue, which starts preparing the change
   right away. You confirm with your password, as for any app. The app takes
   over once it is installed, with no restart.
 - **A Flathub app** (one NixOS has no prebuilt package for, such as
@@ -230,9 +239,9 @@ will do before you press anything.
 A choice that waits for its app is kept by `cybexos-apps`, so closing Software
 or restarting the shell loses nothing. It applies the next time the app is
 there, within a week. Software drops it when the install fails or the app is
-taken back from what you added. Each switch shows a note with **Undo**, which
-puts back what was there before. **Back to Cybex picks**, under all ten, appears
-once any job differs from Cybex OS's pick: it forgets this account's choices and
+taken out of the install queue. Each switch shows a note with **Undo**, which
+puts back what was there before. **Reset to Cybex picks** appears once any
+job differs from Cybex OS's pick: it forgets this account's choices and
 leaves installed apps installed. The app that did a job before stays
 installed. An app's own page offers the same switch: "Use Firefox as your web
 browser?".

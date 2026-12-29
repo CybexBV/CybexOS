@@ -16,38 +16,26 @@ coloured icon, also used in search results. The three groups are
 - **System** — Security, Online accounts, Assistant, Applications, Region &
   language and Backup & storage.
 
-The window follows the design of the Control Center's family (owner's design,
-2026-12-28; [shell states](shell-states.md#popovers)): rows on tiles, each
-with its explanation under its name, and flat buttons. The selected page is
-the raised one in the sidebar. A separate
-[focus ring](shell-states.md#settings) shows where the keyboard is. A dot
-marks pages with changes waiting. The sidebar scrolls to keep the selection in
-sight, including after a jump from search or Home.
+The selected page has a tinted background, a leading edge and an accented
+label. A separate [focus ring](shell-states.md#settings) shows where the
+keyboard is. A dot marks pages with changes waiting. The sidebar scrolls to
+keep the selection in sight, including after a jump from search or Home.
 
-The first line has the page's icon and name, and under it how things stand
-("Headphones, 46"; `SettingsPage.summary`), or what the page is for while
-there is nothing to say. It also shows **Undo**, save errors and **Retry**
-when available. While changes wait for review, the **Changes** button replaces
-the brief saving status. On Home, **To look at** lists those changes with
-their own review actions.
+Below 740 scaled pixels, search moves to the top and **All settings** opens
+the full list of pages. The search field shows the **/** shortcut on first
+use. Four tabs keep **Style**, **Wallpaper**, **Menu bar** and **Dock &
+workspaces** within reach while customising a small desktop. They open
+the same pages as the sidebar. Use the arrow keys to move between tabs.
 
-Below 740 scaled pixels the search field moves to the top, with **All
-settings** beside it for the full list of pages. The field shows the **/**
-shortcut on first use. Four tabs keep **Style**, **Wallpaper**, **Menu bar**
-and **Dock & workspaces** within reach while customising a small desktop.
-They open the same pages as the sidebar. Use the arrow keys to move between
-tabs.
+The header names the page and any open section. **Back** or **Alt+Left**
+returns from an Appearance section to the overview, then walks through
+visited pages. Closing Settings clears this history. The header shows
+**Undo**, save errors and **Retry** when available. While changes wait for
+review, the **Changes** button replaces the brief saving status. On Home,
+**Needs attention** lists those changes with their own review actions.
 
-One step deeper (an Appearance section, a widget's options) the first line
-starts with **Back**. **Alt+Left** does the same, and then walks through
-visited pages; in a narrow window, without the sidebar, **Back** does that
-too. Closing Settings clears this history.
-
-Tabs under the first line switch views within Keyboard, Assistant and Backup &
-storage. They look like a choice in a row, such as **Mode**, but stand alone.
-
-A changed setting has a small mark before its name. Pointing at the row shows
-a button beside the name that takes the change back.
+Underlined tabs also switch views within Keyboard, Assistant and Backup &
+storage. Segmented controls such as **Mode** change a preference.
 
 ## Appearance
 
@@ -61,69 +49,73 @@ window a smaller wallpaper and window sample sits next to **Mode**.
   reported by Qt and uses dark colours when there is no preference. The
   saved choice stays Auto. A theme saved from Auto records the light or
   dark colours currently on screen. Changing mode leaves the wallpaper alone.
-- Pick an **Accent**, or choose the picture icon to **Match wallpaper**.
-  To choose a custom hue, open **More colours** and select **Fixed**. The
-  arrow keys move between swatches.
-- Toggle **Glass** to change panel transparency. High contrast keeps panels
-  solid.
+- Pick an **Accent colour**, or choose the picture icon to **Match wallpaper**.
+  To choose a custom hue, open **More colours** (the three dots) and select
+  **Fixed**. The arrow keys move between swatches.
+- Toggle **Glass effect** to change panel transparency. High contrast keeps
+  panels solid.
 
 These choices apply immediately. **Undo** in the header is available for
 eight seconds. Picking a fixed accent while matching the wallpaper changes
 the colour and its source together, so one Undo restores both.
 
-Tiles open **Wallpaper**, **Text and size**, **Colour themes**, **Pointer**,
-**More colours**, **Alpine desktop**, **Easier to see** (high contrast and
-less movement) and **Motion & effects**, each with what it is set to. The last one
+Open **Alpine desktop**, **Colour themes**, **Text & size**, **Pointer**,
+**Accessibility** or **Motion & effects** for more options. The last one
 also contains panel borders, corners and plugin appearance. **Escape** or
 **Back** returns to the overview. Search and Ask Cybex can open a control
 inside a section directly. **Reset Appearance to defaults** is at the foot
 of the overview when a value has changed.
 
-See the [before and after screenshots](measurements/settings-2026-12-28/README.md).
-
-## Sound
-
-The volume and the microphone are the on-screen indicators' slider
-(`Indicators/IndicatorFader`), with the device's name and the level in it. The
-icon in it mutes. What is heard shows as a lighter part of the microphone's.
-Under the volume stand the outputs to choose from, network ones folded; under
-the microphone the inputs, when there is more than one. **Playing now** has a
-line for each app that plays or records: its level, mute, and where it goes
-when there is more than one place. **Balance, ports and profiles** folds open.
+See the [before and after screenshots](measurements/settings-2026-12-27/README.md)
+for full and compact windows.
 
 ## Home
 
-Its first line says whether everything works and how much there is to look at,
-once the system check has run. It never says "works" while a problem is known.
-From top to bottom Home shows:
+Home replaces About. From top to bottom it shows:
 
-1. Four tiles: storage, the battery (memory on a desktop), backups and the
-   network. Storage and backups open Backup & storage, network opens Network
-   and the battery opens Power. Memory has no page, so it is plain text, not a
-   button. Storage is in decimal units ("412 GB free", "of 1 TB on this
-   computer") and memory in whole GiB ("18 GiB in use").
-2. **To look at**, when there is something:
+1. The computer's name, release and hardware, and the update state as a
+   status pill over a secondary **Software Update…** action. While an item
+   under Needs attention already opens Software Update (a restart, a ready
+   change, firmware updates), the hero keeps only its pill, so the page has
+   one way into Software Update at a time. The pill takes the accent only
+   when there is something to do (updates, a change to review, a restart);
+   "Up to date" and "Updates not checked yet" stay neutral.
+2. One strip with storage, battery (memory on a desktop), backups and network.
+   Storage and backups open Backup & storage, network opens Network and
+   battery opens Power. Memory has no page, so it is plain text, not a button.
+   Storage is in decimal units ("412 GB free", "of 1 TB") and memory in whole
+   GiB ("31 GiB").
+3. **Needs attention**. This lists:
    - unapplied changes;
    - a system change being prepared, ready to review, or waiting for a restart;
    - backups that are not set up;
    - the [system check](system-check.md)'s problems and suggestions.
 
-   Each has a mark in the colour of how pressing it is (red for a problem,
-   amber for something to do or a suggestion, blue for a next step) and one
-   button.
-3. **This computer**: the Cybex OS version with where updates stand, the
-   hardware, the system check with **Check again**, shell health, the Welcome
-   guide and the settings file. The version's **Software Update** button hides
-   while something above already opens it.
-4. **Changed lately**: the settings changed in this window, each with Show and
-   Undo.
-5. **Reset all**, on a tile of its own.
+   An item has at most one status pill (a dot and a word or two) beside its
+   one action, and the pill takes a colour only when the person has
+   something to do: a restart, a change to review, backups to set up, or a
+   problem. Suggestions, a change being prepared and the system check's
+   verdict stay neutral. Waiting changes carry no pill, because their title
+   already says they are not applied. The most urgent item whose action is
+   needed leads with the group's only primary; a suggestion's action, such as
+   **Software Update…** for firmware, stays secondary even when it is the only
+   one. The system check row runs `cybex doctor` again.
+4. **Recently changed**. These are the settings changed in this window, each
+   with Show and Undo.
+5. **About this computer**. This holds shell health, the Welcome guide and the
+   settings file.
+6. **Reset all**, in a group of its own.
 
 Actions follow the three tiers in [shell states](shell-states.md): primary,
 secondary and tertiary. Every tier has at least a 32 px target. A disabled
-action keeps its shape but not its call to action, and every tier's copy and
-icon take `Theme.textDisabled`, dimmed but still about 3:1, rather than a fade.
-Tiles stand two by two, and under each other in a very narrow window. The theme and pointer galleries mark the chosen tile with a 2 px
+action keeps its shape but not its call to action: a primary trades the
+accent for the chip and hairline, and every tier's copy and icon take
+`Theme.textDisabled`, dimmed but still about 3:1, rather than a fade. Below about
+560 px of content column (`SettingsPage.compact`), Home reflows instead of
+eliding. The update state moves under the identity, the four readings go two
+by two and wrap, and an attention item puts its pill and action on a line
+under its title. An attention item also stacks when its title would not fit
+beside them. The theme and pointer galleries mark the chosen tile with a 2 px
 `textHi` frame and an accent check. Saving the current look as a theme is the
 theme gallery's last tile, **Save current…**; the Theme row below holds no
 second save button. In a narrow column the theme previews drop to 72 px, and
@@ -155,24 +147,21 @@ then `cybex plugin merge <id>` with the options the built-in widget had
 saved, which `shell.json` keeps for that. The widget
 presets are Focused and Everything.
 
-A widget's options are a page of their own under the bar's picture, so every
-change shows there. The window's head names the widget and leads back, as do
-Escape and `Alt+Left`; the keyboard then returns to the widget it came from.
-The option pages are embedded (`SettingsPage.embedded`), so they add no scroll,
-clip or fade of their own. The line under **Show on bar** keeps only what the
-switch does not already say ("Needs a location", not "On your bar"), and the
-widget's description when there is nothing else to say.
+A widget's options in the Bar page open in a sheet with one scroll: the
+option pages inside it are embedded (`SettingsPage.embedded`), so they share
+its right-hand edge and add no scroll, clip or fade of their own. Under the
+sheet's **Show on bar** switch, the status line keeps only what the switch
+does not already say ("Needs a location", not "On your bar").
 
-**Changed lately** keeps at most eight entries in
+Recently changed keeps at most eight entries in
 `~/.local/state/cybexos/shell/settings-recent.json`. It records only settings
 that the search index can name, and only while the window is open; Control
 Center toggles are not recorded. Undo restores the value the entry started
 from. An entry whose setting has moved on since then is not shown.
 
-## Searching
+## Search palette
 
-Typing in the search field, "/", Ctrl+K or Ctrl+F searches. What is found takes
-the page's place until something is chosen or Escape is pressed. It finds:
+"/", Ctrl+K or Ctrl+F opens the palette over the window. It searches:
 
 - pages;
 - settings, each with its current value;
@@ -198,8 +187,8 @@ that has a draft. The header's chip counts the drafts, and **Review changes**
 lists every one with its old value. Nothing in the sheet has happened yet, so
 it groups the drafts by what Apply will do: **Takes effect when you apply**
 (session drafts) and **Takes effect after a restart** (a system change, with
-the **Administrator** tag). It lies over the whole window, rail included,
-and its foot holds the one Apply: a page's own Apply bar steps back while
+the **Administrator** tag). Its scrim covers the whole window, rail included,
+and its footer holds the one Apply: a page's own Apply bar steps back while
 the sheet is open (`SettingsChanges.reviewOpen`), and a keep-or-revert trial
 keeps its countdown in view.
 
@@ -456,7 +445,7 @@ first view.
 - `tests/settings-pages.py` runs the real shell under a private headless Sway.
   It opens every page and tab and follows the legacy ids. It also drives Back,
   compact navigation, Appearance details, the live preview, Auto mode,
-  accent and glass changes with Undo, the search tip and searching (Enter and
+  accent and glass changes with Undo, the search tip and palette (Enter and
   Ctrl+Enter), Recently changed with Undo, and two
   drafts reviewed and applied from the Changes sheet. A recording `cybex`
   checks that the sheet sends one combined `cybex config region` call. Its

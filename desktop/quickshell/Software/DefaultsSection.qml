@@ -1,66 +1,60 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Layouts
 import "../Common"
-import "../Panes"
+import "../Common/SoftwareHelpers.js" as Helpers
 
-// What opens what: the app doing each everyday job, chosen by Cybex OS until
-// you choose another. Four of them until you ask for the rest, which open in
-// place. A tile opens the job's picker.
+// The apps doing each everyday job, chosen by Cybex OS until you choose
+// another. It sits under Explore's featured apps as one compact row, so
+// discovery leads; "Show all" opens every job. A card opens the job's picker.
 Column {
     id: root
 
-    // Every job, or only the ones people change most.
+    // Every job, or only the row that fits.
     property bool expanded: false
-    readonly property var first: ["browser", "terminal", "files", "mail"]
-    readonly property var ordered: first.map(id => Software.rolesById[id]).filter(role => !!role)
-        .concat(Software.roles.filter(role => !first.includes(role.id)))
+    readonly property int columns: Math.min(5, Helpers.columns(width, Theme.scaled(172), Theme.scaled(10)))
     readonly property int total: Software.roles.length
+    readonly property bool folds: total > columns
 
-    width: parent ? parent.width : implicitWidth
     objectName: "softwareDefaults"
+    spacing: Theme.scaled(10)
     // Built hidden in the background, it asks nothing: opening Software
     // refreshes the defaults (Software.show()).
     Component.onCompleted: if (Software.open) DefaultApplications.refresh()
 
-    PaneCaption {
-        objectName: "softwareDefaultsMore"
-        text: I18n.tr("What opens what")
-        link: root.total <= root.first.length ? "" : root.expanded ? I18n.tr("Fewer")
-            : root.total === 10 ? I18n.tr("All ten") : I18n.format("All %1", [root.total])
-        onFollowed: root.expanded = !root.expanded
+    SectionTitle {
+        width: parent.width
+        text: I18n.tr("Your default apps")
+        detail: Software.changedRoles.length > 0 ? "" : I18n.tr("Applies to your account only")
+        link: Software.changedRoles.length > 0 ? I18n.tr("Reset to Cybex picks") : ""
+        action: !root.folds ? "" : root.expanded ? I18n.tr("Show fewer") : I18n.format("Show all %1", [root.total])
+        actionGlyph: root.expanded ? "chevron-up" : "chevron-down"
+        actionName: "softwareDefaultsMore"
+        actionAccessibleName: root.expanded ? I18n.tr("Show fewer default apps") : I18n.tr("Show all default apps")
+        onLinkClicked: Software.resetDefaults()
+        onActionTriggered: root.expanded = !root.expanded
     }
-    CardGrid {
-        most: 4
-        least: Theme.scaled(125)
+    Text {
+        visible: root.expanded || !root.folds
+        width: Math.min(parent.width, Theme.scaled(760))
+        text: I18n.tr("Cybex OS picked these for you. Change any of them: Software installs what's needed and switches over, and your shortcuts follow.")
+        color: Theme.textMid
+        font.family: Theme.fontMenu
+        font.pixelSize: Theme.typography.secondary
+        wrapMode: Text.Wrap
+        textFormat: Text.PlainText
+    }
+    Grid {
+        id: grid
+        width: parent.width
+        columns: root.columns
+        spacing: Theme.scaled(10)
         Repeater {
-            model: root.expanded ? root.ordered : root.ordered.slice(0, root.first.length)
+            model: root.expanded ? Software.roles : Software.roles.slice(0, root.columns)
             delegate: DefaultCard {
                 required property var modelData
-                Layout.fillWidth: true
-                Layout.fillHeight: true
+                width: (grid.width - grid.spacing * (grid.columns - 1)) / grid.columns
                 role: modelData
             }
-        }
-    }
-    Item {
-        visible: root.expanded
-        width: parent.width
-        implicitHeight: Math.max(about.implicitHeight, reset.visible ? reset.height : 0) + Theme.controlGap
-        Quiet {
-            id: about
-            y: Theme.controlGap + (reset.visible ? Math.max(0, (reset.height - height) / 2) : 0)
-            width: parent.width - (reset.visible ? reset.width + Theme.controlSpacing : 0)
-            text: I18n.tr("Choose another and Software installs what it needs; your shortcuts follow. This is for your account only.")
-        }
-        SoftwareButton {
-            id: reset
-            objectName: "softwareDefaultsReset"
-            visible: Software.changedRoles.length > 0
-            anchors.right: parent.right
-            y: Theme.controlGap
-            text: I18n.tr("Back to Cybex picks")
-            onTriggered: Software.resetDefaults()
         }
     }
 }

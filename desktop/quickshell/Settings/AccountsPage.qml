@@ -22,12 +22,6 @@ SettingsPage {
     readonly property real logoSize: Theme.scaled(28)
     readonly property real logoIndent: logoSize + Theme.scaled(10)
     property string removing: ""
-    readonly property int attentionCount: accounts.filter(account => account.attention && !account.locked).length
-    summary: !service.loaded || !available ? ""
-        : attentionCount === 1 ? I18n.tr("1 account needs attention")
-        : attentionCount > 1 ? I18n.format("%1 accounts need attention", [attentionCount])
-        : accounts.length === 0 ? I18n.tr("No accounts yet")
-        : accounts.length === 1 ? I18n.tr("1 account") : I18n.format("%1 accounts", [accounts.length])
 
     Claim {
         active: page.visible && Settings.panelOpen
@@ -77,11 +71,19 @@ SettingsPage {
 
         SettingsGroup {
             width: parent.width
+            title: I18n.tr("Online accounts")
 
-            SettingsHint {
+            // The group's note, clear of the rule that opens the first row.
+            Item {
                 width: parent.width
-                maximumLines: 5
-                text: I18n.tr("Connect an account to show its calendars in Cybex OS. GNOME Online Accounts keeps your accounts; signing in happens in its window and your browser.")
+                height: note.height + Theme.settingsContentSpacing
+
+                SettingsHint {
+                    id: note
+                    width: parent.width
+                    maximumLines: 5
+                    text: I18n.tr("Connect an account to show its calendars in Cybex OS. GNOME Online Accounts keeps your accounts; signing in happens in its window and your browser.")
+                }
             }
             SettingsHint {
                 width: parent.width
@@ -204,6 +206,7 @@ SettingsPage {
                     SwitchRow {
                         x: page.logoIndent
                         width: parent.width - x
+                        divider: false
                         visible: account.info.calendar
                         label: I18n.tr("Use calendars")
                         accessibleName: I18n.format("Use calendars from %1", [account.info.identity || account.info.provider])
@@ -216,6 +219,7 @@ SettingsPage {
                     ValueRow {
                         x: page.logoIndent
                         width: parent.width - x
+                        divider: false
                         visible: account.confirming
                         label: I18n.tr("Remove from this computer?")
                         hint: account.info.identity

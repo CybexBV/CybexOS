@@ -6,8 +6,7 @@ import "../Common/KeybindEditor.js" as Editor
 // Key caps for canonical key strings ("SUPER + SHIFT + B"), drawn as the
 // Super+K sheet draws them. Alternatives are separated by "or"; an empty
 // list reads `emptyText`. Combinations in `lockedKeys` (a protected action's
-// reserved defaults) are cut in rather than raised, with a lock: they cannot be
-// removed.
+// reserved defaults) are drawn dimmed with a lock: they cannot be removed.
 Row {
     id: root
 
@@ -33,7 +32,7 @@ Row {
         text: root.emptyText
         font.family: Theme.fontMenu
         font.pixelSize: Theme.typography.secondary
-        color: Theme.textMid
+        color: Theme.textFaint
     }
 
     Repeater {
@@ -52,22 +51,32 @@ Row {
                 text: I18n.tr("or")
                 font.family: Theme.fontMenu
                 font.pixelSize: Theme.typography.secondary
-                color: Theme.textMid
+                color: Theme.textFaint
             }
 
             Repeater {
                 model: combo.modelData
 
-                delegate: KeyCap {
+                delegate: Rectangle {
+                    id: cap
                     required property string modelData
                     readonly property bool locked: !!root.locked[combo.index]
-                    label: modelData
-                    textSize: root.large ? Theme.typography.title : Theme.typography.secondary
-                    ink: locked && !root.large ? Theme.textMid : Theme.textHi
-                    width: root.large ? Math.max(height, implicitLabel + Theme.scaled(22)) : Math.max(height, implicitLabel + Theme.scaled(11))
-                    height: root.large ? Theme.scaled(38) : Theme.scaled(20)
-                    radius: root.large ? Theme.controlMarkRadius : Theme.scaled(6)
-                    color: locked ? Theme.controlWell : Theme.controlTileHover
+                    width: Math.max(height * 0.8, capLabel.implicitWidth + Theme.scaled(root.large ? 20 : 12))
+                    height: root.large ? Theme.settingsControlHeight + Theme.scaled(14) : Theme.chipInnerHeight
+                    radius: Theme.scaled(5)
+                    color: locked ? "transparent" : Theme.chip
+                    border.width: 1
+                    border.color: Theme.stroke
+
+                    Text {
+                        id: capLabel
+                        anchors.centerIn: parent
+                        text: cap.modelData
+                        font.family: Theme.fontMono
+                        font.pixelSize: root.large ? Theme.typography.title : Theme.typography.secondary
+                        font.weight: Theme.weightBold
+                        color: cap.locked ? Theme.textMid : Theme.textHi
+                    }
                 }
             }
             Sym {
@@ -75,7 +84,7 @@ Row {
                 anchors.verticalCenter: parent.verticalCenter
                 name: "lock"
                 size: Theme.iconSmall
-                color: Theme.textMid
+                color: Theme.textFaint
             }
         }
     }

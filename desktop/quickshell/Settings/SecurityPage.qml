@@ -3,8 +3,8 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import "../Common"
+import "../Common/Format.js" as Format
 import "../Common/SecurityHelpers.js" as SecurityHelpers
-import "../Popovers"
 
 // Security: fingerprints and security keys as alternatives to the password
 // for sudo and system prompts (docs/hardware-security.md). Signing in
@@ -52,19 +52,6 @@ SettingsPage {
     // One primary per screen (2026-11-24 review): with neither a fingerprint
     // nor a security key set up, the fingerprint, which comes first, leads
     // and "Add security key" waits as a secondary.
-    summary: {
-        if (!service.loaded)
-            return "";
-        const parts = [I18n.tr("Password")];
-        const prints = readerReady ? fingers.length : 0;
-        const tokens = keysReady ? keyEntries.length : 0;
-        if (prints > 0)
-            parts.push(prints === 1 ? I18n.tr("1 fingerprint") : I18n.format("%1 fingerprints", [prints]));
-        if (tokens > 0)
-            parts.push(tokens === 1 ? I18n.tr("1 security key") : I18n.format("%1 security keys", [tokens]));
-        return parts.length === 1 ? I18n.tr("Opens with your password") : parts.length === 2
-            ? I18n.format("%1 and %2", parts) : I18n.format("%1, %2 and %3", parts);
-    }
     readonly property bool fingerprintLeads: readerReady
         && ((enrolState === "" && fingers.length === 0) || enrolState === "choose")
 
@@ -160,15 +147,11 @@ SettingsPage {
         SettingsGroup {
             width: parent.width
             title: I18n.tr("Password")
-            ValueRow {
-                width: parent.width
-                label: I18n.tr("Your password")
-                hint: I18n.tr("Change your login and disk encryption password together. Use at least 8 characters.")
-                SettingsAction {
-                    text: I18n.tr("Change password")
-                    glyph: "lock"
-                    onTriggered: PasswordChange.show(null)
-                }
+            SettingsHint { width: parent.width; text: I18n.tr("Change your login and disk encryption password together. Use at least 8 characters.") }
+            SettingsAction {
+                text: I18n.tr("Change password")
+                glyph: "lock"
+                onTriggered: PasswordChange.show(null)
             }
         }
 
@@ -180,15 +163,21 @@ SettingsPage {
             width: parent.width
             title: I18n.tr("Fingerprint")
 
-            SettingsHint {
+            Item {
                 width: parent.width
-                maximumLines: 4
-                text: I18n.tr("Use a fingerprint for the lock screen, sudo and system prompts. After a restart, signing in still asks for your password.")
+                height: fingerNote.height + Theme.settingsContentSpacing
+
+                SettingsHint {
+                    id: fingerNote
+                    width: parent.width
+                    maximumLines: 4
+                    text: I18n.tr("Use a fingerprint for the lock screen, sudo and system prompts. After a restart, signing in still asks for your password.")
+                }
             }
             SettingsHint {
                 width: parent.width
                 text: page.service.error !== "" && !page.keyError ? ""
-                    : !page.service.loaded ? I18n.tr("Looking for a fingerprint reader…")
+                    : !page.service.loaded ? "Looking for a fingerprint reader…"
                     : SecurityHelpers.readerLine(page.reader.state)
             }
             ValueRow {
@@ -214,7 +203,7 @@ SettingsPage {
                 width: parent.width
                 visible: page.readerReady
                 label: I18n.tr("Reader")
-                value: page.reader.name || I18n.tr("Fingerprint reader")
+                value: page.reader.name || "Fingerprint reader"
             }
 
             Repeater {
@@ -243,6 +232,7 @@ SettingsPage {
                     }
                     ValueRow {
                         width: parent.width
+                        divider: false
                         visible: finger.confirming
                         label: I18n.tr("Remove this fingerprint?")
                         hint: I18n.tr("It no longer unlocks the screen or approves prompts.")
@@ -270,7 +260,7 @@ SettingsPage {
                 width: parent.width
                 visible: page.readerReady && page.enrolState === ""
                 label: page.fingers.length === 0 ? I18n.tr("No fingerprints added") : I18n.tr("Add another fingerprint")
-                hint: page.freeFingers.length === 0 ? I18n.tr("Every finger is already enrolled.") : ""
+                hint: page.freeFingers.length === 0 ? "Every finger is already enrolled." : ""
 
                 SettingsAction {
                     text: I18n.tr("Add fingerprint")
@@ -291,16 +281,17 @@ SettingsPage {
                 model: SecurityHelpers.fingerOptions(page.enrolState === "choose"
                     ? page.freeFingers : [page.enrolFinger])
                 current: page.enrolFinger
-                disabledReason: page.enrolState === "choose" ? "" : I18n.tr("Scanning")
+                disabledReason: page.enrolState === "choose" ? "" : "Scanning"
                 onPicked: value => page.enrolFinger = value
             }
             ValueRow {
                 width: parent.width
+                divider: false
                 visible: page.readerReady && page.enrolState !== ""
-                label: page.enrolState === "choose" ? I18n.tr("Scan it several times")
-                    : page.enrolState === "completed" ? I18n.tr("Fingerprint added")
-                    : page.enrolState === "failed" ? I18n.tr("Not added")
-                    : I18n.tr("Scanning")
+                label: page.enrolState === "choose" ? "Scan it several times"
+                    : page.enrolState === "completed" ? "Fingerprint added"
+                    : page.enrolState === "failed" ? "Not added"
+                    : "Scanning"
                 value: page.enrolState === "scanning"
                     ? SecurityHelpers.stageLabel(page.enrolStage, page.enrolStages) : ""
                 hint: page.enrolState === "choose"
@@ -323,20 +314,36 @@ SettingsPage {
                     onTriggered: page.chooseFinger()
                 }
                 SettingsAction {
-                    text: page.enrolState === "completed" || page.enrolState === "failed" ? I18n.tr("Done") : I18n.tr("Cancel")
+                    text: page.enrolState === "completed" || page.enrolState === "failed" ? "Done" : "Cancel"
                     onTriggered: page.closeEnrolment()
                 }
             }
             Item {
                 width: parent.width
-                height: Theme.scaled(15)
+                height: 6
                 visible: page.readerReady && page.enrolState === "scanning" && page.enrolStages > 0
 
-                ProgressLine {
+                Rectangle {
                     x: Theme.settingsMarkInset
-                    width: Math.max(0, parent.width - x * 2)
-                    value: page.enrolStages > 0 ? page.enrolStage / page.enrolStages : 0
-                    accessibleName: I18n.tr("Fingerprint")
+                    width: Math.max(0, parent.width - x)
+                    height: 3
+                    radius: 1.5
+                    color: Theme.hairlineSoft
+
+                    Rectangle {
+                        width: parent.width * Format.clamp01(page.enrolStages > 0
+                            ? page.enrolStage / page.enrolStages : 0)
+                        height: parent.height
+                        radius: parent.radius
+                        color: Theme.accent
+
+                        Behavior on width {
+                            NumberAnimation {
+                                duration: Theme.chipFadeDuration
+                                easing.type: Easing.OutCubic
+                            }
+                        }
+                    }
                 }
             }
 
@@ -362,10 +369,16 @@ SettingsPage {
             width: parent.width
             title: I18n.tr("Security keys")
 
-            SettingsHint {
+            Item {
                 width: parent.width
-                maximumLines: 4
-                text: I18n.tr("Touch a registered FIDO2 or U2F key for the lock screen, sudo and system prompts. Your password keeps working.")
+                height: keyNote.height + Theme.settingsContentSpacing
+
+                SettingsHint {
+                    id: keyNote
+                    width: parent.width
+                    maximumLines: 4
+                    text: I18n.tr("Touch a registered FIDO2 or U2F key for the lock screen, sudo and system prompts. Your password keeps working.")
+                }
             }
             SettingsHint {
                 width: parent.width
@@ -402,6 +415,7 @@ SettingsPage {
                     }
                     ValueRow {
                         width: parent.width
+                        divider: false
                         visible: key.confirming
                         label: I18n.tr("Remove this key?")
                         hint: I18n.tr("It no longer unlocks the screen or approves prompts on this computer.")
@@ -427,9 +441,9 @@ SettingsPage {
             ValueRow {
                 width: parent.width
                 visible: page.keysReady
-                label: page.addingKey ? I18n.tr("Touch your security key now")
-                    : page.keyEntries.length === 0 ? I18n.tr("No security keys added") : I18n.tr("Add another security key")
-                hint: page.addingKey ? I18n.tr("Insert the key if it is not plugged in, then touch it when it flashes.") : ""
+                label: page.addingKey ? "Touch your security key now"
+                    : page.keyEntries.length === 0 ? "No security keys added" : "Add another security key"
+                hint: page.addingKey ? "Insert the key if it is not plugged in, then touch it when it flashes." : ""
                 hintTone: page.addingKey ? "active" : "info"
 
                 SettingsAction {

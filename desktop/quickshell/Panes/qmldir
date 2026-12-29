@@ -1,8 +1,0 @@
-# Sibling-type resolution inside Panes/ relies on this explicit index; a
-# directory carrying a qmldir is no longer implicitly scanned, so every
-# Panes/*.qml type must be listed. qmldir.test.cjs enforces that.
-PaneButton PaneButton.qml
-PaneCaption PaneCaption.qml
-PaneGroup PaneGroup.qml
-PaneRow PaneRow.qml
-PaneTile PaneTile.qml

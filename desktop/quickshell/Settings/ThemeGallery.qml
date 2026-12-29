@@ -9,9 +9,10 @@ import "../Common/ThemeHelpers.js" as ThemeHelpers
 // is the same single undoable change the dropdown made (Themes.apply). The
 // last tile saves the current look as a theme of its own.
 //
-// States (docs/shell-states.md): the chosen theme wears a ring in the accent,
-// a dark line between it and the picture, and a check. They hold for a pack
-// whose accent sits close to its own edge colours. Keyboard focus is a separate ring just outside
+// States (2026-11, docs/shell-states.md): the chosen theme wears a 2 px
+// textHi frame and an accent check badge haloed in the window surface. Both
+// survive a pack whose accent sits close to its own edge colours, which an
+// accent ring alone did not. Keyboard focus is a separate ring just outside
 // the picture, so focus never reads as the choice. In a narrow column
 // (`compact`, below ~560 px) the previews drop to 72 px and more of them
 // share a row; the page around the gallery keeps its order.
@@ -25,21 +26,19 @@ Item {
     property bool compact: width < Theme.scaled(560, Theme.typeScale)
     signal saveRequested()
 
-    readonly property int gap: Theme.scaled(9)
+    readonly property int gap: Theme.scaled(10)
     // Room around the tiles for the focus ring, so the gallery's own edge
     // (and the page's clip beyond it) never cuts the ring off.
     readonly property int edge: Theme.focusRingWidth + 2
-    // As far from the tile's edge as the rows' names.
-    readonly property int side: Theme.settingsMarkInset - Theme.scaled(3)
     readonly property int minimumTile: Theme.scaled(root.compact ? 92 : 104, Theme.typeScale)
-    readonly property real innerWidth: Math.max(0, width - side * 2)
+    readonly property real innerWidth: Math.max(0, width - edge * 2)
     readonly property int columns: Math.max(2, Math.floor((innerWidth + gap) / (minimumTile + gap)))
     readonly property real tileWidth: (innerWidth - gap * (columns - 1)) / columns
     readonly property real thumbHeight: root.compact ? Theme.scaled(72) : Math.round(tileWidth * 0.56)
     readonly property real tileHeight: thumbHeight + Theme.scaled(6) + nameMetrics.height
     readonly property int count: entries.length + 1
 
-    implicitHeight: Math.ceil(count / columns) * (tileHeight + gap) - gap + side * 2
+    implicitHeight: Math.ceil(count / columns) * (tileHeight + gap) - gap + Theme.scaled(4) + edge * 2
 
     TextMetrics {
         id: nameMetrics
@@ -60,8 +59,8 @@ Item {
                       accent: Theme.accent, text: Theme.textHi, dim: Theme.textLow })
             readonly property bool selected: modelData.id === root.current
 
-            x: root.side + (index % root.columns) * (root.tileWidth + root.gap)
-            y: root.side + Math.floor(index / root.columns) * (root.tileHeight + root.gap)
+            x: root.edge + (index % root.columns) * (root.tileWidth + root.gap)
+            y: root.edge + Theme.scaled(2) + Math.floor(index / root.columns) * (root.tileHeight + root.gap)
             width: root.tileWidth
             height: root.tileHeight
             activeFocusOnTab: true
@@ -80,7 +79,7 @@ Item {
                 id: thumb
                 width: parent.width
                 height: root.thumbHeight
-                radius: Theme.controlRowRadius
+                radius: Theme.chipRadius + 1
                 color: tile.colors.background
                 clip: true
 
@@ -129,24 +128,15 @@ Item {
                 }
             }
 
-            // An edge for pale themes, and the chosen one's ring.
+            // The frame: a hairline gives pale themes an edge, and the chosen
+            // one a 2 px textHi frame, which no pack's own colours can match
+            // the way they could match its accent.
             Rectangle {
                 anchors.fill: thumb
                 radius: thumb.radius
                 color: "transparent"
                 border.width: tile.selected ? Theme.selectedBorderWidth : 1
-                border.color: tile.selected ? Theme.selectedMark : Settings.highContrast ? Theme.textMid : Theme.cardEdge
-
-                // Between the ring and a picture drawn in the same accent.
-                Rectangle {
-                    visible: tile.selected
-                    anchors.fill: parent
-                    anchors.margins: Theme.selectedBorderWidth
-                    radius: Theme.concentricRadius(parent.radius, Theme.selectedBorderWidth)
-                    color: "transparent"
-                    border.width: 2
-                    border.color: Theme.popBg
-                }
+                border.color: tile.selected ? Theme.textHi : Theme.hairline
             }
 
             // Keyboard focus, 2 px clear of the picture.
@@ -166,12 +156,12 @@ Item {
                 visible: tile.selected
                 x: thumb.width - width - Theme.scaled(5)
                 y: Theme.scaled(5)
-                width: Theme.scaled(20)
+                width: Theme.scaled(22)
                 height: width
                 radius: width / 2
                 color: Theme.accent
                 border.width: 2
-                border.color: Theme.popBg
+                border.color: Theme.panelSurface
                 Sym {
                     anchors.centerIn: parent
                     name: "check"
@@ -188,8 +178,8 @@ Item {
                 elide: Text.ElideRight
                 font.family: Theme.fontMenu
                 font.pixelSize: Theme.typography.secondary
-                font.weight: Theme.weightSemibold
-                color: tile.selected ? Theme.textHi : Theme.textMid
+                font.weight: tile.selected ? Theme.weightSemibold : Theme.weightMedium
+                color: tile.selected ? Theme.textHi : Theme.textLow
             }
 
             MouseArea {
@@ -205,12 +195,13 @@ Item {
         }
     }
 
-    // "Save current…": an empty place, since there is no theme to draw yet.
+    // "Save current…": a dashed outline rather than a picture, since there
+    // is no theme to draw yet.
     Item {
         id: saveTile
         readonly property int index: root.entries.length
-        x: root.side + (index % root.columns) * (root.tileWidth + root.gap)
-        y: root.side + Math.floor(index / root.columns) * (root.tileHeight + root.gap)
+        x: root.edge + (index % root.columns) * (root.tileWidth + root.gap)
+        y: root.edge + Theme.scaled(2) + Math.floor(index / root.columns) * (root.tileHeight + root.gap)
         width: root.tileWidth
         height: root.tileHeight
         activeFocusOnTab: true
@@ -224,39 +215,50 @@ Item {
             }
         }
 
-        Rectangle {
-            id: place
+        Canvas {
+            id: dashes
             width: parent.width
             height: root.thumbHeight
-            radius: Theme.controlRowRadius
-            color: saveMouse.containsMouse ? Theme.controlTileHover : Theme.controlWell
-            border.width: Settings.highContrast ? 1 : 0
-            border.color: Theme.textMid
+            onWidthChanged: requestPaint()
+            onHeightChanged: requestPaint()
+            readonly property color stroke: Theme.hairline
+            onStrokeChanged: requestPaint()
+            onPaint: {
+                const ctx = getContext("2d");
+                ctx.reset();
+                ctx.strokeStyle = stroke;
+                ctx.lineWidth = 1;
+                ctx.setLineDash([4, 3]);
+                const r = Theme.chipRadius + 1;
+                ctx.beginPath();
+                ctx.roundedRect(0.5, 0.5, width - 1, height - 1, r, r);
+                ctx.stroke();
+            }
             Sym {
                 anchors.centerIn: parent
                 name: "add"
                 size: Theme.iconMedium
-                color: Theme.textMid
+                color: saveMouse.containsMouse ? Theme.textHi : Theme.textFaint
             }
         }
         Rectangle {
-            anchors.fill: place
+            anchors.fill: dashes
             anchors.margins: -root.edge
-            radius: Theme.controlRowRadius + root.edge
+            radius: Theme.chipRadius + 1 + root.edge
             color: "transparent"
             visible: border.width > 0
             border.width: Theme.focusWidth(saveTile.activeFocus)
             border.color: Theme.focusRing
         }
         Text {
-            y: place.height + Theme.scaled(6)
+            y: dashes.height + Theme.scaled(6)
             width: parent.width
             text: I18n.tr("Save current…")
             elide: Text.ElideRight
             font.family: Theme.fontMenu
             font.pixelSize: Theme.typography.secondary
-            font.weight: Theme.weightSemibold
-            color: Theme.textMid
+            font.weight: Theme.weightMedium
+            color: Theme.textLow
         }
         MouseArea {
             id: saveMouse

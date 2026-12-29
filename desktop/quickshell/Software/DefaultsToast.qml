@@ -3,19 +3,21 @@ import "../Common"
 
 // What just changed about a job, with Undo: an app took over (at once, or
 // once it finished installing), or the jobs went back to Cybex OS's picks.
-FloatCard {
+Rectangle {
     id: root
 
     readonly property var notice: Software.defaultsNotice
     readonly property string roleId: notice && notice.roles.length > 0 ? notice.roles[0] : ""
     readonly property var card: Software.roleCard(roleId)
-    // The widest it may get; its words wrap there.
-    property real room: Theme.scaled(460)
 
     objectName: "softwareDefaultsToast"
     visible: notice !== null
-    width: row.width + Theme.scaled(20)
-    height: row.height + Theme.scaled(18)
+    implicitWidth: row.implicitWidth + Theme.scaled(22)
+    implicitHeight: row.implicitHeight + Theme.scaled(18)
+    radius: Theme.chipRadius + 6
+    color: Theme.surfaceStrong
+    border.width: 1
+    border.color: Theme.hairline
     Accessible.role: Accessible.AlertMessage
     Accessible.name: title.text
 
@@ -27,50 +29,42 @@ FloatCard {
 
     Row {
         id: row
-        x: Theme.scaled(11)
-        anchors.verticalCenter: parent.verticalCenter
-        spacing: Theme.scaled(10)
+        anchors.centerIn: parent
+        spacing: Theme.scaled(12)
         RoleIcon {
-            id: icon
             anchors.verticalCenter: parent.verticalCenter
             visible: root.notice !== null && !root.notice.reset
             option: root.card.option
             desktop: root.card.desktop
-            size: Theme.scaled(29)
+            size: Theme.scaled(30)
         }
         Column {
             anchors.verticalCenter: parent.verticalCenter
-            width: Math.min(Math.max(title.implicitWidth, after.implicitWidth),
-                root.room - undo.width - (icon.visible ? icon.width + row.spacing : 0) - row.spacing - Theme.scaled(20))
+            spacing: Theme.scaled(1)
             Text {
                 id: title
                 objectName: "softwareDefaultsToastTitle"
-                width: parent.width
                 text: !root.notice ? "" : root.notice.reset ? I18n.tr("Back to Cybex OS's picks")
                     : I18n.format("%1 is now your %2", [root.notice.name, Software.roleWord(root.roleId, "noun")])
-                textFormat: Text.PlainText
-                wrapMode: Text.Wrap
+                color: Theme.textHi
                 font.family: Theme.fontMenu
                 font.pixelSize: Theme.typography.primary
                 font.weight: Theme.weightSemibold
-                color: Theme.textHi
+                textFormat: Text.PlainText
             }
             Text {
-                id: after
-                width: parent.width
                 text: !root.notice ? "" : root.notice.reset ? I18n.tr("Apps you installed stay installed.")
                     : Software.roleWord(root.roleId, "after")
-                textFormat: Text.PlainText
-                wrapMode: Text.Wrap
+                color: Theme.textDim
                 font.family: Theme.fontMenu
-                font.pixelSize: Theme.typography.secondary
-                color: Theme.textMid
+                font.pixelSize: Theme.typography.metadata
+                textFormat: Text.PlainText
             }
         }
         SoftwareButton {
-            id: undo
             objectName: "softwareDefaultsUndo"
             anchors.verticalCenter: parent.verticalCenter
+            glyph: "arrow-back-up"
             text: I18n.tr("Undo")
             onTriggered: Software.undoDefaults()
         }

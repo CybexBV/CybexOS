@@ -67,9 +67,9 @@ SettingsGroup {
         description: root.failure !== "" ? root.failure : root.view.description
         hintTone: root.failure !== "" ? "error" : root.status.active === true ? "active" : "info"
         disabledReason: root.view.disabledReason !== "" ? root.view.disabledReason
-            : root.request.op === "start" ? I18n.tr("Starting…")
-            : root.request.op === "stop" ? I18n.tr("Stopping…")
-            : root.service.busy ? I18n.tr("Updating…") : ""
+            : root.request.op === "start" ? "Starting…"
+            : root.request.op === "stop" ? "Stopping…"
+            : root.service.busy ? "Updating…" : ""
         onToggled: value => {
             if (!value || root.nameProblem === "")
                 root.run(value ? "start" : "stop");
@@ -86,13 +86,13 @@ SettingsGroup {
         visible: root.status.supported === true
         label: I18n.tr("Network name")
         placeholder: root.status.ssid || ""
-        hint: root.nameProblem !== "" ? root.nameProblem : I18n.tr("What devices see when they look for Wi-Fi")
+        hint: root.nameProblem !== "" ? root.nameProblem : "What devices see when they look for Wi-Fi"
         hintTone: root.nameProblem !== "" ? "error" : "info"
         onAccepted: root.rename()
 
         SettingsAction {
             visible: root.name !== "" && root.name !== root.status.ssid
-            text: root.request.op === "rename" ? I18n.tr("Saving…") : I18n.tr("Save")
+            text: root.request.op === "rename" ? "Saving…" : "Save"
             enabled: !root.service.busy && root.nameProblem === ""
             onTriggered: root.rename()
         }

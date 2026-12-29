@@ -149,15 +149,12 @@ Singleton {
     readonly property color surfaceStrong: glassActive ? glassStrong : popBg
     readonly property color surfaceMenu: glassActive ? glassMenu : menuBg
     readonly property color panelSurface: glassActive ? glassPanel : background
-    // The shell's own windows (Settings, Software, Software Update): the
-    // panels' glass, but nearly solid, so a page full of copy stays readable
-    // over a scrolling terminal or a bright browser.
+    // Full app canvases (Settings content pane, Software, Software Update):
+    // near-opaque studio finish like macOS System Settings so dense forms and
+    // copy stay razor-readable over scrolling terminals or bright browsers.
     readonly property color appSurface: glassActive
-        ? Qt.rgba(background.r, background.g, background.b, dark ? 0.90 : 0.93)
+        ? Qt.rgba(background.r, background.g, background.b, dark ? 0.96 : 0.98)
         : background
-    // What is set back in such a window: Settings' list of pages.
-    readonly property color appRail: dark ? Qt.rgba(5 / 255, 8 / 255, 16 / 255, 0.34)
-        : Qt.rgba(lightInk.r, lightInk.g, lightInk.b, 0.055)
     // Drop shadow tint for detached solid surfaces (visible only when
     // !glassActive so compositor blur never smears the shadow margin).
     readonly property color shadowColor: dark
@@ -341,7 +338,6 @@ Singleton {
         textFaint.b, stateTokens.switchOffTrackAlpha)
     readonly property color switchOffBorder: textMid
     readonly property color switchOffKnob: textMid
-    readonly property color switchOnKnob: SettingsHelpers.contrastRatio("#ffffff", accent.toString()) >= 1.9 ? "#ffffff" : accentFg
 
     // ---- text -------------------------------------------------------------
     // The design's --txt3 lands at 3.2:1 over the panel reference, below the
@@ -613,9 +609,6 @@ Singleton {
     // geometry stays aligned with the Hug corners.
     readonly property int surfaceRadius: 16
     readonly property int hugCornerSize: surfaceRadius
-    // Its own windows are as round as its panels (owner's choice, 2026-12-28).
-    // Hyprland cuts them: the same number is in desktop/hypr/looknfeel.lua.
-    readonly property int appWindowRadius: 24
     // Inner gutter either side of the bar's content, and the gap between the
     // three sections.
     readonly property int barPadding: 8
@@ -682,11 +675,6 @@ Singleton {
     // empty part and the trays.
     readonly property color controlWell: dark ? Qt.rgba(3 / 255, 6 / 255, 14 / 255, 0.38)
         : Qt.rgba(lightInk.r, lightInk.g, lightInk.b, 0.075)
-    // A chosen row or tile is raised (controlTileHover): by day it has a card's
-    // edge, and with high contrast a line that says it.
-    readonly property int chosenEdge: Settings.highContrast ? 2 : dark ? 0 : cardEdgeWidth
-    readonly property color chosenInk: Settings.highContrast ? focusRing : cardEdge
-
     // Gap between the bar's inner edge and the top of a panel hanging from it.
     readonly property int popGap: 6
 
@@ -746,21 +734,22 @@ Singleton {
     // stack below their labels only when the page itself becomes narrow.
     // Settings distinguish compact rows, related content, subsections and
     // groups. A subsection owns its leading space, including inside revealers.
-    // Groups are tiles, as far apart as any two tiles; a heading brings the
-    // air above it itself (Settings/SectionHeader.qml).
+    // A settings page is read top to bottom rather than glanced at like a
+    // popover, so it spaces its groups wider than the panels do: the gap alone
+    // separates them, and a heading sits visibly closer to its own rows than
+    // to the group above.
     readonly property int settingsRowSpacing: scaled(4)
     readonly property int settingsContentSpacing: scaled(8)
-    readonly property int settingsSubsectionSpacing: scaled(12)
-    readonly property int settingsGroupSpacing: controlGap
+    readonly property int settingsSubsectionSpacing: scaled(20)
+    readonly property int settingsGroupSpacing: scaled(28)
     readonly property int controlSpacing: scaled(8)
     readonly property int iconTextSpacing: scaled(6)
     readonly property int settingsStackOffset: typography.control + settingsContentSpacing
 
     readonly property int settingsLabelWidth: scaled(132, typeScale)
-    // What a row keeps free on a tile: before its label, where the small
-    // mark of a changed setting stands, and after its control.
-    readonly property int settingsMarkInset: scaled(10)
-    readonly property int settingsEndInset: scaled(6)
+    // The modified-mark gutter in front of every settings row: a 6px dot and
+    // its gap, reserved so a row changing state never shifts its label.
+    readonly property int settingsMarkInset: scaled(18)
     readonly property int settingsNarrowWidth: scaled(520, typeScale)
 
     // Switch geometry per surface, for Common/Toggle.qml: `box` is the space

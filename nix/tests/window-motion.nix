@@ -6,9 +6,6 @@
 # have without them, leave nothing on the screen, and survive windows that
 # close and a plugin that is unloaded halfway.
 #
-# Then a window of the shell's own that is as large as what it says
-# (update-window.py): Software Update.
-#
 # The shell's half (which icon is where) is played by hyprctl here, except in
 # the step with the real dock and launcher, where the pointer clicks an icon.
 # Positions are sampled inside Hyprland, every 4 ms, and what happens at a turn
@@ -495,5 +492,5 @@ in pkgs.testers.runNixOSTest (session.over {
         lua(f'require("workspaces").restore("{address}"); cybexos_reduced_motion(false)')
         alive("Reduce motion")
 
-  '' + builtins.readFile ./update-window.py;
+  '';
 })

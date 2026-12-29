@@ -5,9 +5,7 @@ import "Common/EmojiHelpers.js" as EmojiHelpers
 import "Common/LauncherNavigation.js" as Navigation
 import "Common/LauncherProviders.js" as ProviderHelpers
 import "Common/Monogram.js" as Monogram
-import "Common/PageColours.js" as PageColours
 import "Popovers"
-import "Popovers/Drawer"
 
 // The command palette: a large query field over the Apps · Files · Actions ·
 // Clipboard · Emoji tabs, and one card width for everything under them. It
@@ -27,14 +25,13 @@ Surface {
     spacing: 0
     padding: Theme.scaled(10)
 
-    readonly property int searchHeight: Theme.scaled(32)
-    readonly property int tabHeight: tabRow.height + Theme.scaled(4)
+    readonly property int searchHeight: Theme.scaled(41)
+    readonly property int tabHeight: Theme.scaled(38)
     readonly property int footHeight: Theme.scaled(26)
     readonly property int rowHeight: Theme.scaled(43)
-    readonly property int headingHeight: Theme.scaled(31)
+    readonly property int headingHeight: Theme.scaled(26)
     readonly property int resultIconSize: Theme.scaled(28)
-    readonly property int listPad: Theme.scaled(4)
-    readonly property int rowRadius: Theme.concentricRadius(Theme.controlTileRadius, Theme.scaled(3))
+    readonly property int listPad: Theme.scaled(6)
     // The tallest the results get before they scroll; less on a low screen.
     readonly property int bodyHeight: Math.min(Theme.scaled(396),
         availableHeight > 0 ? Math.max(rowHeight * 2, availableHeight - padding * 2 - tabHeight - searchHeight - footHeight)
@@ -68,10 +65,10 @@ Surface {
         ? (pendingAction.argument ? I18n.tr(pendingAction.argument.placeholder) : I18n.tr("Search web apps"))
         : ({
             files: I18n.tr("Search files by name"),
-            emoji: I18n.tr("What does it look like?"),
+            emoji: I18n.tr("Search emoji by name or meaning"),
             clipboard: I18n.tr("Search what you copied"),
             actions: I18n.tr("Search actions")
-        })[provider.id] || I18n.tr("Search, count or ask")
+        })[provider.id] || I18n.tr("Search apps, settings and actions, or ask…")
     // What Enter does to the selected row, for the footer's key hint.
     readonly property string enterHint: {
         const row = root.selectedRow;
@@ -475,8 +472,8 @@ Surface {
         Item {
             id: queryLine
             width: parent.width
-            // As far from the card's edge as from the tabs.
-            y: -Theme.scaled(3)
+            // Centred between the card's edge and the rule under the field.
+            y: -root.padding / 2
             height: parent.height
         }
 
@@ -486,8 +483,8 @@ Surface {
             anchors.verticalCenter: queryLine.verticalCenter
             name: root.pendingAction ? root.pendingAction.glyph
                 : root.provider.id !== "apps" ? root.provider.glyph : "search"
-            size: Theme.iconLarge
-            color: root.mode !== "" || root.argumentMode ? Theme.accentText : Theme.textMid
+            size: Theme.scaled(18)
+            color: root.mode !== "" || root.argumentMode ? Theme.accentText : Theme.textDim
         }
 
         TextInput {
@@ -499,7 +496,7 @@ Surface {
                 - (clearButton.visible ? clearButton.width + Theme.scaled(8) : 0)
             font.family: Theme.fontMenu
             font.pixelSize: Theme.typography.heading
-            font.weight: Theme.weightMedium
+            font.weight: Theme.weightRegular
             color: Theme.textHi
             selectionColor: Theme.accentSoft
             selectedTextColor: Theme.textHi
@@ -531,19 +528,20 @@ Surface {
             anchors.rightMargin: Theme.scaled(4)
             anchors.verticalCenter: queryLine.verticalCenter
             width: modeLabel.implicitWidth + Theme.scaled(18)
-            height: Theme.scaled(22)
-            radius: Theme.concentricRadius(Theme.controlRowRadius, 2)
-            color: modeMouse.containsMouse ? Theme.segmentSelected : Theme.controlTileHover
+            height: Theme.scaled(20)
+            radius: Theme.pillRadius
+            color: modeMouse.containsMouse ? Theme.hoverFillStrong : Theme.chipHover
 
             Text {
                 id: modeLabel
                 anchors.centerIn: parent
                 text: root.pendingAction
-                    ? (root.pendingAction.argument ? I18n.tr(root.pendingAction.argument.label) : I18n.tr("Remove"))
+                    ? (root.pendingAction.argument ? I18n.tr(root.pendingAction.argument.label) : I18n.tr("REMOVE"))
                     : root.mode !== "" ? I18n.tr(root.provider.label) : ""
                 font.family: Theme.fontMenu
                 font.pixelSize: Theme.typography.metadata
-                font.weight: Theme.weightSemibold
+                font.weight: Theme.weightMedium
+                font.letterSpacing: 0.5
                 color: Theme.textHi
             }
 
@@ -567,8 +565,8 @@ Surface {
             anchors.verticalCenter: queryLine.verticalCenter
             width: Theme.scaled(26)
             height: width
-            radius: Theme.concentricRadius(Theme.controlRowRadius, 1)
-            color: clearMouse.containsMouse ? Theme.controlTile : "transparent"
+            radius: Theme.chipRadius
+            color: clearMouse.containsMouse ? Theme.chip : "transparent"
             Accessible.role: Accessible.Button
             Accessible.name: I18n.tr("Clear")
             Accessible.onPressAction: search.text = ""
@@ -591,36 +589,108 @@ Surface {
                 }
             }
         }
+
+        Rectangle {
+            anchors.bottom: parent.bottom
+            x: -root.padding
+            width: parent.width + root.padding * 2
+            height: 1
+            color: Theme.hairlineSoft
+        }
     }
 
     // ---- Provider tabs ---------------------------------------------------
-    // A typed prefix lights the tab it belongs to.
+    // One segmented track; a typed prefix lights the tab it belongs to.
     Item {
         width: parent.width
         height: root.tabHeight
 
-        SegmentedChoice {
-            id: tabRow
-            natural: true
-            pages: true
-            trough: Theme.controlWell
-            segmentHeight: Theme.scaled(26)
-            labelPadding: Theme.scaled(21)
-            accessibleName: I18n.tr("Where to look")
-            model: root.tabs.map(tab => ({ value: tab.id, label: I18n.tr(ProviderHelpers.TAB_LABELS[tab.id]) }))
-            current: root.provider.id
-            onChosen: tab => root.selectTab(tab)
+        Rectangle {
+            id: track
+            x: Theme.scaled(2)
+            anchors.verticalCenter: parent.verticalCenter
+            width: tabRow.width + Theme.scaled(5)
+            height: Theme.scaled(28)
+            radius: Theme.scaled(9)
+            color: Theme.tile
+
+            Row {
+                id: tabRow
+                x: Theme.scaled(2.5)
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: Theme.scaled(2)
+
+                Repeater {
+                    model: root.tabs
+
+                    delegate: Rectangle {
+                        id: providerTab
+
+                        required property var modelData
+                        readonly property bool active: root.provider.id === modelData.id
+                        readonly property string label: I18n.tr(ProviderHelpers.TAB_LABELS[modelData.id])
+
+                        width: tabLabel.implicitWidth + Theme.scaled(20)
+                        height: Theme.scaled(23)
+                        radius: Theme.scaled(6)
+                        color: providerTab.active ? Theme.segmentSelected
+                            : providerTabMouse.containsMouse ? Theme.chip : "transparent"
+                        border.width: providerTab.active ? Theme.cardEdgeWidth : 0
+                        border.color: Theme.cardEdge
+
+                        Behavior on color {
+                            ColorAnimation { duration: Theme.chipFadeDuration }
+                        }
+
+                        Text {
+                            id: tabLabel
+                            anchors.centerIn: parent
+                            text: providerTab.label
+                            font.family: Theme.fontMenu
+                            font.pixelSize: Theme.typography.secondary
+                            font.weight: providerTab.active ? Theme.weightSemibold : Theme.weightMedium
+                            color: providerTab.active || providerTabMouse.containsMouse ? Theme.textHi : Theme.textDim
+
+                            Behavior on color {
+                                ColorAnimation { duration: Theme.chipFadeDuration }
+                            }
+                        }
+
+                        Accessible.role: Accessible.PageTab
+                        Accessible.name: label
+                        Accessible.selected: active
+                        Accessible.onPressAction:
+                            root.selectTab(providerTab.modelData.id)
+
+                        MouseArea {
+                            id: providerTabMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: root.selectTab(providerTab.modelData.id)
+                        }
+                    }
+                }
+            }
         }
 
         Text {
             anchors.right: parent.right
-            anchors.rightMargin: Theme.scaled(5)
-            anchors.verticalCenter: tabRow.verticalCenter
+            anchors.rightMargin: Theme.scaled(2)
+            anchors.verticalCenter: parent.verticalCenter
             text: root.summary
-            font.family: Theme.fontMenu
-            font.pixelSize: Theme.typography.secondary
+            font.family: Theme.fontNumeric
+            font.pixelSize: Theme.typography.metadata
             font.features: Theme.tabularNumberFeatures
             color: Theme.textDim
+        }
+
+        Rectangle {
+            anchors.bottom: parent.bottom
+            x: -root.padding
+            width: parent.width + root.padding * 2
+            height: 1
+            color: Theme.hairlineSoft
         }
     }
 
@@ -638,16 +708,16 @@ Surface {
         LauncherTiles {
             id: appTiles
             anchors.fill: parent
+            anchors.topMargin: Theme.scaled(3)
             visible: root.appGrid
             live: Launcher.open && root.appGrid
             items: LauncherProviders.homeRows
             columns: 6
             selected: root.appGrid ? root.selected : 0
-            gap: Theme.scaled(4)
-            heightOf: () => Theme.scaled(76)
+            heightOf: section => section === "frequent" ? Theme.scaled(90) : Theme.scaled(70)
             lineGap: Theme.scaled(4)
             headingOf: row => LauncherProviders.sectionTitle(row)
-            keysOf: section => section === "frequent" ? ["Alt", "1–6"] : [] // i18n: untranslated (key names)
+            noteOf: section => section === "frequent" ? "Alt+1–6" : "A–Z" // i18n: untranslated (key names)
             tile: Component { LauncherAppTile {} }
             onHovered: index => root.selected = index
             onPressed: (index, other) => root.activate(root.rows[index], other)
@@ -676,9 +746,9 @@ Surface {
             anchors.bottom: parent.bottom
             width: root.split ? Theme.scaled(318) : parent.width
 
-        // The raised tile behind the chosen row. With Theme.opticalEffects it
-        // glides (0 fps once settled): a held arrow key sends it on before it has
-        // arrived, so it is quick and keeps its speed.
+        // Spring-gliding frosted glass lens behind the selected result row when
+        // Theme.opticalEffects is enabled (0 fps once settled). A held arrow key
+        // sends it on before it has arrived, so it is quick and keeps its speed.
         Spring {
             id: lensY
             live: Theme.opticalEffects && Launcher.open
@@ -702,10 +772,29 @@ Surface {
             width: resultList.width
             y: lensY.value - resultList.contentY
             height: lensHeight.value
-            radius: root.rowRadius
-            color: Theme.controlTileHover
-            border.width: Theme.chosenEdge
-            border.color: Theme.chosenInk
+            radius: Theme.rowRadius
+            color: Theme.selectedFill
+            border.width: 1
+            border.color: Theme.accentAlpha(Theme.dark ? 0.40 : 0.34)
+
+            // Delicate liquid-glass volume sheen across the gliding lens.
+            Rectangle {
+                visible: Theme.opticalEffects
+                anchors.fill: parent
+                radius: parent.radius
+                gradient: Gradient {
+                    GradientStop { position: 0.0; color: Theme.cardSheenTop }
+                    GradientStop { position: 0.6; color: "transparent" }
+                }
+            }
+
+            Rectangle {
+                anchors.verticalCenter: parent.verticalCenter
+                width: Theme.selectedEdgeWidth
+                height: Math.round(parent.height * 0.55)
+                radius: width / 2
+                color: Theme.selectedMark
+            }
         }
 
         ListView {
@@ -747,11 +836,12 @@ Surface {
             visible: root.split
             active: root.split && Launcher.open
             row: root.split ? root.selectedRow : null
+            dimmed: menu.open
             anchors.left: listViewport.right
-            anchors.leftMargin: Theme.scaled(8)
+            anchors.leftMargin: Theme.scaled(9)
             anchors.right: parent.right
             anchors.top: parent.top
-            anchors.topMargin: root.listPad
+            anchors.topMargin: root.listPad + Theme.scaled(2)
             anchors.bottom: parent.bottom
             anchors.bottomMargin: Theme.scaled(8)
             onAct: id => root.runEntry(id)
@@ -764,16 +854,14 @@ Surface {
             width: parent.width
             topPadding: Theme.scaled(26)
             bottomPadding: Theme.scaled(24)
-            spacing: Theme.scaled(9)
+            spacing: Theme.scaled(7)
 
-            ControlMark {
+            Sym {
                 anchors.horizontalCenter: parent.horizontalCenter
-                width: Theme.scaled(34)
-                on: true
-                tint: LauncherProviders.error !== "" ? "#c43d3d" : "#525c72"
-                glyph: LauncherProviders.busy ? "progress_activity" : root.provider.id === "files" && root.term.length < 2
+                name: LauncherProviders.busy ? "progress_activity" : root.provider.id === "files" && root.term.length < 2
                     ? "folder" : root.pendingAction ? root.pendingAction.glyph : "search_off"
-                glyphSize: Theme.iconLarge
+                size: Theme.iconLarge + 2
+                color: Theme.textDim
             }
 
             Text {
@@ -782,9 +870,9 @@ Surface {
                 horizontalAlignment: Text.AlignHCenter
                 text: LauncherProviders.emptyText
                 font.family: Theme.fontMenu
-                font.pixelSize: Theme.typography.primary
+                font.pixelSize: Theme.typography.secondary
                 font.weight: Theme.weightMedium
-                color: LauncherProviders.error !== "" ? Theme.redText : Theme.textMid
+                color: LauncherProviders.error !== "" ? Theme.redText : Theme.textDim
                 wrapMode: Text.Wrap
             }
         }
@@ -844,13 +932,6 @@ Surface {
                 label: I18n.tr("Next tab")
             }
 
-            // The keys that open the chosen app from anywhere.
-            Hint {
-                visible: !menu.open && root.appGrid && keys.length > 0
-                keys: root.appGrid ? LauncherProviders.shortcutKeys(root.selectedRow) : []
-                label: I18n.tr("From anywhere")
-            }
-
             Hint {
                 visible: !menu.open && !undo.visible && root.selectedRow !== null
                     && (root.selectedRow.kind === "clipboard" || root.selectedRow.kind === "emoji")
@@ -892,12 +973,22 @@ Surface {
             Hint {
                 keys: ["Enter"] // i18n: untranslated (key name)
                 label: menu.open ? I18n.tr("Choose") : root.enterHint
+                strong: true
                 onPressed: menu.open ? menu.choose(menu.choices[menu.selected]) : root.activate(root.selectedRow, false)
+            }
+
+            Rectangle {
+                visible: more.visible
+                anchors.verticalCenter: parent.verticalCenter
+                width: 1
+                height: Theme.scaled(12)
+                color: Theme.stroke
             }
 
             Hint {
                 id: more
                 visible: LauncherProviders.menuFor(root.selectedRow).length > 0
+                keysLast: true
                 keys: ["Ctrl", "K"] // i18n: untranslated (key names)
                 label: I18n.tr("More")
                 strong: menu.open
@@ -918,7 +1009,7 @@ Surface {
         readonly property bool asking: modelData.kind === "ask" && !modelData.small
         readonly property bool sum: modelData.kind === "sum"
         readonly property int lineHeight: root.lineHeightOf(modelData)
-        readonly property string iconUrl: asking ? Qt.resolvedUrl("assets/ask-ready.png")
+        readonly property string iconUrl: modelData.kind === "ask" ? Qt.resolvedUrl("assets/ask-ready.png")
             : modelData.thumbnail ? modelData.thumbnail : LauncherProviders.iconSource(modelData.icon)
         // An app whose icon does not resolve shows its monogram tile
         // (Common/Monogram.js, shared with Software), so two such
@@ -956,9 +1047,9 @@ Surface {
 
             Rectangle {
                 anchors.fill: parent
-                radius: root.rowRadius
+                radius: Theme.rowRadius
                 visible: rowMouse.containsMouse && !resultRow.isSelected
-                color: Theme.controlTile
+                color: Theme.chip
             }
 
             // The sum, with its answer at the right.
@@ -971,18 +1062,17 @@ Surface {
 
                 Text {
                     text: I18n.tr("Calculator")
-                    font.family: Theme.fontMenu
-                    font.pixelSize: Theme.typography.secondary
+                    font.family: Theme.fontLabel
+                    font.pixelSize: Theme.typography.section
                     font.weight: Theme.weightSemibold
-                    color: Theme.textMid
+                    color: Theme.accentText
                 }
 
                 Text {
                     width: parent.width
                     text: resultRow.sum ? resultRow.modelData.subtitle : ""
                     textFormat: Text.PlainText
-                    font.family: Theme.fontMenu
-                    font.features: Theme.tabularNumberFeatures
+                    font.family: Theme.fontNumeric
                     font.pixelSize: Theme.typography.heading
                     color: Theme.textMid
                     elide: Text.ElideRight
@@ -998,8 +1088,7 @@ Surface {
                 width: Math.min(implicitWidth, parent.width * 0.62)
                 text: resultRow.sum ? resultRow.modelData.title : ""
                 textFormat: Text.PlainText
-                font.family: Theme.fontMenu
-                font.features: Theme.tabularNumberFeatures
+                font.family: Theme.fontNumeric
                 font.pixelSize: Theme.typography.displayLarge
                 font.weight: Theme.weightBold
                 fontSizeMode: Text.HorizontalFit
@@ -1013,12 +1102,10 @@ Surface {
             Item {
                 id: resultIcon
                 visible: !resultRow.sum
-                x: Theme.scaled(9)
+                x: Theme.scaled(13)
                 anchors.verticalCenter: parent.verticalCenter
                 width: resultRow.asking ? Theme.scaled(36) : root.resultIconSize
                 height: width
-                // Nothing to show but a mark of our own.
-                readonly property bool drawn: resultRow.iconUrl === "" || iconImage.status === Image.Error
 
                 Image {
                     id: iconImage
@@ -1031,28 +1118,25 @@ Surface {
                     asynchronous: true
                 }
 
-                ControlMark {
-                    visible: resultIcon.drawn && !resultRow.showsMonogram && !swatch.colour
-                    width: parent.width
-                    on: true
-                    still: true
-                    tint: resultRow.modelData.kind === "ask" ? "#874fc5"
-                        : ProviderHelpers.markTint(resultRow.modelData, PageColours.of)
-                    glyph: resultRow.modelData.kind === "ask" ? "sparkles" : resultRow.modelData.glyph || root.provider.glyph
-                    glyphSize: Theme.scaled(16, Theme.typeScale)
-                }
-
                 Rectangle {
-                    id: swatch
-                    visible: resultIcon.drawn && (resultRow.showsMonogram || !!colour)
+                    visible: resultRow.iconUrl === "" || iconImage.status === Image.Error
                     anchors.fill: parent
-                    radius: Theme.scaled(width / Theme.contentScale * 0.31)
+                    radius: Theme.scaled(8)
                     // A copied colour is its own icon.
                     readonly property var colour: resultRow.modelData.clip === "colour"
                         ? previewPane.colourOf(resultRow.modelData.title) : null
-                    color: colour ? colour.qcolor : resultRow.showsMonogram ? resultRow.monogram.fill : "transparent"
+                    color: colour ? colour.qcolor : resultRow.showsMonogram ? resultRow.monogram.fill : Theme.chip
                     border.width: colour ? 1 : 0
                     border.color: Theme.stroke
+
+                    Sym {
+                        anchors.centerIn: parent
+                        visible: !resultRow.showsMonogram && !parent.colour
+                        name: resultRow.modelData.glyph || root.provider.glyph
+                        size: Theme.iconMedium
+                        animateColor: false
+                        color: resultRow.isSelected ? Theme.textHi : Theme.textMid
+                    }
 
                     Text {
                         anchors.centerIn: parent
@@ -1069,7 +1153,7 @@ Surface {
 
             Column {
                 visible: !resultRow.sum
-                x: resultIcon.x + resultIcon.width + Theme.scaled(10)
+                x: resultIcon.x + resultIcon.width + Theme.scaled(11)
                 anchors.verticalCenter: parent.verticalCenter
                 width: Math.max(0, parent.width - x - Theme.scaled(12)
                     - (trailing.width > 0 ? trailing.width + Theme.scaled(10) : 0))
@@ -1081,7 +1165,7 @@ Surface {
                     text: root.titleFor(resultRow.modelData)
                     font.family: Theme.fontMenu
                     font.pixelSize: resultRow.asking ? Theme.typography.title : Theme.typography.primary
-                    font.weight: Theme.weightSemibold
+                    font.weight: Theme.weightMedium
                     color: Theme.textHi
                     elide: Text.ElideRight
                 }
@@ -1098,7 +1182,7 @@ Surface {
                         textFormat: Text.PlainText
                         font.family: Theme.fontMenu
                         font.pixelSize: Theme.typography.secondary
-                        color: Theme.textMid
+                        color: resultRow.asking ? Theme.textMid : Theme.textDim
                         elide: resultRow.modelData.kind === "file" ? Text.ElideMiddle : Text.ElideRight
                     }
 
@@ -1120,18 +1204,18 @@ Surface {
                         textFormat: Text.PlainText
                         font.family: Theme.fontMenu
                         font.pixelSize: Theme.typography.secondary
-                        color: Theme.textMid
+                        color: Theme.textDim
                     }
                 }
             }
 
             // The keys that open this row today (read from the live
             // keybindings), whether an update waits or a switch is
-            // on, a pin on what is kept, and Enter on the chosen one.
+            // on, and a pin on what is kept.
             Row {
                 id: trailing
                 anchors.right: parent.right
-                anchors.rightMargin: Theme.scaled(9)
+                anchors.rightMargin: Theme.scaled(11)
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: Theme.scaled(4)
 
@@ -1147,8 +1231,7 @@ Surface {
                 }
 
                 Repeater {
-                    model: resultRow.keys.length > 0 ? resultRow.keys
-                        : resultRow.isSelected && !resultRow.sum && !menu.open ? ["Enter"] : [] // i18n: untranslated (key name)
+                    model: resultRow.keys
 
                     delegate: KeyCap {
                         required property string modelData
@@ -1222,7 +1305,6 @@ Surface {
             anchors.top: groups.bottom
             anchors.topMargin: Theme.scaled(3)
             anchors.bottom: info.top
-            anchors.bottomMargin: Theme.scaled(6)
             width: parent.width
             live: Launcher.open && root.emojiGrid
             items: root.rows.length > 0 && root.rows[0].kind === "emoji" ? root.rows : []
@@ -1231,7 +1313,7 @@ Surface {
             selected: root.emojiGrid ? root.selected : 0
             heightOf: () => Theme.scaled(42)
             lineGap: Theme.scaled(2)
-            headingOf: row => !row ? "" : row.section === "used" ? I18n.tr("Used lately")
+            headingOf: row => !row ? "" : row.section === "used" ? I18n.tr("Recent")
                 : row.section === "popular" ? I18n.tr("Popular")
                 : row.section === "found" ? I18n.tr("Best matches first")
                 : I18n.tr(EmojiHelpers.GROUPS[Number(row.section.slice(6))].label)
@@ -1247,9 +1329,8 @@ Surface {
         LauncherEmojiInfo {
             id: info
             anchors.bottom: parent.bottom
-            anchors.bottomMargin: Theme.scaled(8)
             width: parent.width
-            height: Theme.scaled(50)
+            height: Theme.scaled(52)
             entry: root.selectedRow && root.selectedRow.kind === "emoji" ? root.selectedRow : null
         }
     }
@@ -1261,6 +1342,7 @@ Surface {
         property var keys: []
         property string label: ""
         property bool strong: false
+        property bool keysLast: false
         signal pressed()
 
         width: hintRow.width
@@ -1273,6 +1355,7 @@ Surface {
             id: hintRow
             anchors.verticalCenter: parent.verticalCenter
             spacing: Theme.scaled(5)
+            layoutDirection: hint.keysLast ? Qt.RightToLeft : Qt.LeftToRight
 
             Row {
                 anchors.verticalCenter: parent.verticalCenter
@@ -1292,9 +1375,9 @@ Surface {
                 anchors.verticalCenter: parent.verticalCenter
                 text: hint.label
                 font.family: Theme.fontMenu
-                font.pixelSize: Theme.typography.secondary
-                font.weight: Theme.weightMedium
-                color: hint.strong ? Theme.textHi : Theme.textMid
+                font.pixelSize: Theme.typography.metadata
+                font.weight: hint.strong ? Theme.weightSemibold : Theme.weightRegular
+                color: hint.strong ? Theme.textHi : Theme.textDim
             }
         }
 

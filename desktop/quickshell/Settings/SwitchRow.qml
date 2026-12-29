@@ -18,7 +18,7 @@ SettingsRow {
     // The switch keeps its own line beside the label at every width.
     narrowHeight: Theme.settingsControlHeight
     narrowLabelY: Math.max(0, Math.round((Theme.settingsControlHeight - root.labelTextHeight) / 2))
-    narrowLabelInset: control.width + root.endInset + Theme.controlSpacing
+    narrowLabelInset: control.width + root.undoWidth + Theme.controlSpacing
     controlLeft: control.x
 
     Toggle {

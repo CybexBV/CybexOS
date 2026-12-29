@@ -3,7 +3,6 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
-import "../Popovers" as Popovers
 
 // Right-hand live preview pane for the split-pane launcher. Activates only
 // when the launcher is open and the selected row benefits from a rich preview
@@ -14,8 +13,13 @@ Item {
 
     property var row: null
     property bool active: false
+    // Behind the menu.
+    property bool dimmed: false
     // One of the row's menu entries, from a button here.
     signal act(string id)
+
+    opacity: dimmed ? 0.4 : 1
+    Behavior on opacity { NumberAnimation { duration: Theme.quick } }
 
     readonly property string kind: row ? String(row.kind || "") : ""
     readonly property bool isWindow: kind === "window" && !!(row && row.win)
@@ -245,18 +249,18 @@ Item {
         ocrProc.running = true;
     }
 
-    // The tile it is all on.
+    // Subtle vertical separator between list column and preview pane.
     Rectangle {
-        anchors.fill: parent
-        radius: Theme.controlTileRadius
-        color: Theme.controlTile
-        border.width: Theme.dark ? 0 : Theme.cardEdgeWidth
-        border.color: Theme.cardEdge
+        anchors.left: parent.left
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        width: 1
+        color: Theme.hairline
     }
 
     Item {
         anchors.fill: parent
-        anchors.margins: Theme.scaled(10)
+        anchors.leftMargin: Theme.scaled(12)
         clip: true
 
         // ---- Live Window Capture Preview -----------------------------------
@@ -273,8 +277,10 @@ Item {
 
                 Rectangle {
                     anchors.fill: parent
-                    radius: Theme.controlRowRadius
-                    color: Theme.controlWell
+                    radius: Theme.rowRadius
+                    color: Theme.chip
+                    border.width: Theme.cardEdgeWidth
+                    border.color: Theme.cardEdge
                 }
 
                 // ScreencopyView sits outside any ClippingRectangle and stops
@@ -333,8 +339,10 @@ Item {
             Rectangle {
                 width: parent.width
                 height: Math.max(Theme.scaled(120), parent.height - ocrBar.height - Theme.scaled(12))
-                radius: Theme.controlRowRadius
-                color: Theme.controlWell
+                radius: Theme.rowRadius
+                color: Theme.chip
+                border.width: Theme.cardEdgeWidth
+                border.color: Theme.cardEdge
                 clip: true
 
                 Image {
@@ -352,7 +360,7 @@ Item {
                 id: ocrBar
                 spacing: Theme.scaled(7)
 
-                Popovers.PanelButton {
+                PaneButton {
                     glyph: root.ocrCopied ? "check" : "document_scanner"
                     enabled: root.ocrState !== "busy"
                     label: root.ocrState === "busy" ? I18n.tr("Reading text…")
@@ -360,7 +368,7 @@ Item {
                         : root.ocrState === "empty" ? I18n.tr("No text found")
                         : root.ocrState === "error" ? I18n.tr("The text could not be read")
                         : I18n.tr("Copy text from image")
-                    onTriggered: root.runImageOcr()
+                    onPressed: root.runImageOcr()
                 }
             }
         }
@@ -376,7 +384,7 @@ Item {
                 visible: root.parsedColor !== null
                 width: parent.width
                 height: Theme.scaled(92)
-                radius: Theme.controlRowRadius
+                radius: Theme.rowRadius
                 color: root.parsedColor ? root.parsedColor.qcolor : "transparent"
                 border.width: 1
                 border.color: Theme.stroke
@@ -400,8 +408,16 @@ Item {
                         id: fact
 
                         required property var modelData
+                        required property int index
                         width: parent.width
-                        height: Theme.scaled(24)
+                        height: Theme.scaled(27)
+
+                        Rectangle {
+                            visible: fact.index > 0
+                            width: parent.width
+                            height: 1
+                            color: Theme.hairlineSoft
+                        }
 
                         Text {
                             x: Theme.scaled(4)
@@ -417,7 +433,7 @@ Item {
                             anchors.rightMargin: Theme.scaled(4)
                             anchors.verticalCenter: parent.verticalCenter
                             text: fact.modelData[1]
-                            font.family: Theme.fontMenu
+                            font.family: Theme.fontNumeric
                             font.pixelSize: Theme.typography.metadata
                             font.features: Theme.tabularNumberFeatures
                             color: Theme.textHi
@@ -430,8 +446,10 @@ Item {
                 visible: root.parsedColor === null
                 width: parent.width
                 height: Math.max(Theme.scaled(80), parent.height - clipFoot.height - Theme.scaled(8))
-                radius: Theme.controlRowRadius
-                color: Theme.controlWell
+                radius: Theme.rowRadius
+                color: Theme.chip
+                border.width: Theme.cardEdgeWidth
+                border.color: Theme.cardEdge
                 clip: true
 
                 Text {
@@ -443,7 +461,7 @@ Item {
                     font.family: Theme.fontMono
                     font.pixelSize: Theme.typography.secondary
                     color: Theme.textHi
-                    wrapMode: Text.Wrap
+                    wrapMode: Text.WrapAnywhere
                     elide: Text.ElideRight
                 }
             }
@@ -459,7 +477,7 @@ Item {
                     text: root.clipChars > 0
                         ? root.clipLines === 1 ? I18n.format("%1 characters", [root.clipChars])
                             : I18n.format("%1 characters, %2 lines", [root.clipChars, root.clipLines]) : " "
-                    font.family: Theme.fontMenu
+                    font.family: Theme.fontNumeric
                     font.pixelSize: Theme.typography.metadata
                     font.features: Theme.tabularNumberFeatures
                     color: Theme.textDim
@@ -467,19 +485,19 @@ Item {
                 }
 
                 Row {
-                    spacing: Theme.scaled(5)
+                    spacing: Theme.scaled(7)
 
-                    Popovers.PanelButton {
+                    PaneButton {
                         visible: !!root.row && root.row.clip === "link"
                         glyph: "open_in_new"
                         label: I18n.tr("Open link")
-                        onTriggered: root.act("open-link")
+                        onPressed: root.act("open-link")
                     }
 
-                    Popovers.PanelButton {
+                    PaneButton {
                         glyph: "pin"
                         label: root.row && root.row.pinned ? I18n.tr("Unpin") : I18n.tr("Pin to top")
-                        onTriggered: root.act("pin")
+                        onPressed: root.act("pin")
                     }
                 }
             }
@@ -494,8 +512,10 @@ Item {
             Rectangle {
                 width: parent.width
                 height: Math.max(Theme.scaled(110), parent.height - fileFoot.implicitHeight - Theme.scaled(12))
-                radius: Theme.controlRowRadius
-                color: Theme.controlWell
+                radius: Theme.rowRadius
+                color: Theme.chip
+                border.width: Theme.cardEdgeWidth
+                border.color: Theme.cardEdge
                 clip: true
 
                 Image {
@@ -561,12 +581,10 @@ Item {
 
                 Text {
                     width: parent.width
-                    text: {
-                        const folder = root.row ? String(root.row.subtitle || "") : "";
-                        const size = root.fileMeta && root.fileMeta.size ? String(root.fileMeta.size) : "";
-                        return size !== "" && folder !== "" ? I18n.format("%1, in %2", [size, folder]) : size || folder;
-                    }
-                    font.family: Theme.fontMenu
+                    text: root.fileMeta && root.fileMeta.size
+                        ? root.fileMeta.mime + " · " + root.fileMeta.size
+                        : (root.row ? String(root.row.subtitle || "") : "")
+                    font.family: Theme.fontNumeric
                     font.pixelSize: Theme.typography.metadata
                     font.features: Theme.tabularNumberFeatures
                     color: Theme.textMid
@@ -576,26 +594,69 @@ Item {
                 Item { width: 1; height: Theme.scaled(5) }
 
                 Row {
-                    spacing: Theme.scaled(5)
+                    spacing: Theme.scaled(7)
 
-                    Popovers.PanelButton {
-                        primary: true
-                        label: I18n.tr("Open")
-                        onTriggered: root.act("enter")
+                    PaneButton {
+                        glyph: "folder_open"
+                        label: I18n.tr("Show in Files")
+                        onPressed: root.act("show-in-files")
                     }
 
-                    Popovers.PanelButton {
-                        label: I18n.tr("Show")
-                        accessibleName: I18n.tr("Show in Files")
-                        onTriggered: root.act("show-in-files")
-                    }
-
-                    Popovers.PanelButton {
+                    PaneButton {
+                        glyph: "content_copy"
                         label: I18n.tr("Copy path")
-                        onTriggered: root.act("copy-path")
+                        onPressed: root.act("copy-path")
                     }
                 }
             }
+        }
+    }
+
+    component PaneButton: Rectangle {
+        id: button
+
+        property string glyph: ""
+        property string label: ""
+        signal pressed()
+
+        width: buttonRow.implicitWidth + Theme.scaled(18)
+        height: Theme.scaled(27)
+        radius: Theme.chipRadius
+        color: buttonMouse.containsMouse ? Theme.chipHover : Theme.chip
+        border.width: 1
+        border.color: Theme.stroke
+        Accessible.role: Accessible.Button
+        Accessible.name: label
+        Accessible.onPressAction: button.pressed()
+
+        Row {
+            id: buttonRow
+            anchors.centerIn: parent
+            spacing: Theme.scaled(6)
+
+            Sym {
+                anchors.verticalCenter: parent.verticalCenter
+                name: button.glyph
+                size: Theme.iconSmall
+                color: Theme.textMid
+            }
+
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                text: button.label
+                font.family: Theme.fontMenu
+                font.pixelSize: Theme.typography.secondary
+                font.weight: Theme.weightMedium
+                color: Theme.textHi
+            }
+        }
+
+        MouseArea {
+            id: buttonMouse
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: button.pressed()
         }
     }
 }

@@ -32,17 +32,6 @@ SettingsPage {
     readonly property var store: service.snapshot.store || ({})
     readonly property var loaderStatus: service.snapshot.status || null
     readonly property bool trialActive: service.preview !== null
-    summary: {
-        const shown = (service.snapshot.monitors || []).filter(item => !item.disabled);
-        if (shown.length === 0)
-            return "";
-        if (shown.length > 1)
-            return I18n.format("%1 displays", [shown.length]);
-        const name = String(shown[0].model || "").trim();
-        const size = Displays.sizeLabel(shown[0].width, shown[0].height);
-        return /^(eDP|LVDS|DSI)/.test(shown[0].name) ? I18n.format("Built-in display, %1", [size])
-            : (name === "" || /^0x[0-9a-f]+$/i.test(name) ? shown[0].name : name) + ", " + size;
-    }
     readonly property bool dirty: Displays.draftSignature(drafts) !== Displays.draftSignature(baselineDrafts)
     readonly property var changes: page.changeList(drafts, baselineDrafts)
     readonly property string problem: drafts.length ? Displays.validate(drafts) : ""
@@ -314,8 +303,8 @@ SettingsPage {
             SettingsHint {
                 width: parent.width
                 text: page.drafts.length > 1
-                    ? I18n.tr("Drag displays to match where they stand, or select one to change it below. Arrow keys place the focused display beside the others.")
-                    : I18n.tr("Connect another display to arrange them side by side.")
+                    ? "Drag displays to match where they stand, or select one to change it below. Arrow keys place the focused display beside the others."
+                    : "Connect another display to arrange them side by side."
             }
         }
 
@@ -336,7 +325,7 @@ SettingsPage {
                 description: I18n.tr("A display turned off here turns back on by itself when the displays it was turned off beside are disconnected.")
                 disabledReason: page.selected && page.selected.enabled
                     && !Displays.canDisable(page.drafts, page.selected.key)
-                    ? I18n.tr("At least one display must stay on.") : ""
+                    ? "At least one display must stay on." : ""
                 onToggled: value => page.edit(page.selected.key, { enabled: value })
             }
             SystemChoice {
@@ -406,7 +395,7 @@ SettingsPage {
                             label: draft.label === draft.name ? draft.name : draft.name + " · " + draft.label }))) : []
                 current: page.selected ? page.selected.mirror : ""
                 hint: page.selected && page.selected.mirror !== ""
-                    ? I18n.tr("Shows the same picture and leaves the arrangement") : ""
+                    ? "Shows the same picture and leaves the arrangement" : ""
                 onPicked: value => page.edit(page.selected.key, { mirror: value })
             }
             SystemChoice {

@@ -305,7 +305,7 @@ TEST_IPC = '''
         }
         function pickPointer(id: string): void { Pointer.pick(id); }
         function controlIcon(): string {
-            // Among the widget's options, a page of its own on the bar's page.
+            // Widget options open in a dialog on the window's overlay.
             const group = shell.findNamed(shell.settingsRoot(), "controlIconGroup");
             const picker = group ? shell.findNamed(group, "controlIconPicker") : null;
             const preview = group ? shell.findNamed(group, "controlIconPreview") : null;

@@ -2,18 +2,27 @@ import QtQuick
 import "../Common"
 import "../Common/SoftwareHelpers.js" as Helpers
 
-// The one right action for a catalogue app wherever it appears: Add, Added
-// (press again to take it back), Open (also when it was installed from
-// Flathub instead), or why it can't be installed yet.
+// The one right action for a catalogue app wherever it appears: Add to
+// queue, In queue (press again to take it out), Open (also when it was
+// installed from Flathub instead), or why it can't be installed yet.
 //
-// One rule for the words: "Add" only puts an app in the bar at the window's
-// foot, because what is added installs together as one checked system change
-// (docs/software-and-defaults.md). "Install" always starts installing now:
-// the bar's own button, a Flathub app, "Install and use".
+// One rule for the words: "Install" always starts installing now (the
+// queue bar's "Install N apps", a Flathub app, "Install and use", and an
+// app's own page while nothing else is queued), while "Add to queue" only
+// joins the queue, because the queued apps install together as one checked
+// system change (docs/software-and-defaults.md).
 SoftwareButton {
     id: root
 
     property var app: null
+    // An accent-filled Install, for the one main action of a surface.
+    property bool prominent: false
+    // On an app's own page: with the queue empty and nothing in flight,
+    // Install adds this app and starts the queue's install at once, the
+    // same call as the queue bar's "Install 1 app", so one app is one step
+    // (2026-11-24 review). With other apps queued it joins them instead;
+    // cards and lists always add.
+    property bool direct: false
 
     readonly property string attribute: app && app.attribute ? app.attribute : ""
     readonly property string queuedAction: Software.queued(attribute)
@@ -55,14 +64,17 @@ SoftwareButton {
         : verdict && verdict.state === "compiles" ? "compiles"
         : "install"
 
-    // An Arch Linux app from Flathub installs at once, for this account; the
-    // rest is added.
-    readonly property bool installsNow: archFlathub && mode === "install"
+    // Pressing it installs now (installsNow) or adds the app to the queue.
     readonly property bool adds: !archFlathub && mode === "install"
+    // Software.install() would refuse a blocked or busy flow; then the app
+    // joins the queue and the queue bar says why it waits.
+    readonly property bool installsNow: archFlathub ? mode === "install"
+        : direct && mode === "install" && Software.loaded
+        && Software.queue.length === 0 && Software.phase === "idle" && Software.blockReason === ""
 
     visible: mode !== "none"
     text: mode === "open" ? I18n.tr("Open")
-        : mode === "added" ? I18n.tr("Added")
+        : mode === "added" ? I18n.tr("In queue")
         : mode === "installing" ? I18n.tr("Installing…")
         : mode === "removing" ? I18n.tr("Removing…")
         : mode === "updating" ? I18n.tr("Updating…")
@@ -70,20 +82,22 @@ SoftwareButton {
         : mode === "unavailable" ? I18n.tr("Unavailable")
         : mode === "compiles" ? I18n.tr("Not ready yet")
         : installsNow ? I18n.tr("Install")
-        : I18n.tr("Add")
-    added: mode === "added" || mode === "ready"
-    glyph: added ? "check" : ""
+        : I18n.tr("Add to queue")
+    queued: mode === "added" || mode === "ready"
+    glyph: queued ? "check" : installsNow ? "download" : adds ? "plus" : ""
+    primary: prominent && mode === "install"
     busy: ["installing", "removing", "updating"].includes(mode)
     // While a change is checked or installed the queue is frozen
-    // (Software.queueFrozen): adding or taking an app back waits.
+    // (Software.queueFrozen): adding or taking an app out waits.
     enabled: archFlathub
         ? ((mode === "install" && !Software.flathubBusy) || mode === "open")
         : (((mode === "install" || mode === "added") && !Software.queueFrozen)
             || (mode === "open" && Software.canOpenApp(app)))
     accessibleName: !app ? "" : mode === "open" ? I18n.format("Open %1", [app.name])
-        : installsNow ? I18n.format("Install %1 from Flathub", [app.name])
-        : mode === "added" ? I18n.format("Take %1 back", [app.name])
-        : mode === "install" ? I18n.format("Add %1", [app.name])
+        : archFlathub && mode === "install" ? I18n.format("Install %1 from Flathub", [app.name])
+        : mode === "added" ? I18n.format("Take %1 out of the install queue", [app.name])
+        : installsNow ? I18n.format("Install %1 now", [app.name])
+        : mode === "install" ? I18n.format("Add %1 to the install queue", [app.name])
         : text
     onTriggered: {
         if (archFlathub) {
@@ -93,6 +107,9 @@ SoftwareButton {
                 Software.installFlathub(flathubId, app.name || "");
         } else if (mode === "open") {
             Software.openApplication(app);
+        } else if (installsNow) {
+            Software.toggleInstall(attribute);
+            Software.install();
         } else if (mode === "install" || mode === "added") {
             Software.toggleInstall(attribute);
         }

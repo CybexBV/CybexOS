@@ -5,7 +5,6 @@ import Quickshell.Io
 import Qt.labs.folderlistmodel
 import "SettingsHelpers.js" as SettingsHelpers
 import "Format.js" as Format
-import "WallpaperNames.js" as WallpaperNames
 
 // Wallpaper management: quickshell draws the image on the background layer;
 // this singleton tracks the directory and delegates the current selection to
@@ -40,15 +39,6 @@ Singleton {
 
     function url(path) {
         return path.startsWith("file:") ? path : "file://" + path;
-    }
-
-    // What a wallpaper is called: the two that belong to a look by its name,
-    // another by its file's.
-    function nameOf(file) {
-        return file === "" ? I18n.tr("Cybex OS default")
-            : file === "theme-alpine-lake.jpg" ? I18n.tr("Alpine lake")
-            : file === "theme-alpine-aurora.jpg" ? I18n.tr("Aurora")
-            : WallpaperNames.label(file);
     }
 
     function basename(path) {

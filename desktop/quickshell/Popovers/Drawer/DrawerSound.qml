@@ -32,6 +32,16 @@ Column {
     width: parent ? parent.width : 0
     spacing: 0
 
+    // The app's own icon, by the names its stream carries.
+    function streamIcon(node) {
+        const player = Media.players.find(item => AudioHelpers.streamsForPlayer(item, [node], Media.players).length > 0);
+        if (player)
+            return Media.resolvePlayerIcon(player);
+        const properties = node && node.properties ? node.properties : ({});
+        return Media.resolvedIcon(properties["application.icon-name"]
+            || properties["application.process.binary"] || "");
+    }
+
     PwObjectTracker { objects: root.sourceCandidates }
     PwObjectTracker { objects: root.playbackCandidates }
 
@@ -127,7 +137,7 @@ Column {
                         ? modelData.audio : null
                     readonly property string label: AudioHelpers.streamLabel(modelData,
                         Media.players, root.readyStreams)
-                    readonly property string picture: Media.streamIcon(modelData)
+                    readonly property string picture: root.streamIcon(modelData)
 
                     width: halves.half
                     height: Theme.scaled(36)

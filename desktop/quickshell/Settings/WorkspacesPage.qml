@@ -16,13 +16,6 @@ SettingsPage {
         rows.push({ value: "floating", label: I18n.tr("Floating") });
         return rows;
     }
-    summary: !available || !DesktopWorkspaces.defaultLayoutManaged ? ""
-        : (DesktopWorkspaces.mode === "per-monitor" ? I18n.format("%1, and each display its own workspaces", [layoutName])
-            : monitorRows.length > 1 ? I18n.format("%1, and all displays share the workspaces", [layoutName]) : layoutName)
-    readonly property string layoutName: {
-        const row = layouts.find(entry => entry.value === DesktopWorkspaces.defaultLayout);
-        return row ? row.label : "";
-    }
     readonly property var monitorRows: DesktopWorkspaces.ready ? DesktopWorkspaces.snapshot.monitors : []
     property string selectedMonitor: Screens.focused ? Screens.focused.name : ""
     readonly property var selectedMonitorRow: DesktopWorkspaces.monitor(selectedMonitor) ?? monitorRows[0] ?? null
@@ -75,6 +68,7 @@ SettingsPage {
                 caption: DesktopWorkspaces.defaultLayoutManaged
                     ? DesktopWorkspaces.layoutLabel(DesktopWorkspaces.defaultLayout, DesktopWorkspaces.nativeDefaultLayout)
                     : I18n.format("Unmanaged (%1)", [DesktopWorkspaces.nativeDefaultLayout])
+                captionMono: false
                 disabledReason: page.unavailableReason
                 hint: I18n.tr("Used by workspaces without their own layout choice")
                 onPicked: value => DesktopWorkspaces.setDefaultLayout(value)
@@ -122,6 +116,7 @@ SettingsPage {
                 model: page.workspaceLayouts
                 caption: page.selectedWorkspace ? DesktopWorkspaces.layoutLabel(page.selectedWorkspace.layout,
                     page.selectedWorkspace.nativeLayout) : ""
+                captionMono: false
                 disabledReason: page.unavailableReason || (!page.selectedWorkspace ? I18n.tr("Select a workspace") : "")
                 onPicked: value => DesktopWorkspaces.setLayout(page.selectedId, value)
                 dirty: page.selectedWorkspace !== null && page.selectedLayout !== "default"

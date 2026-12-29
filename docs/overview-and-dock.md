@@ -89,16 +89,7 @@ for this account, including terminal folders. You can also ask
 `Super+Space` opens the launcher on **Apps**: the six you use most on top, and
 all of them from A to Z below. Walk them with the arrow keys and press `Enter`,
 click one, or press `Alt+1` to `Alt+6` for the top row. `Enter` on an app that
-is open already goes to its window (a dot beside its icon says it is);
-`Shift+Enter` opens a new one. An app with keys of its own shows them in the
-foot while it is chosen.
-
-It is drawn from the panels' pieces
-([shell-states.md](shell-states.md#popovers);
-[before and after](measurements/update-launcher-2026-12-28/README.md)). What is
-chosen is a raised tile, with a line around it only in high contrast. A setting
-wears its page's colour, an action its group's and a file the colour of its kind
-(`LauncherProviders.markTint`).
+is open already goes to its window; `Shift+Enter` opens a new one.
 
 Whatever you type there is looked for everywhere, and `Enter` takes the best
 match:
@@ -119,7 +110,7 @@ results appear as they arrive, and `Enter` while typing opens the first match
 for the current text.
 
 `Ctrl+K`, a right click or **More** shows what else you can do with a result:
-open a new window or an app's own actions, keep an app in **Most used**
+open a new window or an app's own actions, keep an app in the top row
 (`Ctrl+P`), show a file in its folder (`Ctrl+O`), copy its path, pin or remove a
 clipboard entry.
 

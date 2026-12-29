@@ -21,9 +21,7 @@ SettingsPage {
     readonly property SystemSettingsBackend service: SystemSettings.region
     property string timezoneQuery: ""
     property string localeQuery: ""
-    readonly property string disabledReason: service.busy ? I18n.tr("Preparing…") : !service.loaded ? I18n.tr("Loading…") : ""
-    summary: service.loaded ? [I18n.localeName(RegionDrafts.originalLocale), RegionDrafts.originalTimezone.replace(/_/g, " ")]
-        .filter(Boolean).join(", ") : ""
+    readonly property string disabledReason: service.busy ? "Preparing…" : !service.loaded ? "Loading…" : ""
     readonly property string draftText: [
         RegionDrafts.timezoneDirty ? RegionDrafts.timezone.replace(/_/g, " ") : "",
         RegionDrafts.localeDirty ? I18n.localeName(RegionDrafts.locale) : ""
@@ -103,6 +101,7 @@ SettingsPage {
                 label: I18n.tr("Find a timezone")
                 value: page.timezoneQuery
                 placeholder: I18n.tr("City or region")
+                mono: false
                 onEdited: text => page.timezoneQuery = text
             }
             SelectRow {
@@ -166,6 +165,7 @@ SettingsPage {
                     { value: false, label: "12 h" }
                 ]
                 caption: I18n.format("Now %1", [Qt.formatDateTime(clock.date, Settings.timeFormat)])
+                captionMono: false
             }
             PickerRow {
                 width: parent.width
@@ -176,6 +176,7 @@ SettingsPage {
                     { value: "f", label: "°F" }
                 ]
                 caption: Weather.ready ? I18n.format("%1° outside", [Weather.temp]) : ""
+                captionMono: false
             }
         }
     }

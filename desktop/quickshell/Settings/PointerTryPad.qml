@@ -21,16 +21,16 @@ Rectangle {
         { shape: "resize", label: I18n.tr("Resize"), cursor: Qt.SizeHorCursor },
         { shape: "forbidden", label: I18n.tr("Not allowed"), cursor: Qt.ForbiddenCursor }
     ]
-    readonly property int pad: Theme.scaled(4)
-    readonly property int gap: Theme.scaled(3)
+    readonly property int pad: Theme.scaled(8)
+    readonly property int gap: Theme.scaled(6)
     readonly property int columns: width >= Theme.scaled(420, Theme.typeScale) ? 6 : 3
     readonly property real placeWidth: (width - pad * 2 - gap * (columns - 1)) / columns
     readonly property real placeHeight: Theme.scaled(64, Theme.typeScale)
     readonly property real shapeScale: Theme.scaled(26) / 48
 
     implicitHeight: pad * 2 + Math.ceil(places.length / columns) * (placeHeight + gap) - gap
-    radius: Theme.controlRowRadius
-    color: Theme.controlWell
+    radius: Theme.chipRadius + 2
+    color: Theme.chip
 
     Repeater {
         model: root.places
@@ -45,8 +45,10 @@ Rectangle {
             y: root.pad + Math.floor(index / root.columns) * (root.placeHeight + root.gap)
             width: root.placeWidth
             height: root.placeHeight
-            radius: Theme.concentricRadius(root.radius, root.pad)
-            color: placeHover.hovered ? Theme.controlTileHover : "transparent"
+            radius: Theme.chipRadius
+            color: placeHover.hovered ? Theme.chipHover : "transparent"
+            border.width: 1
+            border.color: placeHover.hovered ? Theme.stroke : Theme.hairline
             Accessible.role: Accessible.StaticText
             Accessible.name: I18n.format("%1 pointer", [modelData.label])
 
@@ -92,10 +94,10 @@ Rectangle {
                 y: Theme.scaled(8)
                 width: parent.width - Theme.scaled(12)
                 height: Theme.scaled(26, Theme.typeScale)
-                radius: Theme.concentricRadius(place.radius, Theme.scaled(3))
-                color: Theme.controlTileHover
-                border.width: field.activeFocus ? 1.5 : 0
-                border.color: Theme.accentText
+                radius: Theme.chipRadius - 2
+                color: Theme.chip
+                border.width: field.activeFocus ? 1 : 0
+                border.color: Theme.accent
 
                 TextInput {
                     id: field
@@ -115,7 +117,7 @@ Rectangle {
                         anchors.verticalCenter: parent.verticalCenter
                         text: I18n.tr("Type…")
                         font: field.font
-                        color: Theme.textMid
+                        color: Theme.textFaint
                     }
                 }
             }
@@ -130,8 +132,8 @@ Rectangle {
                 elide: Text.ElideRight
                 text: place.modelData.label
                 font.family: Theme.fontMenu
-                font.pixelSize: Theme.typography.secondary
-                color: placeHover.hovered ? Theme.textHi : Theme.textMid
+                font.pixelSize: Theme.typography.caption
+                color: placeHover.hovered ? Theme.textHi : Theme.textLow
             }
         }
     }

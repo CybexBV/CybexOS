@@ -75,8 +75,7 @@ test("each plugin is one row: an Enabled switch and a ⋯ menu", () => {
 
     assert.match(row, /Toggle \{[\s\S]{0,500}?onToggled: value => root\.run\(\[value \? "enable" : "disable", root\.plugin\.id\]\)/);
     assert.match(row, /glyph: "more_horiz"/);
-    assert.match(row, /SettingsMenu \{/);
-    assert.match(read("Settings/SettingsMenu.qml"), /^Controls\.Menu \{\s+popupType: Controls\.Popup\.Item\s+focus: true/m);
+    assert.match(row, /Controls\.Menu \{[\s\S]*?popupType: Controls\.Popup\.Item/);
     for (const item of ["Update", "Preview update", "Clone as a custom copy…", "Remove…"])
         assert.ok(row.includes(`text: "${item}"`), `the ⋯ menu offers ${item}`);
     assert.match(row, /\["update", root\.plugin\.id, "--preview"\]/);

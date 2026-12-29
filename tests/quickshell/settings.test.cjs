@@ -371,8 +371,8 @@ test("progressive disclosure hides inactive controls without discarding latent v
     assert.match(appearance, /function fontFamily\(id\)[\s\S]{0,200}?Settings\.fontChoices\.find/);
     // Three size controls stay in view under a live preview; the base size
     // they multiply is an advanced option that a search jump still opens.
-    const sizing = appearance.slice(appearance.indexOf('detailId: "text"'),
-        appearance.indexOf('detailId: "colours"'));
+    const sizing = appearance.slice(appearance.indexOf('title: "Text & size"'),
+        appearance.indexOf('title: "Colours"'));
     assert.match(sizing, /^\s*TextSizePreview \{/m);
     assert.doesNotMatch(sizing, /Text renders at/);
     for (const [label, key] of [["Text size", "textScale"], ["Interface scale", "shellScale"],
@@ -388,7 +388,7 @@ test("progressive disclosure hides inactive controls without discarding latent v
     assert.match(preview, /SystemClock \{\s*id:\s*clock\s*precision:\s*SystemClock\.Minutes\s*enabled:\s*root\.visible/,
         "the preview clock ticks on the minute and only while shown");
     assert.match(read("Settings/qmldir"), /^TextSizePreview TextSizePreview\.qml$/m);
-    assert.ok(appearance.indexOf('detailId: "text"') < fixedAt,
+    assert.ok(appearance.indexOf('title: "Text & size"') < fixedAt,
         "typography must be reachable before the long color controls");
     for (const key of ["barColorMode", "barCustomHue", "barCustomSaturation",
         "barCustomLightness"])
@@ -483,13 +483,14 @@ test("notification settings drive the toasts and the notification center", () =>
     assert.match(notifs, /Settings\.notifDuration \* 1000/);
     assert.match(page, /Send test notification/);
     assert.match(page, /Critical alerts ignore the timer/);
-    // The message itself heads the Style group, over the rows that change it.
+    // The preview heads the Style group as a block in the page's one column
+    // (2026-09), not a second column beside the rows.
     const style = page.slice(page.indexOf('title: "Style"'), page.indexOf('title: "On-screen display"'));
-    assert.ok(style.indexOf("id: sampleToast") >= 0
-        && style.indexOf("id: sampleToast") < style.indexOf('label: "Density"'),
+    assert.ok(style.indexOf("id: previewBlock") >= 0
+        && style.indexOf("id: previewBlock") < style.indexOf('label: "Density"'),
         "the sample toast sits above the style rows");
     assert.doesNotMatch(page, /sideBySide/);
-    assert.match(style, /id: sampleToast[\s\S]*onTriggered: page\.sendTest\(\)[\s\S]*label: "Density"/, "Send test sits under the message");
+    assert.match(style, /id: sampleToast[\s\S]*id: sendTest/, "Send test sits at the preview's foot");
     // Body preview offers exactly the line counts the store keeps.
     const clamp = read("Common/SettingsHelpers.js")
         .match(/notifBodyLines: intIn\(parsed\.notifBodyLines, (\d+), (\d+), 1,/);

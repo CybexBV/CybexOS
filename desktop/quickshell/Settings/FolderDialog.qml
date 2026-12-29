@@ -4,9 +4,6 @@ import QtQuick.Controls as Controls
 import Qt.labs.folderlistmodel
 import Quickshell
 import "../Common"
-import "../Common/PageColours.js" as PageColours
-import "../Panes"
-import "../Popovers"
 
 // An in-surface folder picker. Popup.Item keeps it inside the layer-shell
 // window, avoiding a native dialog that cannot reliably take focus there.
@@ -26,15 +23,19 @@ Controls.Dialog {
 
     parent: Controls.Overlay.overlay
     anchors.centerIn: parent
-    width: Math.min(Theme.scaled(520, Theme.typeScale), parent ? parent.width - Theme.scaled(28) : 520)
-    height: Math.min(Theme.scaled(460), parent ? parent.height - Theme.scaled(28) : 460)
-    padding: Theme.scaled(11)
-    topPadding: 0
-    bottomPadding: Theme.scaled(8)
+    width: Math.min(520, parent ? parent.width - 24 : 520)
+    height: Math.min(430, parent ? parent.height - 24 : 430)
     modal: true
     focus: true
     popupType: Controls.Popup.Item
     title: I18n.tr("Choose wallpaper folder")
+    font.family: Theme.fontMenu
+    font.pixelSize: Theme.typography.control
+    palette.buttonText: Theme.textHi
+    palette.button: Theme.popBg
+    palette.highlight: Theme.accent
+    palette.highlightedText: Theme.accentFg
+    standardButtons: Controls.Dialog.Cancel | Controls.Dialog.Open
     closePolicy: Controls.Popup.CloseOnEscape
 
     function localPath(url) {
@@ -42,12 +43,6 @@ Controls.Dialog {
         if (text.indexOf("file://") === 0)
             text = decodeURIComponent(text.slice(7));
         return text;
-    }
-
-    // A folder in the home folder starts with "~".
-    function shownPath(path) {
-        const home = Quickshell.env("HOME");
-        return path.indexOf(home + "/") === 0 ? "~" + path.slice(home.length) : path;
     }
 
     function openAt(path) {
@@ -86,6 +81,13 @@ Controls.Dialog {
         select("", false);
     }
 
+    // In file mode Open waits for a file; a folder is entered, not chosen.
+    onOpened: {
+        const openButton = standardButton(Controls.Dialog.Open);
+        if (openButton)
+            openButton.enabled = Qt.binding(() => !root.chooseFile || root.selectedIsFile);
+    }
+
     onAccepted: {
         if (chooseFile) {
             if (selectedIsFile)
@@ -93,55 +95,31 @@ Controls.Dialog {
             return;
         }
         const chosen = selectedPath !== "" ? selectedPath : localPath(folderModel.folder);
-        folderChosen(shownPath(chosen));
+        folderChosen(chosen.indexOf(Quickshell.env("HOME") + "/") === 0
+            ? "~" + chosen.slice(Quickshell.env("HOME").length) : chosen);
     }
 
-    Controls.Overlay.modal: Rectangle { color: Theme.scrim }
-
     background: Rectangle {
-        radius: Theme.controlPanelRadius
-        color: Theme.popBg
-        border.width: Settings.highContrast ? 2 : 1
-        border.color: Settings.highContrast ? Theme.textMid : Theme.cardEdge
+        radius: Theme.popRadius
+        color: Theme.surfaceMenu
+        border.width: 1
+        border.color: Theme.popBorder
     }
 
     header: Item {
-        implicitHeight: head.height + Theme.scaled(11)
+        implicitHeight: Theme.panelHeaderHeight
 
-        PanelHead {
-            id: head
-            x: Theme.scaled(11)
-            y: x
-            width: parent.width - x * 2
-            glyph: root.chooseFile ? "description" : "folder"
-            tint: PageColours.of(Settings.page)
-            title: root.title
-            detail: root.shownPath(root.localPath(folderModel.folder))
-            closeName: I18n.tr("Close")
-            onClosed: root.reject()
-        }
-    }
-
-    footer: Item {
-        implicitHeight: answers.height + Theme.scaled(11)
-
-        Row {
-            id: answers
+        Text {
+            anchors.left: parent.left
+            anchors.leftMargin: 14
             anchors.right: parent.right
-            anchors.rightMargin: Theme.scaled(11)
-            spacing: Theme.controlGap
-
-            PaneButton {
-                label: I18n.tr("Cancel")
-                onTriggered: root.reject()
-            }
-            // In file mode it waits for a file; a folder is entered, not chosen.
-            PaneButton {
-                primary: true
-                label: I18n.tr("Open")
-                enabled: !root.chooseFile || root.selectedIsFile
-                onTriggered: root.accept()
-            }
+            anchors.rightMargin: 14
+            anchors.verticalCenter: parent.verticalCenter
+            text: root.localPath(folderModel.folder)
+            elide: Text.ElideMiddle
+            font.family: Theme.fontMono
+            font.pixelSize: Theme.typography.navigation
+            color: Theme.textMid
         }
     }
 
@@ -154,8 +132,8 @@ Controls.Dialog {
             height: Theme.listRowHeight
             border.width: Theme.focusWidth(activeFocus)
             border.color: Theme.focusRing
-            radius: Theme.controlRowRadius
-            color: upMouse.containsMouse ? Theme.controlTile : "transparent"
+            radius: Theme.rowRadius
+            color: upMouse.containsMouse ? Theme.hoverFill : "transparent"
             activeFocusOnTab: true
             Accessible.role: Accessible.Button
             Accessible.name: I18n.tr("Parent folder")
@@ -172,7 +150,7 @@ Controls.Dialog {
             Sym {
                 id: upIcon
                 anchors.left: parent.left
-                anchors.leftMargin: Theme.scaled(10)
+                anchors.leftMargin: Theme.controlSpacing
                 anchors.verticalCenter: parent.verticalCenter
                 name: "arrow_upward"
                 size: Theme.iconMedium
@@ -180,15 +158,15 @@ Controls.Dialog {
             }
             Text {
                 anchors.left: upIcon.right
-                anchors.leftMargin: Theme.scaled(9)
+                anchors.leftMargin: Theme.iconTextSpacing
                 anchors.right: parent.right
-                anchors.rightMargin: Theme.scaled(10)
+                anchors.rightMargin: Theme.controlSpacing
                 anchors.verticalCenter: parent.verticalCenter
                 elide: Text.ElideMiddle
                 text: I18n.tr("Parent folder")
                 font.family: Theme.fontMenu
                 font.pixelSize: Theme.typography.navigation
-                color: Theme.textHi
+                color: Theme.textMid
             }
 
             MouseArea {
@@ -242,11 +220,11 @@ Controls.Dialog {
                     height: Theme.listRowHeight
                     border.width: Theme.focusWidth(activeFocus)
                     border.color: Theme.focusRing
-                    radius: Theme.controlRowRadius
-                    // Selected is the raised tile, as in every list; focus
-                    // is the ring (docs/shell-states.md).
-                    color: selected ? Theme.controlTileHover
-                        : rowMouse.containsMouse ? Theme.controlTile : "transparent"
+                    radius: Theme.rowRadius
+                    // Selected is the accent tint, hover the neutral chip,
+                    // focus the ring (docs/shell-states.md).
+                    color: selected ? Theme.selectedFill
+                        : rowMouse.containsMouse ? Theme.hoverFill : "transparent"
                     activeFocusOnTab: index === folderList.currentIndex
                     Accessible.role: Accessible.ListItem
                     Accessible.name: fileName
@@ -281,7 +259,7 @@ Controls.Dialog {
                     Sym {
                         id: folderIcon
                         anchors.left: parent.left
-                        anchors.leftMargin: Theme.scaled(10)
+                        anchors.leftMargin: Theme.controlSpacing
                         anchors.verticalCenter: parent.verticalCenter
                         name: folderRow.fileIsDir ? "folder" : "description"
                         size: Theme.iconMedium
@@ -289,15 +267,15 @@ Controls.Dialog {
                     }
                     Text {
                         anchors.left: folderIcon.right
-                        anchors.leftMargin: Theme.scaled(9)
+                        anchors.leftMargin: Theme.iconTextSpacing
                         anchors.right: parent.right
-                        anchors.rightMargin: Theme.scaled(10)
+                        anchors.rightMargin: Theme.controlSpacing
                         anchors.verticalCenter: parent.verticalCenter
                         elide: Text.ElideMiddle
                         text: folderRow.fileName
                         font.family: Theme.fontMenu
                         font.pixelSize: Theme.typography.navigation
-                        color: Theme.textHi
+                        color: folderRow.selected ? Theme.textHi : Theme.textMid
                     }
 
                     MouseArea {
@@ -319,7 +297,7 @@ Controls.Dialog {
             ScrollChrome {
                 anchors.fill: parent
                 target: folderList
-                edgeColor: Theme.popBg
+                edgeColor: Theme.surfaceMenu
             }
         }
     }

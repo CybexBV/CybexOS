@@ -439,27 +439,25 @@ def main():
             ipc('guide-test', 'close')
             ended('closed')
 
-            # Wide again, light: a row among a widget's options, a page of
-            # its own on the bar's page. Going back from it ends the guide.
+            # Wide again, light: a row in a widget's dialog. The ring draws
+            # over the dialog, and closing the dialog ends the guide.
             ipc('guide-test', 'setValue', 'themeMode', json.dumps('light'))
             reply = show('drawerWidth')
             assert reply['ok'] and 'Control Center' in reply['result']['where'], reply
             resize(1120, 816)
-            widget = pointing('drawerWidth', "among a widget's options")
-            assert not widget['inOverlay'] and widget['ring']['visible'], widget
-            screenshot('03-control-center-width.png')
+            dialog = pointing('drawerWidth', 'in a widget dialog')
+            assert dialog['inOverlay'], dialog
+            screenshot('03-dialog-control-center-width.png')
             ipc('guide-test', 'closeDialogs')
             ended('gone')
 
             # Scrolled out of view the ring waits unseen, and comes back with the row.
-            resize(1120, 560)
             assert show('pointerHideIdle')['ok']
             pointing('pointerHideIdle', 'before scrolling')
             ipc('guide-test', 'scrollPage', '0')
             wait(lambda: not (s := state()).get('inView') and not s['ring']['visible'] and s,
                  'the ring hidden with the row scrolled away')
             assert state()['state'] == 'pointing'
-            resize(1120, 816)
 
             # The time runs out.
             ipc('guide-test', 'timeout', '5000')

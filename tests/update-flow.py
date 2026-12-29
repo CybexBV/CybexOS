@@ -49,20 +49,6 @@ def release(before, after, transaction):
             'highlights': {'schema': 1, 'components': [{'id': 'cybexos', 'before': before, 'after': after}]
                 + HIGHLIGHTS['components'][:2], 'apps': [], 'tools': [], 'background': 12, 'sizeChange': 0}}
 
-# Notes in the shape release/notes.md has: a paragraph for each change, then how it was tested.
-RELEASE_NOTES = ('# Cybex OS 1.0.1\n\nReply to a message where it appears. Codes are large enough to read.\n\n'
-    'Every window has the same style. Alt+Tab, the overview and the dialogs match.\n\n'
-    'Settings opens faster.\n\nA fourth change.\n\n'
-    'This is a source update with no new ISO for download. Installation and staged-updater qualification are separate.')
-# What the updater's records say: kept, went back, and one that was only prepared.
-DAY = 86400
-HISTORY = [{'id': str(n)*32, 'createdAt': 1766620800 + n * DAY, 'changeKind': 'update', **values} for n, values in enumerate((
-    {'scope': 'both', 'installedVersion': '1.0.94', 'availableVersion': '1.0.95', 'good': True},
-    {'scope': 'upstream', 'installedVersion': '1.0.95', 'availableVersion': '1.0.95', 'good': True,
-     'highlights': {**HIGHLIGHTS, 'background': 41}},
-    {'scope': 'upstream', 'installedVersion': '1.0.95', 'availableVersion': '1.0.95', 'failed': {'reason': 'Desktop check failed'}},
-    {'scope': 'upstream', 'good': False, 'outcome': {'outcome': 'discarded'}}))]
-
 FAKE = r'''#!/usr/bin/env python3
 import json, os, sys, time
 from pathlib import Path
@@ -90,9 +76,6 @@ else:
     if fixture.get('cancel'):
         sys.exit(126)
     state = json.loads((root / 'status.json').read_text())
-    if args[1] == 'history':
-        print(json.dumps(HISTORY))
-        sys.exit(0)
     if args[1] == 'automatic':
         state['automatic'][args[2]] = args[3] == 'on'
         (root / 'status.json').write_text(json.dumps(state))
@@ -128,7 +111,7 @@ else:
     state.update(request=request,installedIdentity='installed-lock')
     (root / 'status.json').write_text(json.dumps(state))
     print(json.dumps({'accepted':True,'requestId':request['id']}))
-'''.replace('HIGHLIGHTS', repr(HIGHLIGHTS)).replace('HISTORY', repr(HISTORY))
+'''.replace('HIGHLIGHTS', repr(HIGHLIGHTS))
 
 # System units and session actions are recorded, never performed. The user
 # manager stays real: the shell's own services use it.
@@ -207,7 +190,7 @@ IPC = '''
         }
         function trigger(name: string): void {
             const item = shell.updateItem(name);
-            if (item && item.enabled) item.triggered ? item.triggered() : item.pressable ? item.pressed() : item.clicked();
+            if (item && item.enabled) item.triggered();
         }
         // The Control Center's session buttons are held, not clicked.
         function hold(name: string, on: string): void {
@@ -222,11 +205,10 @@ IPC = '''
         }
         function state(): string {
             const primary = shell.updateItem("updatePrimary");
-            const title = shell.updateItem("panelTitle");
-            const head = shell.updateItem("updateStatusIcon");
-            const failure = shell.updateItem("dialogNote");
+            const title = shell.updateItem("updateTitle");
+            const failure = shell.updateItem("updateRequestError");
             const activity = shell.updateItem("updateActivity");
-            const numbers = shell.updateItem("updateNumbers");
+            const elapsed = shell.updateItem("updateElapsed");
             const progress = shell.updateItem("updateProgress");
             const view = shell.updateItem("updateView");
             const icon = shell.updateItem("updateStatusIcon");
@@ -254,7 +236,7 @@ IPC = '''
                 popout: Popouts.open, panel: Popouts.currentName,
                 title: title ? {text: title.text, color: title.color.toString(), expected: Theme.textHi.toString(),
                     dark: Theme.dark} : null,
-                primary: primary ? {label: primary.label, enabled: primary.enabled} : null,
+                primary: primary ? {label: primary.text, enabled: primary.enabled, amber: primary.attention} : null,
                 body: view ? view.current.body : null,
                 icon: icon ? {glyph: icon.glyph, tone: icon.tone} : null,
                 whatsNew: Updates.whatsNew ? Updates.whatsNew.version : null, announced: Updates.announced,
@@ -262,15 +244,11 @@ IPC = '''
                 assistantReview: reviewRect ? {x: reviewRect.x, y: reviewRect.y} : null,
                 notes: notes ? notes.text : null, back: !!shell.updateItem("updateBack"),
                 close: !!shell.updateItem("updateClose"),
-                failureText: failure && Updates.requestFailure !== "" ? failure.text : null,
-                newer: (shell.updateItem("updateNewerRelease") || {text: null}).text,
-                headline: head ? head.detail : null, foot: failure ? failure.text : null,
-                size: content ? [updateTestWindow.width, updateTestWindow.height] : null,
-                wanted: content ? [updateTestWindow.wantedWidth, updateTestWindow.wantedHeight] : null,
-                notices: shell.updateCount(content, "updateNotice"), earlier: shell.updateCount(content, "updateEarlier"),
+                failureText: failure ? failure.text : null,
+                newer: (shell.updateItem("updateNewerReleaseDetail") || {text: null}).text,
                 trial: shell.updateItem("updateTrialNow") ? [shell.updateItem("updateTrialNow").text,
                     shell.updateItem("updateTrialBefore").text] : null,
-                activity: activity ? activity.text : null, numbers: numbers ? numbers.text : null,
+                activity: activity ? activity.text : null, elapsed: elapsed ? elapsed.text : null,
                 progress: progress ? progress.Accessible.description : null,
                 buildLog: !!shell.updateItem("updateBuildLog"),
                 components: shell.updateCount(content, "updateComponent"),
@@ -278,12 +256,12 @@ IPC = '''
                 firmwareRequests: shell.updateCount(content, "updateFirmwareRequest"),
                 apps: shell.updateCount(content, "updateApp"),
                 details: !!shell.updateItem("updateChanges"),
+                restartChip: !!shell.updateItem("updateRestartChip"),
                 sourcesLabel: (shell.updateItem("updateSourcesLabel") || {text: null}).text,
                 notice: (shell.updateItem("controlNoticeAction") || {label: null}).label,
                 sessionHint: (shell.updateItem("sessionHint") || {text: null}).text,
                 automaticToggle: !!shell.updateItem("updateAutomatic"),
                 restartSuggested: !!shell.updateItem("updateRestartSuggested"),
-                release: !!shell.updateItem("updateWhatsNew"),
                 betaSwitch: !!shell.updateItem("updateBeta"),
                 channel: Updates.channel,
                 chip: rect ? {x:rect.x+chip.width/2,y:rect.y+chip.height/2} : null});
@@ -357,10 +335,6 @@ class Session(welcome.Session):
     def toasts(self):
         return self.records('notify.jsonl')
 
-    def floating(self):
-        tree = json.loads(self.sway('-t', 'get_tree'))
-        return [window for output in tree['nodes'] for space in output['nodes'] for window in space.get('floating_nodes', [])]
-
     def icon(self):
         icon = self.state().get('icon') or {}
         return icon.get('glyph'), icon.get('tone')
@@ -389,20 +363,10 @@ def main():
         session.status(state='idle')
         mouse = None
         shot = lambda name: args.screenshots and session.capture(args.screenshots, name)
-
-        def fits():
-            """The window's size, once it is as large as what it says: in the shell and in the compositor."""
-            def same():
-                state = session.state()
-                rect = [node['rect'] for node in session.floating() if node.get('name') == 'Software Update']
-                return state.get('size') and state['size'] == state['wanted'] \
-                    and rect and [rect[0]['width'], rect[0]['height']] == state['size'] and state['size']
-            return session.wait(same, 'the window follows its content')
         try:
             conf = base/'sway.conf'
             conf.write_text('output HEADLESS-1 mode 1440x900\nseat seat0 fallback true\n'
-                            'default_floating_border none\n'
-                            'for_window [title="Software Update"] floating enable, border none, move position center\n')
+                            'for_window [title="Software Update"] floating enable, move position center\n')
             sway = base/'sway'
             shutil.copyfile(os.environ.get('CYBEXOS_SWAY_BINARY') or shutil.which('sway'), sway)
             sway.chmod(0o700)
@@ -421,7 +385,7 @@ def main():
             mouse.button(True); mouse.button(False)
             session.wait(lambda:session.state().get('window') and session.state().get('page')=='available'
                 and session.state().get('primary'),'Software Update from the menubar')
-            assert session.state()['primary']['label']=='Get it ready', session.state()
+            assert session.state()['primary']['label']=='Prepare update', session.state()
             assert not session.state()['popout'], 'the indicator opens a window, not a panel'
             assert not session.calls() and not session.units(), (session.calls(), session.units())
             assert session.state()['error'] == '', session.state()
@@ -432,7 +396,7 @@ def main():
                     mode + ' readable title')
                 shot('software-update-available-' + mode + '.png')
             # Something new: the accent icon and button.
-            assert session.icon()==('download','accent'), session.state()
+            assert session.icon()==('circle-arrow-up','accent') and not session.state()['primary']['amber'], session.state()
 
             # Checking: a still icon while the sources are checked; the bar moves.
             session.fixture(holdCheck=True)
@@ -526,7 +490,7 @@ def main():
             # A package from the person's own configuration, which no wait brings.
             session.status(state='failed', transaction='a'*32, changeKind='update', scope='upstream',
                 personalBuilds=['ardia-0.2.52-nightly.7'], error='ardia-0.2.52-nightly.7 comes from your own NixOS configuration.')
-            session.wait(lambda:session.state().get('title',{}).get('text')=='Your own package blocks this update', 'a personal package')
+            session.wait(lambda:session.state().get('title',{}).get('text')=='A package you added yourself blocks this update', 'a personal package')
             assert session.icon()==('alert-circle','warn') and 'ardia-0.2.52-nightly.7' in session.state()['body'], session.state()
             shot('software-update-personal-package.png')
             # A tested package set failed, so the updater tried the release's
@@ -562,15 +526,15 @@ def main():
                 'inputs':{'nixpkgs':{'rev':'new-revision'}},
                 'request':{'id':'d'*32, 'action':'stage', 'state':'failed', 'error':'Package not prebuilt'}}
             session.status(**held, automatic={'prepare':True, 'confirm':True})
-            session.wait(lambda:session.state().get('page')=='current' and session.state().get('title',{}).get('text')=="You're up to date",
+            session.wait(lambda:session.state().get('page')=='current' and session.state().get('title',{}).get('text')=='Your system is up to date',
                 'quiet package wait')
             state = session.state()
             assert not state['indicator'] and not state['failureText'], state
             # It says plainly that a newer update waits for its packages and
             # that nothing is needed from the person.
-            assert 'opencode' not in state['body'] and 'NixOS is still building its packages' in state['body'], state
+            assert 'opencode' not in state['body'] and 'A newer update is waiting for NixOS to finish building' in state['body'], state
             assert "you don't need to do anything" in state['body'], state
-            assert session.icon()==('check','ok'), state
+            assert session.icon()==('circle-check','ok'), state
             shot('software-update-packages-pending.png')
             session.start_shell('qs-waiting-reloaded.log')
             session.wait(lambda:session.state().get('window') and session.state().get('page')=='current'
@@ -579,7 +543,7 @@ def main():
             session.fixture(sources={**sources, 'cybexos':{'state':'available','available':'1.1.0','revision':'r'*40}})
             session.status(**{**held, 'scope':'both'}, automatic={'prepare':True, 'confirm':True})
             session.call('update-test','refresh')
-            session.wait(lambda:session.state().get('page')=='waiting' and session.state().get('title',{}).get('text')=='Waiting for NixOS',
+            session.wait(lambda:session.state().get('page')=='waiting' and session.state().get('title',{}).get('text')=='Waiting for NixOS packages',
                 'package wait with a release')
             state = session.state()
             assert 'opencode-2.2.5' in state['body'] and not state['failureText'], state
@@ -610,7 +574,7 @@ def main():
                 'builds':{'done':3,'expected':9,'active':1}, 'components':['window-manager']}
             session.status(state='building',transaction='a'*32,elapsedSeconds=294,progress=telemetry)
             session.wait(lambda:session.state().get('activity')=='Compiling window manager','compilation progress')
-            assert session.state()['foot']=='4 minutes so far' and '3 of 9 packages' in session.state()['numbers'], session.state()
+            assert session.state()['elapsed']=='Elapsed: 4:54', session.state()
             assert session.icon()==('download','accent'), session.state()
             assert session.state()['progress']=='In progress' and session.state()['buildLog'], session.state()
             session.call('updates','close')
@@ -639,51 +603,28 @@ def main():
                                         'error':'Release endpoint unreachable.'})
             session.wait(lambda:session.state().get('page')=='ready' and session.state().get('newer'),'kept prepared update')
             state = session.state()
-            assert state['newer'] == ("It couldn't be made ready: Release endpoint unreachable. "
-                                      'You can install this one now.'), state
+            assert state['newer'] == ('It could not be prepared: Release endpoint unreachable. '
+                                      'You can install the update below now.'), state
             assert state['failure'] == '' and 'Release endpoint' not in state['error'], state
-            assert state['primary'] == {'label':'Install','enabled':True}, state
+            assert state['primary'] == {'label':'Install update','enabled':True,'amber':False}, state
             # The heading names the update that installs, apart from the newer one.
-            assert state['title']['text'] == 'Cybex OS 1.0.1 is ready', state
+            assert state['title']['text'] == 'Cybex OS 1.0.1 is ready to install', state
             shot('software-update-kept-prepared.png')
             session.fixture(sources=sources)
             session.status(state='idle')
             session.wait(lambda:session.state().get('page')=='available','kept prepared update reset')
-
-            # A release says first what the person will notice, from its own notes,
-            # and all of them are one press away.
-            session.status(state='ready', transaction='a'*32, reviewToken='b'*64, scope='both', changeKind='update',
-                           installedVersion='1.0.0', availableVersion='1.0.1', highlights=HIGHLIGHTS, changes='',
-                           packageChanges=[], notes=RELEASE_NOTES)
-            session.wait(lambda:session.state().get('notices')==3 and session.state().get('components')==3, 'a release to notice')
-            fits()
-            shot('software-update-release.png')
-            session.trigger('updateAllNotes')
-            session.wait(lambda:session.state().get('whatsNew')=='1.0.1', 'all of the notes')
-            assert 'qualification' in session.state()['notes'] and session.state()['back'], session.state()
-            session.trigger('updateBack')
-            session.wait(lambda:session.state().get('notices')==3, 'back on the review')
-            session.status(state='idle')
-            session.wait(lambda:session.state().get('page')=='available','release review reset')
 
             # Preparation shows the review people read first.
             session.fixture(reject=False)
             session.trigger('updatePrimary')
             session.wait(lambda:session.state().get('page')=='ready' and session.state().get('components')==3,'readable review')
             state = session.state()
-            assert state['apps'] == 1 and state['primary']['label']=='Install', state
-            assert state['title']['text'] == 'An update is ready', state
+            assert state['apps'] == 1 and state['primary']['label']=='Install update', state
+            assert state['title']['text'] == 'An update is ready to install', state
             assert session.calls()[-1]==['stage','upstream'], session.calls()
             assert not state['details'], 'technical details start collapsed'
-            assert session.icon()==('check','ok') and state['headline']=='Downloaded and checked. It needs a restart.', state
+            assert state['icon'] is None, 'the review of what changes has no status icon'
             shot('software-update-ready.png')
-            # What folds open grows the window, and it is as before once it is folded again.
-            small = fits()
-            session.trigger('updateDetailsToggle')
-            session.wait(lambda: session.state().get('sourcesLabel') and fits()[1] > small[1] + 60, 'details fold open in place')
-            session.trigger('updateDetailsToggle')
-            session.wait(lambda: not session.state().get('sourcesLabel') and fits() == small, 'details folded')
-            assert not session.state()['notices'], 'packages alone have nothing to notice'
             session.trigger('updatePrimary')
             session.trigger('updatePrimary')
             session.wait(lambda:session.state().get('page')=='restart','reviewed installation')
@@ -691,7 +632,7 @@ def main():
             assert session.calls()[-1]==['apply','a'*32,'b'*64], session.calls()
             assert session.state()['primary']['label']=='Restart now', session.state()
             assert not session.state()['indicator']
-            assert session.icon()==('power_settings_new','warn'), session.state()
+            assert session.icon()==('power','warn') and session.state()['primary']['amber'], session.state()
             # Activation restarts the shell with its changed user unit. The app
             # reopens in the replacement shell and follows the update to its result.
             session.status(state='activating',transaction='a'*32,phase='Activating under supervision')
@@ -705,7 +646,7 @@ def main():
                 'app reopened during activation')
             session.status(state='awaiting-boot',transaction='a'*32)
             session.wait(lambda:session.state().get('page')=='restart','result after the shell restart')
-            assert session.state()['primary']=={'label':'Restart now','enabled':True}, session.state()
+            assert session.state()['primary']=={'label':'Restart now','enabled':True,'amber':True}, session.state()
             shot('software-update-restart.png')
             session.trigger('updatePrimary')
             session.wait(lambda:session.records('session.jsonl')==[['reboot']],'restart requested through the session action')
@@ -740,7 +681,7 @@ def main():
             session.status(state='awaiting-login',transaction='a'*32,request=failed)
             session.wait(lambda:session.state().get('page')=='confirm','failed confirmation asks')
             assert session.state()['primary']['label']=='Keep this version', session.state()
-            assert session.icon()==('alert-triangle','warn'), session.state()
+            assert session.icon()==('alert-triangle','warn') and session.state()['primary']['amber'], session.state()
             shot('software-update-confirm.png')
             session.trigger('updatePrimary')
             session.wait(lambda:session.state().get('state')=='done','manual confirmation')
@@ -749,7 +690,7 @@ def main():
             session.status(state='awaiting-login', automatic={'prepare':False,'confirm':False},
                 **release('1.0.0-beta.20', '1.0.0-beta.21', 'a'*32))
             session.wait(lambda:session.state().get('page')=='confirm','manual confirmation policy')
-            assert session.icon()==('help-circle','accent'), session.state()
+            assert session.icon()==('help-circle','accent') and not session.state()['primary']['amber'], session.state()
             # The decision names both versions, as its buttons do.
             assert session.state()['trial']==['Cybex OS 1.0.0-beta.21','Cybex OS 1.0.0-beta.20'], session.state()
             shot('software-update-confirm-ask.png')
@@ -769,17 +710,17 @@ def main():
                 'asked to keep the release')
             session.trigger('updatePrimary')
             session.wait(lambda:session.state().get('page')=='current'
-                and (session.state().get('title') or {}).get('text')=="You're up to date" and session.state().get('release'), 'kept release')
+                and (session.state().get('title') or {}).get('text')=="You're on Cybex OS 1.0.0-beta.21", 'kept release')
             state = session.state()
-            assert state['primary'] is None and state['headline'].startswith('Cybex OS 1.0.0-beta.21, checked today at '), state
-            assert session.icon()==('check','ok'), state
+            assert state['primary']=={'label':"What's new",'enabled':True,'amber':False}, state
+            assert session.icon()==('circle-check','ok'), state
             assert len(session.toasts())==toasts, ('an open app shows the kept release, not a toast', session.toasts()[toasts:])
             record = session.home/'.local/state/cybexos/software-update.json'
             assert json.loads(record.read_text())=={'schema':1,'announced':'1.0.0-beta.21'}, record.read_text()
             shot('software-update-kept.png')
 
             # What's New: the release notes and important changes, in the app.
-            session.trigger('updateWhatsNew')
+            session.trigger('updatePrimary')
             session.wait(lambda:session.state().get('whatsNew')=='1.0.0-beta.21' and session.state().get('components')==3,
                 "What's New")
             state = session.state()
@@ -791,7 +732,7 @@ def main():
             session.trigger('updateBack')
             session.wait(lambda:not session.state().get('whatsNew') and session.state().get('page')=='current',
                 "back from What's New")
-            assert session.state()['release'], session.state()
+            assert session.state()['primary']['label']=="What's new", session.state()
 
             # Kept while the app is closed: one plain toast, whose action opens
             # What's New. The release is never announced again.
@@ -821,10 +762,10 @@ def main():
                 installedVersion='1.0.0-beta.22',availableVersion='1.0.0-beta.22',notes='')
             session.status(**done)
             session.wait(lambda:session.state().get('page')=='current' and not session.state().get('hasUpdates')
-                and (session.state().get('title') or {}).get('text')=="You're up to date",'up to date')
+                and (session.state().get('title') or {}).get('text')=='Your system is up to date','up to date')
             assert not session.state()['indicator'] and session.state()['automaticToggle'], session.state()
             assert session.state()['primary'] is None, 'NixOS packages alone have no What\'s New'
-            assert session.icon()==('check','ok'), session.state()
+            assert session.icon()==('circle-check','ok'), session.state()
             assert not session.state()['restartSuggested'], session.state()
 
             # An update that needed no restart suggests one, without blocking
@@ -832,7 +773,7 @@ def main():
             session.status(**done, restartRecommended={'bootId':'this-boot'})
             session.wait(lambda:session.state().get('restartSuggested'),'restart suggested')
             state = session.state()
-            assert state['restartSuggested'], state
+            assert 'Restart when convenient so open apps use the new version.' in state['body'], state
             assert state['page']=='current' and state['primary'] is None and not state['indicator'], state
             shot('software-update-restart-suggested.png')
             session.status(**done)
@@ -850,14 +791,6 @@ def main():
             session.call('update-test','toggle','updateAutomaticTools','true')
             session.wait(lambda:session.state().get('automatic',{}).get('tools') is True,'automatic tool updates chosen')
             shot('software-update-current.png')
-            # Earlier updates fold open in place: the ones this computer took.
-            small = fits()
-            session.trigger('updateEarlierRow')
-            session.wait(lambda: session.state().get('earlier')==3 and fits()[1] > small[1] + 40, 'earlier updates in place')
-            assert session.calls()[-1]==['history'], session.calls()
-            shot('software-update-earlier.png')
-            session.trigger('updateEarlierRow')
-            session.wait(lambda: fits() == small, 'earlier updates folded')
             # The release channel is chosen in Settings only; this page offers no
             # switch and names no channel, except to explain a wait after leaving beta.
             assert session.state()['channel']=='stable' and not session.state()['betaSwitch'], session.state()
@@ -871,7 +804,7 @@ def main():
                                      'cybexos':{'state':'ahead','installed':'1.0.19','available':'1.0.17','channel':'stable'}})
             session.call('update-test','channel','stable')
             session.wait(lambda:session.state().get('channel')=='stable'
-                and 'Cybex OS 1.0.19 is ahead' in (session.state().get('body') or ''),
+                and 'Cybex OS 1.0.19 is newer than the newest stable release.' in (session.state().get('body') or ''),
                 'ahead of the stable channel')
             assert session.calls()[-1]==['channel','stable'], session.calls()
             state = session.state()
@@ -902,12 +835,12 @@ def main():
             session.call('update-test','refresh')
             session.wait(lambda:session.state().get('page')=='problem' and 'offline' in session.state().get('error',''),'discovery error')
             assert not session.state()['indicator']
-            assert session.state()['title']['text']=="Couldn't look for updates", session.state()
+            assert session.state()['title']['text']=="Couldn't check for updates", session.state()
             assert session.icon()==('alert-circle','warn'), session.state()
             session.status(state='recovery-failed',transaction='a'*32,error='Recovery interrupted')
             session.wait(lambda:session.state().get('state')=='recovery-failed','recovery action')
-            assert session.state()['primary']['label']=='Try again', session.state()
-            assert session.icon()==('alert-circle','error'), session.state()
+            assert session.state()['primary']['label']=='Try restoring again', session.state()
+            assert session.icon()==('alert-circle','error') and session.state()['primary']['amber'], session.state()
             # The restored machine has its original identity. Even when the
             # switch was missed between polls, discard the previous offer.
             session.fixture(sources={'upstream':{'state':'current'}, 'cybexos':{'state':'current'},
@@ -922,18 +855,18 @@ def main():
             session.call('update-test', 'statusOnly')
             session.wait(lambda:session.state().get('state')=='rolled-back','rolled back')
             assert session.state()['primary']['label']=='OK', session.state()
-            assert session.icon()==('arrow-back-up','warn'), session.state()
+            assert session.icon()==('arrow-back-up','warn') and session.state()['primary']['amber'], session.state()
             shot('software-update-rolled-back.png')
             session.trigger('updatePrimary')
             session.wait(lambda:session.state().get('state')=='idle','dismissed')
             assert session.calls()[-1]==['discard','a'*32], session.calls()
-            session.wait(lambda:'Your apps went back a version' in (session.state().get('body') or '')
+            session.wait(lambda:(session.state().get('title') or {}).get('text')=='App update paused'
                          and not session.state().get('indicator'), 'rolled-back apps stay paused')
             # An interrupted or outdated preparation waits for the person.
             for name in ('stale', 'interrupted'):
                 session.status(state=name, transaction='a'*32)
                 session.wait(lambda:session.state().get('state')==name and session.state().get('primary'), name)
-                assert session.icon()==('alert-triangle','warn'), session.state()
+                assert session.icon()==('alert-triangle','warn') and session.state()['primary']['amber'], session.state()
             shot('software-update-interrupted.png')
             # An app-only update with unchanged boot hides the restart badge,
             # names App updates in Technical details, and re-checks on its own
@@ -952,9 +885,9 @@ def main():
             session.wait(lambda:session.state().get('page')=='ready' and session.state().get('loaded'),
                 'app-only ready review')
             state = session.state()
-            assert state['headline']=='Downloaded and checked', ('app-only update needs no restart', state)
+            assert not state['restartChip'], ('app-only update needs no restart badge', state)
             session.trigger('updateDetailsToggle')
-            session.wait(lambda:session.state().get('sourcesLabel')=='Comes from: App updates',
+            session.wait(lambda:session.state().get('sourcesLabel')=='Sources: App updates',
                 'Technical details names App updates')
             session.status(state='activating', transaction='a'*32, scope='apps', changeKind='update',
                            installedIdentity='apps-before', phase='Activating under supervision')
@@ -991,7 +924,7 @@ def main():
             session.trigger('updatePrimary')
             session.wait(lambda:session.state().get('page')=='ready' and session.state().get('firmwareDevices')==1,
                 'firmware in the regular review')
-            assert session.state()['primary']['label']=='Install', session.state()
+            assert session.state()['primary']['label']=='Install update', session.state()
             assert session.calls()[-1]==['stage','firmware'], session.calls()
             session.trigger('updatePrimary')
             session.wait(lambda:session.state().get('page')=='restart','firmware uses ordinary install')
@@ -1007,7 +940,7 @@ def main():
             session.wait(lambda:session.state().get('page')=='restart' and session.state().get('primary',{}).get('label')=='Shut down now',
                 'firmware full shutdown requirement')
             assert not session.state()['indicator'], session.state()
-            assert session.icon()==('power_settings_new','warn'), session.state()
+            assert session.icon()==('power','warn') and session.state()['primary']['amber'], session.state()
 
             # Closing the app forgets it: neither a later shell restart nor
             # another session's marker reopens it.

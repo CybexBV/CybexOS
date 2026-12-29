@@ -465,12 +465,13 @@ test('the recorder never takes a key from another shortcut by default (2026-11-2
     assert.match(recorder, /comboText: combo === "" \? "" : Editor\.display\(combo\)\.join\(" \+ "\)/);
     // One primary: Record again while the key is taken, the answer otherwise.
     assert.match(recorder, /id: againButton[\s\S]*?primary: !useButton\.visible \|\| root\.verdict\.kind === "replace"/);
-    assert.match(recorder, /id: useButton[\s\S]*?primary: root\.verdict\.kind !== "replace"\s+visible:/);
+    assert.match(recorder, /id: useButton[\s\S]*?primary: root\.verdict\.kind !== "replace"\s+secondary: root\.verdict\.kind === "replace"/);
     // The buttons sit below the scrolling body, and the scrim and card cover
     // the whole window while the recorder stays where its host put it.
-    assert.match(recorder, /SettingsSheet \{[\s\S]*?answers: \[[\s\S]*?id: againButton[\s\S]*?id: useButton/);
+    assert.match(recorder, /id: cardScroll[\s\S]*?anchors\.bottom: footer\.top/);
+    assert.match(recorder, /id: footer\s+anchors\.right: parent\.right[\s\S]*?anchors\.bottom: parent\.bottom/);
     assert.match(recorder, /id: layer\s+parent: root\.QsWindow\.contentItem \?\? root/);
-    assert.match(recorder, /id: layer[\s\S]*?SettingsSheet \{\s+id: sheet\s+anchors\.fill: parent/);
+    assert.match(recorder, /id: layer[\s\S]*?color: Theme\.scrim/);
 });
 
 test('the editor explains locked keys and the overlay offers a retry', () => {

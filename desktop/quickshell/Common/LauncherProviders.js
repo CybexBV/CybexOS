@@ -3,17 +3,17 @@
 // desktop objects, while this module keeps provider contracts deterministic.
 
 var PROVIDERS = [
-    { id: "files", prefix: "/", label: "Files", glyph: "folder", enter: "open" },
-    { id: "command", prefix: ">", label: "Run", glyph: "terminal", enter: "run" },
-    { id: "calculator", prefix: "=", label: "Calculator", glyph: "calculate", enter: "copy" },
-    { id: "web", prefix: "@", label: "Web", glyph: "public", enter: "search" },
-    { id: "windows", prefix: "$", label: "Windows", glyph: "web_asset", enter: "focus" },
-    { id: "clipboard", prefix: ";", label: "Clipboard", glyph: "content_paste", enter: "copy" },
-    { id: "emoji", prefix: ":", label: "Emoji", glyph: "mood", enter: "paste" },
-    { id: "actions", prefix: "!", label: "Actions", glyph: "bolt", enter: "run" },
+    { id: "files", prefix: "/", label: "FILES", glyph: "folder", enter: "open" },
+    { id: "command", prefix: ">", label: "RUN", glyph: "terminal", enter: "run" },
+    { id: "calculator", prefix: "=", label: "CALC", glyph: "calculate", enter: "copy" },
+    { id: "web", prefix: "@", label: "WEB", glyph: "public", enter: "search" },
+    { id: "windows", prefix: "$", label: "WINDOWS", glyph: "web_asset", enter: "focus" },
+    { id: "clipboard", prefix: ";", label: "CLIPBOARD", glyph: "content_paste", enter: "copy" },
+    { id: "emoji", prefix: ":", label: "EMOJI", glyph: "mood", enter: "paste" },
+    { id: "actions", prefix: "!", label: "ACTIONS", glyph: "bolt", enter: "run" },
     // The first tab, and where the launcher opens. Empty it is the apps
     // themselves; whatever is typed there is looked for everywhere.
-    { id: "apps", prefix: "", label: "Apps", glyph: "search", enter: "launch" }
+    { id: "apps", prefix: "", label: "APPS", glyph: "search", enter: "launch" }
 ];
 
 // The tabs, in display order. The remaining providers stay available as
@@ -223,7 +223,7 @@ var BUILTIN_ACTIONS = [
         glyph: "world",
         argument: {
             kind: "url",
-            label: "Web app",
+            label: "WEB APP",
             placeholder: "Web address, for example app.slack.com",
             hint: "Type a web address, then press Enter",
             submit: "Install web app from %1"
@@ -250,7 +250,7 @@ var BUILTIN_ACTIONS = [
         glyph: "palette",
         argument: {
             kind: "git",
-            label: "Theme",
+            label: "THEME",
             placeholder: "Repository, for example https://github.com/owner/theme",
             hint: "Type an https or SSH Git address, then press Enter",
             submit: "Install theme from %1"
@@ -1287,32 +1287,9 @@ function shownClipboard(rows, tr) {
     });
 }
 
-// ---- Marks ------------------------------------------------------------------
-// The colour of a row's mark: a setting's page has its own (PageColours.js),
-// an action its group's, and a file the kind it is. White glyphs read on all.
-var GROUP_TINTS = { system: "#627389", capture: "#286dd7", toggle: "#7851bd", setup: "#3169d7", more: "#525c72", own: "#874fc5" };
-var FILE_TINTS = { folder: "#d98a1f", photo: "#7846d9", movie: "#d33953", music: "#d84b27", archive: "#67788e",
-    "list-details": "#16864b", code: "#0c876e" };
-var KIND_TINTS = { "file-search": "#d98a1f", web: "#1178ce", command: "#525c72", "sum-copy": "#525c72", window: "#525c72" };
-var CLIP_TINTS = { image: "#7846d9", link: "#0d8185", text: "#286dd7" };
-
-function markTint(row, pageColour) {
-    var value = row || {};
-    if (value.kind === "setting")
-        return pageColour(value.target.page || (value.target.panel === "bluetooth" ? "network" : ""));
-    if (value.kind === "action")
-        return value.action && value.action.settingsPage ? pageColour(value.action.settingsPage)
-            : GROUP_TINTS[value.section] || GROUP_TINTS[(value.action || {}).group] || GROUP_TINTS.more;
-    if (value.kind === "file")
-        return FILE_TINTS[value.glyph] || "#286dd7";
-    if (value.kind === "clipboard")
-        return CLIP_TINTS[value.clip] || CLIP_TINTS.text;
-    return KIND_TINTS[value.kind] || "#525c72";
-}
-
 // ---- Headings --------------------------------------------------------------
 var SECTIONS = {
-    frequent: "Most used", all: "All apps", apps: "Apps", settings: "Settings", actions: "Actions", files: "Files",
+    frequent: "Frequent", all: "All apps", apps: "Apps", settings: "Settings", actions: "Actions", files: "Files",
     closest: "Closest match", also: "Also try", formats: "Other formats", pinned: "Pinned", recent: "Recent"
 };
 
@@ -1343,8 +1320,8 @@ function menuEntries(row, state) {
         list(facts.actions).forEach(function(action, index) {
             entries.push({ id: "app-action", index: index, label: action.name, plain: true, glyph: "bolt" });
         });
-        entries.push(line, facts.kept ? { id: "keep", label: "Remove from Most used", glyph: "star", keys: ["Ctrl", "P"] }
-            : { id: "keep", label: "Keep in Most used", glyph: "star", keys: ["Ctrl", "P"] });
+        entries.push(line, facts.kept ? { id: "keep", label: "Remove from Frequent", glyph: "star", keys: ["Ctrl", "P"] }
+            : { id: "keep", label: "Keep in Frequent", glyph: "star", keys: ["Ctrl", "P"] });
         entries.push(facts.docked ? { id: "dock", label: "Unpin from dock", glyph: "pin" }
             : { id: "dock", label: "Pin to dock", glyph: "pin" });
         return entries;
@@ -1729,7 +1706,6 @@ var exported = {
     shownClipboard: shownClipboard,
     SECTIONS: SECTIONS,
     sectionLabel: sectionLabel,
-    markTint: markTint,
     menuEntries: menuEntries,
     actionOpens: actionOpens
 };

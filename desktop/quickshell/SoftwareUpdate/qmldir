@@ -1,16 +1,13 @@
 # The Software Update app: one review surface for system updates, opened from
 # the menubar indicator, Control Center and the launcher.
-AppIconMark AppIconMark.qml
-AutomaticRow AutomaticRow.qml
-ComponentRow ComponentRow.qml
-EarlierUpdates EarlierUpdates.qml
-NotePoint NotePoint.qml
+AppTile AppTile.qml
+ChangeRow ChangeRow.qml
+ComponentChanges ComponentChanges.qml
 ReadyPage ReadyPage.qml
+SectionTitle SectionTitle.qml
 StatusPage StatusPage.qml
-StepRow StepRow.qml
 TechnicalDetails TechnicalDetails.qml
-UpdateFoot UpdateFoot.qml
-UpdateStatus UpdateStatus.qml
+UpdateButton UpdateButton.qml
 UpdateView UpdateView.qml
 VersionPair VersionPair.qml
 WhatsNewPage WhatsNewPage.qml

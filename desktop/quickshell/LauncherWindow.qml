@@ -211,7 +211,7 @@ PanelWindow {
             y: -height / 2
             width: launcherView.implicitWidth
             height: launcherView.implicitHeight
-            radius: Theme.controlPanelRadius
+            radius: Theme.popRadius
             color: Theme.panelSurface
 
             // Results arriving or leaving roll the card open or closed. No

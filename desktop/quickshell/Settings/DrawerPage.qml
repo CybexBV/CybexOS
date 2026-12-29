@@ -116,6 +116,7 @@ SettingsPage {
                 label: I18n.tr("Width")
                 settingKey: "drawerWidth"
                 min: 320; max: 480; step: 10; unit: "px"
+                valueWidth: 52
             }
         }
     }

@@ -56,25 +56,24 @@ Item {
 
     Rectangle {
         id: chip
-        width: chipRow.implicitWidth + Theme.scaled(root.actionText !== "" ? 13 : 20)
+        width: chipRow.implicitWidth + Theme.scaled(root.actionText !== "" ? 14 : 22)
         height: parent.height
-        radius: Theme.concentricRadius(Theme.controlRowRadius, 1)
-        color: chipMouse.containsMouse ? Theme.controlTileHover : Theme.controlTile
-        readonly property int ringWidth: Theme.focusWidth(root.activeFocus)
-        border.width: ringWidth > 0 ? ringWidth : Theme.dark ? 0 : Theme.cardEdgeWidth
-        border.color: ringWidth > 0 ? Theme.focusRing : Theme.cardEdge
+        radius: height / 2
+        color: chipMouse.containsMouse ? Theme.chipHover : Theme.chip
+        border.width: Theme.focusWidth(root.activeFocus)
+        border.color: Theme.focusRing
 
         Row {
             id: chipRow
-            x: Theme.scaled(10)
+            x: Theme.scaled(11)
             anchors.verticalCenter: parent.verticalCenter
             spacing: Theme.scaled(8)
 
             Rectangle {
                 anchors.verticalCenter: parent.verticalCenter
-                width: Theme.scaled(6)
-                height: width
-                radius: width / 2
+                width: 7
+                height: 7
+                radius: 3.5
                 color: root.deployment === "preparing" && root.count === 0 ? Theme.amber : Theme.accent
             }
             Text {
@@ -82,22 +81,22 @@ Item {
                 text: root.compact ? (root.count > 0 ? String(root.count) : "") : root.text
                 visible: text !== ""
                 font.family: Theme.fontMenu
-                font.pixelSize: Theme.typography.secondary
-                font.weight: Theme.weightSemibold
+                font.pixelSize: Theme.typography.control
+                font.weight: Theme.weightMedium
                 color: Theme.textHi
             }
             // While preparing, the chip says so and takes no action. The
-            // action is a raised step on it, never the accent fill a page's
-            // own primary wears.
+            // action is a secondary: a raised step and a hairline, never the
+            // accent fill a page's own primary wears.
             Rectangle {
                 visible: root.actionText !== ""
                 anchors.verticalCenter: parent.verticalCenter
                 width: actionLabel.implicitWidth + Theme.scaled(18)
-                height: chip.height - Theme.scaled(6)
-                radius: Theme.concentricRadius(chip.radius, Theme.scaled(3))
+                height: chip.height - Theme.scaled(8)
+                radius: height / 2
                 color: Theme.segmentSelected
-                border.width: Theme.dark ? 0 : Theme.cardEdgeWidth
-                border.color: Theme.cardEdge
+                border.width: 1
+                border.color: Theme.hairline
                 Text {
                     id: actionLabel
                     anchors.centerIn: parent

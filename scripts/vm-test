@@ -100,11 +100,9 @@ COVERS = {
                      'desktop/quickshell/WindowSwitcherWindow.qml', 'desktop/quickshell/Common/WindowSwitcher.qml',
                      'desktop/quickshell/Windows/DockMenuWindow.qml', 'desktop/quickshell/Windows/WindowPicture.qml'),
     # How windows move: springs, from and to their icon, and in the hand. The
-    # dock's icons are where it tells Hyprland they are. Software Update's
-    # window, which Hyprland resizes around its middle.
+    # dock's icons are where it tells Hyprland they are.
     'window-motion': ('desktop/hypr/window_flight.lua', 'desktop/hypr/titlebars-native-057.patch',
-                      'nix/packages/titlebars.nix', 'desktop/quickshell/DockWindow.qml',
-                      'desktop/quickshell/SoftwareUpdateWindow.qml', 'desktop/quickshell/AppWindow.qml'),
+                      'nix/packages/titlebars.nix', 'desktop/quickshell/DockWindow.qml'),
     # How tiles move: the focus, carried tiles, gaps, neighbours that push,
     # group tabs, minimized windows in the bar, and fingers on the row.
     'tiling-motion': ('desktop/hypr/tile_marks.lua', 'desktop/hypr/tile_moves.lua', 'desktop/hypr/window_flight.lua',

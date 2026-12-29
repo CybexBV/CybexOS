@@ -1,18 +1,19 @@
 import QtQuick
 import "../Common"
-import "../Common/PageColours.js" as PageColours
-import "../Popovers/Drawer"
 
 // One entry in a list whose rows are the control: an output device, a saved
-// connection. The mark says what kind of thing it is, the label which one,
-// `detail` adds a quieter second line and `meta` a short status at the right
-// ("Connected"). The chosen entry's mark has the page's colour and a tick
-// stands at its end; the others' are grey. Hover stays neutral and keyboard
-// focus is the ring alone. A list whose choice opens settings further down
+// connection (2026-09 redesign). The icon says what kind of thing it is, the
+// label which one, `detail` adds a quieter second line and `meta` a short
+// status at the right ("Connected"). The chosen entry is a selected list row
+// (docs/shell-states.md): the accent tint, a 3 px edge on its leading side,
+// the accent on its icon and a check; hover stays neutral and keyboard focus
+// is the ring alone. A list whose choice opens settings further down
 // the page sets `opens`: every row then ends in a chevron instead.
 //
-// Tab reaches each entry; Up and Down step to the neighbouring entry and Enter
-// or Space picks it.
+// The row keeps the settings column's grid: its icon starts on the label
+// lane and its mark ends on the control edge, so a list reads as one more
+// control between ordinary rows. Tab reaches each entry; Up and Down step to
+// the neighbouring entry and Enter or Space picks it.
 Item {
     id: root
 
@@ -24,15 +25,15 @@ Item {
     property bool opens: false
     signal activated()
 
-    // What its mark wears when it is chosen.
-    property color tint: PageColours.of(Settings.page)
-    readonly property real contentRight: width - Theme.scaled(10)
+    readonly property int bleed: Theme.scaled(6)
+    // The reset gutter every settings row keeps free on the right.
+    readonly property real contentRight: width - Theme.chipHeight
 
     // Up and Down look for siblings by this name, so a list can mix entries
     // with other items without them joining the arrow-key order.
     objectName: "settingsChoiceRow"
     width: parent ? parent.width : 0
-    height: Math.max(Theme.scaled(40), copy.implicitHeight + Theme.scaled(12))
+    height: Math.max(Theme.listRowHeight, copy.implicitHeight + Theme.scaled(10))
     opacity: enabled ? 1 : 0.5
     activeFocusOnTab: enabled && visible
     Accessible.role: opens ? Accessible.Button : Accessible.RadioButton
@@ -45,6 +46,7 @@ Item {
     function pick() {
         if (!root.enabled)
             return;
+        rowState.pulseCenter();
         root.activated();
     }
 
@@ -78,33 +80,52 @@ Item {
 
     Rectangle {
         id: fill
-        width: root.width
+        x: Theme.settingsMarkInset - root.bleed
+        width: Math.max(0, root.contentRight + root.bleed - x)
         height: parent.height
-        radius: Theme.concentricRadius(Theme.controlTileRadius, Theme.scaled(3))
-        color: mouse.containsMouse ? Theme.controlTileHover : "transparent"
+        radius: Theme.rowRadius
+        color: root.checked ? Theme.selectedFill : "transparent"
         border.width: Theme.focusWidth(root.activeFocus)
         border.color: Theme.focusRing
 
         Behavior on color {
             ColorAnimation { duration: Theme.chipFadeDuration }
         }
+
+        StateLayer {
+            id: rowState
+            anchors.fill: parent
+            radius: parent.radius
+            hovered: mouse.containsMouse
+            pressed: mouse.pressed
+            tint: Theme.textHi
+            pressPoint: Qt.point(mouse.mouseX, mouse.mouseY)
+        }
+
+        Rectangle {
+            visible: root.checked
+            anchors.left: parent.left
+            anchors.verticalCenter: parent.verticalCenter
+            width: Theme.selectedEdgeWidth
+            height: Math.max(Theme.scaled(12), parent.height - Theme.scaled(14))
+            radius: width / 2
+            color: Theme.selectedMark
+        }
     }
 
-    ControlMark {
+    Sym {
         id: icon
         visible: root.glyph !== ""
-        x: Theme.scaled(9.5)
+        x: Theme.settingsMarkInset
         anchors.verticalCenter: parent.verticalCenter
-        width: Theme.scaled(26)
-        glyph: root.glyph
-        glyphSize: Theme.scaled(15, Theme.typeScale)
-        tint: root.checked ? root.tint : "#525c72"
-        on: true
+        name: root.glyph
+        size: Theme.iconMedium
+        color: root.checked ? Theme.accentText : Theme.textLow
     }
 
     Column {
         id: copy
-        x: icon.visible ? icon.x + icon.width + Theme.scaled(9.5) : Theme.settingsMarkInset
+        x: icon.visible ? icon.x + icon.width + Theme.controlSpacing : Theme.settingsMarkInset
         width: Math.max(0, trail.x - Theme.controlSpacing - x)
         anchors.verticalCenter: parent.verticalCenter
         spacing: Theme.scaled(1)
@@ -114,8 +135,8 @@ Item {
             text: root.label
             font.family: Theme.fontMenu
             font.pixelSize: Theme.typography.control
-            font.weight: Theme.weightSemibold
-            color: Theme.textHi
+            font.weight: root.checked ? Theme.weightSemibold : Theme.weightRegular
+            color: root.checked ? Theme.textHi : Theme.textMid
             elide: Text.ElideRight
         }
         Text {
@@ -124,7 +145,7 @@ Item {
             text: root.detail
             font.family: Theme.fontMenu
             font.pixelSize: Theme.typography.secondary
-            color: Theme.textMid
+            color: Theme.textFaint
             elide: Text.ElideRight
         }
     }
@@ -141,15 +162,15 @@ Item {
             text: root.meta
             font.family: Theme.fontMenu
             font.pixelSize: Theme.typography.secondary
-            color: Theme.textMid
+            color: root.checked ? Theme.textLow : Theme.textFaint
         }
         // The mark keeps its slot while hidden, so choosing an entry does not
         // shift its status text sideways.
         Sym {
             anchors.verticalCenter: parent.verticalCenter
             name: root.opens ? "chevron_right" : "check"
-            size: Theme.iconMedium
-            color: root.opens ? Theme.textMid : Theme.textHi
+            size: Theme.iconSmall
+            color: root.opens ? Theme.textFaint : Theme.accentText
             opacity: root.opens || root.checked ? 1 : 0
         }
     }

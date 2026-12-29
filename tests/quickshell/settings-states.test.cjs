@@ -6,7 +6,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
-const { load, shellDir, untranslated } = require("./shell.cjs");
+const { shellDir, untranslated } = require("./shell.cjs");
 
 function read(relative) {
     return untranslated(fs.readFileSync(path.join(shellDir, relative), "utf8"));
@@ -17,7 +17,7 @@ test("the shared switch draws off, on, focus and disabled apart", () => {
     assert.match(toggle, /color: root\.checked \? \(root\.enabled \? Theme\.accent : Theme\.textDisabled\)\s+: Theme\.switchOffTrack/);
     assert.match(toggle, /border\.width: root\.checked \? 0 : 1\s+border\.color: root\.enabled \? Theme\.switchOffBorder : Theme\.textDisabled/,
         "an off track carries its own 1 px boundary");
-    assert.match(toggle, /color: root\.checked \? \(root\.enabled \? Theme\.switchOnKnob : Theme\.background\)\s+: root\.enabled \? Theme\.switchOffKnob : Theme\.textDisabled/);
+    assert.match(toggle, /color: root\.checked \? \(root\.enabled \? Theme\.accentFg : Theme\.background\)\s+: root\.enabled \? Theme\.switchOffKnob : Theme\.textDisabled/);
     assert.doesNotMatch(toggle, /Qt\.rgba\(1, 1, 1, 0\.12\)/, "the off track comes from the pack's tokens");
     // Focus is a ring of its own, never the track's border or a tint on it.
     assert.match(toggle, /border\.width: Theme\.focusWidth\(root\.activeFocus\)\s+border\.color: Theme\.focusRing/);
@@ -31,22 +31,6 @@ test("the shared switch draws off, on, focus and disabled apart", () => {
     assert.doesNotMatch(read("Settings/PluginRow.qml"), /opacity: enabled \? 1 : 0\.45/);
     // A row inside a disabled group fades its control too; the reason stays.
     assert.match(read("Settings/SettingsRow.qml"), /controlOpacity: enabled \? 1 : 0\.45/);
-});
-
-test("an on switch's knob is white, except on an accent that would hide it", () => {
-    const { contrastRatio } = load("SettingsHelpers.js");
-    const theme = read("Common/Theme.qml");
-    assert.match(theme, /switchOnKnob: SettingsHelpers\.contrastRatio\("#ffffff", accent\.toString\(\)\) >= 1\.9 \? "#ffffff" : accentFg/);
-    assert.ok(contrastRatio("#ffffff", "#52b4ff") >= 1.9, "the brand's blue keeps it");
-    assert.ok(contrastRatio("#ffffff", "#d8dbe2") < 1.9, "the Prompt theme's pale grey does not");
-});
-
-test("the shell's own windows are cut as round as they are drawn", () => {
-    const radius = Number(read("Common/Theme.qml").match(/appWindowRadius: (\d+)/)[1]);
-    const rule = fs.readFileSync(path.join(shellDir, "../hypr/looknfeel.lua"), "utf8")
-        .match(/title = \[\[\^\(Cybex OS Settings\|Cybex OS Software\|Software Update\)\$\]\] \}, rounding = (\d+)/);
-    assert.equal(Number(rule[1]), radius);
-    assert.match(read("AppWindow.qml"), /OpticalRim \{[^}]*radius: Theme\.appWindowRadius/);
 });
 
 test("every shared switch is at least 24 px tall with a 32 px target", () => {
@@ -80,12 +64,9 @@ test("settings actions come in three tiers with a 32 px target", () => {
     assert.match(action, /property bool secondary: false/);
     assert.match(action, /readonly property bool accentFill: primary && enabled/);
     assert.match(action, /readonly property bool chipFill: secondary \|\| \(primary && !enabled\)/);
-    assert.match(action, /color: accentFill \? Theme\.accent : chipFill \? Theme\.controlTileHover/);
-    assert.match(action, /border\.width: ringShown \? Theme\.focusRingWidth : chipFill && !Theme\.dark \? Theme\.cardEdgeWidth : 0/);
-    assert.match(action, /border\.color: ringShown \? \(accentFill \? Theme\.textHi : Theme\.focusRing\) : Theme\.cardEdge/);
-    // No glow around a fill and no sheen over it (owner's choice, 2026-12-28).
-    for (const flat of ["Settings/SettingsAction.qml", "Common/Toggle.qml", "Common/HSlider.qml"])
-        assert.doesNotMatch(read(flat), /opticalEffects/, flat);
+    assert.match(action, /color: accentFill \? Theme\.accent : chipFill \? Theme\.chip : "transparent"/);
+    assert.match(action, /border\.width: ringShown \? Theme\.focusRingWidth : chipFill \? 1 : 0/);
+    assert.match(action, /border\.color: ringShown \? \(accentFill \? Theme\.textHi : Theme\.focusRing\) : Theme\.hairline/);
     // Disabled reads as unavailable but stays readable: the textDisabled
     // token (about 3:1), never a fade of the accent fill.
     assert.match(action, /readonly property color ink: !enabled \? Theme\.textDisabled/);
@@ -96,14 +77,13 @@ test("settings actions come in three tiers with a 32 px target", () => {
 
 test("the sidebar separates selection from keyboard focus and the narrow view names every page", () => {
     const view = read("Settings/SettingsView.qml");
-    assert.match(view, /component NavItem: Rectangle \{[\s\S]*?color: current \? Theme\.controlTileHover : navMouse\.containsMouse \? Theme\.controlTile : "transparent"/);
+    assert.match(view, /component NavItem: Rectangle \{[\s\S]*?color: current \? Theme\.selectedFill : "transparent"/);
     assert.doesNotMatch(view.slice(view.indexOf("component NavItem"), view.indexOf("component NavGroup")),
         /focused: navItem\.activeFocus/, "keyboard focus on the rail is the ring alone");
     // Compact navigation offers every page by name, and a labelled button
     // for the keyboard to return to when the palette is dismissed.
     assert.match(view, /visible: \(navLabel\.truncated \|\| navItem\.pending\) && \(navMouse\.containsMouse\s*\|\| Theme\.focusWidth\(navItem\.activeFocus\) > 0\)/);
-    assert.match(view, /WellField \{\s+id: searchBox[^]*?accessibleName: "Search settings"[^]*?label: "\/"/);
-    assert.match(view, /input\.Keys\.onPressed: event => palette\.handleKey\(event\)/);
+    assert.match(view, /text: "Search settings \(\/\)"/);
     assert.match(view, /id: browseAction[^]*?visible: root\.compactNav[^]*?text: "All settings"[^]*?onTriggered: root\.openPalette\(""/);
     assert.match(view, /if \(compactNav\)\s+return browseAction;/);
     assert.match(view, /PageIcon \{[^]*?pageId: navItem\.modelData\.id/);
@@ -112,25 +92,43 @@ test("the sidebar separates selection from keyboard focus and the narrow view na
     assert.match(view, /function onPageChanged\(\) \{[\s\S]{0,400}?as NavItem;[\s\S]{0,200}?Theme\.focusVisible[\s\S]{0,200}?item\.forceActiveFocus\(\)/);
 });
 
-test("Home says what there is to look at, in one colour and one action each", () => {
+test("Home reflows and keeps its formats, tiers and static memory", () => {
     const home = read("Settings/HomePage.qml");
     assert.match(read("Settings/SettingsPage.qml"),
         /compactWidth: Theme\.scaled\(560, Theme\.typeScale\)\s+readonly property bool compact: columnWidth < compactWidth/);
-    // Two by two, and under each other in a very narrow window.
-    assert.match(home, /columns: page\.columnWidth < Theme\.scaled\(330, Theme\.typeScale\) \? 1 : 2/);
+    // Four across, or two by two; values wrap and never elide.
+    assert.match(home, /readonly property int columns: page\.compact \? 2 : 4/);
+    const cell = home.slice(home.indexOf("component GlanceCell"), home.indexOf("    Column {\n        anchors.left"));
+    assert.doesNotMatch(cell, /elide:/);
+    assert.equal((cell.match(/wrapMode: Text\.Wrap/g) || []).length, 3);
     // Storage decimal, memory in whole GiB, one percent format.
     assert.match(home, /"%1 free", \[SysInfoHelpers\.formatStorageBytes\(SysInfo\.rootFsAvailableBytes\)\]/);
     assert.match(home, /SysInfoHelpers\.formatIecBytes\(Math\.round\(SysInfo\.memTotalBytes \/ 1073741824\) \* 1073741824\)/);
     assert.doesNotMatch(home, /BackupHelpers\.formatBytes|" GB"|" %"/);
     // Memory has no page: no button semantics.
-    assert.match(home, /glyph: "cpu"[^]*?pressable: false/);
-    assert.match(read("Panes/PaneTile.qml"), /activeFocusOnTab: pressable && enabled && visible\s+Accessible\.role: pressable \? Accessible\.Button : Accessible\.StaticText/);
+    assert.match(home, /interactive: Battery\.isLaptop/);
+    assert.match(cell, /activeFocusOnTab: interactive\s+Accessible\.role: interactive \? Accessible\.Button : Accessible\.StaticText/);
+    // The hero's state stacks under the identity in a narrow column.
+    assert.match(home, /height: page\.compact \? identityHeight \+ Theme\.scaled\(12\) \+ heroSide\.height/);
+    assert.match(home, /StatusPill \{\s+id: updatePill/);
+    assert.match(home, /id: updateAction[\s\S]{0,400}?secondary: true/);
+    // One primary in Needs attention: the most urgent item whose action is
+    // needed. A suggestion never leads (2026-11-24 review).
+    assert.match(home, /leadAttention: attention\.findIndex\(item => item\.action !== "" && item\.needed\)/);
+    assert.match(home, /needed: check\.state === "problem"/);
+    assert.match(home, /primary: attentionRow\.index === page\.leadAttention\s+secondary: !primary/);
+    for (const status of ["Restart needed", "Ready", "In progress", "Not set up"])
+        assert.ok(home.includes(`status: "${status}"`), status);
+    // At most one pill a row, coloured only when something is asked of the
+    // person: waiting changes say so in their title, and suggestions, work
+    // in progress and the check's verdict stay neutral.
+    assert.match(home, /id: "changes", tone: "neutral", status: ""/);
+    assert.match(home, /id: "preparing", tone: "neutral"/);
     // A finding keeps Welcome Ready's colours: red problem, amber suggestion.
     assert.match(home, /tone: check\.state === "problem" \? "red" : "amber"/);
-    // Never "works" while something is wrong or nothing was checked yet.
-    assert.match(home, /if \(Doctor\.report === null \|\| attention\.some\(item => item\.tone === "red"\)\)\s+return count > 0 \? things : "";/);
+    assert.doesNotMatch(home, /"Not applied"/);
+    assert.doesNotMatch(home, /: "ok"/);
     assert.match(home, /"Updates not checked yet"/);
-    // Nothing on Home is urgent enough for an accent fill.
     assert.equal((home.match(/primary: true/g) || []).length, 0);
 });
 
@@ -153,15 +151,7 @@ test("waiting changes have one status, one Apply and headings that say what Appl
     assert.match(sheet, /title: "Takes effect after a restart"\s+\/\/[^\n]*\n\s+changeTag: "admin"/);
     // The scrim spans the whole window, rail included.
     assert.match(view, /ChangesSheet \{\s+id: changesSheet\s+objectName: "changesSheet"\s+anchors\.fill: parent/);
-    assert.match(sheet, /SettingsSheet \{\s+anchors\.fill: parent/);
-    const shared = read("Settings/SettingsSheet.qml");
-    assert.match(shared, /Rectangle \{\s+anchors\.fill: parent\s+color: Theme\.scrim/);
-    // One card as round as a panel, its answers in sight under what scrolls.
-    assert.match(shared, /id: card[\s\S]*?radius: Theme\.controlPanelRadius/);
-    assert.match(shared, /PanelHead \{/);
-    assert.match(shared, /height: Math\.max\(0, \(foot\.visible \? foot\.y : card\.height\) - root\.margin - y\)/);
-    for (const rel of ["AccountPicker", "ShortcutRecorder"])
-        assert.match(read(`Settings/${rel}.qml`), /SettingsSheet \{/, rel);
+    assert.match(sheet, /Rectangle \{\s+anchors\.fill: parent\s+color: Theme\.scrim/);
     // The page's Apply bar steps back under the sheet; a trial stays.
     assert.match(sheet, /onOpenChanged: SettingsChanges\.reviewOpen = open/);
     assert.match(read("Settings/SettingsChanges.qml"), /property bool reviewOpen: false/);
@@ -174,12 +164,11 @@ test("waiting changes have one status, one Apply and headings that say what Appl
 test("theme and pointer cards mark the choice apart from keyboard focus", () => {
     for (const rel of ["Settings/ThemeGallery.qml", "Settings/PointerGallery.qml"]) {
         const gallery = read(rel);
-        assert.match(gallery, /border\.width: tile\.selected \? Theme\.selectedBorderWidth : 1\s+border\.color: tile\.selected \? Theme\.selectedMark : Settings\.highContrast \? Theme\.textMid : Theme\.cardEdge/, rel);
+        assert.match(gallery, /border\.width: tile\.selected \? Theme\.selectedBorderWidth : 1\s+border\.color: tile\.selected \? Theme\.textHi : Theme\.hairline/, rel);
         assert.match(gallery, /anchors\.margins: -root\.edge[\s\S]{0,200}?border\.width: Theme\.focusWidth\(tile\.activeFocus\)\s+border\.color: Theme\.focusRing/, rel);
-        // A line of the surface parts the ring, and the check, from a
-        // picture drawn in the same accent.
-        assert.match(gallery, /visible: tile\.selected\s+anchors\.fill: parent\s+anchors\.margins: Theme\.selectedBorderWidth[\s\S]{0,200}?border\.color: Theme\.popBg/, rel);
-        assert.match(gallery, /color: Theme\.accent\s+border\.width: 2\s+border\.color: Theme\.popBg/, rel);
+        // The check is haloed in the window surface.
+        assert.match(gallery, /color: Theme\.accent\s+border\.width: 2\s+border\.color: Theme\.panelSurface/, rel);
+        assert.doesNotMatch(gallery, /Theme\.accentText : Theme\.hairline/, rel);
     }
     const themes = read("Settings/ThemeGallery.qml");
     assert.match(themes, /thumbHeight: root\.compact \? Theme\.scaled\(72\)/);
@@ -188,29 +177,23 @@ test("theme and pointer cards mark the choice apart from keyboard focus", () => 
 
 // 2026-11-24 council review: one way back, one primary, one name per thing,
 // and focus rings that are the shared ring with concentric corners.
-test("Back is there for one step deeper, and for the whole trail where there is no rail", () => {
+test("Back shows only when the trail has a page to return to", () => {
     const view = read("Settings/SettingsView.qml");
-    assert.match(view, /stepsBack: compactNav \? canGoBack : inDetail \|\| \(Settings\.page === "bar" && moduleSubPageActive\)/);
-    assert.match(view, /id: backAction[\s\S]{0,300}?visible: root\.stepsBack/);
-    // Alt+Left goes the whole way back in any window.
-    assert.match(view, /Qt\.Key_Left && event\.modifiers & Qt\.AltModifier\) \{\s+goBack\(\);/);
-    // A keyboard Back to a page without the button hands focus to the rail.
-    assert.match(view, /if \(fromBack && !root\.stepsBack\)/);
+    assert.match(view, /id: backAction[\s\S]{0,200}?visible: root\.canGoBack/);
+    assert.doesNotMatch(view, /enabled: root\.canGoBack/, "a dimmed arrow on the first page went nowhere");
+    // The title keeps the arrow's slot, so it never jumps when Back hides.
+    assert.match(view, /anchors\.left: backAction\.right\s*anchors\.leftMargin: Theme\.scaled\(6\)/);
+    // A keyboard Back to the first page hands focus to the rail.
+    assert.match(view, /if \(fromBack && !root\.canGoBack\)/);
 });
 
 test("Settings tiles mark the choice with the selected tile and focus with the shared ring", () => {
     const icons = read("Settings/ControlIconGroup.qml");
-    // One card for every choice of this kind: raised with a ring in the
-    // accent when chosen, the keyboard's ring inside that one.
-    const card = read("Settings/SettingsCard.qml");
-    assert.match(card, /color: selected \|\| hovered \? Theme\.controlTileHover : Theme\.controlWell/);
-    assert.match(card, /border\.width: root\.selected \? Theme\.selectedBorderWidth/);
-    assert.match(card, /border\.color: root\.selected \? Theme\.selectedMark/);
-    assert.match(card, /radius: Theme\.concentricRadius\(root\.radius, inset\)/);
-    assert.match(card, /border\.width: Theme\.focusWidth\(root\.ringed\)\s+border\.color: Theme\.focusRing/);
-    assert.match(icons, /SettingsCard \{\s+anchors\.fill: parent\s+selected: tile\.selected\s+hovered: [\w.]+\s+ringed: tile\.activeFocus/);
-    assert.match(icons, /delegate: SettingsCard \{\s+id: cell[\s\S]*?ringed: activeFocus/);
-    assert.match(read("Settings/DictationPage.qml"), /component ChoiceCard: SettingsCard \{[\s\S]*?ringed: activeFocus/);
+    assert.match(icons, /color: tile\.selected \? Theme\.selectedFill : Theme\.cardFill/);
+    assert.match(icons, /border\.color: tile\.selected \? Theme\.selectedMark : Theme\.hairline/);
+    assert.match(icons, /radius: Theme\.concentricRadius\(root\.tileRadius, root\.ringInset\)/);
+    assert.match(icons, /radius: Theme\.concentricRadius\(cell\.radius, anchors\.margins\)/);
+    assert.equal((icons.match(/border\.width: Theme\.focusWidth\((tile|cell)\.activeFocus\)\s+border\.color: Theme\.focusRing/g) || []).length, 2);
     assert.doesNotMatch(icons, /activeFocus \? (Theme\.accentText|1)|focused: (tile|cell)\.activeFocus/);
     // The prompt preview draws the mark without a tint effect.
     assert.match(icons, /Qt\.fontFamilies\(\)\.indexOf\("Cybex OS Symbols"\)/);

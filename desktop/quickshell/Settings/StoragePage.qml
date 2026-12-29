@@ -1,9 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import "../Common"
-import "../Common/PageColours.js" as PageColours
-import "../Common/SysInfoHelpers.js" as SysInfoHelpers
-import "../Panes"
 
 // Two tabs of Backup & storage (2026-10 redesign). "storage" is Disk space:
 // free space and the reviewed system cleanup. "recovery" is Recovery points:
@@ -24,37 +21,19 @@ SettingsPage {
     Binding { target: Maintenance; property: "watched"; value: page.visible && Settings.panelOpen }
     Component.onCompleted: Maintenance.refresh()
 
-    readonly property var space: status.space || ({})
-    readonly property bool spaceKnown: space.total > 0
-    readonly property string freeText: I18n.format("%1 free", [SysInfoHelpers.formatStorageBytes(space.available)])
-    readonly property string totalText: I18n.format("of %1 on this computer", [SysInfoHelpers.formatStorageBytes(space.total)])
-    readonly property int pointCount: (status.deployments || []).filter(point => !point.retired).length
-    summary: section === "storage" ? (spaceKnown ? freeText : "")
-        : pointCount === 0 ? "" : pointCount === 1 ? I18n.tr("1 recovery point") : I18n.format("%1 recovery points", [pointCount])
-
     Column {
         width: parent.width; spacing: Theme.settingsGroupSpacing
-        PaneTile {
-            visible: page.section === "storage" && page.spaceKnown
-            glyph: "device-floppy"
-            tint: PageColours.of("wallpaper")
-            pressable: false
-            title: page.freeText
-            detail: page.totalText
-            level: 1 - page.space.available / page.space.total
-            levelColor: page.space.low === true ? Theme.amber : tint
-            accessibleName: I18n.tr("Available space") + ": " + page.freeText + " " + page.totalText
-        }
         SettingsGroup {
-            width: parent.width
+            width: parent.width; title: I18n.tr("Disk space")
             visible: page.section === "storage"
+            ValueRow { width: parent.width; label: I18n.tr("Available space"); value: Maintenance.bytes(page.status.space.available) + " / " + Maintenance.bytes(page.status.space.total); valueColor: page.status.space.low ? Theme.amber : Theme.textMid }
             SettingsHint { width: parent.width; visible: page.status.space.low === true; text: I18n.tr("Storage is running low. Review cleanup before building another deployment."); tone: "warning" }
             SettingsHint { width: parent.width; text: page.arch
                 ? I18n.tr("Cleanup removes old system snapshots and the kernels only they still use. Documents, downloads, application data and saved personal configuration stay yours.")
                 : I18n.tr("Cleanup removes obsolete system references and unreachable Nix store contents. Documents, downloads, application data and saved personal configuration stay yours.") }
             ValueRow {
                 width: parent.width; label: I18n.tr("System cleanup")
-                value: Maintenance.busy ? I18n.tr("Working…") : page.status.state === "idle" ? "" : page.status.state || ""
+                value: Maintenance.busy ? I18n.tr("Working…") : page.status.state || ""
                 SettingsAction { text: I18n.tr("Review cleanup…"); enabled: !Maintenance.busy; onTriggered: Maintenance.preview() }
                 SettingsAction { text: I18n.tr("Resume cleanup"); visible: page.status.recoveryPending === true; enabled: !Maintenance.busy; onTriggered: Maintenance.request(["resume"]) }
             }
@@ -72,7 +51,7 @@ SettingsPage {
             ValueRow { width: parent.width; visible: page.status.reclaimedBytes !== undefined; label: I18n.tr("Last cleanup removed"); value: Maintenance.bytes(page.status.reclaimedBytes); hint: page.arch ? I18n.tr("System snapshots share unchanged files; filesystem space can differ.") : I18n.tr("Uncompressed store contents; filesystem space can differ.") }
         }
         SettingsGroup {
-            width: parent.width
+            width: parent.width; title: I18n.tr("Recovery points")
             visible: page.section === "recovery"
             property string searchAnchor: "recoveryPoints"
             SettingsHint { width: parent.width; text: I18n.tr("The running system, its fallback and pending recovery are always protected. Pin another confirmed recovery point to keep it indefinitely.") }
