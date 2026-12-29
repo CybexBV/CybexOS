@@ -1,8 +1,55 @@
-// What the clock's island shows at rest, and which message it shows next.
+// What the clock's island shows at rest, and what it shows of what happens.
 // No Qt in here, so tests/quickshell/island-helpers.test.cjs runs it in Node.
 
-// A message is seen for at least this long before the next one takes its place.
+// Everything that can happen in the island, the most important first. This one
+// list decides what wins when two come at once. A card opens room under the
+// clock; a line rolls into the clock's own line and out again, so one of each
+// can show together. What stays waits for an answer; the rest goes by itself.
+// `lasts` is in milliseconds, where nothing else says how long.
+var MOMENTS = [
+    { kind: "reminder", place: "card", stays: true },
+    { kind: "critical", place: "card", stays: true },
+    { kind: "screenshot", place: "card", lasts: 7000 },
+    { kind: "message", place: "card" },
+    { kind: "level", place: "line" },
+    { kind: "workspace", place: "line" },
+    { kind: "headphones", place: "line", lasts: 2600 },
+    { kind: "charger", place: "line", lasts: 2600 },
+    { kind: "output", place: "line", lasts: 2600 }
+];
+
+// A card is seen for at least this long before the next one takes its place.
 var LEAST_SHOWN = 2000;
+
+function moment(kind) {
+    return MOMENTS.find(function (item) { return item.kind === kind; }) || null;
+}
+
+function rank(kind) {
+    var at = MOMENTS.findIndex(function (item) { return item.kind === kind; });
+    return at < 0 ? MOMENTS.length : at;
+}
+
+function stays(kind) {
+    var item = moment(kind);
+    return item !== null && item.stays === true;
+}
+
+function lasts(kind) {
+    var item = moment(kind);
+    return item && item.lasts || 0;
+}
+
+// The most important of these; of two alike the one that came first. They are
+// given newest first, as Notifs keeps them.
+function winner(items) {
+    var best = null;
+    for (var i = items.length - 1; i >= 0; i--) {
+        if (!best || rank(items[i].kind) < rank(best.kind))
+            best = items[i];
+    }
+    return best;
+}
 
 // Where everything beside the clock goes while the island is closed.
 //
@@ -79,21 +126,21 @@ function shape(text) {
     return String(text || "").replace(/[0-9]/g, "0");
 }
 
-// The message the island shows, one at a time. `toasts` are the ones waiting
-// on this screen, newest first, as Notifs keeps them: { key, sourceKey,
-// critical }. `state` is { key, since, seen }: what is shown, since when, and
-// what has been. Each is seen for LEAST_SHOWN at least, in the order they
-// came; critical ones go first and come back until they are handled.
+// The card the island shows, one at a time. `cards` are the ones waiting on
+// this screen, newest first: { key, sourceKey, kind }. `state` is { key, since,
+// seen }: what is shown, since when, and what has been. Each is seen for
+// LEAST_SHOWN at least, the most important first and then in the order they
+// came; what stays comes back until it is answered.
 //
 // Gives { key, since, seen, retire, wait }: what to show now, what is done
 // with, and in how many milliseconds to ask again (0: not before a change).
-function nextNotice(toasts, state, now) {
+function nextNotice(cards, state, now) {
     var seen = (state.seen || []).filter(function (key) {
-        return toasts.some(function (item) { return item.key === key; });
+        return cards.some(function (item) { return item.key === key; });
     });
-    var current = toasts.find(function (item) { return item.key === state.key; }) || null;
-    var fresh = toasts.filter(function (item) { return item !== current && seen.indexOf(item.key) === -1; });
-    var next = fresh.filter(function (item) { return item.critical; }).pop() || fresh[fresh.length - 1] || null;
+    var current = cards.find(function (item) { return item.key === state.key; }) || null;
+    var fresh = cards.filter(function (item) { return item !== current && seen.indexOf(item.key) === -1; });
+    var next = winner(fresh);
     var retire = [], wait = 0;
 
     function show(item) {
@@ -109,7 +156,7 @@ function nextNotice(toasts, state, now) {
         // One after another from the same source are one conversation: the
         // newest shows, the earlier ones are counted on it.
         if (current && current.sourceKey !== next.sourceKey)
-            retire = group(toasts, current).filter(function (item) { return !item.critical; });
+            retire = group(cards, current).filter(function (item) { return !stays(item.kind); });
         if (current && current.sourceKey === next.sourceKey) {
             fresh.filter(function (item) { return item.sourceKey === next.sourceKey; }).forEach(function (item) {
                 if (seen.indexOf(item.key) === -1)
@@ -122,18 +169,72 @@ function nextNotice(toasts, state, now) {
         // Another one is waiting behind it.
         if (fresh.some(function (item) { return seen.indexOf(item.key) === -1; }))
             wait = LEAST_SHOWN;
-    } else if (!current && toasts.length > 0) {
-        // Only what was seen before is left: a critical one that still waits.
-        show(toasts[0]);
+    } else if (!current && cards.length > 0) {
+        // Only what was seen before is left: what stays, or a card the wheel
+        // went past.
+        show(winner(cards));
         since = now;
     }
     return { key: current ? current.key : "", since: current ? since : 0, seen: seen,
         retire: retire.map(function (item) { return item.key; }), wait: wait };
 }
 
+// The card `by` places further among those that wait, in the order they would
+// come by themselves: most important first, and then as they came in. It stops
+// at both ends.
+function beside(cards, key, by) {
+    var order = pile(cards), at = order.indexOf(key);
+    return at < 0 ? key : order[Math.max(0, Math.min(order.length - 1, at + by))];
+}
+
+function pile(cards) {
+    return cards.map(function (item, index) { return { key: item.key, rank: rank(item.kind), index: index }; })
+        .sort(function (a, b) { return a.rank - b.rank || b.index - a.index; })
+        .map(function (item) { return item.key; });
+}
+
 function group(toasts, entry) {
     return toasts.filter(function (item) { return item.sourceKey === entry.sourceKey; });
 }
 
+// ---- the lines ------------------------------------------------------------
+
+// What BlueZ calls a device that plays sound: "audio-headset", "audio-card".
+function playsSound(icon) {
+    return /audio|headset|headphone/.test(String(icon || ""));
+}
+
+// What changed in what one hears with, once it has settled. `before` and
+// `after` are { phones: [{ id, name, battery }], output, label, glyph }: the
+// wireless devices that are connected and where the sound goes. Headphones
+// that connect take the sound with them a moment later, which is one thing
+// that happened and not two: `greeted` is the one that was just told about, if
+// any. Null: nothing worth a line.
+function soundLine(before, after, greeted) {
+    var come = after.phones.filter(function (phone) {
+        return !before.phones.some(function (old) { return old.id === phone.id; });
+    }).pop();
+    if (come)
+        return { kind: "headphones", glyph: "headphones", text: come.name, id: come.id,
+            note: come.battery >= 0 ? come.battery + "%" : "" };
+    if (!before.output || !after.output || before.output === after.output)
+        return null;
+    // BlueZ writes an address with colons, its sound output with underscores.
+    if (greeted && after.output.indexOf(greeted.replace(/:/g, "_")) !== -1)
+        return null;
+    return { kind: "output", glyph: after.glyph, text: after.label, note: "" };
+}
+
+// The lines that wait, with this one: the same kind of news only once, its
+// newest, and the most important first.
+function queued(lines, line) {
+    return lines.filter(function (item) { return item.kind !== line.kind; }).concat([line])
+        .map(function (item, index) { return { item: item, index: index }; })
+        .sort(function (a, b) { return rank(a.item.kind) - rank(b.item.kind) || a.index - b.index; })
+        .map(function (entry) { return entry.item; });
+}
+
 if (typeof module !== "undefined" && module.exports)
-    module.exports = { LEAST_SHOWN: LEAST_SHOWN, rest: rest, shape: shape, nextNotice: nextNotice, group: group };
+    module.exports = { MOMENTS: MOMENTS, LEAST_SHOWN: LEAST_SHOWN, moment: moment, rank: rank, stays: stays,
+        lasts: lasts, winner: winner, rest: rest, shape: shape, nextNotice: nextNotice, beside: beside, pile: pile,
+        group: group, playsSound: playsSound, soundLine: soundLine, queued: queued };

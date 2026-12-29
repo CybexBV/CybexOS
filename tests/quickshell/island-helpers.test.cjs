@@ -56,7 +56,7 @@ test("a countdown keeps its width while it counts", () => {
     assert.equal(I.shape(undefined), "");
 });
 
-const toast = (key, sourceKey = key, critical = false) => ({ key, sourceKey, critical });
+const toast = (key, sourceKey = key, kind = "message") => ({ key, sourceKey, kind });
 const empty = { key: "", since: 0, seen: [] };
 
 test("messages from different senders take turns, each for two seconds at least", () => {
@@ -79,15 +79,91 @@ test("more from the same sender shows the newest at once", () => {
 });
 
 test("a critical one goes first and comes back until it is handled", () => {
-    let state = I.nextNotice([toast("b"), toast("fire", "x", true), toast("a")], empty, 0);
+    let state = I.nextNotice([toast("b"), toast("fire", "x", "critical"), toast("a")], empty, 0);
     assert.equal(state.key, "fire");
-    state = I.nextNotice([toast("b"), toast("fire", "x", true), toast("a")], state, 2000);
+    state = I.nextNotice([toast("b"), toast("fire", "x", "critical"), toast("a")], state, 2000);
     assert.deepEqual([state.key, plain(state.retire)], ["a", []], "it is not retired");
-    state = I.nextNotice([toast("b"), toast("fire", "x", true)], state, 4000);
+    state = I.nextNotice([toast("b"), toast("fire", "x", "critical")], state, 4000);
     assert.equal(state.key, "b");
-    state = I.nextNotice([toast("fire", "x", true)], state, 6000);
+    state = I.nextNotice([toast("fire", "x", "critical")], state, 6000);
     assert.equal(state.key, "fire");
     assert.equal(I.nextNotice([], state, 7000).key, "");
+});
+
+test("one list says what wins: a reminder, what is critical, a screenshot, a message", () => {
+    const all = [toast("m"), toast("s", "s", "screenshot"), toast("c", "c", "critical"), toast("r", "r", "reminder")];
+    for (const order of [all, all.slice().reverse()]) {
+        let left = order.slice();
+        const shown = [];
+        while (left.length) {
+            const first = I.winner(left);
+            shown.push(first.key);
+            left = left.filter(item => item !== first);
+        }
+        assert.deepEqual(shown, ["r", "c", "s", "m"]);
+    }
+    assert.equal(I.winner([toast("newer"), toast("older")]).key, "older", "of two alike the first to come");
+    assert.equal(I.winner([]), null);
+    assert.deepEqual(["reminder", "critical", "screenshot", "message", "level", "nothing"].map(I.stays),
+        [true, true, false, false, false, false]);
+    assert.ok(I.rank("level") < I.rank("workspace") && I.rank("workspace") < I.rank("charger"));
+    assert.ok(I.rank("made-up") >= I.MOMENTS.length, "what the list doesn't know comes last");
+    assert.ok(I.MOMENTS.every(item => ["card", "line"].includes(item.place)));
+    assert.ok(I.lasts("charger") > 0 && I.lasts("message") === 0);
+});
+
+test("a reminder is back on top once the message that came by has gone", () => {
+    const call = toast("call", "call", "reminder");
+    let state = I.nextNotice([call], empty, 0);
+    state = I.nextNotice([toast("m"), call], state, 500);
+    assert.deepEqual([state.key, state.wait], ["call", 1500]);
+    state = I.nextNotice([toast("m"), call], state, 2000);
+    assert.deepEqual([state.key, plain(state.retire)], ["m", []]);
+    state = I.nextNotice([call], state, 8000);
+    assert.equal(state.key, "call");
+});
+
+test("the wheel goes through the waiting cards and stops at both ends", () => {
+    const cards = [toast("new"), toast("old"), toast("call", "call", "reminder")];
+    assert.deepEqual(plain(I.pile(cards)), ["call", "old", "new"], "the order in which they would come by themselves");
+    assert.equal(I.beside(cards, "call", 1), "old");
+    assert.equal(I.beside(cards, "old", 1), "new");
+    assert.equal(I.beside(cards, "new", 1), "new");
+    assert.equal(I.beside(cards, "call", -1), "call");
+    assert.equal(I.beside(cards, "gone", 1), "gone");
+});
+
+const heard = (phones, output = "alsa.pci", label = "Speakers") => ({ phones, output, label, glyph: "speaker" });
+const phone = (id, name = "WH-1000XM6", battery = 74) => ({ id, name, battery });
+
+test("headphones that connect are one line, with the sound that follows them", () => {
+    const xm6 = phone("AA:BB:CC");
+    const line = I.soundLine(heard([]), heard([xm6]), "");
+    assert.deepEqual([line.kind, line.text, line.note], ["headphones", "WH-1000XM6", "74%"]);
+    const moved = heard([xm6], "bluez_output.AA_BB_CC.1", "WH-1000XM6");
+    assert.equal(I.soundLine(heard([xm6]), moved, line.id), null, "the sound going along is the same news");
+    assert.equal(I.soundLine(heard([xm6]), moved, "").kind, "output", "chosen later on, it is news of its own");
+    assert.equal(I.soundLine(heard([]), moved, "").kind, "headphones", "both at once");
+    assert.equal(I.soundLine(heard([]), heard([phone("A", "Buds", -1)]), "").note, "", "no battery, no number");
+});
+
+test("the sound going back to the speakers is one line, and nothing else is", () => {
+    const xm6 = phone("AA:BB:CC");
+    const line = I.soundLine(heard([xm6], "bluez_output.AA_BB_CC.1"), heard([]), "");
+    assert.deepEqual([line.kind, line.text], ["output", "Speakers"]);
+    assert.equal(I.soundLine(heard([xm6]), heard([]), ""), null, "they weren't in use");
+    assert.equal(I.soundLine(heard([]), heard([]), ""), null);
+    assert.equal(I.soundLine(heard([]), heard([], ""), ""), null, "the sound server starts again");
+    assert.equal(I.soundLine(heard([], ""), heard([]), ""), null);
+    assert.deepEqual(["audio-headset", "audio-card", "input-mouse", "", undefined].map(I.playsSound),
+        [true, true, false, false, false]);
+});
+
+test("lines wait their turn, and the same news waits once", () => {
+    let lines = I.queued([], { kind: "output", text: "a" });
+    lines = I.queued(lines, { kind: "charger", text: "b" });
+    lines = I.queued(lines, { kind: "output", text: "c" });
+    assert.deepEqual(plain(lines).map(item => item.text), ["b", "c"]);
 });
 
 test("a message never pushes an open page away", () => {
