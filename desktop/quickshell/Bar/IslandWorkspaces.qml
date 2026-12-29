@@ -11,7 +11,7 @@ import "../Common/IslandHelpers.js" as Helpers
 Item {
     id: root
 
-    required property string outputName
+    required property Bar host
     required property int current
     readonly property bool flashing: flash.running
     readonly property bool moving: lead.moving || tail.moving
@@ -21,7 +21,7 @@ Item {
     property var places: []
     readonly property color ink: Settings.highContrast ? Theme.barWsCurrent : SettingsHelpers.ensureContrast(
         Theme.barLightForeground ? "#96ceff" : "#14568a", Theme.barBg.toString(), 4.5)
-    readonly property color onInk: SettingsHelpers.barPalette(ink.toString()).foreground
+    readonly property color numberInk: SettingsHelpers.barPalette(ink.toString()).foreground
     readonly property real pitch: width / Math.max(1, places.length)
     readonly property real pill: Math.min(Theme.px(35), pitch * 0.68)
     readonly property real centre: (lead.value + tail.value) / 2
@@ -34,7 +34,7 @@ Item {
         previous = current;
         if (from <= 0 || current <= 0 || current === from)
             return;
-        const row = WorkspaceHelpers.journey(DesktopWorkspaces.snapshot, outputName,
+        const row = WorkspaceHelpers.journey(DesktopWorkspaces.snapshot, host.outputName,
             Hyprland.workspaces.values, from, current);
         if (!row.length) {
             flash.stop();
@@ -43,7 +43,8 @@ Item {
         const start = row.findIndex(entry => entry.id === from);
         const end = row.findIndex(entry => entry.id === current);
         // Keep both velocities on a quick reversal within the same strip.
-        const fresh = !flash.running || !places.every((entry, i) => row[i]?.id === entry.id);
+        const fresh = !flash.running || places.length !== row.length
+            || !places.every((entry, i) => row[i].id === entry.id);
         places = row;
         origin = start;
         destination = end;
@@ -116,12 +117,18 @@ Item {
             font.family: Theme.fontMenu
             font.pixelSize: Theme.typography.bar
             font.weight: lit ? Theme.weightBold : Theme.weightMedium
-            color: lit ? root.onInk : index === root.origin ? root.ink
-                : mouse.containsMouse ? Theme.barTextHi : Theme.barTextMid
+            color: lit ? root.numberInk : index === root.origin ? root.ink
+                : pointer.over ? Theme.barTextHi : Theme.barTextMid
             Accessible.role: Accessible.Button
             Accessible.name: I18n.format("Workspace %1", [text])
             Accessible.checked: index === root.destination
             Accessible.onPressAction: DesktopWorkspaces.focus(modelData.id)
+            PointerCheck {
+                id: pointer
+                host: root.host
+                target: number
+                hovered: mouse.containsMouse
+            }
             MouseArea {
                 id: mouse
                 anchors.fill: parent

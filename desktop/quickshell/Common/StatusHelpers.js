@@ -119,7 +119,7 @@ function playerIdentity(player) {
 }
 
 // Browser MPRIS players identify as the browser even for an --app window.
-// xesam:url is the one reliable distinction for the YouTube webapp used here.
+// Check xesam:url for the Spotify and YouTube web players.
 function spotify(player) {
     if (!player)
         return false;

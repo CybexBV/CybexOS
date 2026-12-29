@@ -34,6 +34,7 @@ test("the island keeps five slots and both ends of a jump, in local order", () =
     const ids = (from, to) => Array.from(H.journey(null, "DP-3", [], from, to), row => row.id);
     assert.deepEqual(ids(2, 4), [1, 2, 3, 4, 5]);
     assert.deepEqual(ids(5, 1), [1, 2, 3, 4, 5]);
+    assert.deepEqual(Array.from(H.journey(null, "DP-3", [live(9)], 3, 5), row => row.id), [1, 2, 3, 4, 5]);
     assert.deepEqual(ids(1, 10), [1, 7, 8, 9, 10]);
     assert.deepEqual(ids(10, 1), [1, 2, 3, 4, 10]);
     assert.deepEqual(ids(9, 8), [5, 6, 7, 8, 9]);

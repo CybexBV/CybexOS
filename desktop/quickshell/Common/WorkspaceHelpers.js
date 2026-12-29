@@ -197,6 +197,9 @@ function journey(snapshot, name, live, from, to) {
     var end = rows.findIndex(function (row) { return row.id === to; });
     if (start < 0 || end < 0)
         return [];
+    // Keep the usual five still even when other workspaces are occupied.
+    if (start < 5 && end < 5)
+        return rows.slice(0, 5);
     if (end - start > 4)
         return [rows[start]].concat(rows.slice(end - 3, end + 1));
     if (start - end > 4)

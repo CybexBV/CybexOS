@@ -50,7 +50,7 @@ Item {
         }
         Rectangle {
             id: separator
-            visible: artist.visible
+            visible: artist.text !== ""
             anchors.verticalCenter: parent.verticalCenter
             width: Theme.px(3)
             height: width

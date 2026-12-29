@@ -60,18 +60,23 @@ Singleton {
     }
 
     // A skip replaces the last song immediately, even in a burst. Take a
-    // baseline on player selection and resume, so starting the shell, opening
-    // Spotify, seeking and late cover art never announce the current song.
-    readonly property var spotify: Island.active && Settings.islandTracks && Media.playing
+    // baseline on player selection, and keep it through a pause between
+    // tracks. Resuming the same song, seeking and late artwork are silent.
+    readonly property var spotify: Island.active && Settings.islandTracks
         && StatusHelpers.spotify(Media.player) ? Media.player : null
-    readonly property string song: spotify && spotify.trackTitle
+    readonly property string song: spotify && Media.playing && spotify.trackTitle
         ? JSON.stringify([spotify.trackTitle, spotify.trackArtist]) : ""
     property var track: null
     property string previousSong: ""
     property string trackScreen: ""
     readonly property bool showingTrack: holdTrack.running && !!spotify && song !== ""
 
-    onSongChanged: tune.restart()
+    onSongChanged: {
+        if (song)
+            tune.restart();
+        else
+            holdTrack.stop();
+    }
     onSpotifyChanged: {
         holdTrack.stop();
         previousSong = "";
