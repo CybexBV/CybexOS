@@ -101,7 +101,7 @@ Singleton {
             }
             const values = wallpaperOnly ? { wall: payload.patch.wall }
                 : Object.assign({}, payload.patch, {
-                    compactControls: true, glassEnabled: true, iconStyle: "system", barStyle: "attached"
+                    glassEnabled: true, iconStyle: "system", barStyle: "attached"
                 });
             Settings.applyValues(values, wallpaperOnly ? "Wallpaper" : "Theme",
                 I18n.format("Applied %1. Undo available for eight seconds.", [payload.name]));

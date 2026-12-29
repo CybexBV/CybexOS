@@ -294,9 +294,9 @@ test("Theme.qml draws the theme palette only in its mode, with fixed accents", (
     assert.match(theme, /ensureContrast\(\s*okSeed\.toString\(\), copyReferenceBg\.toString\(\), 4\.5\)/);
     // The fixed references stay the fallback, untouched.
     assert.match(theme, /: dark \? darkBackground : lightBackground/);
-    assert.match(theme, /: dark \? "#ff8f8f" : "#c22f2f"/);
-    assert.match(theme, /: dark \? "#ffc26e" : "#b5761e"/);
-    assert.match(theme, /: dark \? "#63d68c" : "#1f9d57"/);
+    assert.match(theme, /: dark \? "#ff8896" : "#b8162d"/);
+    assert.match(theme, /: dark \? "#f2c14e" : "#8a5b00"/);
+    assert.match(theme, /: dark \? "#6fcf97" : "#1f8a4f"/);
     // The fallback references are Theme.qml's own literals.
     const literal = name => theme.match(new RegExp(`readonly property color ${name}: "(#[0-9a-f]{6})"`))[1];
     const fallbacks = H.themeSurfaces({ mode: "dark" });

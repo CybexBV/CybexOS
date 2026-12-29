@@ -4,13 +4,15 @@ const { load } = require("./shell.cjs");
 
 const H = load("SettingsHelpers.js");
 
-test("compact controls default on and round-trip through sparse settings", () => {
+test("the Control Center's tiles round-trip, and its old layouts are dropped", () => {
     const defaults = H.defaults();
-    assert.equal(defaults.compactControls, true);
-    assert.equal(H.merge({ v: H.VERSION, compactControls: "false" }).compactControls, true);
-    assert.equal("compactControls" in JSON.parse(H.serializeDocument(defaults, {}, [])), false);
-    const saved = H.serializeDocument({ ...defaults, compactControls: false }, {}, ["compactControls"]);
-    assert.equal(H.merge(JSON.parse(saved)).compactControls, false);
+    assert.deepEqual(defaults.controlTiles, ["dark", "focus", "night", "awake", "screenshot", "record", "game", "colour"]);
+    const old = { v: H.VERSION, compactControls: false, drawerTabs: [{ id: "sound", on: false }], drawerWidth: 440 };
+    const saved = JSON.parse(H.serializeDocument({ ...H.merge(old), controlTiles: ["night", "screenshot"] }, old,
+        ["controlTiles", "drawerWidth"]));
+    assert.ok(!("compactControls" in saved) && !("drawerTabs" in saved), "it has one layout now");
+    assert.equal(saved.drawerWidth, 440);
+    assert.deepEqual(H.merge(saved).controlTiles, ["night", "screenshot"]);
 });
 
 test("defaults carry the design values", () => {
@@ -23,32 +25,29 @@ test("defaults carry the design values", () => {
     assert.ok(!d.mods.left.some(m => m.id === "control"));
     assert.equal(d.controlIcon, "cybex");
     assert.equal(d.controlIconPrompt, true);
-    assert.deepEqual(d.drawerTabs.map(t => t.id),
-        ["overview", "sound", "network", "bluetooth", "power", "notifications"]);
-    assert.ok(d.drawerTabs.every(t => t.on === true));
     assert.deepEqual(d.drawerOverview,
         { media: true, sliders: true, tiles: true, updates: true, processes: true });
     assert.equal(d.drawerHover, "open");
-    assert.equal(d.drawerWidth, 410);
+    assert.equal(d.drawerWidth, 370);
     assert.equal(d.themeMode, "dark");
     assert.equal(d.glassEnabled, true);
     assert.equal(d.highContrast, false);
     assert.equal(d.reducedMotion, false);
     assert.equal(d.textScale, "default");
     assert.equal(d.interfaceDensity, "default");
-    // The Cybex OS flagship Obsidian Glass accent and palette are the default
-    // look; its bar is the default preset, the shell's base, matching the terminal.
+    // Black and off-white, the Cybex OS theme's accent and palette, are the
+    // default look; its bar is the default preset, the shell's base, matching the terminal.
     assert.equal(d.barColorMode, "default");
     assert.deepEqual(
         [d.barCustomHue, d.barCustomSaturation, d.barCustomLightness],
         [222, 25, 8]);
     assert.equal(d.barHeight, 34);
     assert.equal(d.barRadius, 12);
-    assert.equal(d.font, "inter");
-    assert.equal(d.accent, "#52b4ff");
+    assert.equal(d.font, "grotesk");
+    assert.equal(d.accent, "#f3f2ec");
     assert.equal(d.paletteMode, "fixed");
     assert.equal(d.theme, "");
-    assert.equal(d.themePalette.background, "#0f1219");
+    assert.equal(d.themePalette.background, "#0b0b0d");
     assert.equal(d.position, "top");
     assert.equal(d.barStyle, "hug");
     assert.equal(d.gap, 8);
@@ -392,7 +391,7 @@ test("merge over a partial object fills the rest from defaults", () => {
     assert.equal(merged.barHeight, 36);
     assert.equal(merged.unit, "f");
     assert.equal(merged.barRadius, 12);
-    assert.equal(merged.accent, "#52b4ff");
+    assert.equal(merged.accent, "#f3f2ec");
     assert.ok(!("v" in merged));
     assert.ok(!("bogus" in H.merge({ bogus: 1 })));
 });
@@ -445,7 +444,7 @@ test("merge clamps and snaps numeric ranges", () => {
 });
 
 test("merge falls back on invalid enums, colors and names", () => {
-    assert.equal(H.merge({ font: "comic-sans" }).font, "inter");
+    assert.equal(H.merge({ font: "comic-sans" }).font, "grotesk");
     assert.equal(H.merge({ v: H.VERSION, font: "grotesk" }).font, "grotesk",
         "the previous menu face stays selectable");
     assert.equal(H.merge({ themeMode: "sepia" }).themeMode, "dark");
@@ -467,7 +466,7 @@ test("merge falls back on invalid enums, colors and names", () => {
     assert.equal(invalidAccessibility.interfaceDensity, "default");
     assert.ok(!("pollMax" in H.merge({ pollMax: 120 })),
         "the retired model-usage poll ceiling must be ignored");
-    assert.equal(H.merge({ accent: "red" }).accent, "#52b4ff");
+    assert.equal(H.merge({ accent: "red" }).accent, "#f3f2ec");
     assert.equal(H.merge({ accent: "#a992e0" }).accent, "#a992e0");
     assert.equal(H.merge({ wall: "../../etc/passwd" }).wall, H.defaults().wall);
     assert.equal(H.merge({ wall: "" }).wall, H.defaults().wall);
@@ -533,9 +532,9 @@ test("schema-6 migration preserves module order and adds clock-side indicators",
 test("missing font preferences use the current default across first-run and legacy settings", () => {
     for (const raw of [null, {}, { wall: "mountain.jpg" }, { v: 3 }, { v: 6 }, { v: H.VERSION }]) {
         const merged = H.merge(raw);
-        assert.equal(merged.font, "inter", JSON.stringify(raw));
+        assert.equal(merged.font, "grotesk", JSON.stringify(raw));
         assert.equal(H.FONT_CHOICES.find(choice => choice.id === merged.font).family,
-            "Inter");
+            "Space Grotesk");
     }
     for (const font of H.FONT_IDS)
         assert.equal(H.merge({ v: H.VERSION, font }).font, font,
@@ -653,7 +652,7 @@ test("schema-4 appearance choices survive later schema upgrades", () => {
     assert.equal(previous.paletteMode, "fixed");
     assert.equal(H.resolveBarColor(previous.barColorMode, previous.themeMode,
         previous.barCustomHue, previous.barCustomSaturation,
-        previous.barCustomLightness), "#ebedf3");
+        previous.barCustomLightness), "#f7f6f2");
 });
 
 test("schema-9 retains explicit former defaults across the classic redesign", () => {
@@ -886,6 +885,8 @@ test("assistant preferences are validated and the retired character's state is d
     const character = { v: 36, assistantSize: "large", assistantHover: "open", assistantFade: false,
         assistantTuck: "left", assistantTuckHintSeen: true, assistantShown: true, assistantScreen: "DP-1",
         assistantX: 812, assistantY: 64, assistantWorkspace: 3, assistantAllWorkspaces: true };
+    // The Control Center's two old layouts went the same way.
+    Object.assign(character, { drawerTabs: [{ id: "sound", on: false }], compactControls: false });
     assert.deepEqual(Object.keys(character).filter(key => key !== "v").sort(), H.RETIRED_KEYS.slice().sort());
     const kept = H.merge(character);
     for (const key of H.RETIRED_KEYS) {
@@ -1115,20 +1116,6 @@ test("reset snapshots restore only the covered values", () => {
 });
 
 
-test("Bluetooth migrates beside Network without changing existing drawer preferences", () => {
-    const old = [
-        { id: "network", on: false },
-        { id: "overview", on: true }, { id: "sound", on: true },
-        { id: "notifications", on: true }, { id: "power", on: false }
-    ];
-    const migrated = H.normalizeDrawerTabs(old);
-    assert.deepEqual(migrated.filter(t => t.id !== "bluetooth"), old);
-    assert.deepEqual(migrated[1], { id: "bluetooth", on: true });
-    const custom = [{ id: "bluetooth", on: false }, ...old];
-    assert.deepEqual(H.normalizeDrawerTabs(custom), custom);
-    assert.deepEqual(H.normalizeDrawerTabs(migrated), migrated);
-});
-
 test("typed quiet-hour times parse, snap to the step, and reject non-times", () => {
     for (const [text, minutes] of [["7", 420], ["7:30", 450], ["07:30", 450], ["0730", 450],
         ["730", 450], ["19.45", 1185], ["22:07", 1320], ["23:59", 0], [" 6:00 ", 360]])
@@ -1313,7 +1300,7 @@ test("a widget dragged to another column stays there after the save reloads", ()
     assert.equal(saved.mods.right.at(-1).future, 1);
 });
 
-test("schema 25 drops the retired usage widget, drawer tab, options and poll ceiling", () => {
+test("schema 25 drops the retired usage widget, options and poll ceiling", () => {
     // The Model Usage plugin replaced the first built-in widget. A settings
     // file written before that keeps every other choice but loses each trace
     // of the old widget rather than reviving it; schema 26's `modelusage` is
@@ -1326,10 +1313,6 @@ test("schema 25 drops the retired usage widget, drawer tab, options and poll cei
             center: [{ id: "clock", on: true }],
             right: [{ id: "t3", on: true }, { id: "hermes", on: false }]
         },
-        drawerTabs: [
-            { id: "usage", on: true }, { id: "overview", on: true },
-            { id: "sound", on: false }
-        ],
         modOpts: {
             usage: { source: "cliproxy", cliproxyUrl: "https://proxy.test", warnAt: 35 },
             batt: { warnAt: 30 }
@@ -1344,9 +1327,6 @@ test("schema 25 drops the retired usage widget, drawer tab, options and poll cei
     assert.deepEqual([...ids].sort(), [...H.MODULE_IDS].sort());
     assert.deepEqual(merged.mods.left.slice(0, 1), [{ id: "ws", on: true, detail: "auto" }]);
     assert.ok(!ids.includes("t3") && !ids.includes("hermes"), "schema 36 retired them");
-    assert.ok(!merged.drawerTabs.some(t => t.id === "usage"), "the usage drawer tab survived");
-    assert.deepEqual(merged.drawerTabs.slice(0, 2),
-        [{ id: "overview", on: true }, { id: "sound", on: false }]);
     assert.ok(!("usage" in merged.modOpts), "modOpts.usage survived migration");
     assert.equal(merged.modOpts.batt.warnAt, 30);
     assert.ok(!("pollMax" in merged), "the top-level pollMax survived migration");
@@ -1354,8 +1334,6 @@ test("schema 25 drops the retired usage widget, drawer tab, options and poll cei
     const text = H.serialize(merged);
     assert.doesNotMatch(text, /"usage"|pollMax/);
     assert.deepEqual(H.merge(H.parse(text).value), merged);
-    assert.deepEqual(H.normalizeDrawerTabs([{ id: "usage", on: true }]).map(t => t.id),
-        H.DRAWER_TAB_IDS);
     assert.ok(!("usage" in H.normalizeModOpts({ usage: { warnAt: 35 } })));
 });
 

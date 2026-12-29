@@ -88,26 +88,26 @@ test("the lock screen renders the shell's font and colours over a solid base", (
     const config = render(tokens);
     const lines = config.split("\n");
     assert.equal(lines[0], HEADER);
-    assert.equal(lines[2], "$font = Inter");
+    assert.equal(lines[2], "$font = Space Grotesk");
     assert.deepEqual(sections(config).map(s => s.name),
         ["general", "animations", "background", "label", "label", "input-field", "label"]);
-    assert.deepEqual(section(config, "background"), { monitor: "", color: "rgba(0f1219ff)" });
-    assert.equal(section(config, "label", 0).color, "rgba(f4f7fcff)");
-    assert.equal(section(config, "label", 1).color, "rgba(c2cad8ff)");
+    assert.deepEqual(section(config, "background"), { monitor: "", color: "rgba(0b0b0dff)" });
+    assert.equal(section(config, "label", 0).color, "rgba(f3f2ecff)");
+    assert.equal(section(config, "label", 1).color, "rgba(bab9b4ff)");
     const field = section(config, "input-field");
-    assert.equal(field.inner_color, "rgba(161a24b8)");
-    assert.equal(field.outer_color, "rgba(6f727ab8)");
+    assert.equal(field.inner_color, "rgba(131315b8)");
+    assert.equal(field.outer_color, "rgba(6e6d6cb8)");
     assert.equal(field.rounding, "-1");
-    assert.equal(field.check_color, "rgba(52b4ffff)");
-    assert.equal(field.fail_color, "rgba(ff8fa0ff)");
-    assert.equal(field.placeholder_text, '<span foreground="##c2cad8">Password</span>');
+    assert.equal(field.check_color, "rgba(f3f2ecff)");
+    assert.equal(field.fail_color, "rgba(f3586dff)");
+    assert.equal(field.placeholder_text, '<span foreground="##bab9b4">Password</span>');
     // $FAIL is the latest failure from PAM or hyprlock's fingerprint check.
-    assert.equal(field.fail_text, '<span foreground="##ff8fa0">$FAIL</span>');
+    assert.equal(field.fail_text, '<span foreground="##f3586d">$FAIL</span>');
     // The fingerprint prompt under the field is empty, so unseen, unless
     // cybexos-runtime turns on hyprlock's fprintd check.
     const prompt = section(config, "label", 2);
     assert.equal(prompt.text, "$FPRINTPROMPT");
-    assert.equal(prompt.color, "rgba(c2cad8ff)");
+    assert.equal(prompt.color, "rgba(bab9b4ff)");
     assert.equal(field.font_family, "$font");
     assert.doesNotMatch(config, /^shape \{$/m);
 });

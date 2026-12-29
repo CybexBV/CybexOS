@@ -42,7 +42,7 @@ def colors(tokens):
         'background': background,
         'selection_foreground': theme_tokens.foreground_for(selection),
         'selection_background': selection,
-        'cursor': theme_tokens.ensure_contrast('#d4d7e1', background, 4.5),
+        'cursor': theme_tokens.ensure_contrast('#d6d5cf', background, 4.5),
         'cursor_text': background,
         'url': accent_text,
         'ansi': theme_tokens.ansi_palette(tokens),

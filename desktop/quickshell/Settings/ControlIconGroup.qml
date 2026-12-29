@@ -397,14 +397,14 @@ SettingsGroup {
                         Rectangle {
                             anchors.fill: parent
                             z: -1
-                            color: "#d4d7e1"
+                            color: "#d6d5cf"
                         }
                     }
                     Rectangle {
                         anchors.verticalCenter: parent.verticalCenter
                         width: folder.implicitWidth + Theme.scaled(14)
                         height: promptLines.line
-                        color: "#d4d7e1"
+                        color: "#d6d5cf"
                         Text {
                             id: folder
                             anchors.centerIn: parent
@@ -419,14 +419,14 @@ SettingsGroup {
                         text: ""
                         font.family: Theme.fontNerdIcons
                         font.pixelSize: promptLines.line
-                        color: "#d4d7e1"
+                        color: "#d6d5cf"
                     }
                     Item { width: Theme.scaled(9); height: 1 }
                     Rectangle {
                         anchors.bottom: parent.bottom
                         width: Theme.scaled(9)
                         height: Theme.scaled(2)
-                        color: "#d4d7e1"
+                        color: "#d6d5cf"
                     }
                 }
             }

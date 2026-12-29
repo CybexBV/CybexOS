@@ -131,13 +131,15 @@ test("every GPU ShaderEffect is gated on opticalEffects, GPU availability and ac
 
 });
 
-test("optical enhancements stay wired to all nine target surfaces", () => {
-    for (const rel of ["Bar/PopoutHost.qml", "Popovers/Surface.qml", "LauncherWindow.qml",
-        "Assistant/AssistantSurface.qml", "PolkitWindow.qml", "OsdWindow.qml",
+test("optical enhancements stay wired to what still has them", () => {
+    // The panels under the menubar and the bar that answers the volume keys are
+    // plain glass with a hairline (owner's design, 2026-12-29).
+    for (const rel of ["Bar/PopoutHost.qml", "Popovers/Surface.qml", "OsdWindow.qml"])
+        assert.doesNotMatch(read(rel), /OpticalRim/, rel);
+    for (const rel of ["LauncherWindow.qml", "Assistant/AssistantSurface.qml", "PolkitWindow.qml",
         "DockWindow.qml", "DictationOrb.qml", "NotificationToasts.qml", "OverviewView.qml"])
         assert.match(read(rel), /OpticalRim\s*\{/, `${rel} attaches OpticalRim`);
 
-    assert.match(read("OsdWindow.qml"), /backlit:\s*Theme\.opticalEffects && !root\.muted/);
     assert.match(read("Popovers/BlockMeter.qml"), /property bool backlit:\s*false/);
     assert.match(read("LauncherView.qml"), /id:\s*glassLens/);
     assert.match(read("NotificationToasts.qml"), /id:\s*arrivalSheen/);

@@ -12,12 +12,13 @@ use the X from `symbol/svg/` rather than squeezing the whole wordmark.
 | Role | Colour |
 | --- | --- |
 | Logo accent, matching the supplied SVG | Red `#DC1E37` |
-| Primary accent, selected items, focus and progress | Blue `#60A5FA` |
-| Hover / pressed | `#93C5FD` / `#3B82F6` |
-| Accent text on light backgrounds | `#1D4ED8` |
-| Text on blue controls and dark backgrounds | Charcoal `#1A1B1E` / off-white `#F3F2EC` |
+| Primary accent, selected items, focus and progress | Off-white `#F3F2EC`; near black `#161618` on light backgrounds |
+| Backgrounds | Near black `#0B0B0D`; paper `#F7F6F2` |
+| Text on filled controls | Near black `#0B0B0D`; white on near black |
+| Needs you | Amber `#F2C14E` |
 
-Primary blue controls use charcoal text for readable contrast. The attached
+Since 2026-12-29 the interface is black and white like the installer (owner's
+decision, docs/branding.md); blue was the primary accent before. The attached
 master and coloured deployment copies retain the original red logo accent,
 independent of the interface accent. Do not distort the paths or replace the
 outlined lettering with a typed approximation. Desktop wallpaper palettes and

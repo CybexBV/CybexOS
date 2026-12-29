@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import "../Common"
+import "../Common/SettingsHelpers.js" as SettingsHelpers
 
 // Style: the choices on the left, and on the right a preview drawn with the
 // desktop's live theme, so every choice shows as it is made. Dark and Light
@@ -12,9 +13,8 @@ import "../Common"
 // guide (2026-11-24 review).
 Item {
     id: root
-    // Cybex blue leads: the default accent is Prompt's own grey, and that
-    // swatch on Prompt's surfaces would be the Prompt theme itself.
-    readonly property var accents: ["#60a5fa", "#9ecbeb", "#a992e0", "#79b88b", "#d3b47e", "#e8837a"]
+    // Black and white leads: it is the standard accent, and follows the mode.
+    readonly property var accents: [Settings.defaults.accent, "#dc1e37", "#52b4ff", "#a992e0", "#79b88b", "#d3b47e", "#e8837a"]
     // Where the accent comes from: the wallpaper, an unmodified theme, or
     // a colour of the person's own.
     readonly property string source: Settings.paletteMode === "wallpaper" ? "wallpaper"
@@ -27,7 +27,7 @@ Item {
 
     function useAccent(colour) {
         // Fixed palettes are also used by named themes. Leave the preset
-        // explicitly, back to the default (Prompt) surface colours, even when
+        // explicitly, back to the default (Cybex OS) surface colours, even when
         // this accent already matches the preset's accent.
         Settings.set("theme", "");
         Settings.set("themePalette", Settings.defaults.themePalette);
@@ -215,12 +215,13 @@ Item {
                         width: Kiosk.px(24)
                         height: width
                         radius: width / 2
-                        color: modelData
+                        color: SettingsHelpers.accentFor(modelData, Settings.effectiveMode)
                         border.width: chosen ? Kiosk.px(2) : Kiosk.hair
                         border.color: chosen ? Kiosk.bg : "#24ffffff"
                         activeFocusOnTab: true
                         Accessible.role: Accessible.RadioButton
-                        Accessible.name: I18n.format("Use accent %1", [modelData])
+                        Accessible.name: I18n.format("Use accent %1", [modelData === Settings.defaults.accent
+                            ? I18n.tr("Black and white") : modelData])
                         Accessible.checkable: true
                         Accessible.checked: chosen
                         Accessible.onPressAction: accent.use()

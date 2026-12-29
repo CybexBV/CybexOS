@@ -19,13 +19,13 @@ function darkTokens() {
     return {
         v: 1, mode: "dark", source: "fixed",
         colors: {
-            background: "#0f1219", surface: "#161a24", surfaceRaised: "#1e2432",
-            bar: "#0f1219", text: "#f4f7fc", textMuted: "#c2cad8", textDim: "#98a3b8",
-            accent: "#52b4ff", onAccent: "#0f1219", accentText: "#52b4ff",
-            accentContainer: "#325f89", stroke: "#2a2e37",
-            red: "#ff8fa0", amber: "#ffc266", green: "#4ee29c",
+            background: "#0b0b0d", surface: "#131315", surfaceRaised: "#1b1b1e",
+            bar: "#0b0b0d", text: "#f3f2ec", textMuted: "#bab9b4", textDim: "#94938f",
+            accent: "#f3f2ec", onAccent: "#0b0b0d", accentText: "#f3f2ec",
+            accentContainer: "#444444", stroke: "#29292a",
+            red: "#f3586d", amber: "#f2c14e", green: "#6fcf97",
         },
-        font: { ui: "Inter", mono: "JetBrainsMono Nerd Font" },
+        font: { ui: "Space Grotesk", mono: "JetBrainsMono Nerd Font" },
         radius: 16, glass: true,
         wallpaper: "/home/test/Pictures/Wallpapers/mountains.jpg",
     };
@@ -35,13 +35,13 @@ function lightTokens() {
     return {
         v: 1, mode: "light", source: "fixed",
         colors: {
-            background: "#ebedf3", surface: "#f4f6fa", surfaceRaised: "#fbfcfe",
-            bar: "#ebedf3", text: "#141926", textMuted: "#394156", textDim: "#4b536a",
-            accent: "#52b4ff", onAccent: "#0f1219", accentText: "#215a96",
-            accentContainer: "#c4defa", stroke: "#cfd3de",
-            red: "#c92a42", amber: "#9a6414", green: "#16854d",
+            background: "#f7f6f2", surface: "#fbfaf7", surfaceRaised: "#ffffff",
+            bar: "#f7f6f2", text: "#141416", textMuted: "#454544", textDim: "#555553",
+            accent: "#161618", onAccent: "#ffffff", accentText: "#161618",
+            accentContainer: "#dbdad8", stroke: "#d9d9d5",
+            red: "#b8162d", amber: "#835703", green: "#186c3e",
         },
-        font: { ui: "Inter", mono: "JetBrainsMono Nerd Font" },
+        font: { ui: "Space Grotesk", mono: "JetBrainsMono Nerd Font" },
         radius: 16, glass: true, wallpaper: "",
     };
 }

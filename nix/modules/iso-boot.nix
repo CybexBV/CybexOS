@@ -119,7 +119,7 @@ let
     MENU COLOR SCREEN       0  #00000000 #00000000 none
     MENU COLOR TITLE        0  #00000000 #00000000 none
     MENU COLOR UNSEL        0  #ffe4e3dd #00000000 none
-    MENU COLOR SEL          0  #ff1a1b1e #ff60a5fa none
+    MENU COLOR SEL          0  #ff0b0b0d #fff3f2ec none
     MENU COLOR TABMSG       0  #00000000 #00000000 none
     MENU COLOR CMDMARK      0  #ff9a9c95 #00000000 none
     MENU COLOR CMDLINE      0  #ffe4e3dd #00000000 none

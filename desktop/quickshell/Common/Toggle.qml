@@ -71,16 +71,6 @@ Item {
         border.color: Theme.focusRing
     }
 
-    // Soft backlit glow behind checked switches when optical effects are active.
-    Rectangle {
-        visible: root.checked && root.enabled && Theme.opticalEffects
-        anchors.centerIn: parent
-        width: root.trackWidth + 6
-        height: root.trackHeight + 6
-        radius: height / 2
-        color: Theme.accentAlpha(Theme.dark ? 0.22 : 0.16)
-    }
-
     Rectangle {
         id: track
         anchors.centerIn: parent
@@ -91,18 +81,6 @@ Item {
             : Theme.switchOffTrack
         border.width: root.checked ? 0 : 1
         border.color: root.enabled ? Theme.switchOffBorder : Theme.textDisabled
-
-        // Liquid-glass top dome sheen inside active switches.
-        Rectangle {
-            visible: root.checked && root.enabled && Theme.opticalEffects
-            anchors.fill: parent
-            radius: parent.radius
-            gradient: Gradient {
-                GradientStop { position: 0.0; color: Qt.rgba(1, 1, 1, 0.34) }
-                GradientStop { position: 0.55; color: Qt.rgba(1, 1, 1, 0.04) }
-                GradientStop { position: 1.0; color: Qt.rgba(0, 0.08, 0.22, 0.20) }
-            }
-        }
 
         StateLayer {
             id: toggleState
@@ -119,9 +97,8 @@ Item {
     Rectangle {
         id: thumb
 
-        readonly property real restingSize: root.checked
-            ? root.trackHeight - 4 : root.trackHeight - 8
-        readonly property real pressedSize: root.trackHeight - 1
+        readonly property real restingSize: root.trackHeight - 10
+        readonly property real pressedSize: root.trackHeight - 7
 
         x: (root.width - root.trackWidth) / 2
             + (root.checked ? root.trackWidth - root.trackHeight / 2
@@ -132,8 +109,6 @@ Item {
         radius: height / 2
         color: root.checked ? (root.enabled ? Theme.accentFg : Theme.background)
             : root.enabled ? Theme.switchOffKnob : Theme.textDisabled
-        border.width: root.checked && root.enabled && Theme.opticalEffects ? 1 : 0
-        border.color: Qt.rgba(1, 1, 1, Theme.dark ? 0.20 : 0.35)
 
         Behavior on x {
             NumberAnimation {

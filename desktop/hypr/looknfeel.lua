@@ -110,7 +110,7 @@ hl.config({
     no_focus_fallback = true,
     -- The colours in this table are the system theme's for the default dark
     -- appearance (theme_hyprland.py); the theme below replaces them.
-    col = { active_border = "rgb(6b6e76)", inactive_border = "rgb(2a2e37)" },
+    col = { active_border = "rgb(6a6968)", inactive_border = "rgb(29292a)" },
   },
   cursor = { no_hardware_cursors = false, hide_on_key_press = pointer_hide_typing,
              inactive_timeout = pointer_hide_idle },
@@ -155,8 +155,8 @@ hl.config({
   },
   group = {
     col = {
-      border_active = "rgb(52b4ff)", border_inactive = "rgb(2a2e37)",
-      border_locked_active = "rgb(ff8fa0)", border_locked_inactive = "rgb(2a2e37)",
+      border_active = "rgb(f3f2ec)", border_inactive = "rgb(29292a)",
+      border_locked_active = "rgb(f3586d)", border_locked_inactive = "rgb(29292a)",
     },
     groupbar = {
       font_family = "Inter",
@@ -177,11 +177,11 @@ hl.config({
       text_padding = 8,
       blur = true,
       col = {
-        active = "rgba(52b4ffe0)", inactive = "rgba(1e2432c7)",
-        locked_active = "rgba(ff8fa0e0)", locked_inactive = "rgba(1e2432c7)",
+        active = "rgba(f3f2ece0)", inactive = "rgba(1b1b1ec7)",
+        locked_active = "rgba(f3586de0)", locked_inactive = "rgba(1b1b1ec7)",
       },
-      text_color = "rgb(0f1219)", text_color_inactive = "rgb(c2cad8)",
-      text_color_locked_active = "rgb(0f1219)", text_color_locked_inactive = "rgb(c2cad8)",
+      text_color = "rgb(0b0b0d)", text_color_inactive = "rgb(bab9b4)",
+      text_color_locked_active = "rgb(0b0b0d)", text_color_locked_inactive = "rgb(bab9b4)",
     },
   },
   dwindle = { preserve_split = true, split_width_multiplier = 1.0 },

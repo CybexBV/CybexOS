@@ -20,16 +20,33 @@ var BAR_COLOR_CHOICES = [
 var BAR_COLOR_IDS = BAR_COLOR_CHOICES.map(function(choice) { return choice.id; });
 
 var BAR_COLOR_PRESETS = {
-    // Obsidian Glass (dark) and Studio Alabaster (light): cool deep midnight
-    // glass that pairs cleanly with modern dark apps and 3-pass backdrop blur,
-    // plus a soft studio platinum in light mode without white-strip glare.
-    "default": { dark: "#0f1219", light: "#ebedf3" },
+    // The shell's own base in each mode, so the bar and its panels match.
+    "default": { dark: "#0b0b0d", light: "#f7f6f2" },
     "macos": { dark: "#1d1d1f", light: "#f5f5f7" },
     "black": { dark: "#000000", light: "#000000" },
     "graphite": { dark: "#2c2c2e", light: "#2c2c2e" },
     "slate": { dark: "#344054", light: "#344054" },
     "white": { dark: "#ffffff", light: "#ffffff" }
 };
+
+// Black and white, the standard accent (owner's decision, 2026-12-29): one
+// choice, stored as the off-white it is on a dark desktop and drawn as near
+// black on a light one. Every other accent is the colour it is.
+var INK_ACCENT = "#f3f2ec";
+var INK_ACCENT_LIGHT = "#161618";
+
+function accentFor(accent, mode) {
+    return String(accent).toLowerCase() === INK_ACCENT && mode === "light" ? INK_ACCENT_LIGHT : accent;
+}
+
+// How much of the accent a large calm fill takes (Theme.accentContainer): a
+// colour tints it, while an accent without colour would only turn it grey, so
+// that one stays near the surface.
+function containerShare(accent, dark) {
+    var channels = rgbIn(accent);
+    var plain = Math.max.apply(null, channels) - Math.min.apply(null, channels) < 0.08;
+    return plain ? (dark ? 0.22 : 0.14) : (dark ? 0.46 : 0.30);
+}
 
 function hexIn(value, fallback) {
     return typeof value === "string" && /^#[0-9a-fA-F]{6}$/.test(value) ? value : fallback;
@@ -192,8 +209,8 @@ function ensureContrast(value, background, target) {
 // (WCAG 1.4.11) over `reference`, the least favourable backdrop copy sits on.
 // Pure, so state-tokens.test.cjs checks every theme pack in its mode.
 function stateTokens(accent, reference, dark) {
-    var bg = hexIn(reference, dark ? "#161a24" : "#e3e6ee").toLowerCase();
-    var tone = hexIn(accent, "#52b4ff").toLowerCase();
+    var bg = hexIn(reference, dark ? "#131315" : "#dad9d5").toLowerCase();
+    var tone = hexIn(accent, "#f3f2ec").toLowerCase();
     var mark = ensureContrast(tone, bg, 3.0);
     return {
         // Alpha of the accent laid over whatever surface hosts the item.
@@ -207,13 +224,13 @@ function stateTokens(accent, reference, dark) {
 }
 
 function barPalette(background) {
-    var bg = hexIn(background, "#0f1219").toLowerCase();
+    var bg = hexIn(background, "#0b0b0d").toLowerCase();
     var foreground = foregroundFor(bg);
     // Small status glyphs need stronger ink than the adjacent secondary copy.
-    // Crisp cool silver on dark glass; deep studio ink on light glass.
+    // Off-white on a dark bar, near black on a light one.
     // Pull either toward the selected foreground only when a custom bar colour
     // needs more contrast.
-    var iconBase = foreground === "#ffffff" ? "#d2d9e8" : "#2e3548";
+    var iconBase = foreground === "#ffffff" ? "#e4e3dd" : "#2c2c2e";
     return {
         background: bg,
         foreground: foreground,
@@ -235,8 +252,8 @@ function barPalette(background) {
 // text always stays readable.
 function popoutBg(barColor, fallbackBackground, textFaint, dark, cardAlpha, chipAlpha, lightInk) {
     var bar = hexIn(barColor, "").toLowerCase();
-    var fallback = hexIn(fallbackBackground, dark ? "#0f1219" : "#ebedf3").toLowerCase();
-    var faint = hexIn(textFaint, dark ? "#98a3b8" : "#505870").toLowerCase();
+    var fallback = hexIn(fallbackBackground, dark ? "#0b0b0d" : "#f7f6f2").toLowerCase();
+    var faint = hexIn(textFaint, dark ? "#94938f" : "#5a5a58").toLowerCase();
     if (!bar)
         return fallback;
     var barIsDark = foregroundFor(bar) === "#ffffff";
@@ -244,7 +261,7 @@ function popoutBg(barColor, fallbackBackground, textFaint, dark, cardAlpha, chip
         return fallback;
     var worst = dark
         ? mixHex(bar, "#ffffff", cardAlpha === undefined ? DARK_CARD_ALPHA : cardAlpha)
-        : mixHex(bar, hexIn(lightInk, "#141926"), chipAlpha === undefined ? 0.13 : chipAlpha);
+        : mixHex(bar, hexIn(lightInk, "#141416"), chipAlpha === undefined ? 0.13 : chipAlpha);
     if (contrastRatio(faint, bar) < 4.5 || contrastRatio(faint, worst) < 4.5)
         return fallback;
     return bar;
@@ -293,9 +310,9 @@ var THEME_PALETTE_KEYS = ["background", "surface", "surfaceRaised", "text", "tex
 
 // Theme.qml's fixed references, for whatever a theme palette leaves out.
 var THEME_FALLBACKS = {
-    dark: { background: "#0f1219", text: "#f4f7fc", red: "#ff6b81", amber: "#ffc266",
-        green: "#4ee29c" },
-    light: { background: "#ebedf3", text: "#141926", red: "#c92a42", amber: "#a6680e",
+    dark: { background: "#0b0b0d", text: "#f3f2ec", red: "#f0304a", amber: "#f2c14e",
+        green: "#6fcf97" },
+    light: { background: "#f7f6f2", text: "#141416", red: "#c92a42", amber: "#a6680e",
         green: "#16854d" }
 };
 
@@ -401,6 +418,9 @@ function themeTextPalette(reference, palette) {
 }
 
 var exported = {
+    INK_ACCENT: INK_ACCENT,
+    accentFor: accentFor,
+    containerShare: containerShare,
     BAR_COLOR_CHOICES: BAR_COLOR_CHOICES,
     BAR_COLOR_IDS: BAR_COLOR_IDS,
     BAR_COLOR_PRESETS: BAR_COLOR_PRESETS,
