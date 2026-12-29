@@ -27,7 +27,9 @@ Item {
         ? "" : Notifs.iconSource(entry)
     readonly property string monogram: Helpers.monogram(entry.displayAppName || entry.appName || "")
     readonly property bool showsMark: !brand.visible && !image.visible
-    readonly property bool showsMonogram: showsMark && !urgent && monogram !== ""
+    // A reminder is the shell's own, with the mark it has beside the clock.
+    readonly property bool alarm: !!entry.reminder
+    readonly property bool showsMonogram: showsMark && !urgent && !alarm && monogram !== ""
     readonly property var monogramTile: Monogram.tile(entry.displayAppName || entry.appName || "", Theme.dark)
 
     // Never turn untrusted sender metadata into a network fetch or subprocess:
@@ -85,9 +87,9 @@ Item {
         Sym {
             anchors.centerIn: parent
             visible: root.showsMark && !root.showsMonogram
-            name: root.urgent ? "warning" : "notifications"
+            name: root.urgent ? "warning" : root.alarm ? "alarm" : "notifications"
             size: Math.max(Theme.fontCaption, root.iconSize - (root.framed ? 3 : 8))
-            color: root.urgent ? Theme.redText : Theme.accentText
+            color: root.urgent ? Theme.redText : root.alarm ? Theme.textHi : Theme.accentText
         }
     }
 }

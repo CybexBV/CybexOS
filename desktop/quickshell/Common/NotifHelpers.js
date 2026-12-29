@@ -313,8 +313,11 @@ function bodyLineLimit(limit, hasButtons) {
 // free slot. Snoozing is never the next step, so it always waits under More.
 function actionRank(action) {
     var kind = action && action.kind;
-    if (!kind)
+    if (!kind || kind === "reply" || kind === "reminder-done")
         return 0;
+    // Ten minutes more is as likely as done; the longer ones wait under More.
+    if (kind === "reminder-later")
+        return action.minutes === 10 ? 1 : -1;
     if (kind === "copy-code")
         return 1;
     if (kind === "ask-cybex")

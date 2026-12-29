@@ -124,6 +124,29 @@ Singleton {
     // the bell is opened, or one is acted on, dismissed or withdrawn. The
     // island counts them beside the clock, without the ones on screen now.
     property var missedKeys: []
+
+    // ---- reminders ---------------------------------------------------------
+    // One whose time has come (Reminders.qml) is a card like any other, with
+    // Done and Snooze for its buttons. Nothing silences it, it isn't kept in
+    // the history, and it stays until one of the two is chosen: `minutes` is 0
+    // for Done.
+    signal reminderAnswered(string id, int minutes)
+
+    function stays(entry) {
+        return !!entry && (entry.urgency === NotificationUrgency.Critical || !!entry.reminder);
+    }
+
+    // Its screen was full, or a panel lay over it: it comes back.
+    function offerReminders() {
+        for (const entry of entries.filter(item => item.reminder && !toasts.some(row => row.key === item.key)))
+            place(entry, true);
+    }
+
+    function answer(entry, minutes) {
+        removeEntry(entry.key);
+        handled(entry.key);
+        reminderAnswered(entry.reminder, minutes);
+    }
     readonly property var missed: Policy.presentKeys(entries, missedKeys)
         .filter(key => !toasts.some(entry => entry.key === key))
     // "+n more" on each output's toast stack ({ screenName: count }).
@@ -142,6 +165,8 @@ Singleton {
             arrivalKey = "";
             arrivalLife.stop();
         }
+        if (drawerTab === "")
+            Qt.callLater(root.offerReminders);
     }
 
     // Opening the drawer over a stack also retires the toasts it covers,
@@ -165,7 +190,7 @@ Singleton {
     // Any other page on the island: ordinary messages wait under the bell.
     readonly property string pageCover: Popouts.open && inIsland(Popouts.hostScreenName) ? Popouts.hostScreenName : ""
     onPageCoverChanged: if (pageCover !== "" && drawerTab === "")
-        toasts = toasts.filter(item => item.screenName !== pageCover || item.urgency === NotificationUrgency.Critical)
+        toasts = toasts.filter(item => item.screenName !== pageCover || stays(item))
 
     onDrawerCoverChanged: {
         if (drawerCover === "")
@@ -177,7 +202,7 @@ Singleton {
         // Opened straight onto the list, the critical card is in view there.
         if (drawerTab === "notifications")
             return;
-        for (const entry of covered.filter(item => item.urgency === NotificationUrgency.Critical))
+        for (const entry of covered.filter(item => stays(item)))
             pinnedKeys = Policy.markKey(pinnedKeys, entry.key);
     }
 
@@ -358,8 +383,8 @@ Singleton {
     onToastsSuppressedChanged: {
         if (!toastsSuppressed)
             return;
-        const visible = toasts.slice();
-        toasts = [];
+        const visible = toasts.filter(entry => !entry.reminder);
+        toasts = toasts.filter(entry => entry.reminder);
         for (const entry of visible) {
             if (entry.live && entry.notif)
                 entry.notif.expire();
@@ -383,6 +408,10 @@ Singleton {
     }
 
     function dismiss(entry) {
+        if (entry.reminder) {
+            answer(entry, 0);
+            return;
+        }
         removeEntry(entry.key);
         if (entry.live && entry.notif)
             entry.notif.dismiss();
@@ -412,6 +441,11 @@ Singleton {
             return;
         // Acting on a card, in any way, is handling it.
         handled(current.key);
+        if (action.kind === "reminder-done" || action.kind === "reminder-later") {
+            if (current.reminder)
+                answer(current, action.kind === "reminder-later" ? action.minutes : 0);
+            return;
+        }
         if (action.kind === "copy-code") {
             if ((current.codes || []).indexOf(action.value) < 0 || current.restored)
                 return;
@@ -475,6 +509,13 @@ Singleton {
     function secondaryActions(entry) {
         if (!entry)
             return [];
+        if (entry.reminder)
+            return [
+                { kind: "reminder-done", text: I18n.tr("Done") },
+                { kind: "reminder-later", text: I18n.tr("Snooze 10 minutes"), minutes: 10 },
+                { kind: "reminder-later", text: I18n.tr("Snooze 30 minutes"), minutes: 30 },
+                { kind: "reminder-later", text: I18n.tr("Snooze 1 hour"), minutes: 60 }
+            ];
         // Every sender action: the card shows two and keeps the rest under More.
         let result = entry.live ? Helpers.senderActions(entry.actions) : [];
         // Something went wrong: Ask Cybex can explain it (docs/assistant.md).
@@ -545,7 +586,12 @@ Singleton {
             lastArrived: arrived, occurrences: 1, revision: 0,
             actions: notif ? notif.actions : []
         }, describe(source));
-        const old = Policy.duplicate(entries, row, arrived, Settings.notifDedupeSeconds);
+        if (source.reminder) {
+            row.reminder = String(source.reminder);
+            row.sourceKey = "reminder:" + row.reminder;
+        }
+        const old = row.reminder ? null
+            : Policy.duplicate(entries, row, arrived, Settings.notifDedupeSeconds);
         let entry = row;
         if (old) {
             entry = Object.assign({}, row, { key: old.key, arrived: old.arrived,
@@ -557,13 +603,14 @@ Singleton {
             if (old.notif && old.notif !== notif)
                 old.notif.expire();
         } else {
-            const evicted = entries.slice(Settings.notifHistoryCount - 1);
-            entries = [entry].concat(entries.slice(0, Settings.notifHistoryCount - 1));
+            const rest = Policy.bounded(entries, Settings.notifHistoryCount - 1);
+            const evicted = entries.filter(item => rest.indexOf(item) < 0);
+            entries = [entry].concat(rest);
             for (const item of evicted) {
                 hideToast(item, true);
             }
         }
-        const muted = Policy.quietReason(dnd, quietActive, snoozes, entry.sourceKey, arrived);
+        const muted = entry.reminder ? "" : Policy.quietReason(dnd, quietActive, snoozes, entry.sourceKey, arrived);
         if (!muted)
             rings++;
         const existing = toasts.some(item => item.key === entry.key);
@@ -575,32 +622,48 @@ Singleton {
             hideToast(entry, false);
             return entry;
         }
-        if (!existing) {
-            const gate = Policy.burst(burstEvents, entry.sourceKey, arrived, Settings.notifBurstLimit);
-            burstEvents = gate.events;
-            const sourceDeck = toasts.find(item => item.sourceKey === entry.sourceKey);
-            const display = Policy.targetScreen(sourceDeck ? sourceDeck.screenName
-                : (Screens.focused ? Screens.focused.name : ""), Quickshell.screens, fullscreenOutputs, Settings.notifFullscreen);
-            if (!display)
-                return entry;
-            const critical = entry.urgency === NotificationUrgency.Critical;
-            const route = inIsland(display)
-                ? Policy.islandRoute(drawerState, Popouts.open && Popouts.hostScreenName === display, critical)
-                : Policy.drawerRoute(drawerState, display, Settings.notifPosition, critical);
-            if (!gate.allowed || groupHoldQueue.isHeld(entry.sourceKey)) {
-                if (route === "toast")
-                    noteOverflow([{ key: entry.key, screenName: display }]);
-                return entry;
-            }
-            entry = Object.assign({}, entry, { screenName: display });
-            updateEntry(entry.key, entry);
-            // Never a toast over the open drawer; nothing replays on close.
-            if (route !== "toast") {
-                routeToDrawer(entry, route);
-                return entry;
-            }
+        return existing ? pile(entry) : place(entry, false);
+    }
+
+    // Gives an entry its screen and its toast, or a place in the open panel.
+    // `again`: it was here before, so an open panel needn't say so once more.
+    function place(entry, again) {
+        const gate = entry.reminder ? { allowed: true, events: burstEvents }
+            : Policy.burst(burstEvents, entry.sourceKey, Date.now(), Settings.notifBurstLimit);
+        burstEvents = gate.events;
+        const sourceDeck = toasts.find(item => item.sourceKey === entry.sourceKey);
+        const display = Policy.targetScreen(sourceDeck ? sourceDeck.screenName
+            : (Screens.focused ? Screens.focused.name : ""), Quickshell.screens, fullscreenOutputs, Settings.notifFullscreen);
+        if (!display)
+            return entry;
+        const critical = stays(entry);
+        const route = inIsland(display)
+            ? Policy.islandRoute(drawerState, Popouts.open && Popouts.hostScreenName === display, critical)
+            : Policy.drawerRoute(drawerState, display, Settings.notifPosition, critical);
+        if (!gate.allowed || groupHoldQueue.isHeld(entry.sourceKey)) {
+            if (route === "toast")
+                noteOverflow([{ key: entry.key, screenName: display }]);
+            return entry;
         }
-        const next = Policy.popupPlan(toasts, entry, Settings.notifPopupGroups, Settings.notifPopupPerGroup);
+        entry = Object.assign({}, entry, { screenName: display });
+        updateEntry(entry.key, entry);
+        // Never a toast over the open drawer; nothing replays on close.
+        if (route !== "toast") {
+            if (!again)
+                routeToDrawer(entry, route);
+            return entry;
+        }
+        return pile(entry);
+    }
+
+    function pile(entry) {
+        if (entry.reminder) {
+            toasts = [entry].concat(toasts.filter(item => item.key !== entry.key));
+            return entry;
+        }
+        const waiting = toasts.filter(item => item.reminder);
+        const next = Policy.popupPlan(toasts.filter(item => !item.reminder), entry, Settings.notifPopupGroups,
+            Settings.notifPopupPerGroup).concat(waiting);
         const evicted = toasts.filter(item => !next.some(candidate => candidate.key === item.key));
         toasts = next;
         noteOverflow(evicted);
@@ -732,7 +795,8 @@ Singleton {
             summary: options.summary ?? "",
             body: options.body ?? "",
             urgency: options.urgency,
-            expireTimeout: options.expireTimeout
+            expireTimeout: options.expireTimeout,
+            reminder: options.reminder
         }, null).key;
     }
 
@@ -794,9 +858,10 @@ Singleton {
         historyWrite.stop();
         if (historyProcess.running)
             historyProcess.write(JSON.stringify(historyRequest("clear")) + "\n");
-        const list = entries.slice();
-        entries = [];
-        toasts = [];
+        // A reminder goes by its own buttons only.
+        const list = entries.filter(entry => !entry.reminder);
+        entries = entries.filter(entry => entry.reminder);
+        toasts = toasts.filter(entry => entry.reminder);
         unreadKeys = [];
         pinnedKeys = [];
         missedKeys = [];
@@ -859,10 +924,12 @@ Singleton {
     }
 
     function boundPopups() {
+        const waiting = toasts.filter(entry => entry.reminder);
         let next = [];
         // Preserve current order while reapplying changed bounds.
-        for (const entry of toasts.slice().reverse())
+        for (const entry of toasts.filter(item => !item.reminder).reverse())
             next = Policy.popupPlan(next, entry, Settings.notifPopupGroups, Settings.notifPopupPerGroup);
+        next = next.concat(waiting);
         const removed = toasts.filter(item => !next.some(row => row.key === item.key));
         toasts = next;
         for (const entry of removed) {
@@ -885,6 +952,7 @@ Singleton {
                 remaining.push(entry.screenName === name ? entry : Object.assign({}, entry, { screenName: name }));
         }
         toasts = remaining;
+        offerReminders();
     }
 
     onFullscreenOutputsChanged: reconcileScreens()
@@ -989,8 +1057,8 @@ Singleton {
 
     function pruneHistory() {
         const cutoff = Date.now() - Settings.notifHistoryHours * Format.MS_HOUR;
-        const keep = entries.filter(item => (item.lastArrived || item.arrived) > cutoff)
-            .slice(0, Settings.notifHistoryCount);
+        const keep = Policy.bounded(entries.filter(item => item.reminder || (item.lastArrived || item.arrived) > cutoff),
+            Settings.notifHistoryCount);
         const removed = entries.filter(item => !keep.some(row => row.key === item.key));
         if (removed.length)
             entries = keep;
@@ -1001,9 +1069,10 @@ Singleton {
 
     function scheduleRetention() {
         historyRetention.stop();
-        if (!Settings.loaded || !entries.length)
+        const aging = entries.filter(item => !item.reminder);
+        if (!Settings.loaded || !aging.length)
             return;
-        const oldest = Math.min(...entries.map(item => item.lastArrived || item.arrived));
+        const oldest = Math.min(...aging.map(item => item.lastArrived || item.arrived));
         historyRetention.interval = Math.max(50,
             oldest + Settings.notifHistoryHours * Format.MS_HOUR - Date.now());
         historyRetention.start();
@@ -1022,7 +1091,7 @@ Singleton {
             root.historyPending = true;
             root.historyDirty = false;
             const request = root.historyRequest("write");
-            request.entries = root.entries.map(entry => Smart.persistable(entry));
+            request.entries = root.entries.filter(entry => !entry.reminder).map(entry => Smart.persistable(entry));
             historyProcess.write(JSON.stringify(request) + "\n");
         }
     }

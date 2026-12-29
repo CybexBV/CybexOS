@@ -2,17 +2,26 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import "CountdownHelpers.js" as Countdown
 import "Format.js" as Format
 import "ProcHelpers.js" as ProcHelpers
 
 // Canonical reminder state lives in the helper's atomic JSON records. This
 // singleton is a live read model for the bar and manager; systemd owns timing.
+// A record whose time has come is marked as fired and stays one until it is
+// answered: this shows it as a card with Done and Snooze (Notifs.send).
 Singleton {
     id: root
 
     readonly property string helper:
         "quickshell-reminder"
-    property var records: []
+    property var all: []
+    // Still to come, the soonest first.
+    readonly property var records: all.filter(record => !record.fired)
+    // The time has come and nobody has answered.
+    readonly property var due: all.filter(record => !!record.fired && answered[record.id] !== record.fired)
+    // Answered here, while a list from just before that may still arrive.
+    property var answered: ({})
     property bool loading: false
     property bool refreshPending: false
     property string error: ""
@@ -24,6 +33,62 @@ Singleton {
     readonly property string tooltip: count === 0 ? I18n.tr("Reminders")
         : count === 1 ? I18n.format("1 reminder · next %1", [nextDueLabel])
         : I18n.format("%1 reminders · next %2", [count, nextDueLabel])
+
+    // ---- the last hour ----------------------------------------------------
+    // From an hour before its time the soonest one shows beside the clock,
+    // with the minutes that are left; before that it only waits.
+    property double nowMs: Date.now()
+    readonly property int minutesLeft: nextDue > 0
+        ? Math.max(1, Math.ceil((nextDue * 1000 - nowMs) / Format.MS_MINUTE)) : 0
+    readonly property bool close: nextDue > 0 && minutesLeft <= 60
+    // How much of it is left, of that hour or of the whole when that is less.
+    readonly property real left: close
+        ? Math.min(1, minutesLeft / Math.max(1, Math.min(60, Number(records[0].minutes) || 60))) : 0
+
+    // Wakes when the minutes read differently, not every second.
+    function tick() {
+        clock.stop();
+        nowMs = Date.now();
+        const time = nextDue * 1000 - nowMs;
+        if (nextDue <= 0 || time <= Format.MS_MINUTE)
+            return;
+        clock.interval = Math.max(50, Math.min(Format.MS_HOUR, time > Format.MS_HOUR
+            ? time - Format.MS_HOUR : Countdown.nextChangeMs(time)));
+        clock.start();
+    }
+    Timer {
+        id: clock
+        onTriggered: root.tick()
+    }
+    Connections {
+        target: WallClock
+        function onJumped() { root.tick(); }
+    }
+
+    // ---- the ones that wait for an answer ----------------------------------
+    onDueChanged: show()
+    function show() {
+        const waiting = Notifs.entries.filter(entry => entry.reminder);
+        for (const entry of waiting) {
+            if (!due.some(record => record.id === entry.reminder))
+                Notifs.removeEntry(entry.key);
+        }
+        for (const record of due) {
+            if (!waiting.some(entry => entry.reminder === record.id))
+                Notifs.send({ appName: I18n.tr("Reminder"), summary: String(record.message || "").trim()
+                    || I18n.tr("Reminder"), reminder: record.id });
+        }
+    }
+    Connections {
+        target: Notifs
+        function onReminderAnswered(id, minutes) {
+            // What is on screen follows at once, the helper a moment later.
+            const record = root.all.find(item => item.id === id);
+            if (record)
+                root.answered = Object.assign({}, root.answered, { [id]: record.fired });
+            root.run(minutes > 0 ? ["snooze", id, String(minutes)] : ["cancel", id]);
+        }
+    }
 
     function refresh() {
         if (listProc.running) {
@@ -65,7 +130,7 @@ Singleton {
             onStreamFinished: {
                 try {
                     const parsed = JSON.parse(text);
-                    root.records = (Array.isArray(parsed) || parsed instanceof Array) ? parsed : [];
+                    root.all = (Array.isArray(parsed) || parsed instanceof Array) ? parsed : [];
                     root.error = "";
                 } catch (e) {
                     root.error = I18n.tr("Could not read reminders");
@@ -138,7 +203,10 @@ Singleton {
         restoreTimer.restart();
     }
 
-    onRecordsChanged: armRestore()
+    onRecordsChanged: {
+        tick();
+        armRestore();
+    }
 
     Timer {
         id: restoreTimer

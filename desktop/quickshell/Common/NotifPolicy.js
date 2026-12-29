@@ -141,6 +141,12 @@ function popupPlan(toasts, row, groupLimit, perGroup) {
     return accepted;
 }
 
+// The newest `limit` entries, and every reminder: that one isn't history yet.
+function bounded(entries, limit) {
+    var room = Math.max(0, limit);
+    return entries.filter(function(item) { return !!item.reminder || room-- > 0; });
+}
+
 function targetScreen(focused, screens, fullscreen, policy) {
     var names = screens.map(function(screen) { return screen.name; });
     var name = names.indexOf(focused) >= 0 ? focused : (names[0] || "");
@@ -311,7 +317,7 @@ if (typeof module !== "undefined" && module.exports)
     module.exports = { sourceKey: sourceKey, isQsImage: isQsImage, imageIdentity: imageIdentity,
         signature: signature, duplicate: duplicate,
         activeSnoozes: activeSnoozes, quietReason: quietReason, burst: burst,
-        groups: groups, historyFold: historyFold, popupPlan: popupPlan, targetScreen: targetScreen,
+        groups: groups, historyFold: historyFold, popupPlan: popupPlan, bounded: bounded, targetScreen: targetScreen,
         toastSide: toastSide,
         drawerCovers: drawerCovers, drawerRoute: drawerRoute, islandRoute: islandRoute,
         guideCovers: guideCovers, guideRoute: guideRoute, guideInset: guideInset,

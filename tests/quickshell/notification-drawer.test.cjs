@@ -100,7 +100,8 @@ function service() {
     for (const name of ["describe", "remoteSource", "publish", "updateEntry", "removeEntry", "hideToast",
         "dismiss", "invoke", "defaultAction", "secondaryActions", "canActivate", "activate", "timeoutFor",
         "send", "queueHistory", "scheduleRetention", "routeToDrawer", "unpin", "noteOverflow",
-        "updateNotice", "primaryAction", "holdGroup", "handled", "inIsland", "covers"]) {
+        "updateNotice", "primaryAction", "holdGroup", "handled", "inIsland", "covers",
+        "stays", "place", "pile", "answer", "offerReminders", "clearAll"]) {
         const match = source.match(new RegExp("^    function " + name + "\\([^]*?^    }", "m"));
         assert.ok(match, name);
         vm.runInContext(match[0], context);
@@ -359,7 +360,7 @@ test("the full-screen guide sends ordinary toasts on its output to the centre", 
 test("the toast overlay applies the guide rule and draws an edge over dark windows", () => {
     const toasts = read("NotificationToasts.qml");
     assert.match(toasts, /shown: Welcome\.open && !Welcome\.aside,\s*screen: Welcome\.screenName/);
-    assert.match(toasts, /NotifPolicy\.guideRoute\(toasts\.guide, entry\.screenName,\s*entry\.urgency === NotificationUrgency\.Critical\) === "centre"/);
+    assert.match(toasts, /NotifPolicy\.guideRoute\(toasts\.guide, entry\.screenName, Notifs\.stays\(entry\)\) === "centre"/);
     // Never drawn, then retired into history with an unread mark.
     assert.match(toasts, /entry\.screenName === root\.modelData\.screen\.name\s*&& !toasts\.underGuide\(entry\)/);
     assert.match(toasts, /Notifs\.hideToast\(entry, false\);\s*Notifs\.unreadKeys = NotifPolicy\.markKey\(Notifs\.unreadKeys, entry\.key\);/);
@@ -374,6 +375,84 @@ test("the toast overlay applies the guide rule and draws an edge over dark windo
     // A hairline at least, and the person's panel border when they set one.
     assert.match(toasts, /border\.width: Math\.max\(1, Theme\.surfaceBorderWidth\)/);
     assert.match(toasts, /Theme\.surfaceBorderWidth > 0 \? Theme\.surfaceBorderColor : Theme\.stroke/);
+});
+
+// ---- reminders -------------------------------------------------------
+
+// Reminders.qml sends one whose time has come; it stays until it is answered.
+function remind(c, id = "r1", summary = "Call the garage") {
+    c.answers = c.answers || [];
+    c.reminderAnswered = (which, minutes) => c.answers.push([which, minutes]);
+    return c.send({ appName: "Reminder", summary, reminder: id });
+}
+
+test("nothing silences a reminder and nothing pushes it out", () => {
+    const c = service();
+    c.dnd = true;
+    c.quietActive = true;
+    c.Settings.notifBurstLimit = 0;
+    const key = remind(c);
+    assert.deepEqual([...c.toasts].map(item => item.key), [key], "Focus is for other people");
+    assert.equal(c.toasts[0].screenName, "one");
+    c.dnd = c.quietActive = false;
+    c.Settings.notifBurstLimit = 5;
+    c.Settings.notifPopupGroups = 1;
+    for (const app of ["a", "b", "c"])
+        c.receive(sender(app, { appName: app, desktopEntry: app }));
+    assert.ok(c.toasts.some(item => item.key === key), "the bound on groups leaves it alone");
+    c.Settings.notifHistoryCount = 2;
+    c.receive(sender("d", { appName: "d", desktopEntry: "d" }));
+    assert.ok(c.entries.some(item => item.key === key), "and so does the length of the history");
+    c.clearAll();
+    assert.deepEqual([...c.entries].map(item => item.key), [key], "Clear all is for messages");
+    assert.deepEqual([...c.toasts].map(item => item.key), [key]);
+});
+
+test("Done and Snooze are the only ways out, and each says which", () => {
+    const c = service();
+    remind(c);
+    const [done, later] = c.secondaryActions(c.toasts[0]);
+    assert.deepEqual([done.kind, later.kind, later.minutes], ["reminder-done", "reminder-later", 10]);
+    const plan = H.actionPlan(c.secondaryActions(c.toasts[0]), c.primaryAction(c.toasts[0]));
+    assert.deepEqual([...plan.buttons].map(item => item.text), ["Done", "Snooze 10 minutes"]);
+    assert.deepEqual([...plan.more].map(item => item.minutes), [30, 60]);
+    c.invoke(c.toasts[0], later);
+    assert.deepEqual(c.answers, [["r1", 10]]);
+    assert.deepEqual([c.toasts.length, c.entries.length], [0, 0], "it isn't history");
+    remind(c, "r2");
+    c.invoke(c.toasts[0], done);
+    remind(c, "r3");
+    c.dismiss(c.toasts[0]);
+    assert.deepEqual(c.answers, [["r1", 10], ["r2", 0], ["r3", 0]]);
+});
+
+test("two reminders are two cards, even with the same words", () => {
+    const c = service();
+    remind(c, "r1", "Tea");
+    remind(c, "r2", "Tea");
+    assert.equal(c.toasts.length, 2);
+    assert.notEqual(c.toasts[0].sourceKey, c.toasts[1].sourceKey);
+});
+
+test("a reminder comes back after a full screen and after the panel over it", () => {
+    const c = service();
+    c.Settings.notifFullscreen = "away";
+    c.fullscreenOutputs = c.Quickshell.screens.map(screen => screen.name);
+    const key = remind(c);
+    assert.equal(c.toasts.length, 0);
+    c.fullscreenOutputs = [];
+    c.offerReminders();
+    assert.deepEqual([...c.toasts].map(item => item.key), [key]);
+    c.toasts = [];
+    c.drawerState = drawer();
+    c.offerReminders();
+    assert.equal(c.toasts.length, 0, "not over the open panel");
+    assert.deepEqual([...c.unreadKeys], [], "nor a second time in it");
+    c.drawerState = drawer({ open: false, tab: "" });
+    c.offerReminders();
+    assert.deepEqual([...c.toasts].map(item => item.key), [key]);
+    c.offerReminders();
+    assert.equal(c.toasts.length, 1);
 });
 
 // ---- the assistant panel ---------------------------------------------

@@ -138,7 +138,8 @@ function service(){
         'defaultAction','secondaryActions','canActivate','timeoutFor','send','clearAll',
         'historyReply','queueHistory','pruneHistory','scheduleRetention','setDndMode','setDnd','scheduleDndTick',
         'snoozeSource','unsnooze','scheduleSnoozes','holdGroup',
-        'routeToDrawer','unpin','noteOverflow','activate','updateNotice','primaryAction','handled','inIsland','covers']){
+        'routeToDrawer','unpin','noteOverflow','activate','updateNotice','primaryAction','handled','inIsland','covers',
+        'stays','place','pile','answer','offerReminders','boundPopups']){
         const match=source.match(new RegExp('^    function '+name+'\\([^]*?^    }','m'));
         assert.ok(match,name);
         vm.runInContext(match[0],context);

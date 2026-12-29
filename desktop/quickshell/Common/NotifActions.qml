@@ -19,6 +19,9 @@ Column {
     property bool keyboardEnabled: false
     // The card is hovered or holds focus.
     property bool reveal: false
+    // The caller has a place to write an answer in: the first button opens it.
+    property bool replies: false
+    signal replyAsked()
     // False for a collapsed group card: the actions belong to its members.
     property bool available: true
 
@@ -46,11 +49,18 @@ Column {
     // Rebuilding the rows recreates every pill, dropping the focus one of
     // them holds, so an unchanged plan is left alone.
     function refreshItems() {
-        items = Notifs.secondaryActions(entry);
+        items = (replies ? [{ kind: "reply", text: I18n.tr("Reply") }] : []).concat(Notifs.secondaryActions(entry));
         const next = Helpers.actionPlan(items, Notifs.primaryAction(entry));
         if (next.primary !== plan.primary || !sameActions(next.buttons, plan.buttons)
                 || !sameActions(next.more, plan.more))
             plan = next;
+    }
+
+    function run(action) {
+        if (action.kind === "reply")
+            replyAsked();
+        else
+            Notifs.invoke(entry, action);
     }
 
     function noteFocus(item, focused) {
@@ -76,6 +86,7 @@ Column {
         target: Notifs
         function onSnoozesChanged() { root.refreshItems(); }
     }
+    onRepliesChanged: refreshItems()
     onEntryChanged: {
         moreOpen = false;
         refreshItems();
@@ -121,7 +132,7 @@ Column {
             Accessible.name: pillText.text
             Accessible.description: pill.modelData.kind === "link" ? pill.modelData.value
                 : pill.modelData.kind === "copy-code" ? pill.modelData.value : ""
-            Accessible.onPressAction: Notifs.invoke(root.entry, pill.modelData)
+            Accessible.onPressAction: root.run(pill.modelData)
 
             onParentChanged: {
                 if (parent)
@@ -142,7 +153,7 @@ Column {
             Keys.onPressed: event => {
                 if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter
                         || event.key === Qt.Key_Space) {
-                    Notifs.invoke(root.entry, pill.modelData);
+                    root.run(pill.modelData);
                     event.accepted = true;
                 } else if (event.key === Qt.Key_Right || event.key === Qt.Key_Down) {
                     root.moveFocus(pill, true);
@@ -175,7 +186,7 @@ Column {
                 onClicked: {
                     if (root.keyboardEnabled)
                         pill.forceActiveFocus();
-                    Notifs.invoke(root.entry, pill.modelData);
+                    root.run(pill.modelData);
                 }
             }
 

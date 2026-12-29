@@ -36,8 +36,7 @@ Scope {
     })
 
     function underGuide(entry) {
-        return NotifPolicy.guideRoute(toasts.guide, entry.screenName,
-            entry.urgency === NotificationUrgency.Critical) === "centre";
+        return NotifPolicy.guideRoute(toasts.guide, entry.screenName, Notifs.stays(entry)) === "centre";
     }
 
     function retireUnderGuide() {
@@ -498,7 +497,9 @@ Scope {
                             implicitHeight: visible ? card.height + stackDepth * Theme.scaled(6) : 0
                             readonly property bool critical: modelData.urgency === NotificationUrgency.Critical
                             readonly property int total: Notifs.timeoutFor(modelData)
-                            readonly property bool showProgress: Settings.notifProgress && !critical
+                            // A critical one and a reminder wait for an answer.
+                            readonly property bool stays: Notifs.stays(modelData)
+                            readonly property bool showProgress: Settings.notifProgress && !stays
                             property int remaining: Notifs.timeoutFor(modelData)
 
                             // NumberAnimation.pause preserves the remaining duration; stopping
@@ -511,8 +512,8 @@ Scope {
                                 from: slot.total
                                 to: 0
                                 duration: slot.total
-                                running: !slot.critical && !deck.leaving
-                                paused: !slot.critical && deck.expanded && !deck.leaving
+                                running: !slot.stays && !deck.leaving
+                                paused: !slot.stays && deck.expanded && !deck.leaving
                                 onFinished: {
                                     if (deck.leaving)
                                         return;

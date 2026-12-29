@@ -51,9 +51,21 @@ Rectangle {
     // Notification history participates in keyboard traversal; toast windows
     // deliberately do not request keyboard focus.
     property bool keyboardEnabled: false
+    // The island takes an answer without its list: a button asks for the
+    // field, which is there while the caller says so and has the keyboard.
+    property bool replyOffered: false
+    property bool replying: false
+    // A reminder goes by its own buttons, not by a × one hits in passing.
+    readonly property bool closable: !entry.reminder
+    readonly property bool takesReply: groupCount === 1 && entry.live === true && !!entry.notif
+        && entry.notif.hasInlineReply === true
+    // Where its icon is, for one that goes on to the bell.
+    readonly property alias mark: sourceIcon
 
     signal activated
     signal closeRequested
+    signal replyAsked
+    signal replyLeft
 
     readonly property bool urgent: groupUrgent
         || entry.urgency === NotificationUrgency.Critical
@@ -162,6 +174,7 @@ Rectangle {
         spacing: card.showIcon ? Theme.scaled(10) : 0
 
         NotifIcon {
+            id: sourceIcon
             visible: card.showIcon
             width: card.iconExtent
             height: card.iconExtent
@@ -285,7 +298,7 @@ Rectangle {
                         id: stamp
                         x: trailing.stampRight - width
                         anchors.verticalCenter: parent.verticalCenter
-                        opacity: trailing.closeBeside
+                        opacity: trailing.closeBeside || !card.closable
                             || !(card.hovered || closeButton.activeFocus) ? 1 : 0
                         text: Notifs.timeAgo(card.entry.arrived, card.nowMs)
                         font.family: card.style.stampFace
@@ -366,8 +379,8 @@ Rectangle {
                     Rectangle {
                         id: closeButton
 
-                        readonly property bool shown: trailing.closeBeside
-                            || card.hovered || activeFocus
+                        readonly property bool shown: card.closable
+                            && (trailing.closeBeside || card.hovered || activeFocus)
 
                         x: trailing.closeBeside ? trailing.width - width
                             : trailing.stampRight - width
@@ -378,6 +391,7 @@ Rectangle {
                         opacity: shown ? 1 : 0
                         color: closeMouse.containsMouse || activeFocus
                             ? Theme.hoverFillStrong : "transparent"
+                        visible: card.closable
                         activeFocusOnTab: card.keyboardEnabled
                         border.width: Theme.focusWidth(activeFocus)
                         border.color: Theme.focusRing
@@ -640,14 +654,11 @@ Rectangle {
                 }
             }
 
-            // Inline quick-reply field for interactive drawers (never steals
-            // focus on floating NotificationToasts where keyboardEnabled is false).
+            // Inline quick-reply field for interactive drawers and, once
+            // asked for, the island (never steals focus on floating
+            // NotificationToasts where keyboardEnabled is false).
             Loader {
-                readonly property bool available: card.keyboardEnabled
-                    && card.groupCount === 1
-                    && card.entry.live === true
-                    && !!card.entry.notif
-                    && card.entry.notif.hasInlineReply === true
+                readonly property bool available: (card.keyboardEnabled || card.replying) && card.takesReply
                 active: available
                 visible: active
                 width: parent.width
@@ -664,6 +675,13 @@ Rectangle {
 
                     TextInput {
                         id: replyInput
+                        objectName: "replyField"
+                        Component.onCompleted: if (card.replying) forceActiveFocus()
+                        Keys.onEscapePressed: event => {
+                            event.accepted = card.replying;
+                            if (card.replying)
+                                card.replyLeft();
+                        }
                         anchors.left: parent.left
                         anchors.leftMargin: Theme.scaled(10)
                         anchors.right: sendReplyBtn.left
@@ -746,6 +764,8 @@ Rectangle {
                 topPadding: Theme.scaled(6)
                 entry: card.entry
                 available: card.groupCount === 1
+                replies: card.replyOffered && card.takesReply && !card.replying
+                onReplyAsked: card.replyAsked()
                 reveal: card.groupCount === 1 && (card.hovered || card.activeFocus
                     || closeButton.activeFocus || textDisclosure.activeFocus
                     || notificationActions.hasFocusedAction)
