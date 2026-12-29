@@ -43,7 +43,7 @@ test("it goes aside when it is dismissed, or when no bell is in reach", () => {
 test("a leaving toast keeps what it showed, takes no click and starts nothing", () => {
     assert.match(toasts, /onLiveGroupChanged: if \(liveGroup\) lastGroup = liveGroup/);
     assert.match(toasts, /readonly property bool leaving: liveGroup === null\s+enabled: !leaving/);
-    assert.match(toasts, /running: !slot\.critical && !deck\.leaving/);
+    assert.match(toasts, /running: !slot\.stays && !deck\.leaving/);
     assert.match(toasts, /deck\.kept = true;\s+Notifs\.hideToast\(slot\.modelData, true\);/);
     assert.match(toasts, /mask: Region \{\s+item: toastList\.contentItem/, "the strip over the bar takes no click");
     const bell = read("Bar/Modules/Notifications.qml"), notifs = read("Common/Notifs.qml");
