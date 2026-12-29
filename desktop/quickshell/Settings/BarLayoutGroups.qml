@@ -176,7 +176,7 @@ Column {
             width: parent.width
             label: I18n.tr("Live information")
             settingKey: "islandInfo"
-            description: I18n.tr("Shows music, updates, reminders and a low battery beside the clock, and who uses the camera or microphone")
+            description: I18n.tr("Shows updates, reminders and a low battery beside the clock, and who uses the camera or microphone")
         }
         SwitchRow {
             width: parent.width

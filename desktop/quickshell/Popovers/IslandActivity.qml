@@ -29,7 +29,7 @@ Surface {
                 add(true, item.glyph ?? "assistant", item.label, item.tooltip, () => live.open(item, root));
         }
         add(Media.hasTrack && Media.playing, "music_note", Media.player ? Media.player.trackTitle : "",
-            Media.player ? Media.player.trackArtist : "", () => root.page("nowplaying"));
+            Media.player ? Media.player.trackArtist : "", () => root.page("media"));
         add(SysInfo.idleInhibitEffective, "coffee", I18n.tr("Stay awake"), SysInfo.idleInhibitStatus,
             () => SysInfo.toggleIdleInhibited(), I18n.tr("Turn off"));
         add(Notifs.dnd, "notifications_off", I18n.tr("Focus"), Notifs.dndStatus, () => Notifs.toggleDefaultDnd(), I18n.tr("Turn off"));

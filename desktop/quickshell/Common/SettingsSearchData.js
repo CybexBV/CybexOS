@@ -142,7 +142,7 @@ var ROWS = [
     { page: "bar", pageLabel: "Bar & Control Center", group: "Layout", label: "Height", key: "barHeight", terms: "size thickness compact classic default roomy custom preset" },
     { page: "bar", pageLabel: "Bar & Control Center", group: "Layout", label: "Edge gap", key: "gap", terms: "margin floating style only" },
     { page: "bar", pageLabel: "Bar & Control Center", group: "Layout", label: "Corner radius", key: "barRadius", terms: "rounding floating style only" },
-    { page: "bar", pageLabel: "Bar & Control Center", group: "Island", label: "Live information", key: "islandInfo", terms: "island eiland music cover battery unread notifications microphone camera update reminder clock" },
+    { page: "bar", pageLabel: "Bar & Control Center", group: "Island", label: "Live information", key: "islandInfo", terms: "island eiland battery unread notifications microphone camera update reminder clock" },
     { page: "bar", pageLabel: "Bar & Control Center", group: "Island", label: "Show notifications in the island", key: "islandNotices", terms: "island eiland toast message popup banner" },
     { page: "bar", pageLabel: "Bar & Control Center", group: "Island", label: "Show volume and brightness in the island", key: "islandLevels", terms: "island eiland osd level sound screen" },
     { page: "bar", pageLabel: "Bar & Control Center", group: "Island", label: "Screenshots on the shelf", key: "islandShots", terms: "island eiland shelf tray files drop drag screenshot" },

@@ -3,7 +3,6 @@ import QtQuick
 import QtQuick.Effects
 import Quickshell.Widgets
 import "../Common"
-import "../Common/Format.js" as Format
 import "../Common/IslandHelpers.js" as Helpers
 import "../Common/ShelfHelpers.js" as ShelfHelpers
 
@@ -59,21 +58,6 @@ Item {
         return info && item ? item.label : "";
     }
 
-    // Music stays for a minute after it was paused, then the clock is alone.
-    readonly property bool mediaOn: info && Media.hasTrack && (Media.playing || paused.running)
-    readonly property string mediaNote: Media.playing && Media.length > 0
-        ? Format.mmss(Math.max(0, Media.length - Media.position)) : ""
-    Timer { id: paused; interval: 60000 }
-    Connections {
-        target: Media
-        function onPlayingChanged() {
-            if (Media.playing)
-                paused.stop();
-            else
-                paused.restart();
-        }
-    }
-
     readonly property int missed: info && !focusOn ? Notifs.missed.length : 0
     readonly property bool lowBattery: info && Battery.isLaptop && !Battery.pluggedIn && Battery.percent > 0
         && Battery.percent <= Settings.modOpts.batt.warnAt
@@ -82,7 +66,6 @@ Item {
     readonly property string awakeNote: info && SysInfo.idleInhibited && SysInfo.idleInhibitRemainingSecs > 0
         ? I18n.format("%1 min", [Math.max(1, Math.ceil(SysInfo.idleInhibitRemainingSecs / 60))]) : ""
     // Their lengths, so that a second going by lays nothing out again.
-    readonly property string mediaShape: Helpers.shape(mediaNote)
     readonly property string recordShape: Helpers.shape(recordNote)
 
     FontMetrics {
@@ -111,7 +94,6 @@ Item {
         add(told("reminder") !== null, "reminder", -1, 6, 70, words("reminder"));
         add(info && (Shelf.fresh !== "" || Shelf.placed > 0), "shelf", -1, 3, Shelf.fresh !== "" ? 57 : 45,
             Shelf.fresh === "" ? String(Shelf.placed) : "", true);
-        add(mediaOn, "media", -1, 7, 58, mediaShape);
         add(awake, "awake", 1, 1, 35, awakeNote);
         add(focusOn, "focus", 1, 2, 40, "");
         add(Recorder.active, "record", 1, 3, 100, recordShape);
@@ -156,7 +138,7 @@ Item {
     }
     function visit(hover) {
         peeking = hover;
-        Popouts.openPanel(Media.playing ? "nowplaying" : "calendar", "center", undefined, host.outputName);
+        Popouts.openPanel(Media.playing ? "media" : "calendar", "center", undefined, host.outputName);
     }
     function pinOrDismiss() {
         if (!open)
@@ -408,21 +390,18 @@ Item {
         Action {
             objectName: "islandMusic"
             slot: -6
-            key: "media"
             glyph: "music_note"
-            art: root.mediaOn ? cover : null
-            note: root.mediaNote
-            label: root.mediaOn && !root.open ? [Media.player.trackTitle, Media.player.trackArtist].filter(text => text).join(" · ")
-                : I18n.tr("Music")
-            selected: root.open && ["nowplaying", "media"].includes(Popouts.currentName)
+            art: Media.hasTrack ? cover : null
+            label: I18n.tr("Music")
+            selected: root.host.popoutOpen("media")
             onTriggered: button => {
                 if (button === Qt.MiddleButton && Media.player && Media.player.canTogglePlaying)
                     Media.player.togglePlaying();
                 else
-                    root.page("nowplaying");
+                    root.page("media");
             }
             onTurned: steps => {
-                if (root.mediaOn && Media.volumeAvailable) {
+                if (Media.hasTrack && Media.volumeAvailable) {
                     Media.stepVolume(steps * 0.05);
                     Osd.showPlayer();
                 }

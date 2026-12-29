@@ -3,10 +3,6 @@
 The same desktop in every picture: a song plays. What is new has a switch
 of its own under **Settings → Bar & Control Center → Island**.
 
-| Before, in 1.0.99 | After |
-| --- | --- |
-| ![Clock and date](../clock-island-2026-12-29/clock.webp) | ![The cover and the time left beside the clock](music.webp) |
-
 | A message | The volume keys |
 | --- | --- |
 | ![A message under the clock](notice.webp) | ![The volume in the same place](level.webp) |
@@ -21,6 +17,13 @@ of its own under **Settings → Bar & Control Center → Island**.
 | --- | --- |
 | ![A pin under the clock, and names cut short](calendar-before.webp) | ![No pin, and the names start at the edge](calendar-after.webp) |
 | ![A line up through the round shoulder](shoulder-before.webp) | ![A shoulder without a line](shoulder-after.webp) |
+
+Music shows nothing beside the clock. Resting on the clock or clicking it
+opens the full player while something plays, in place of a smaller one.
+
+| Before, in 1.0.99 | After |
+| --- | --- |
+| ![A small player](../clock-island-2026-12-29/player.webp) | ![The full player](player.webp) |
 
 The calendar's icon goes straight to the full schedule. It opened the short
 view first, which the clock still does.

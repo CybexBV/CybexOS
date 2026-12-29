@@ -619,6 +619,7 @@ Surface {
     // remaining and stays that way for the session.
     Item {
         id: seek
+        objectName: "mediaSeek"
 
         readonly property bool hovered: seekMouse.containsMouse || seekMouse.pressed
         property real preview: -1
@@ -792,6 +793,7 @@ Surface {
 
             TransportButton {
                 id: playButton
+                objectName: "mediaPlay"
                 anchors.verticalCenter: parent.verticalCenter
                 playGlyph: true
                 playGlyphPlaying: root.playing

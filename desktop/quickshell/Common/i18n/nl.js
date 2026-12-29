@@ -2832,7 +2832,7 @@ var MESSAGES = {
     "Showing %1 of %2": "%1 van %2 getoond",
     "Shown in the shortcut sheet": "Getoond in het sneltoetsoverzicht",
     "Shown on the bar and in the terminal prompt.": "Te zien in de balk en in de terminalprompt.",
-    "Shows music, updates, reminders and a low battery beside the clock, and who uses the camera or microphone": "Toont muziek, updates, herinneringen en een lage batterij naast de klok, en wie de camera of microfoon gebruikt",
+    "Shows updates, reminders and a low battery beside the clock, and who uses the camera or microphone": "Toont updates, herinneringen en een lage batterij naast de klok, en wie de camera of microfoon gebruikt",
     "Shuffle": "Willekeurig",
     "Shuffle now": "Nu wisselen",
     "Shuffle wallpaper": "Achtergrond wisselen",

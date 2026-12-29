@@ -138,8 +138,8 @@ nearby places into the date for 1.1 seconds, with no change in bar height.
 
 - Rest the pointer on the clock for 215 ms to see the player while music is
   playing or the calendar otherwise. That choice lasts for the visit.
-  Pausing a song keeps the player on screen. Choose the artwork for the
-  full player or **Schedule** for the full calendar.
+  Pausing a song keeps the player on screen. It is the same player as in the
+  full bar. Choose **Schedule** for the full calendar.
 - Click the clock to keep the panel open. Click again, press Escape or
   click outside it to close. A hover alone releases after 290 ms away.
   Middle-click the clock to play or pause, scroll to switch workspaces and
@@ -159,9 +159,9 @@ What happens now shows in the island too. Each part has its own switch
 under **Settings → Bar & Control Center → Island**
 ([pictures](measurements/island-live-2026-12-29/README.md)).
 
-- **Live information** sits beside the clock: the cover and time left of
-  what plays, an update, reminders and Ask Cybex, a low battery, unread
-  notifications, and who uses the camera or microphone. Two of them have
+- **Live information** sits beside the clock: an update, reminders and Ask
+  Cybex, a low battery, unread notifications, and who uses the camera or
+  microphone. Music leaves the clock alone. Two of them have
   words at most, and a full side folds the least important ones into "+2",
   which opens a list of all of them (`IslandHelpers.rest`). A countdown
   keeps its width while it counts.

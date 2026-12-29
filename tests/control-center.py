@@ -739,6 +739,7 @@ def island(session):
     clock = session.place("islandClock")
     assert abs(clock["x"] + clock["width"] / 2 - session.pointer.width / 2) <= 1, clock
     assert not session.answer("item", "islandAwake")
+    assert not session.answer("item", "islandMusic"), "a song that plays leaves the clock alone"
     session.screenshot("clock.png")
     over("islandClock")
     away()
@@ -746,7 +747,7 @@ def island(session):
     assert not session.look()["open"], "a passing pointer must not open the clock"
     session.answer("frames", "true")
     over("islandClock")
-    shown("nowplaying", pinned=False)
+    shown("media", pinned=False)
     session.screenshot("player.png")
     opening = session.answer("frames", "false")
     assert opening and all(frame[1:] == rest["surface"] for frame in opening), opening
@@ -756,17 +757,15 @@ def island(session):
     tap()
     away()
     time.sleep(0.45)
-    shown("nowplaying", pinned=True)
-    session.click("islandSeek", 0.75)
+    shown("media", pinned=True)
+    session.click("mediaSeek", 0.75)
     session.until("seek", position=lambda value: value and value > 150)
-    session.click("islandPlay")
-    shown("nowplaying", playing=False)
-    session.click("islandTrack")
+    session.click("mediaPlay")
     shown("media", playing=False)
-    session.click("islandMusic")
-    shown("nowplaying", playing=False)
     session.click("islandCalendar")
     shown("calendar", compact=False)
+    session.click("islandMusic")
+    shown("media", playing=False)
     session.click("islandClock")
     session.until("second tap closes", open=False, settled=True)
     time.sleep(0.4)
@@ -833,7 +832,7 @@ def island(session):
     session.until("middle click resumes", playing=True, open=False)
     session.answer("frames", "true")
     tap()
-    shown("nowplaying", pinned=True)
+    shown("media", pinned=True)
     session.click("islandRecord")
     session.until("closed before capture", open=False, settled=True)
     reduced = session.answer("frames", "false")
@@ -866,9 +865,6 @@ def moments(session):
     session.until("the island at rest", island=True, open=False, playing=True, settled=True)
     time.sleep(1)
     rest = session.look()["depth"]
-    session.place("islandMusic")
-    session.screenshot("music.png")
-
     session.ask("control-center", "note", "Signal", "Sam", "Still on for lunch at 12:30?")
     session.place("islandNotice")
     notice = session.until("room for the message", depth=lambda depth: depth > 2 * rest)["depth"]
@@ -896,7 +892,7 @@ def moments(session):
     session.ask("popouts", "open", "activity")
     session.until("everything that is on", open=True, shown="activity", settled=True)
     tap("activityItem0")
-    session.until("the song's own page", open=True, shown="nowplaying", settled=True)
+    session.until("the song's own page", open=True, shown="media", settled=True)
     session.ask("popouts", "close")
     away()
     closed("the player closes")

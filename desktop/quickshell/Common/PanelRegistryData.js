@@ -64,9 +64,8 @@ var PANELS = [
 
     { name: "reminders", island: "center", moduleId: "indicators", source: "Popovers/ReminderPopover.qml" },
     { name: "media", island: "left", moduleId: "media", source: "Popovers/MediaPopover.qml" },
-    // The island's compact transport leads to the full media panel. Its
-    // workspace page also carries the tools that live off the clock.
-    { name: "nowplaying", island: "center", moduleId: "", source: "Popovers/IslandPlayer.qml" },
+    // The island's workspace page also carries the tools that live off the
+    // clock.
     { name: "workspaces", island: "center", moduleId: "", source: "Popovers/IslandTools.qml" },
     // Everything that is on, behind the marks beside the clock.
     { name: "activity", island: "center", moduleId: "", source: "Popovers/IslandActivity.qml" },
