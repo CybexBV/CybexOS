@@ -272,6 +272,7 @@ LOOK = """
                 island: !!host.island, pinned: !!host.island && host.island.pinned,
                 compact: panel && panel.compact !== undefined ? panel.compact : null,
                 shown: host.frontSlot < 0 ? "" : host.nameFor(host.frontSlot),
+                phase: Dictation.phase, voice: Island.dictationScreen,
                 settled: !!host.island && host.island.settled, flashing: !!host.island && host.island.flashing,
                 awakeEffective: SysInfo.idleInhibitEffective, surface: [host.width, host.height],
                 depth: host.island ? host.island.drawnHeight : 0, position: Media.position,
@@ -287,14 +288,25 @@ LOOK = """
         function workspace(number: int): void {
             const output = host.bar.outputName;
             DesktopWorkspaces.snapshot = WorkspaceHelpers.parseSnapshot(JSON.stringify({
-                v: 1, mode: "shared", minimized: [], monitors: [{ name: output, activeWorkspace: number, workspaces: [1, 2, 3] }],
-                workspaces: [1, 2, 3].map(id => ({ id: id, monitor: output }))
+                v: 1, mode: "shared", minimized: [], monitors: [{ name: output, activeWorkspace: number, workspaces: [1, 2, 3, 4, 5] }],
+                workspaces: [1, 2, 3, 4, 5].map(id => ({ id: id, monitor: output }))
             }));
         }
         function battery(laptop: bool, percent: real, plugged: bool): void {
             Battery.isLaptop = laptop;
             Battery.percent = percent;
             Battery.pluggedIn = plugged;
+        }
+        function song(title: string, artist: string): void {
+            Media.player.trackTitle = title;
+            Media.player.trackArtist = artist;
+        }
+        function dictate(phase: string, words: string, live: bool): void {
+            DictationTarget.address = "1234";
+            DictationTarget.title = "Notes";
+            Settings.setModuleOption("indicators", "dictationLiveText", live);
+            Dictation.phase = phase;
+            Dictation.liveText = words;
         }
         function sing(on: bool): void { Media.someoneSings = on; }
         function set(key: string, value: string): void { Settings.set(key, JSON.parse(value)); }
@@ -876,6 +888,84 @@ def at_rest(session):
     return session.look()["depth"]
 
 
+def takeovers(session):
+    depth = at_rest(session)
+    assert not session.answer("item", "islandTrack"), "already playing at login"
+    session.ask("control-center", "workspace", 2)
+    session.ask("control-center", "workspace", 4)
+    session.until("all the places", flashing=True)
+    session.screenshot("journey.png")
+    assert [session.place(f"islandPlace{i}")["text"] for i in range(5)] == list("12345")
+    session.until("the marker to land", settled=True)
+    for name, slot in (("islandDeparted", 1), ("islandArrived", 3)):
+        mark = session.place(name)
+        number = session.place(f"islandPlace{slot}")
+        assert abs(mark["x"] + mark["width"] / 2 - number["x"] - number["width"] / 2) < 1
+    session.until("rest", flashing=False)
+    session.ask("control-center", "song", "Tidal Lines", "June Vale")
+    session.place("islandTrack")
+    session.until("track in the clock's line", settled=True, depth=depth)
+    assert session.place("islandTitle")["text"] == "Tidal Lines"
+    assert session.place("islandArtist")["text"] == "June Vale"
+    assert not session.answer("item", "islandClock")
+    session.screenshot("track.png")
+    session.ask("control-center", "song", "Skip this one", "Someone")
+    session.ask("control-center", "song", "Northern Lights", "Aster Lane")
+    session.wait(lambda: session.place("islandTitle")["text"] == "Northern Lights", "the latest track")
+    assert session.place("islandArtist")["text"] == "Aster Lane"
+    session.wait(lambda: not session.answer("item", "islandTrack"), "the clock to come back", timeout=5)
+    session.ask("control-center", "sing", "false")
+    session.until("player disconnected", playing=False)
+    session.ask("control-center", "sing", "true")
+    session.until("player back", playing=True)
+    time.sleep(0.2)
+    assert not session.answer("item", "islandTrack"), "reconnected player"
+    session.ask("control-center", "song", "New Morning", "Nordlys")
+    session.place("islandTrack")
+    session.until("new track", settled=True)
+    session.tap("islandTrack")
+    session.until("the song opens the player", open=True, shown="media", pinned=True, settled=True)
+    session.away()
+    session.ask("control-center", "set", "islandTracks", "false")
+    session.ask("popouts", "close")
+    session.until("back to the clock", open=False, settled=True)
+    session.ask("control-center", "song", "Quiet", "Nordlys")
+    time.sleep(0.2)
+    assert not session.answer("item", "islandTrack"), "disabled track notice"
+
+    phrase = "Let’s meet by the lake at sunset."
+    session.ask("control-center", "dictate", "listening", phrase, "false")
+    session.place("islandMeter")
+    session.until("meter only", depth=depth, settled=True, typing=False, voice=bool)
+    assert not session.answer("item", "islandClock")
+    assert not session.answer("item", "islandWords"), "Live text is off"
+    session.place("islandVoiceTarget")
+    session.ask("control-center", "dictate", "listening", phrase, "true")
+    session.until("live words", depth=lambda h: h > depth, settled=True)
+    assert session.place("islandWords")["text"] == phrase
+    session.wait(lambda: session.place("islandElapsed")["text"] != "0:00", "dictation clock")
+    session.screenshot("voice.png")
+    session.ask("popouts", "open", "media")
+    session.until("orb takes over with a page open", open=True, voice="", settled=True)
+    assert not session.answer("item", "islandMeter")
+    session.ask("popouts", "close")
+    session.until("voice back in the island", open=False, voice=bool, settled=True)
+    assert session.place("islandWords")["text"] == phrase
+    session.ask("control-center", "workspace", 3)
+    session.until("voice still has the line", flashing=True, typing=False)
+    assert not session.answer("item", "islandJourney")
+    session.tap("islandMeter")
+    session.until("tap ends recording", phase="finishing")
+    session.away()
+    session.ask("control-center", "dictate", "done", "", "true")
+    assert session.place("islandVoiceStatus")["text"] == "Dictation complete"
+    session.ask("control-center", "dictate", "held", "", "true")
+    assert session.place("islandWords")["text"] == "Open history"
+    session.ask("control-center", "dictate", "", "", "false")
+    session.until("clock restored", settled=True, depth=depth, flashing=False)
+    session.place("islandClock")
+
+
 def moments(session):
     """What happens now, in the island: a message, everything that is on, and files on the shelf."""
     rest = at_rest(session)
@@ -1222,7 +1312,7 @@ def widgets(session):
 
 
 # Each in a session of its own, so they run side by side (main).
-PARTS = {part.__name__: part for part in (front, pages, tiles, ending, notes, states, icons, daylight, keys, fraction, island, moments, lines, cards, widgets)}
+PARTS = {part.__name__: part for part in (front, pages, tiles, ending, notes, states, icons, daylight, keys, fraction, island, moments, lines, cards, widgets, takeovers)}
 
 
 def main(parts=PARTS, session_type=ControlCenter, script=__file__, about=__doc__):
@@ -1254,6 +1344,13 @@ def main(parts=PARTS, session_type=ControlCenter, script=__file__, about=__doc__
         session = session_type(Path(temporary), cover)
         if options.part == "widgets":
             install_widget(session)
+        if options.part == "takeovers":
+            session.script("voxtype", "")
+            # Simulated speech at the PipeWire boundary. The actual level
+            # calibration, silence timer and both displays still run.
+            session.patch(session.shell / "Common/DictationFeedback.qml",
+                          ("microphone.enabled ? microphone.peak : 0",
+                           "0.29 + 0.13 * Math.sin(Date.now() / 55) + 0.09 * Math.sin(Date.now() / 14)"))
         if options.part in ("moments", "cards"):
             (Path(session.env["HOME"]) / "Pictures/Screenshots").mkdir(parents=True, exist_ok=True)
         if options.part == "cards":
@@ -1264,7 +1361,7 @@ def main(parts=PARTS, session_type=ControlCenter, script=__file__, about=__doc__
             session.script("cybexos-runtime", f"import os, sys\nif sys.argv[1:2] == ['ipc']:\n    os.execvp('qs', ['qs', 'ipc', '-p', {str(session.shell)!r}, 'call', *sys.argv[2:]])\nsys.exit(1)\n")
             session.script("omasnap", f"import sys\nopen({str(session.done)!r}, 'a').write('omasnap ' + ' '.join(sys.argv[1:]) + '\\n')\n")
             session.script("gio", "import os, sys\nif sys.argv[1:3] == ['trash', '--']:\n    os.unlink(sys.argv[3])\n")
-        if session_type is ControlCenter and options.part not in ("island", "moments", "lines", "cards", "widgets"):
+        if session_type is ControlCenter and options.part not in ("island", "moments", "lines", "cards", "widgets", "takeovers"):
             # These parts drive the full bar's icons and their anchored panels.
             session.preferences.write_text(json.dumps({"v": 30, "barStyle": "hug"}) + "\n")
         if options.part == "island":

@@ -133,8 +133,27 @@ Text on the accent is the theme's own background where that reads at 4.5:1
 Island is the default when you have no saved bar style. The clock and date
 stay at the centre of each screen. Change or reset the style under
 **Settings → Bar & Control Center → Layout → Style**. Switching styles keeps
-your widget layout. Switching workspaces rolls the number and
-nearby places into the date for 1.1 seconds, with no change in bar height.
+your widget layout.
+
+Three things can take the place of the clock and its icons while the island
+is closed ([pictures](measurements/island-2026-12-29/README.md)).
+
+- **Dictation** shows the microphone level, elapsed time and a stop button
+  on the focused screen. With **Live text** on, the latest words appear below.
+  Click the meter to finish. The [orb](dictation.md#the-orb) takes over
+  when a page is open or the island is covered.
+- **Changing workspaces** shows five places for about a second and a half.
+  The outline marks where you started. The fill moves to where you landed.
+  Click another number or keep scrolling to move again. A jump across
+  more than five places keeps both ends in view.
+- **Spotify** shows the cover, title and artist for about two and a half
+  seconds when the track changes. Click to open the player. A second skip
+  replaces the first song immediately. A pause, a seek and starting the
+  desktop while music is playing leave the clock alone. To turn this off,
+  clear **Show Spotify tracks in the island** under
+  **Settings → Bar & Control Center → Island**.
+
+When the clock returns, its usual controls are available again.
 
 - Rest the pointer on the clock for 215 ms to see the player while music is
   playing or the calendar otherwise. That choice lasts for the visit.
@@ -161,7 +180,7 @@ under **Settings → Bar & Control Center → Island**
 
 - **Live information** sits beside the clock: an update, a reminder in its
   last hour with a ring that empties, Ask Cybex, a low battery, unread notifications, and who uses the camera or
-  microphone. Music leaves the clock alone. Two of them have
+  microphone. Two of them have
   words at most, and a full side folds the least important ones into "+2",
   which opens a list of all of them (`IslandHelpers.rest`). A countdown
   keeps its width while it counts.
@@ -178,6 +197,7 @@ under **Settings → Bar & Control Center → Island**
 - **Volume and brightness** roll through the clock's own line while their keys
   are pressed (`Bar/IslandLine.qml`). Nothing gets taller, so a message or an
   open page stays where it is. The wheel over the clock then sets that level.
+  During dictation the level appears in its own display.
 - **Devices** take the same line for 2.6 seconds: headphones that connect, a
   different sound output and a charger that goes in
   (`Common/IslandEvents.qml`). What was there at login is no news.
