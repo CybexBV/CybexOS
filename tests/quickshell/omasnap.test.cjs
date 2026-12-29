@@ -33,9 +33,13 @@ printf '%s' "\${CHOICE:-}"`);
         .replace("@bash@", bash).replaceAll("@notify-send@", path.join(bin, "notify-send")), { mode: 0o755 });
     return {
         recorder,
+        settings(value) {
+            fs.mkdirSync(path.join(base, ".config/cybexos"), { recursive: true });
+            fs.writeFileSync(path.join(base, ".config/cybexos/shell.json"), value);
+        },
         run(program, args, extra = {}) {
             return spawnSync(program, args, {
-                env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, TEST_LOG: log, ...extra },
+                env: { ...process.env, HOME: base, PATH: `${bin}:${process.env.PATH}`, TEST_LOG: log, ...extra },
                 encoding: "utf8", timeout: 10_000
             });
         },
@@ -65,9 +69,36 @@ test("the screenshot command opens Omasnap in the mode its shortcut names", t =>
     for (const [args, expected] of cases) {
         const f = fixture(t);
         f.recorder("omasnap");
+        f.settings('{"barStyle":"floating"}');
         const result = f.run(path.join(root, "assets/scripts/screenshot"), args);
         assert.equal(result.status, 0, result.stderr);
         assert.deepEqual(f.calls(), [["omasnap", ...expected]], `screenshot ${args.join(" ")}`);
+    }
+});
+
+test("the island is the preview where it is the menu bar", t => {
+    const both = ["--copy", "--save"];
+    const cases = [
+        ['{"barStyle":"island"}', ["region"], ["smart", ...both]],
+        ['{"barStyle":"island","islandShots":true}', ["window"], ["windows", ...both]],
+        ['{}', ["region"], ["smart", ...both]],
+        [null, ["region"], ["smart", ...both]],
+        // Its result opens in the editor either way.
+        ['{"barStyle":"island"}', ["scroll"], ["scroll"]],
+        ['{"barStyle":"island"}', ["fullscreen"], ["fullscreen", ...both]],
+        ['{"barStyle":"island"}', ["region", "--editor", "overlay"], ["smart", "--editor", "overlay"]],
+        ['{"barStyle":"island","islandShots":false}', ["region"], ["smart"]],
+        ['{"barStyle":"floating"}', ["region"], ["smart"]],
+        ["not json", ["region"], ["smart"]]
+    ];
+    for (const [settings, args, expected] of cases) {
+        const f = fixture(t);
+        f.recorder("omasnap");
+        if (settings !== null)
+            f.settings(settings);
+        const result = f.run(path.join(root, "assets/scripts/screenshot"), args);
+        assert.equal(result.status, 0, result.stderr);
+        assert.deepEqual(f.calls(), [["omasnap", ...expected]], `${settings} screenshot ${args.join(" ")}`);
     }
 });
 

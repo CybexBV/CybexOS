@@ -1,8 +1,43 @@
 #!/bin/bash
 # Copy the text in a selected screen region to the clipboard. A QR code or
 # barcode in the region is decoded instead; otherwise the text is recognised.
+#
+# Usage: screen-ocr [--file IMAGE]
+#   --file reads a picture that is already there and tells the caller instead
+#   of the person: exit 0 copied it, 3 there is no text in it, 1 it failed.
 
 set -euo pipefail
+
+# Puts what is in a picture on the clipboard. Leaves what a code held in CODE.
+CODE=""
+copy_text() {
+  local image=$1 text
+  # zbarimg exits 0 only when it decoded a symbol; with --raw it prints each
+  # symbol's content on its own line. A missing zbar falls back to OCR.
+  if CODE=$(zbarimg --quiet --raw "$image" 9>&- 2>/dev/null) && [ -n "$CODE" ]; then
+    printf "%s" "$CODE" | wl-copy 9>&-
+    return 0
+  fi
+  CODE=""
+  text=$(tesseract "$image" stdout --oem 1 --psm 6 -l eng --dpi 300 \
+    -c preserve_interword_spaces=1 9>&- 2>/dev/null) || return 1
+  # Only spaces and empty lines is no text either.
+  [[ $text == *[![:space:]]* ]] || return 3
+  printf "%s" "$text" | wl-copy 9>&-
+}
+
+if [ "${1:-}" = --file ]; then
+  if [ $# -ne 2 ] || [ ! -f "$2" ]; then
+    printf 'Usage: screen-ocr [--file IMAGE]\n' >&2
+    exit 2
+  fi
+  status=0
+  copy_text "$(readlink -f -- "$2")" || status=$?
+  exit "$status"
+elif [ $# -ne 0 ]; then
+  printf 'Usage: screen-ocr [--file IMAGE]\n' >&2
+  exit 2
+fi
 
 ACTION_DIR="${XDG_RUNTIME_DIR:-/tmp}/screen-ocr-${UID}"
 mkdir -p "$ACTION_DIR"
@@ -130,24 +165,15 @@ if ! grim -g "$SELECTION" "$IMAGE" 9>&-; then
 fi
 cleanup_freeze
 
-# zbarimg exits 0 only when it decoded a symbol; with --raw it prints each
-# symbol's content on its own line. A missing zbar falls back to OCR.
-if CODE=$(zbarimg --quiet --raw "$IMAGE" 9>&- 2>/dev/null) && [ -n "$CODE" ]; then
-  printf "%s" "$CODE" | wl-copy 9>&-
+status=0
+copy_text "$IMAGE" || status=$?
+case $status in
+  0) ;;
+  3) notify "No text found in the selection"; exit 1 ;;
+  *) notify "Text recognition failed"; exit 1 ;;
+esac
+if [ -n "$CODE" ]; then
   notify "$(describe_code "$CODE")"
-  exit 0
+else
+  notify "Copied text from selection to clipboard"
 fi
-
-if ! TEXT=$(tesseract "$IMAGE" stdout --oem 1 --psm 6 -l eng --dpi 300 \
-    -c preserve_interword_spaces=1 9>&- 2>/dev/null); then
-  notify "Text recognition failed"
-  exit 1
-fi
-if [ -z "$TEXT" ]; then
-  notify "No text found in the selection"
-  exit 1
-fi
-
-printf "%s" "$TEXT" | wl-copy 9>&-
-
-notify "Copied text from selection to clipboard"

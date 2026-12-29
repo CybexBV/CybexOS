@@ -136,6 +136,30 @@ test("a QR code in the region is decoded and copied instead of OCR'd", t => {
     }
 });
 
+test("OCR of a picture that is already there answers its caller, not the person", t => {
+    const cases = [
+        [{}, 0, "recognised text"],
+        [{ zbarimg: 'printf "%s\\n" "https://example.com"' }, 0, "https://example.com"],
+        [{ tesseract: "printf ' \\n\\f'" }, 3, null],
+        [{ tesseract: "exit 1" }, 1, null]
+    ];
+    for (const [stubs, status, copied] of cases) {
+        const f = fixture(t);
+        ocrStubs(f, stubs);
+        const picture = path.join(f.base, "one shot.png");
+        fs.writeFileSync(picture, "png");
+        const run = args => spawnSync("bash", [path.join(scripts, "screen-ocr"), ...args], {
+            env: f.env, cwd: f.base, encoding: "utf8", timeout: 10_000 });
+        assert.equal(run(["--file", picture]).status, status);
+        const clipboard = path.join(f.log, "clipboard");
+        assert.equal(fs.existsSync(clipboard) ? fs.readFileSync(clipboard, "utf8") : null, copied);
+        assert.equal(notices(f), "");
+        assert.ok(!f.events().some(line => /^(wayfreeze|slurp|grim)/.test(line)), "nothing is captured");
+        assert.equal(run(["--file", path.join(f.base, "gone.png")]).status, 2);
+        assert.equal(run(["--files"]).status, 2);
+    }
+});
+
 test("OCR failures are reported instead of exiting silently", t => {
     let f = fixture(t);
     ocrStubs(f, { grimFails: true });

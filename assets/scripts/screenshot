@@ -7,15 +7,27 @@
 #   fullscreen  the focused screen at once: saved, copied and announced
 #   scroll      select a region, then scroll it into one tall image
 # A capture is saved in ~/Pictures/Screenshots and copied, and a preview
-# offers to copy it again, drag it into an app, pin it or edit it. Running
-# this again while the overlay is open closes the overlay.
+# offers to copy it again, drag it into an app, pin it or edit it. With the
+# clock's island for a menu bar, the island offers that and more, and there is
+# no second preview in the corner. Running this again while the overlay is
+# open closes the overlay.
 set -euo pipefail
+
 
 mode=${1:-region}
 (($# == 0)) || shift
+# Whether the island shows it is in shell.json, which only holds what someone
+# chose: without an answer there it is the menu bar and it does
+# (Common/SettingsHelpers.js). Options of one's own say what has to happen.
+settings=$HOME/.config/cybexos/shell.json
+output=()
+if (($# == 0)) && { [[ ! -e $settings ]] ||
+    jq -e '(.barStyle // "island") == "island" and .islandShots != false' "$settings" >/dev/null 2>&1; }; then
+  output=(--copy --save)
+fi
 case $mode in
-  region) exec omasnap smart "$@" ;;
-  window) exec omasnap windows "$@" ;;
+  region) exec omasnap smart "${output[@]}" "$@" ;;
+  window) exec omasnap windows "${output[@]}" "$@" ;;
   fullscreen) exec omasnap fullscreen --copy --save "$@" ;;
   scroll) exec omasnap scroll "$@" ;;
   *)
