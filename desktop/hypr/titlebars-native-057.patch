@@ -1473,13 +1473,13 @@
 +}
 --- /dev/null
 +++ b/cybexosLight.hpp
-@@ -0,0 +1,55 @@
+@@ -0,0 +1,56 @@
 +// Cybex OS window light. SPDX-License-Identifier: MIT
 +//
 +// hl.plugin.hyprbars.light({ window = , effect = , edge = , glow = }) plays one
 +// short effect on a window's edge, then draws and repaints nothing at all:
 +//   "open"       a light runs once round the edge while a soft glow outside it
-+//                swells and fades
++//                swells and fades, once the window is in its place
 +//   "attention"  the edge breathes twice
 +// Hyprland's own borderangle and glow can't do this: they are global, start
 +// again on every focus change, and glow inwards.
@@ -1523,6 +1523,7 @@
 +  PHLANIMVAR<float> m_progress;
 +  eEffect m_effect = eEffect::OPEN;
 +  CHyprColor m_edge, m_glow;
++  float m_glowFrom = 0.F; // the progress at which the window was in its place
 +  CBox m_lastDrawn; // a window that moved since leaves no trace of the light
 +};
 +
@@ -1531,7 +1532,7 @@
 +void cybexosLightExit();
 --- /dev/null
 +++ b/cybexosLight.cpp
-@@ -0,0 +1,283 @@
+@@ -0,0 +1,306 @@
 +// Cybex OS window light. SPDX-License-Identifier: MIT
 +#include "cybexosLight.hpp"
 +
@@ -1547,6 +1548,7 @@
 +#include <hyprland/src/desktop/rule/windowRule/WindowRuleApplicator.hpp>
 +#include <hyprland/src/desktop/view/window/Window.hpp>
 +#include <hyprland/src/desktop/view/window/WindowBackend.hpp>
++#include <hyprland/src/desktop/view/window/WindowEffectsController.hpp>
 +#include <hyprland/src/desktop/view/window/WindowPresentation.hpp>
 +#include <hyprland/src/render/Renderer.hpp>
 +#include <hyprland/src/render/pass/BorderPassElement.hpp>
@@ -1562,6 +1564,7 @@
 +namespace {
 +constexpr int GLOW_RANGE = 18; // px outside the border; past the 10 px gap it is as good as gone
 +constexpr float OPEN_MS = 1110.F, ATTENTION_MS = 1700.F;
++constexpr float LEAST_GLOW_MS = 300.F; // a glow that has less time left would only flash
 +
 +float span(float ms, float from, float length) { return std::clamp((ms - from) / length, 0.F, 1.F); }
 +float smooth(float t) { return t * t * (3.F - 2.F * t); }
@@ -1573,7 +1576,7 @@
 +  float glow = 0.F; // opacity of the glow outside
 +};
 +
-+SFrame frameAt(CCybexosLight::eEffect effect, float progress) {
++SFrame frameAt(CCybexosLight::eEffect effect, float progress, float glowFrom) {
 +  if (progress <= 0.F || progress >= 1.F)
 +    return {};
 +  if (effect == CCybexosLight::eEffect::ATTENTION) {
@@ -1581,7 +1584,8 @@
 +    return {.edge = .9F * breath * breath};
 +  }
 +  const float ms = progress * OPEN_MS;
-+  const float turn = span(ms, 40.F, 950.F), swell = span(ms, 60.F, 1050.F);
++  const float glowMs = std::max(60.F, glowFrom * OPEN_MS), glowLength = OPEN_MS - glowMs;
++  const float turn = span(ms, 40.F, 950.F), swell = glowLength < LEAST_GLOW_MS ? 0.F : span(ms, glowMs, glowLength);
 +  return {
 +      .edge = std::min(span(turn, 0.F, .12F), 1.F - span(turn, .7F, .3F)),
 +      .turn = smooth(turn),
@@ -1606,6 +1610,8 @@
 +// Hyprland's shadow shader, coloured, all outside the window's border. The
 +// shader cuts out the client's surface alone, so each quarter is drawn with
 +// that cut-out moved outwards over the border and, at the top, over a titlebar.
++// Round the corner it moves less: moved both ways it would lie further out than
++// the border there, and leave a dark line between the two.
 +// It is drawn above the window, whose glass then never picks it up.
 +class CCybexosLightGlow : public IPassElement {
 +public:
@@ -1627,6 +1633,7 @@
 +    const auto SCALE = MONITOR->m_scale;
 +    const CBox BOX = m_data.box.copy().scale(SCALE).round();
 +    const double LEFT = std::round(BOX.w / 2), TOP = std::round(BOX.h / 2);
++    const double CORNER = std::round((GLOW_RANGE + m_data.round * .8) * SCALE); // but for its ends, which are as good as straight
 +    const auto PREVIOUS = ctx.m_data.currentWindow;
 +    const CRegion DAMAGE = ctx.m_data.damage.copy();
 +    ctx.m_data.currentWindow = m_data.window;
@@ -1634,12 +1641,23 @@
 +    for (const bool RIGHT : {false, true})
 +      for (const bool BOTTOM : {false, true}) {
 +        CBox quarter{BOX.x + (RIGHT ? LEFT : 0), BOX.y + (BOTTOM ? TOP : 0), RIGHT ? BOX.w - LEFT : LEFT, BOTTOM ? BOX.h - TOP : TOP};
-+        ctx.m_data.renderModif.applyToBox(quarter); // a window that flies is drawn elsewhere first
-+        ctx.m_data.damage = DAMAGE.copy().intersect(quarter);
-+        auto moved = m_data.presentation;
-+        moved.floatingOffset.x += RIGHT ? m_data.border : -m_data.border;
-+        moved.floatingOffset.y += BOTTOM ? m_data.border : -m_data.border - m_data.bar;
-+        g_pHyprRenderer->drawShadow(ctx, BOX, m_data.round * SCALE, m_data.roundingPower, GLOW_RANGE * SCALE, Config::CGradientValueData{m_data.color}, m_data.a, moved);
++        CBox corner{RIGHT ? BOX.x + BOX.w - CORNER : BOX.x, BOTTOM ? BOX.y + BOX.h - CORNER : BOX.y, CORNER, CORNER};
++        ctx.m_data.renderModif.applyToBox(quarter);
++        ctx.m_data.renderModif.applyToBox(corner);
++        for (const bool CURVE : {false, true}) {
++          if (CURVE && m_data.round <= 0)
++            continue;
++          ctx.m_data.damage = DAMAGE.copy().intersect(quarter);
++          if (CURVE)
++            ctx.m_data.damage.intersect(corner);
++          else if (m_data.round > 0)
++            ctx.m_data.damage.subtract(corner);
++          const double OUT = CURVE ? m_data.border / std::numbers::sqrt2 : m_data.border;
++          auto moved = m_data.presentation;
++          moved.floatingOffset.x += RIGHT ? OUT : -OUT;
++          moved.floatingOffset.y += BOTTOM ? OUT : -OUT - m_data.bar;
++          g_pHyprRenderer->drawShadow(ctx, BOX, m_data.round * SCALE, m_data.roundingPower, GLOW_RANGE * SCALE, Config::CGradientValueData{m_data.color}, m_data.a, moved);
++        }
 +      }
 +    ctx.m_data.damage = DAMAGE;
 +    ctx.m_data.currentWindow = PREVIOUS;
@@ -1672,6 +1690,7 @@
 +  m_effect = effect;
 +  m_edge = edge;
 +  m_glow = glow;
++  m_glowFrom = 0.F;
 +  Animation::mgr()->createAnimation(0.F, m_progress, timing(effect), m_pWindow.lock(), AVARDAMAGE_NONE);
 +  m_progress->setUpdateCallback([this](auto) { damage(); });
 +  *m_progress = 1.F;
@@ -1716,7 +1735,12 @@
 +  const auto WINDOW = m_pWindow.lock();
 +  if (!validMapped(WINDOW) || !WINDOW->m_ruleApplicator->decorate().valueOrDefault())
 +    return;
-+  const auto FRAME = frameAt(m_effect, m_progress->value());
++  // On its way into its place (cybexosFlight.cpp) a window is drawn in a buffer
++  // of its own size, which would cut the glow off square just outside the border.
++  // The edge fits in, so that light runs already; the glow swells after it.
++  if (WINDOW->effects().hasActiveTransformers())
++    m_glowFrom = m_progress->value();
++  const auto FRAME = frameAt(m_effect, m_progress->value(), m_glowFrom);
 +  const int BORDER = borderOf(WINDOW);
 +  const CBox OUTER = outerBox(WINDOW, presentation);
 +  if (BORDER <= 0 || OUTER.w <= 2 * BORDER || OUTER.h <= 2 * BORDER)
