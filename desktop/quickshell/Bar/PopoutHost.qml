@@ -37,8 +37,9 @@ Item {
     // Panels whose instance may outlive a close, so reopening them skips
     // incubation entirely. Entry criteria: every piece of state the view
     // holds is derived from a singleton, and nothing in it keeps working
-    // while it is hidden. At most one slot is kept warm at a time (latchSlot).
-    readonly property var warmNames: ["control", "calendar", "notes"]
+    // while it is hidden. Both slots may stay warm; opening
+    // another warm panel takes the one that is not in front (latchSlot).
+    readonly property var warmNames: ["control", "audio", "calendar", "notes"]
 
     function isWarmSlot(slot) {
         return warmNames.some(warm => sameSource(warm, nameFor(slot)))
@@ -604,19 +605,23 @@ Item {
     }
 
     function prewarmDefault() {
-        // Prewarm the shared edge drawer asynchronously after FirstFrame on the
-        // focused/primary host only while BarPopoutWindow is hidden (zero Claims).
+        // Build the two panels most opened ahead of time, after FirstFrame, on
+        // the focused/primary host and only while BarPopoutWindow is hidden
+        // (zero Claims): the Control Center, and the one the status icons share.
         if (!primaryHost || Popouts.open || presented || slotAName !== "")
             return;
         if (host.width <= 1)
             return;
         const env = envelope();
-        slotAName = "control";
-        loaderA.setSource(sources["control"], {
+        const first = {
             drawBackground: false,
             availableWidth: env.availableWidth,
             availableHeight: env.availableHeight
-        });
+        };
+        slotAName = "control";
+        loaderA.setSource(sources["control"], first);
+        slotBName = "audio";
+        loaderB.setSource(sources["audio"], first);
     }
 
     Connections {
