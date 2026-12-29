@@ -745,6 +745,7 @@ def main():
                 assert ipc('settings-test', 'pressControl', name) == 'true', name
 
             previous = appearance()
+            assert previous[4] == 'island', previous
             ipc('settings-test', 'alpine', 'lake', 'true')
             wait(lambda: appearance() == ['theme-alpine-lake.jpg', *previous[1:]], 'wallpaper alone')
             ipc('settings-test', 'undoTheme')
@@ -951,6 +952,8 @@ def main():
                 return json.loads(ipc('settings-test', 'controlIcon'))
 
             prompt_file = home / '.local/state/cybexos/prompt-icon'
+            ipc('settings-test', 'setValue', 'barStyle', json.dumps('hug'))
+            wait(lambda: appearance()[4] == 'hug', 'the full bar with the Control Center button')
             ipc('settings', 'open', 'drawer')
             wait(lambda: control_icon()['group'], 'Control Center page with its Button icon group')
             icon = control_icon()

@@ -1,8 +1,9 @@
 # Clock island, 29 December 2026
 
-The two menubar styles below show the same desktop while a song is playing.
-Choose **Settings → Bar & Control Center → Layout → Style → Island** to try it.
-Switch back to recover the previous widget layout.
+The same desktop is playing a song in both screenshots. Island replaces
+Hug as the default. A saved style stays in use. Choose **Hug** in
+**Settings → Bar & Control Center → Layout → Style** to see the full bar
+with your existing widgets. Reset **Style** to return to Island.
 
 ### Before, with Hug
 

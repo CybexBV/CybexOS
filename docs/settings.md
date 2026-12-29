@@ -132,6 +132,10 @@ A row's explanation is one plain sentence. A tool's own message (a failed
 pointer download's Nix error, a keybindings parser error) waits behind a
 **Details** disclosure under it, in the mono face.
 
+The default [Island](shell-states.md#island) shows the clock and date.
+Hover to see music or the calendar. A saved style takes precedence until
+you reset **Style** in **Bar & Control Center → Layout**.
+
 The Bar page's **Hug** style joins the bar to the screen edge with two
 inverted corners in the bar's colour. The two corners on the opposite edge
 are rounded too, in black and at the same size (`Bar/ScreenCorners.qml`), so

@@ -302,7 +302,7 @@ def main():
         (home / '.config/cybexos/hypr').mkdir(parents=True)
         # CYBEXOS_MEDIA_THEME=light takes the same screenshots in the light theme.
         (home / '.config/cybexos/shell.json').write_text(json.dumps({
-            'v': 33, 'wall': '',
+            'v': 33, 'wall': '', 'barStyle': 'hug',  # exercise the full bar's media chip
             'themeMode': os.environ.get('CYBEXOS_MEDIA_THEME', 'dark')}))
         shell = base / 'runtime/quickshell'
         shutil.copytree(ROOT / 'desktop/quickshell', shell)

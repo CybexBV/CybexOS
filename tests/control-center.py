@@ -296,6 +296,7 @@ LOOK = """
         }
         function sing(on: bool): void { Media.someoneSings = on; }
         function set(key: string, value: string): void { Settings.set(key, JSON.parse(value)); }
+        function resetStyle(): void { Settings.resetKeys(["barStyle", "gap", "barRadius"]); }
         function level(volume: real, muted: bool): void { Audio.level = Audio.sinkAudio.volume = volume; Audio.muted = Audio.sinkAudio.muted = muted; }
         function press(kind: string): void {
             Osd.settled = true;
@@ -723,13 +724,16 @@ def island(session):
         assert state["surface"] == rest["surface"], state
         return state
 
+    session.until("island by default", island=True, open=False, playing=True)
     # A shipped background gives the shoulders and hairline a visible edge.
     session.ask("control-center", "set", "wallDir", json.dumps(str(session.shell / "assets/alpine")))
     session.ask("control-center", "set", "wall", '"aurora.jpg"')
+    session.ask("control-center", "set", "barStyle", '"hug"')
+    session.until("the full bar", island=False)
     session.screenshot("before.png")
     session.ask("control-center", "workspace", 1)
-    session.ask("control-center", "set", "barStyle", '"island"')
-    session.until("island style", island=True, open=False, playing=True)
+    session.ask("control-center", "resetStyle")
+    session.until("reset to Island", island=True, open=False, playing=True)
     time.sleep(0.5)
     rest = session.until("the clock to settle", settled=True)
     clock = session.place("islandClock")
@@ -856,6 +860,9 @@ def main(parts=PARTS, session_type=ControlCenter, script=__file__, about=__doc__
         cover = Path(temporary) / "cover.svg"
         shutil.copyfile(ROOT / "tests/fixtures/control-center/cover.svg", cover)
         session = session_type(Path(temporary), cover)
+        if session_type is ControlCenter and options.part != "island":
+            # These parts drive the full bar's icons and their anchored panels.
+            session.preferences.write_text(json.dumps({"v": 30, "barStyle": "hug"}) + "\n")
         if options.part == "island":
             # Use local events in place of GNOME Online Accounts in the private home.
             session.patch(session.shell / "Common/Calendar.qml", ("        fetchProc.running = true;", """
