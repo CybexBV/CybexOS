@@ -408,9 +408,32 @@ PanelWindow {
     property point dragPos: Qt.point(0, 0)
     readonly property bool rearranging: dragWidget !== null
 
+    // The bar owns each widget for the lifetime of this output. Island's
+    // tools page borrows the row while loaded. Keep its original place in
+    // the full bar so a style change also restores the same sibling order.
+    component PluginSection: Item {
+        id: area
+        required property string section
+        readonly property alias widgets: row
+        anchors.verticalCenter: parent.verticalCenter
+        implicitWidth: row.implicitWidth
+        implicitHeight: row.implicitHeight
+        visible: row.populated
+
+        UserWidgets {
+            id: row
+            parent: toolsLane ?? area
+            barHost: barWindow
+            section: area.section
+            screenName: barWindow.outputName
+            availableWidth: toolsLane ? toolsLane.width
+                : Math.max(0, barWindow.width * (section === "right" ? 0.25 : 0.15))
+        }
+    }
+
     function pluginsFor(col) {
-        return col === "left" ? leftPlugins
-            : col === "center" ? centerPlugins : rightPlugins;
+        return (col === "left" ? leftPlugins
+            : col === "center" ? centerPlugins : rightPlugins).widgets;
     }
 
     function pluginDropIndex(col, x) {
@@ -1113,13 +1136,9 @@ PanelWindow {
                 onClicked: Launcher.toggle(barWindow.screen)
             }
 
-            UserWidgets {
+            PluginSection {
                 id: leftPlugins
-                barHost: barWindow
-                loadWidgets: !barWindow.islandMode
                 section: "left"
-                screenName: barWindow.outputName
-                availableWidth: Math.max(0, barWindow.width * 0.15)
                 onImplicitWidthChanged: barWindow.scheduleFit()
             }
 
@@ -1259,13 +1278,9 @@ PanelWindow {
                 col: "center"
                 model: Settings.mods.center
             }
-            UserWidgets {
+            PluginSection {
                 id: centerPlugins
-                barHost: barWindow
-                loadWidgets: !barWindow.islandMode
                 section: "center"
-                screenName: barWindow.outputName
-                availableWidth: Math.max(0, barWindow.width * 0.15)
             }
             LiveActivity {
                 id: liveActivityModel
@@ -1287,12 +1302,9 @@ PanelWindow {
             anchors.verticalCenter: parent.verticalCenter
             spacing: Theme.barSpacing
 
-            UserWidgets {
+            PluginSection {
                 id: rightPlugins
-                barHost: barWindow
-                loadWidgets: !barWindow.islandMode
-                screenName: barWindow.screen ? barWindow.screen.name : ""
-                availableWidth: Math.max(0, barWindow.width * 0.25)
+                section: "right"
                 onImplicitWidthChanged: barWindow.scheduleFit()
             }
 

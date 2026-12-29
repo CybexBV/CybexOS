@@ -6,6 +6,8 @@ Rest the pointer on the clock to see what's playing, or your calendar when nothi
 
 Open Control Center, notifications and workspace tools from the same panel. Stay awake, Focus and screen recording show beside the clock while they're on. When an update is available, click its icon to open Software Update.
 
+Your personal widgets are in Workspaces and tools. They keep running when you close the panel.
+
 If you already saved a bar style, you'll keep it. To switch, go to Settings → Bar & Control Center → Layout → Style. Choose Island for the clock or Hug for the full bar. Your widget layout stays saved.
 
 This is a source update with no new ISO for download. Installation, boot, physical hardware and staged-updater qualification are separate from source tests and package builds.
