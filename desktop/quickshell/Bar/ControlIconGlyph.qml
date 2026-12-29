@@ -13,6 +13,8 @@ Item {
 
     property string value: Settings.controlIcon
     property bool highlighted: false
+    // On a chip that is filled because its panel is open.
+    property bool filled: false
     property color idleColor: Theme.barIcon
     property color hoverColor: Theme.barTextHi
     readonly property string glyph: ControlIconHelpers.barGlyph(value, OsBase.base)
@@ -28,6 +30,7 @@ Item {
         visible: root.glyph === ""
         name: "cybexos"
         highlighted: root.highlighted
+        filled: root.filled
     }
 
     Text {
@@ -36,7 +39,7 @@ Item {
         text: root.glyph
         font.family: Theme.fontNerdIcons
         font.pixelSize: root.glyphPixels
-        color: root.highlighted ? root.hoverColor : root.idleColor
+        color: root.filled ? Theme.barAccentFg : root.highlighted ? root.hoverColor : root.idleColor
         horizontalAlignment: Text.AlignHCenter
         verticalAlignment: Text.AlignVCenter
 

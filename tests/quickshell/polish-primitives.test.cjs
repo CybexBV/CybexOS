@@ -49,10 +49,10 @@ test("menubar icons keep bright system ink and shared monochrome brands", () => 
     assert.match(chip, /property color idleColor:\s*Theme\.barIcon/);
     assert.match(chip, /property color hoverColor:\s*Theme\.barTextHi/);
     assert.match(chip,
-        /readonly property color fg:\s*held \|\| hovered \? hoverColor : idleColor/,
+        /readonly property color fg:\s*filled \? Theme\.barAccentFg : held \|\| hovered \? hoverColor : idleColor/,
         "content chips must expose the same hover foreground as glyph chips");
     assert.match(icon,
-        /held \|\| root\.hovered \? hoverColor : idleColor/);
+        /active \|\| held \? Theme\.barAccentFg[\s\S]{0,80}root\.hovered \? hoverColor : idleColor/);
     assert.match(brand, /BrandIcon\s*\{/);
     assert.match(brand, /colorized:\s*true/);
     assert.match(brand, /tint:\s*Theme\.barIcon/);
@@ -71,7 +71,7 @@ test("menubar icons keep bright system ink and shared monochrome brands", () => 
     assert.match(controlGlyph, /BarBrandIcon\s*\{[\s\S]{0,180}?name:\s*"cybexos"/);
     assert.match(controlGlyph, /property color idleColor:\s*Theme\.barIcon/);
     assert.match(controlGlyph, /property color hoverColor:\s*Theme\.barTextHi/);
-    assert.match(controlGlyph, /color: root\.highlighted \? root\.hoverColor : root\.idleColor/);
+    assert.match(controlGlyph, /color: root\.filled \? Theme\.barAccentFg : root\.highlighted \? root\.hoverColor : root\.idleColor/);
     assert.match(control,
         /highlighted:\s*controlButton\.held \|\| controlButton\.hovered/);
     // Control Center stays chromeless at rest (2026-12 redesign) so the bar
@@ -91,12 +91,11 @@ test("menubar icons keep bright system ink and shared monochrome brands", () => 
     assert.match(tray, /Theme\.barTextHi : Theme\.barIcon/);
     // An app's icon has its own colours: tinted, it was a white blob.
     assert.doesNotMatch(tray, /colorization|MultiEffect/);
-    assert.match(volume, /idleColor:\s*Audio\.muted \? Theme\.barRedText : Theme\.barIcon/);
     assert.match(volume, /color:\s*chip\.fg/);
     // Offline and unconnected marks are dimmed in the readable disabled ink
     // (about 3:1) rather than faded to 35 %, which fell below 2:1.
-    assert.match(wifi, /color: EthernetState\.connected \|\| WifiState\.connected\s+\? chip\.fg : Theme\.barTextDisabled/);
-    assert.match(bluetooth, /color: BluetoothState\.connected \? chip\.fg : Theme\.barTextDisabled/);
+    assert.match(wifi, /color: chip\.filled \|\| EthernetState\.connected \|\| WifiState\.connected\s+\? chip\.fg : Theme\.barTextDisabled/);
+    assert.match(bluetooth, /color: chip\.filled \|\| BluetoothState\.connected \? chip\.fg : Theme\.barTextDisabled/);
     assert.doesNotMatch(wifi + bluetooth, /opacity:/);
     assert.match(battery, /Battery\.pluggedIn \? Theme\.barAccent : Theme\.barIcon/);
     assert.match(battery, /color:\s*chip\.fg/);

@@ -20,8 +20,6 @@ BarModule {
         isle: root.isle
         anchorItem: root.groupAnchor ?? chip
         spacing: root.spacing
-        idleColor: Audio.muted ? Theme.barRedText : Theme.barIcon
-        hoverColor: Audio.muted ? Theme.barRedText : Theme.barTextHi
         tooltip: Audio.muted ? I18n.format("Volume %1% · muted · wheel to adjust", [Audio.volume])
             : I18n.format("Volume %1% · wheel to adjust", [Audio.volume])
         tooltipAlign: 1
@@ -40,11 +38,11 @@ BarModule {
             visible: Settings.modOpts.vol.showPct && !root.compact
             anchors.verticalCenter: parent.verticalCenter
             text: Audio.volume + "%"
-            font.family: Theme.fontNumeric
+            font.family: Theme.fontMenu
             font.pixelSize: Theme.typography.bar
-            font.weight: Theme.weightBold
+            font.weight: Theme.weightMedium
             font.features: Theme.tabularNumberFeatures
-            color: Audio.muted ? Theme.barRedText : Theme.barTextMid
+            color: chip.quietFg
         }
     }
 

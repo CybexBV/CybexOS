@@ -26,6 +26,7 @@ BarModule {
             width: Theme.barIconSize
             height: Theme.barIconSize
             highlighted: controlButton.held || controlButton.hovered
+            filled: controlButton.filled
         }
     }
 }

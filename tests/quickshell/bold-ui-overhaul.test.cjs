@@ -34,7 +34,6 @@ test("WindowCommands.desktopTileDrop validates address, workspace ID and zone", 
 test("bold UI surfaces stay gated when closed and respect reduced motion", () => {
     const popout = read("Bar/PopoutHost.qml");
     assert.match(popout, /property int morphDirection/);
-    assert.match(popout, /id: anchorBeam/);
 
     const switcher = read("WindowSwitcherWindow.qml");
     assert.match(switcher, /active: root\.visible && root\.screen !== null/);

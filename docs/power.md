@@ -135,15 +135,15 @@ the workstation and no physical suspend/resume was tested.
 
 ## Battery history
 
-The Control Center's Power tab shows the last 24 hours, one bar per hour: the
-charge at the hour's end, with a strip under it for the part of the hour on
-external power, and the screen-on time and the battery used over the day.
-Faint lines mark 50% and 100%. Pointing at an hour gives its charge and how
-much it changed.
+The battery's panel (its menubar icon, or the foot of the Control Center) shows
+the last 24 hours as one line over a faint fill: the charge at each hour's end,
+fainter where the laptop was asleep or off, and ending in a red point that is
+now. Above it stands how long the screen was on. Pointing at an hour gives its
+charge and how much it changed.
 
 - The levels and the time on external power come from UPower's own charge
   record (`GetHistory`, read by `desktop/quickshell/scripts/battery-history.py`
-  only while the tab is open). UPower keeps a week of it in `/var/lib/upower`
+  only while the panel is open). UPower keeps a week of it in `/var/lib/upower`
   across reboots, so the chart is full from the first day. States charging,
   fully charged and pending charge count as external power. UPower also adds
   a 0% row in the unknown state each time it starts; it is not a reading and

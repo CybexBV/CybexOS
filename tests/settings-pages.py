@@ -1004,17 +1004,17 @@ def main():
             wait(lambda: not state()['open'] and not state()['history'], 'closing forgets the trail')
 
             # The Control Center opens by its button at the far right, also
-            # from IPC and the keyboard, which name no section; its drawer
-            # tabs keep it there.
+            # from IPC and the keyboard, which name no section; its
+            # pages keep it there.
             def popout():
                 return json.loads(ipc('settings-test', 'popout'))
             ipc('popouts', 'toggle', 'control')
             wait(lambda: popout() == {'open': True, 'name': 'control', 'island': 'right'},
-                 'the Control Center drawer on the right')
+                 'the Control Center on the right')
             time.sleep(1)
             screenshot('18-control-center-right.png')
             ipc('popouts', 'toggle', 'control')
-            wait(lambda: not popout()['open'], 'the Control Center drawer closed')
+            wait(lambda: not popout()['open'], 'the Control Center closed')
             log = (base / 'qs.log').read_text()
             problems = [line for line in log.splitlines() if QML_ERRORS.search(line)]
             assert not problems, '\n'.join(problems[:40])

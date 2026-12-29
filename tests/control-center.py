@@ -1,0 +1,735 @@
+#!/usr/bin/env python3
+"""Drive the real Control Center, the menubar icons' panels and the key-press bar with clicks, the wheel and typed keys.
+
+The whole shell runs under a private headless Sway, as in assistant-overlay.py,
+whose session this uses. No machine here has a battery, a radio and a player at
+once, so stand-ins take the place of the services the Control Center reads:
+they hold what it asks for, and `look` says what they were left with. The
+session and capture commands are scripts that write down that they ran.
+"""
+from __future__ import annotations
+
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+import importlib.util
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tests"))
+_spec = importlib.util.spec_from_file_location("assistant_overlay", ROOT / "tests/assistant-overlay.py")
+overlay = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(overlay)
+
+SINGLETON = "pragma Singleton\nimport QtQuick\nimport Quickshell\nSingleton {\n    id: root\n%s\n}\n"
+STAND_INS = {
+    "WifiState": """
+    property bool present: true
+    readonly property var device: present ? ({ networks: { values: [] }, name: "wlan0" }) : null
+    readonly property var active: ({})
+    property string name: "Studio"
+    readonly property bool connected: enabled && name !== ""
+    readonly property int signal: 82
+    property bool enabled: true
+    readonly property bool hardwareEnabled: true
+    readonly property bool serviceDown: false
+    function ensure(): void {}
+    function setEnabled(value) { enabled = value; }""",
+    "EthernetState": """
+    property var devices: []
+    readonly property var connectedDevices: []
+    property bool connected: false
+    property bool known: true
+    property string error: ""
+    function acquire() {}
+    function release() {}
+    function refresh() {}""",
+    "BluetoothState": """
+    readonly property var adapter: ({ state: 1, enabled: enabled, dbusPath: "/none", devices: { values: devices } })
+    property bool enabled: true
+    readonly property bool connected: enabled
+    readonly property var known: [
+        { name: "WH-1000XM6", deviceName: "WH-1000XM6", connected: true, paired: true, batteryAvailable: true, battery: 0.74,
+            icon: "audio-headphones", address: "1", dbusPath: "/1" },
+        { name: "MX Master 4", deviceName: "MX Master 4", connected: false, paired: true, batteryAvailable: false,
+            icon: "input-mouse", address: "2", dbusPath: "/2" }]
+    readonly property var devices: enabled ? known : []
+    function ensure(): void {}
+    function setEnabled(value) { enabled = value; }
+    function toggle() { enabled = !enabled; }""",
+    "Audio": """
+    component Sink: QtObject {
+        property string name
+        property string description
+        property string nickname: description
+        property bool isSink: true
+        property bool isStream: false
+        property var properties: ({})
+        property QtObject audio: QtObject { property real volume: 0.5; property bool muted: false }
+    }
+    Sink { id: phones; name: "bluez_output.1"; description: "WH-1000XM6 headphones" }
+    Sink { id: speakers; name: "alsa_output.pci"; description: "Speakers" }
+    Sink { id: display; name: "alsa_output.hdmi"; description: "Studio Display" }
+    property var chosen: phones
+    readonly property var fakeNodes: [phones, speakers, display]
+    readonly property var outputSink: chosen
+    readonly property var sink: chosen
+    readonly property var tuningSink: null
+    readonly property var speakerSink: null
+    readonly property bool tuningPresent: false
+    readonly property var source: null
+    readonly property string outputName: chosen.description
+    readonly property QtObject sinkAudio: chosen.audio
+    readonly property QtObject sourceAudio: phones.audio
+    readonly property bool ready: true
+    readonly property bool sourceReady: true
+    property real level: 0.46
+    readonly property int volume: Math.round(level * 100)
+    property bool muted: false
+    property real sourceLevel: 0.64
+    readonly property int sourceVolume: Math.round(sourceLevel * 100)
+    property bool sourceMuted: false
+    function setVolume(value) { level = Math.max(0, Math.min(1, value)); }
+    function stepVolume(delta) { setVolume(level + delta); }
+    function toggleMuted() { muted = !muted; }
+    function setMuted(value) { muted = value; }
+    function setDefaultSink(node) { chosen = node; }
+    function setDefaultSource(node) {}
+    function setSourceVolume(value) { sourceLevel = value; }
+    function toggleSourceMuted() { sourceMuted = !sourceMuted; }
+    function setSourceMuted(value) { sourceMuted = value; }""",
+    "Battery": """
+    property bool isLaptop: true
+    property real percent: 78
+    property bool pluggedIn: false
+    readonly property bool charging: pluggedIn
+    readonly property string state: charging ? "charging" : "discharging"
+    readonly property string statusText: charging ? "Charging" : "On battery"
+    readonly property var device: ({ ready: true, isLaptopBattery: true, timeToEmpty: percent > 20 ? 22800 : 1500,
+        timeToFull: 2520, changeRate: 6.4, energyCapacity: 74 })
+    function ensure(): void {}""",
+    "BatteryHistory": """
+    readonly property bool available: true
+    readonly property var levels: [71, 66, 60, 57, 51, 46, 40, 35, 31, 30, 30, 29, 29, 28, 41, 55, 68, 77, 80, 80, 80, 80, 80, 78]
+    readonly property var chart: ({ hasData: true, screen: 18600, used: 49, columns: levels.map((level, index) => ({
+        start: Math.floor(Date.now() / 3600000) * 3600 - (23 - index) * 3600, level: level, measured: index < 9 || index > 12,
+        change: index > 0 ? level - levels[index - 1] : null, plugged: index > 13 && index < 22 ? 3600 : 0, screen: 0 })) })
+    function acquire() {}
+    function release() {}""",
+    "BatteryHealth": """
+    readonly property bool supported: true
+    readonly property bool known: true
+    readonly property bool busy: false
+    readonly property string error: ""
+    readonly property string limitText: "Stops charging at 80%"
+    property bool enabled: true
+    function acquire() {}
+    function release() {}
+    function setEnabled(value) { enabled = value; }""",
+    "PowerProfileState": """
+    readonly property int powerSaverValue: 0
+    readonly property int balancedValue: 1
+    readonly property int performanceValue: 2
+    readonly property bool ready: true
+    readonly property bool hasPerformanceProfile: true
+    property int profile: 1
+    readonly property bool powerSaver: profile === 0
+    function ensure(): void {}
+    function setProfile(value) { profile = value; }""",
+}
+PLAYER = """QtObject {
+        id: fakePlayer
+        property string trackTitle: "Slow Harbour"
+        property string trackArtist: "Nordlys"
+        property string trackAlbum: "Coast"
+        property string trackArtUrl: "file://COVER"
+        property string identity: "Spotify"
+        property string desktopEntry: "spotify"
+        property string dbusName: "org.mpris.MediaPlayer2.spotify"
+        property bool canGoPrevious: true
+        property bool canGoNext: true
+        property bool canSeek: true
+        property bool canRaise: false
+        property bool canControl: true
+        property bool isPlaying: true
+        property int playbackState: isPlaying ? 1 : 2
+        property bool lengthSupported: true
+        property bool positionSupported: true
+        property bool volumeSupported: false
+        property real length: 233
+        property real position: 84
+        property real volume: 1
+        property var metadata: ({})
+        function togglePlaying() { isPlaying = !isPlaying; }
+        function next() {}
+        function previous() {}
+    }
+    property bool someoneSings: true
+"""
+NETWORKS = """({ all: [["Studio", 82, true, "WPA2"], ["Studio Guest", 74, false, ""], ["KPN-4F21", 48, false, "WPA2"],
+        ["Van Dijk Interiors", 22, false, "WPA2"]].map(row => ({ ssid: row[0], signal: row[1], connected: row[2], known: row[2],
+        security: row[3], frequency: 5180, profileUuid: "", bssids: [] })) })"""
+BLUETOOTH = '''
+import json, sys
+print(json.dumps({"ready": True, "scanning": False, "scanBusy": False}), flush=True)
+for line in sys.stdin:
+    if json.loads(line)["action"] == "scan":
+        print(json.dumps({"scanning": json.loads(line)["enabled"], "scanBusy": False}), flush=True)
+'''
+# What the open panel shows and where it is, added to the private copy of its host.
+LOOK = """
+    readonly property var panelRoot: activePanel
+    IpcHandler {
+        target: "control-center"
+
+        // The first shown item of this objectName, in output coordinates.
+        function item(name: string): string {
+            let found = null;
+            const walk = node => {
+                if (!node || found)
+                    return;
+                if (node.objectName === name && node.visible) {
+                    found = node;
+                    return;
+                }
+                const kids = node.children || [];
+                for (let i = 0; i < kids.length; i++)
+                    walk(kids[i]);
+            };
+            walk(host.panelRoot);
+            if (!found)
+                return "{}";
+            const at = found.mapToItem(null, 0, 0);
+            return JSON.stringify({ x: at.x, y: at.y, width: found.width, height: found.height, focus: found.activeFocus,
+                text: found.text === undefined ? "" : String(found.text) });
+        }
+        // The squares of a blocked bar: where each is, how large, and which are lit.
+        function blocks(name: string): string {
+            const seen = [];
+            const walk = (node, inside) => {
+                if (!node || !node.visible)
+                    return;
+                const here = inside || node.objectName === name;
+                if (here && node.objectName === "levelBlock") {
+                    const at = node.mapToItem(null, 0, 0);
+                    seen.push([at.x, node.width, node.height, node.radius, node.on]);
+                }
+                const kids = node.children || [];
+                for (let i = 0; i < kids.length; i++)
+                    walk(kids[i], here);
+            };
+            walk(host.panelRoot, false);
+            return JSON.stringify(seen);
+        }
+        // What the pointer lights up, by the nearest name above it.
+        function lit(): string {
+            const names = [];
+            const walk = (node, name) => {
+                if (!node || !node.visible)
+                    return;
+                const mine = node.objectName || name;
+                if (node.containsMouse === true)
+                    names.push(mine);
+                const kids = node.children || [];
+                for (let i = 0; i < kids.length; i++)
+                    walk(kids[i], mine);
+            };
+            walk(host.panelRoot, "");
+            return JSON.stringify(names);
+        }
+        function look(): string {
+            const panel = host.panelRoot;
+            return JSON.stringify({ open: Popouts.open && panel !== null, name: Popouts.currentName,
+                page: panel && panel.page !== undefined ? panel.page : "", x: host.targetX, width: host.targetW, height: host.targetH,
+                tiles: Settings.controlTiles, wifi: WifiState.enabled, volume: Audio.volume, muted: Audio.muted,
+                brightness: SysInfo.brightness, output: Audio.outputName, profile: PowerProfileState.profile, dnd: Notifs.dnd,
+                night: SysInfo.nightLight, awake: SysInfo.idleInhibitMode, playing: Media.playing, busiest: DrawerViewState.busiest,
+                notes: Notifs.count, toasts: Notifs.toasts.length, dark: Theme.dark, settings: Settings.panelOpen === true,
+                level: Popouts.levelsInView, key: Osd.active, kind: Osd.kind,
+                still: Math.abs(cardH.value - renderedH) < 0.5 && Math.abs(cardX.value - renderedX) < 0.5 && openProgress > 0.99 });
+        }
+        function battery(laptop: bool, percent: real, plugged: bool): void {
+            Battery.isLaptop = laptop;
+            Battery.percent = percent;
+            Battery.pluggedIn = plugged;
+        }
+        function sing(on: bool): void { Media.someoneSings = on; }
+        function set(key: string, value: string): void { Settings.set(key, JSON.parse(value)); }
+        function level(volume: real, muted: bool): void { Audio.level = Audio.sinkAudio.volume = volume; Audio.muted = Audio.sinkAudio.muted = muted; }
+        function press(kind: string): void {
+            Osd.settled = true;
+            kind === "brightness" ? Osd.brightnessChanged() : Osd.show(kind);
+        }
+        function note(app: string, summary: string, text: string): void {
+            Notifs.send({ appName: app, desktopEntry: app.toLowerCase(), summary: summary, body: text, expireTimeout: 30 });
+        }
+        function update(kind: string): void { Updates.fake(kind); }
+    }
+"""
+
+
+class ControlCenter(overlay.Session):
+    def __init__(self, base, cover):
+        super().__init__(base)
+        common = self.shell / "Common"
+        for name, body in STAND_INS.items():
+            (common / f"{name}.qml").write_text(SINGLETON % body)
+        self.patch(common / "Media.qml",
+                   ("    readonly property var players: Mpris.players.values\n",
+                    PLAYER.replace("COVER", str(cover)) + "    readonly property var players: someoneSings ? [fakePlayer] : []\n"),
+                   ("    property string pinnedKey", "    property list<QtObject> kept: [fakePlayer]\n    property string pinnedKey"))
+        text = (common / "NetworkDetails.qml").read_text()
+        text, count = re.subn(r"(readonly property var groupedNetworks:)[^\n]*\n(?:        [^\n]*\n)*", lambda m: f"{m[1]} {NETWORKS}\n", text)
+        assert count == 1
+        (common / "NetworkDetails.qml").write_text(text)
+        drawer = self.shell / "Popovers/Drawer"
+        self.patch(drawer / "DrawerSound.qml", ("Pipewire.nodes ? Pipewire.nodes.values : []", "Audio.fakeNodes"),
+                   ('!Pipewire.ready ? "service"', 'false ? "service"'))
+        self.patch(drawer / "OutputList.qml", ("Pipewire.nodes ? Pipewire.nodes.values : []", "Audio.fakeNodes"))
+        self.patch(self.shell / "Bar/PopoutHost.qml", ("import QtQuick.Effects\n", "import QtQuick.Effects\nimport Quickshell.Io\nimport \"../Popovers/Drawer\"\n"),
+                   ("    // ---- the card -----", LOOK + "\n    // ---- the card -----"))
+        self.done = base / "done.txt"
+        self.at = (720, 450)
+        (self.shell / "scripts/bluetooth-tool.py").write_text(BLUETOOTH)
+        for name in ("cybexos-session-action", "screenshot", "color-picker", "screen-ocr", "screen-record"):
+            self.script(name, f"import sys\nopen({str(self.done)!r}, 'a').write({name!r} + ' ' + ' '.join(sys.argv[1:]) + '\\n')\n")
+        self.script("brightness-control", f"""
+import sys
+from pathlib import Path
+kept = Path({str(base / 'brightness')!r})
+if sys.argv[1:2] == ["set"]:
+    kept.write_text(sys.argv[2].strip("%"))
+print(kept.read_text() if kept.exists() else 72)
+""")
+        sysinfo = common / "SysInfo.qml"
+        text, count = re.subn(r"readonly property string brightnessTool:[^\n]*\n(?:        [^\n]*\n)*",
+                              lambda _: f'readonly property string brightnessTool: "{base}/bin/brightness-control"\n', sysinfo.read_text())
+        assert count == 1
+        sysinfo.write_text(text)
+        text, count = re.subn(r"(readonly property string error:)[^\n]*\n(?:        [^\n]*\n)*", r'\1 ""\n', (common / "Updates.qml").read_text())
+        assert count == 1
+        (common / "Updates.qml").write_text(text)
+        self.patch(common / "Updates.qml", ("    function show() {", """    function fake(kind) {
+        const ready = kind === "restart";
+        sourcesLoaded = statusLoaded = kind !== "";
+        checkedAt = new Date();
+        deployment = ready ? { state: "awaiting-boot", scope: "cybexos", availableVersion: "9.9.9", available: true } : { state: "idle" };
+    }
+
+    function show() {"""))
+
+    @staticmethod
+    def patch(path, *pairs):
+        text = path.read_text()
+        for before, after in pairs:
+            assert text.count(before) == 1, (path.name, before, text.count(before))
+            text = text.replace(before, after)
+        path.write_text(text)
+
+    def script(self, name, body):
+        path = self.base / "bin" / name
+        path.write_text(f"#!{sys.executable}\n{body}")
+        path.chmod(0o700)
+
+    def ask(self, target, *args):
+        return subprocess.run(["qs", "ipc", "-p", str(self.shell), "call", target, *map(str, args)], env=self.env,
+                              capture_output=True, text=True, timeout=10).stdout.strip()
+
+    def look(self):
+        try:
+            return json.loads(self.ask("control-center", "look").splitlines()[-1])
+        except (IndexError, json.JSONDecodeError, subprocess.TimeoutExpired):
+            return {}
+
+    def answer(self, question, *args):
+        return json.loads(self.ask("control-center", question, *args).splitlines()[-1])
+
+    def answer_blocks(self, name):
+        try:
+            return self.answer("blocks", name)
+        except (IndexError, json.JSONDecodeError):
+            return []
+
+    def until(self, what, **wanted):
+        seen = {}
+
+        def there():
+            seen.clear()
+            seen.update(self.look())
+            return all(value(seen.get(key)) if callable(value) else seen.get(key) == value for key, value in wanted.items()) and seen
+        try:
+            return dict(self.wait(there, what, timeout=10))
+        except AssertionError as error:
+            raise AssertionError(f"{what}: wanted {wanted}, saw {json.dumps(seen, ensure_ascii=False)}\n{error}") from None
+
+    def place(self, name):
+        def there():
+            try:
+                return json.loads(self.ask("control-center", "item", name).splitlines()[-1])
+            except (IndexError, json.JSONDecodeError):
+                return {}
+        return self.wait(there, f"{name} to be there", timeout=10)
+
+    def still(self):
+        """The card has stopped moving, and so has the page on it."""
+        self.until("the panel to rest", still=True)
+        time.sleep(0.35)
+
+    def travel(self, x, y):
+        """The pointer goes there the way a hand moves it, past what lies between."""
+        start = self.at
+        for step in range(1, 7):
+            self.pointer.move(*(a + (b - a) * step / 6 for a, b in zip(start, (x, y))), pause=0.015)
+        self.at = (x, y)
+
+    def click(self, name, x=0.5, y=0.5, hold=0.0, button=0x110):
+        self.still()
+        item = self.place(name)
+        self.travel(item["x"] + item["width"] * x, item["y"] + item["height"] * y)
+        self.pointer.button(True, button)
+        time.sleep(hold)
+        self.pointer.button(False, button)
+
+    def drag(self, name, start, end):
+        self.still()
+        item = self.place(name)
+        at = [(item["x"] + item["width"] * x, item["y"] + item["height"] * y) for x, y in (start, end)]
+        self.travel(*at[0])
+        self.pointer.button(True)
+        for step in range(1, 9):
+            self.pointer.move(*(a + (b - a) * step / 8 for a, b in zip(*at)))
+        self.pointer.button(False)
+
+    def wheel(self, name, clicks):
+        self.still()
+        item = self.place(name)
+        self.travel(item["x"] + item["width"] / 2, item["y"] + item["height"] / 2)
+        for _ in range(abs(clicks)):
+            self.pointer.scroll(1 if clicks > 0 else -1)
+
+    def open(self, name="control"):
+        self.ask("popouts", "close")
+        self.until("the Control Center to close", open=False)
+        time.sleep(0.4)
+        self.ask("popouts", "open", name)
+        self.until("the Control Center to open", open=True, name=name)
+        self.still()
+
+    def ran(self, line):
+        self.wait(lambda: self.done.exists() and line in map(str.strip, self.done.read_text().splitlines()), f"{line!r} to run", timeout=10)
+
+
+def squares(session, name, lit, scale=1):
+    """The bar is twenty exact squares with sharp corners, in whole pixels of the screen, and this many are lit."""
+    def right():
+        seen = session.answer_blocks(name)
+        return len(seen) == 20 and sum(on for *_, on in seen) == lit and seen
+    seen = session.wait(right, f"{lit} squares of {name}", timeout=10)
+    for _, width, height, radius, _ in seen:
+        pixels = width * scale
+        assert width == height and radius == 0 and abs(pixels - round(pixels)) < 0.01, (name, scale, seen)
+    pitch = [(b[0] - a[0]) * scale for a, b in zip(seen, seen[1:])]
+    assert all(abs(step - round(pitch[0])) < 0.01 for step in pitch), (name, scale, pitch)
+
+
+def front(session):
+    # What is on it, and that only what is under the pointer is lit.
+    session.open()
+    session.until("its front page", page="main")
+    session.screenshot("home.png")
+    for name in ("tile-focus", "tile-focus", "tile-awake", "footPower"):
+        item = session.place(name)
+        session.travel(item["x"] + item["width"] / 2, item["y"] + item["height"] / 2)
+        session.wait(lambda: session.answer("lit") == [name], f"only {name} to be lit", timeout=10)
+
+    # The music.
+    session.click("nowPlay")
+    session.until("the music to pause", playing=False)
+    session.click("nowPlay")
+    session.until("the music to play", playing=True)
+
+    # The two bars: a press, a drag, the wheel, the keys and the mark.
+    session.click("levelVolume", x=0.6)
+    seen = session.until("the volume where it was pressed", volume=lambda value: 60 <= value <= 85)
+    squares(session, "levelVolume", round(seen["volume"] / 5))
+    session.drag("levelBrightness", (0.6, 0.5), (0.35, 0.5))
+    session.until("the brightness where it was let go", brightness=lambda value: 25 <= value <= 45)
+    session.press("-k", "End")
+    session.until("all of it", brightness=100)
+    squares(session, "levelBrightness", 20)
+    session.press("-k", "Left")
+    session.until("one key down", brightness=95)
+    session.wheel("levelVolume", -1)
+    before = session.look()["volume"]
+    session.wheel("levelVolume", -1)
+    session.until("one step of the wheel down", volume=before - 5)
+    session.click("levelMark")
+    session.until("mute", muted=True)
+    session.screenshot("muted.png")
+    session.click("levelVolume", x=0.4)
+    session.until("sound again at a new level", muted=False)
+    assert not session.look()["key"], "the key-press bar showed under the Control Center's own"
+
+    # The readings, and what is behind them.
+    session.click("controlReadings")
+    session.until("the busiest apps", busiest=True)
+    session.screenshot("busiest.png")
+    session.click("controlReadings")
+    session.until("no apps", busiest=False)
+
+
+def pages(session):
+    session.open()
+    # The round button switches; the words open what is behind it.
+    session.click("linkNetworkSwitch")
+    session.until("Wi-Fi off", wifi=False, page="main")
+    session.click("linkNetworkSwitch")
+    session.until("Wi-Fi on", wifi=True)
+    session.click("linkNetworkPage")
+    session.until("the networks, in the same panel", page="network", name="control")
+    session.place("network-Studio")
+    session.screenshot("page-network.png")
+    session.click("network-KPN-4F21")
+    session.screenshot("page-network-password.png")
+    session.click("pageBack")
+    session.until("the front again", page="main", open=True)
+    session.click("linkBluetoothPage")
+    session.until("the devices", page="bluetooth")
+    session.screenshot("page-bluetooth.png")
+    session.press("-k", "Escape")
+    session.until("Escape to go back first", page="main", open=True)
+    session.click("levelMore")
+    session.until("the sound", page="sound")
+    session.screenshot("page-sound.png")
+    session.click("output-Speakers")
+    session.until("the speakers", output="Speakers")
+    session.press("-k", "Escape")
+    session.until("the front", page="main")
+    session.click("footPower", x=0.3)
+    session.until("the battery", page="power")
+    session.screenshot("page-battery.png")
+    session.press("-k", "Escape", "-s", "300", "-k", "Escape")
+    session.until("Escape to go back, then to close", open=False)
+    session.open()
+    session.until("the front at the next opening", page="main")
+
+
+def tiles(session):
+    session.open()
+    session.click("tile-focus")
+    session.until("Focus", dnd=True)
+    session.click("tile-focus")
+    session.until("Focus off", dnd=False)
+    session.click("tile-screenshot")
+    session.ran("screenshot region")
+    session.until("the Control Center to make way", open=False)
+    # Which there are is for Settings to say.
+    session.ask("control-center", "set", "controlTiles", " " + json.dumps(["dark", "ocr", "shortcuts"]))  # qs reads a bare [ as a list of its own
+    session.until("three tiles", tiles=["dark", "ocr", "shortcuts"])
+    session.open()
+    session.click("tile-ocr")
+    session.ran("screen-ocr")
+    session.ask("control-center", "set", "controlTiles", " []")
+    session.open()
+    session.screenshot("no-tiles.png")
+
+
+def ending(session):
+    """The session: a press does nothing that can't be taken back."""
+    session.open()
+    session.click("footSession")
+    session.until("the session page", page="session")
+    session.screenshot("page-session.png")
+    session.click("session-reboot")
+    session.place("sessionQuestion")
+    session.screenshot("page-session-question.png")
+    session.press("-k", "Escape")
+    session.until("Escape to answer the question", page="session", open=True)
+    assert not session.answer("item", "sessionQuestion"), "the question stayed"
+    session.click("session-shutdown")
+    time.sleep(1.2)
+    assert session.look()["open"] and not session.done.exists(), "a click shut the computer down"
+    session.click("session-shutdown", hold=1.3)
+    session.ran("cybexos-session-action shutdown")
+    session.open()
+    session.click("footSession")
+    session.click("session-reboot")
+    session.click("sessionConfirm")
+    session.ran("cybexos-session-action reboot")
+    session.open()
+    session.click("footLock")
+    session.ran("cybexos-session-action lock")
+
+
+def notes(session):
+    # What arrives while a panel is open shows on it, not over it.
+    session.open()
+    session.ask("control-center", "note", "Slack", "Eva in #release", "The new build is up. Can you try it?")
+    session.until("a strip and no toast", notes=1, toasts=0)
+    session.still()
+    session.screenshot("arrival.png")
+    for app, summary, text in (("Thunderbird", "Invoice 2026-118", "Van Dijk Interiors"), ("Backup", "Backup finished", "Every file is safe.")):
+        session.ask("control-center", "note", app, summary, text)
+    session.open("notifications")
+    session.until("all of them under the bell", notes=3, page="notifications")
+    session.screenshot("icon-notifications.png")
+    session.click("notificationsClear")
+    session.until("none", notes=0)
+    session.screenshot("icon-notifications-none.png")
+
+
+def states(session):
+    # An update waits for a restart; an empty battery for Saver.
+    session.ask("control-center", "update", "restart")
+    session.open()
+    session.screenshot("update.png")
+    session.click("controlNoticeAction")
+    session.until("the session page for the update", page="session")
+    session.screenshot("update-session.png")
+    session.ask("control-center", "update", "")
+    session.ask("control-center", "battery", "true", 9, "false")
+    session.open()
+    session.screenshot("battery-low.png")
+    session.click("controlNoticeAction")
+    session.until("Saver", profile=0)
+
+    # A computer without a battery, and with nothing playing.
+    session.ask("control-center", "battery", "false", 0, "true")
+    session.ask("control-center", "sing", "false")
+    session.open()
+    session.screenshot("desktop-quiet.png")
+    session.click("footPower", x=0.3)
+    session.until("its power mode", page="power")
+    session.screenshot("desktop-power.png")
+
+
+def icons(session):
+    # Every status icon opens its own small panel, under itself, and never the Control Center.
+    session.open()
+    centre = session.look()
+    seen = {}
+    for name, page in (("audio", "sound"), ("wifi", "network"), ("bluetooth", "bluetooth"), ("battery", "power")):
+        session.open(name)
+        seen[name] = session.until(f"{name} with its own page", page=page, name=name)
+        session.screenshot(f"icon-{name}.png")
+        assert seen[name]["width"] < centre["width"], (name, seen[name], centre)
+    # The keyboard's first stop on the battery's panel is the power profile.
+    session.press("-k", "Tab", "-s", "150", "-k", "Right")
+    session.until("Performance", profile=2)
+    session.open("audio")
+    squares(session, "soundLevel", round(session.look()["volume"] / 5))
+    session.press("-k", "Escape")
+    session.until("Escape to close it", open=False)
+
+
+def daylight(session):
+    session.open()
+    session.click("tile-dark")
+    session.until("light", dark=False)
+    time.sleep(0.6)
+    session.screenshot("light.png")
+    for name in ("audio", "battery"):
+        session.open(name)
+        session.screenshot(f"light-{name}.png")
+    session.ask("control-center", "set", "shellFontSize", "18")
+    session.open()
+    session.screenshot("large-text.png")
+
+
+def keys(session):
+    # The bar that answers the volume and brightness keys.
+    session.ask("popouts", "close")
+    session.until("no panel", open=False)
+    for name, volume, muted, kind in (("key-volume", 0.45, "false", "volume"), ("key-muted", 0.45, "true", "volume"), ("key-brightness", 1.0, "false", "brightness")):
+        session.ask("control-center", "level", volume, muted)
+        session.ask("control-center", "press", kind)
+        session.until("the bar", key=True, kind=kind)
+        time.sleep(0.5)
+        session.ask("control-center", "press", kind)
+        session.screenshot(f"{name}.png")
+    session.wait(lambda: not session.look()["key"], "the bar to go by itself", timeout=10)
+
+
+def fraction(session):
+    """On a screen that draws at 150 %: the shell stays up while a song and a battery share a full menubar (a picture
+    that loads again while its window learns the scale crashed it), and the squares are still whole pixels."""
+    session.open()
+    squares(session, "levelVolume", round(session.look()["volume"] / 5), 1.5)
+    session.screenshot("scaled.png")
+    session.click("levelMore")
+    session.until("the sound", page="sound")
+    squares(session, "soundLevel", round(session.look()["volume"] / 5), 1.5)
+
+
+# Each in a session of its own, so they run side by side (main).
+PARTS = {part.__name__: part for part in (front, pages, tiles, ending, notes, states, icons, daylight, keys, fraction)}
+
+
+def main(parts=PARTS, session_type=ControlCenter, script=__file__, about=__doc__):
+    name = Path(script).stem
+    parser = argparse.ArgumentParser(description=about.split("\n")[0])
+    parser.add_argument("--screenshots", type=Path, help="save each state here")
+    parser.add_argument("--size", default="1440x900", help="the screen's size (default %(default)s)")
+    parser.add_argument("--scale", default="1", help="how much larger the screen draws everything (default %(default)s; 1.5 for the part about that)")
+    parser.add_argument("--part", choices=parts, help="only this part (default: all of them, side by side)")
+    options = parser.parse_args()
+    for executable in ("qs", "wtype", *(("grim",) if options.screenshots else ())):
+        if not shutil.which(executable):
+            raise SystemExit(f"{executable} is required; use nix develop")
+    if options.part is None:
+        import shell_fonts
+        # Read once for all of them: working out where it is takes as long as a part.
+        env = {**os.environ, **({"CYBEXOS_TEST_FONTS_ETC": str(shell_fonts.installed_fonts_etc())} if options.screenshots else {})}
+        # Six at a time: a compositor draws in shared memory, and fast-test's container has 64 MB of it. One that finds none is gone at once.
+        with ThreadPoolExecutor(6) as several:
+            codes = several.map(lambda part: subprocess.run([sys.executable, "-B", script, *sys.argv[1:], "--part", part], env=env, check=False).returncode, parts)
+            failed = [part for part, code in zip(parts, codes) if code != 0]
+        raise SystemExit(f"{name}: failed: {', '.join(failed)}" if failed else 0)
+    if options.part == "fraction":
+        options.scale = "1.5"
+    width, height = map(int, options.size.split("x"))
+    with tempfile.TemporaryDirectory(prefix="cxo-", dir="/tmp") as temporary:
+        cover = Path(temporary) / "cover.svg"
+        shutil.copyfile(ROOT / "tests/fixtures/control-center/cover.svg", cover)
+        session = session_type(Path(temporary), cover)
+        try:
+            if options.screenshots:
+                import shell_fonts
+                options.screenshots.mkdir(parents=True, exist_ok=True)
+                session.screenshots = options.screenshots
+                session.env.update(shell_fonts.fontconfig(session.base))
+                del session.env["QT_QUICK_BACKEND"]
+                session.env.update(overlay.opengl())
+            (session.base / "sway.conf").write_text(f"output HEADLESS-1 mode {options.size} scale {options.scale}\nseat seat0 fallback true\n")
+            sway = session.base / "sway"
+            shutil.copyfile(os.environ.get("CYBEXOS_SWAY_BINARY") or shutil.which("sway"), sway)
+            sway.chmod(0o700)
+            session.start([str(sway), "-c", str(session.base / "sway.conf")], "sway.log")
+            sockets = session.wait(lambda: [path for path in session.runtime.glob("wayland-*") if path.is_socket()], "the compositor")
+            session.env["WAYLAND_DISPLAY"] = sockets[0].name
+            session.pointer = overlay.VirtualPointer(session.env, round(width / float(options.scale)), round(height / float(options.scale)))
+            session.start([*overlay.DBUS, "qs", "--no-color", "-p", str(session.shell)], "qs.log")
+            session.wait(session.look, "the shell to start", timeout=60)
+            parts[options.part](session)
+            errors = [line for line in session.log().splitlines() if overlay.QML_ERRORS.search(line)]
+            assert not errors, "\n".join(errors[:20])
+        except BaseException:
+            print((session.base / "sway.log").read_text()[-2000:], file=sys.stderr)
+            print(session.log()[-6000:], file=sys.stderr)
+            if session.screenshots is not None:
+                session.screenshot(f"failed-{options.part}.png")
+            raise
+        finally:
+            session.stop()
+    print(f"{name}: {options.part} work with real clicks and keys")
+
+
+if __name__ == "__main__":
+    main()

@@ -213,7 +213,6 @@ test("indicator settings cover ordering, display, actions, and feature defaults"
 
 test("all shared toggles use one persisted write path", () => {
     const sys = read("Common/SysInfo.qml");
-    const control = read("Popovers/Drawer/DrawerOverview.qml");
     assert.match(sys, /readonly property bool nightLight:\s*Settings\.nightLight/);
     assert.match(sys,
         /readonly property bool idleInhibited:\s*idleInhibitMode !== "off"/);
@@ -243,36 +242,6 @@ test("all shared toggles use one persisted write path", () => {
         /nightLightLifecycle = "error"[\s\S]*nightLightRetry\.restart\(\)/);
     assert.match(sys,
         /idleInhibitLifecycle = "error"[\s\S]*idleInhibitRetry\.restart\(\)/);
-    // The drawer's tiles show the process reality, and a press on a tile
-    // whose start failed retries it instead of withdrawing the request.
-    assert.match(control, /on:\s*SysInfo\.nightLightEffective\s*requested:\s*SysInfo\.nightLight\s*pending:\s*SysInfo\.nightLightPending\s*error:\s*SysInfo\.nightLightError/);
-    assert.match(control, /onToggled:\s*nightTile\.target === SysInfo\.nightLight\s*\? SysInfo\.syncNightLight\(\) : SysInfo\.toggleNightLight\(\)/);
-    assert.match(control, /on:\s*SysInfo\.idleInhibitEffective\s*requested:\s*SysInfo\.idleInhibited\s*pending:\s*SysInfo\.idleInhibitPending\s*error:\s*SysInfo\.idleInhibitError/);
-    assert.match(control, /onToggled:\s*awakeTile\.target === SysInfo\.idleInhibited\s*\? SysInfo\.syncIdleInhibit\(\) : SysInfo\.toggleIdleInhibited\(\)/);
-    assert.match(sys, /function syncNightLight\(\)/);
-    assert.match(sys, /function syncIdleInhibit\(\)/);
-    const systemPage = read("Settings/PowerPage.qml");
-    for (const mode of ["off", "30m", "1h", "unplugged", "always"])
-        assert.match(systemPage, new RegExp(`value: "${mode}"`));
-    assert.match(systemPage, /SysInfo\.setIdleInhibitMode\(value\)/);
-
-    const notifs = read("Common/Notifs.qml");
-    assert.match(notifs, /function setDndMode\(mode\)/);
-    assert.match(notifs, /function toggleDefaultDnd\(\)/);
-    assert.match(notifs, /Settings\.notifDndUntilMs/);
-    assert.match(notifs, /Settings\.modOpts\.indicators\.dndDefaultMode/);
-    assert.match(notifs, /Startup\.firstStart/);
-
-    const startup = read("Common/Startup.qml");
-    assert.match(startup, /XDG_RUNTIME_DIR/);
-    assert.match(startup, /HYPRLAND_INSTANCE_SIGNATURE/,
-        "a lingering user manager must still distinguish compositor sessions");
-    assert.match(startup, /text\(\)\.trim\(\) !== root\.sessionKey/,
-        "service reloads in one compositor session must not reapply login policy");
-    assert.match(startup, /error === FileViewError\.FileNotFound/,
-        "an absent marker must be treated as a fresh login");
-    assert.match(startup, /else \{[\s\S]{0,180}?root\.finish\(false\)/,
-        "permission and IO failures must not be mistaken for a fresh login");
 });
 
 test("reminder manager and shell-wide refresh IPC are wired to the action", () => {

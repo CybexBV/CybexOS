@@ -869,44 +869,6 @@ Item {
             }
         }
 
-        // Trigger-aligned specular beam along the bar-facing edge: sweeps smoothly
-        // along the glass rim as the card morphs from one bar trigger to another.
-        Rectangle {
-            id: anchorBeam
-            visible: Theme.opticalEffects && host.presented
-            z: 51
-            width: Math.min(Math.max(Theme.scaled(56), surface.width * 0.36), Theme.scaled(132))
-            height: 2
-            x: Math.max(surface.radius, Math.min(surface.width - surface.radius - width,
-                origin.value - width * 0.5))
-            y: host.bottomBar ? surface.height - height : 0
-            opacity: Theme.dark ? 0.85 : 0.7
-            gradient: Gradient {
-                orientation: Gradient.Horizontal
-                GradientStop { position: 0.0; color: "transparent" }
-                GradientStop {
-                    position: 0.35
-                    color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, Theme.dark ? 0.42 : 0.38)
-                }
-                GradientStop {
-                    position: 0.5
-                    color: Theme.dark
-                        ? Qt.rgba(0.92, 0.97, 1.0, 0.72)
-                        : Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.62)
-                }
-                GradientStop {
-                    position: 0.65
-                    color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, Theme.dark ? 0.42 : 0.38)
-                }
-                GradientStop { position: 1.0; color: "transparent" }
-            }
-        }
-
-        OpticalRim {
-            anchors.fill: surface
-            z: 50
-            radius: surface.radius
-        }
     }
 
     // The layer-shell input region. Rectangular and untransformed — a mask

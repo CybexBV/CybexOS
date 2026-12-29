@@ -48,7 +48,7 @@ test("the drawer's network rows are keyed by SSID and keep typed credentials", (
     const drawer = read("Popovers/Drawer/DrawerNetwork.qml");
     assert.doesNotMatch(drawer, /groupedNetworks\.all\.slice/);
     assert.match(drawer,
-        /readonly property string networkKey:\s*NetworkHelpers\.networkListKey\(networks, 6\)/);
+        /readonly property string networkKey:\s*NetworkHelpers\.networkListKey\(networks, 5\)/);
     assert.match(drawer, /model:\s*root\.networkSsids/);
     assert.match(drawer,
         /required property string modelData\s*readonly property var network:\s*NetworkHelpers\.networkBySsid\(root\.networks, modelData\)/);
@@ -60,7 +60,7 @@ test("the drawer's network rows are keyed by SSID and keep typed credentials", (
         /Component\.onCompleted:\s*\{[\s\S]{0,240}text = root\.credentialPassword;[\s\S]{0,160}forceActiveFocus\(\);/);
     // The metrics grid is a fixed model; its values are read live.
     assert.match(drawer, /model:\s*\["Ping", "Loss", "Down", "Up"\]/);
-    assert.match(drawer, /text:\s*root\.metricValue\(metricCell\.modelData\)/);
+    assert.match(drawer, /text:\s*root\.metricValue\(metric\.modelData\)/);
 });
 
 test("an outgoing popout slot is hidden, not only transparent, after its fade", () => {

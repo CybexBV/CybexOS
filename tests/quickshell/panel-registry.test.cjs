@@ -90,7 +90,7 @@ test("a bar module that owns a panel registers it under the registry's name", ()
 test("calendar, weather, and notifications each have one widget and one view", () => {
     // The clock opens the calendar sheet and the optional weather pill opens
     // its own compact weather sheet — both centerAnchored under the bar;
-    // the bell presents the drawer's Notifications tab.
+    // the bell opens the panel under it.
     assert.deepEqual(R.byName("calendar"), {
         name: "calendar", island: "center", moduleId: "clock",
         source: "Popovers/DaySheetPopover.qml", attached: true,
@@ -103,8 +103,8 @@ test("calendar, weather, and notifications each have one widget and one view", (
     });
     assert.deepEqual(R.byName("notifications"), {
         name: "notifications", island: "right", moduleId: "notifications",
-        source: "Popovers/Drawer/DrawerPopover.qml",
-        attached: true, edge: "right", tab: "notifications"
+        source: "Popovers/Drawer/StatusPopover.qml",
+        attached: true, tab: "notifications"
     });
 
     assert.match(read("Bar/Modules/Clock.qml"), /panelName:\s*"calendar"/);
@@ -127,7 +127,7 @@ test("Updates opens the Software Update window, not a panel", () => {
     assert.match(read("shell.qml"), /SoftwareUpdateWindow \{\}/);
 });
 
-test("the four status widgets each present their drawer tab", () => {
+test("the four status widgets each open their own page, under themselves", () => {
     const expected = {
         vol: ["audio", "Bar/Modules/Volume.qml", "sound"],
         wifi: ["wifi", "Bar/Modules/Wifi.qml", "network"],
@@ -139,8 +139,8 @@ test("the four status widgets each present their drawer tab", () => {
         const owned = R.PANELS.filter(panel => panel.moduleId === moduleId);
         assert.deepEqual(owned, [{
             name, island: "right", moduleId,
-            source: "Popovers/Drawer/DrawerPopover.qml",
-            attached: true, edge: "right", tab
+            source: "Popovers/Drawer/StatusPopover.qml",
+            attached: true, tab
         }]);
         assert.match(read(moduleFile), new RegExp(`panelName:\\s*"${name}"`));
         assert.match(read(moduleFile), /BarChip\s*\{/,
@@ -189,26 +189,14 @@ test("the derived maps cover every panel", () => {
     assert.equal(R.sourceMap().control, "Popovers/Drawer/DrawerPopover.qml");
 });
 
-test("every drawer name carries a tab and the strip can route to each tab", () => {
-    // One surface, six tabs: each name that loads the drawer must say which
-    // tab it presents, and every tab must resolve back to a canonical name
-    // for the strip (and for hover-crossing) to reopen.
-    const drawerPanels = R.PANELS.filter(p =>
-        p.source === "Popovers/Drawer/DrawerPopover.qml");
-    assert.ok(drawerPanels.length >= 6, "the drawer serves the status names");
-    for (const panel of drawerPanels) {
-        assert.ok(panel.attached === true && panel.edge === "right",
-            `${panel.name} must attach to the right edge`);
-        assert.ok(typeof panel.tab === "string" && panel.tab !== "",
-            `${panel.name} names no drawer tab`);
-    }
-    const tabs = ["overview", "sound", "network", "bluetooth", "power", "notifications"];
-    assert.deepEqual([...new Set(drawerPanels.map(p => p.tab))].sort(),
-        [...tabs].sort());
-    for (const tab of tabs) {
-        const name = R.nameForTab(tab);
-        assert.equal(R.drawerTab(name), tab,
-            `tab "${tab}" does not round-trip through nameForTab`);
+test("the Control Center is one panel, and every status page has a name", () => {
+    assert.deepEqual(R.PANELS.filter(p => p.source === "Popovers/Drawer/DrawerPopover.qml").map(p => p.name), ["control"],
+        "only its own button opens it");
+    assert.equal(R.edge("control"), "right");
+    for (const page of ["sound", "network", "bluetooth", "power", "notifications"]) {
+        const name = R.nameForTab(page);
+        assert.equal(R.statusPage(name), page, `page "${page}" does not round-trip through nameForTab`);
+        assert.equal(R.edge(name), "", `${name} hangs under its own icon`);
     }
     // The Day sheet attaches too, centred on the bar rather than pinned to
     // an edge or hanging under whichever trigger opened it.
@@ -221,9 +209,9 @@ test("every drawer name carries a tab and the strip can route to each tab", () =
 
 test("names sharing one view switch the front slot in place, never cross-fade a clone", () => {
     const host = read("Bar/PopoutHost.qml");
-    const drawer = read("Popovers/Drawer/DrawerPopover.qml");
+    const panel = read("Popovers/Drawer/StatusPopover.qml");
 
-    // The Day sheet's two triggers and the six drawer tabs all present one
+    // The Day sheet's two triggers and the status icons all present one
     // source each. Slot reuse is therefore keyed by source, not by opening
     // name: a same-source switch renames the live slot and morphs, instead of
     // incubating an identical second instance whose cross-fade reads as the
@@ -238,14 +226,11 @@ test("names sharing one view switch the front slot in place, never cross-fade a 
         "a same-source request must not restart an incubation");
     assert.match(host, /warmNames\.some\(warm => sameSource\(warm, nameFor\(slot\)\)\)/,
         "the warm latch must match by source, whatever name last presented it");
-    // Because its instance now survives a tab switch, the drawer follows the
-    // presenting name while one is up — and freezes on its last tab when
-    // another surface takes over (drawerTab resolves to "").
-    assert.match(drawer,
-        /const tab = PanelRegistry\.drawerTab\(Popouts\.currentName\);/);
-    assert.match(drawer, /if \(tab === ""\)\s*return;/);
-    assert.match(drawer, /root\.showTab\(tab, turn\);/);
-    assert.match(drawer, /root\.tab = name;/);
+    // Because its instance survives a change of name, the panel follows the
+    // presenting name while one of its own is up, and keeps what it showed
+    // when another surface takes over (statusPage resolves to "").
+    assert.match(panel, /const next = Popouts\.open \? PanelRegistry\.statusPage\(Popouts\.currentName\) : "";/);
+    assert.match(panel, /if \(next !== "" && next !== root\.page\)/);
 });
 
 test("panelName is what actually drives the panel wiring", () => {

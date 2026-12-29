@@ -67,6 +67,11 @@ Rectangle {
     property color hoverColor: Theme.barTextHi
     // The module's popout is expanded below it.
     property bool held: ownsPanel && host.popoutOpen(panelName)
+    // While its panel is open the chip is filled, so it is plain which one the
+    // panel belongs to. Not for a chip with a picture and a control of its own
+    // inside (the music): that one only lights up.
+    property bool fillsHeld: true
+    readonly property bool filled: held && fillsHeld
     property bool pressFeedback: true
     property string tooltip: ""
     property int tooltipAlign: 0
@@ -82,7 +87,9 @@ Rectangle {
     // tooltip together. It remains correct when a child MouseArea misses an
     // enter or exit while a detached layer surface is being mapped.
     readonly property bool hovered: hover.over
-    readonly property color fg: held || hovered ? hoverColor : idleColor
+    readonly property color fg: filled ? Theme.barAccentFg : held || hovered ? hoverColor : idleColor
+    // For what is quieter than the mark beside it: a reading, the date.
+    readonly property color quietFg: filled ? Theme.barAccentFg : Theme.barTextMid
 
     // One pass of light through the chip, for something that just began. The
     // band exists only while it runs.
@@ -112,7 +119,7 @@ Rectangle {
     implicitHeight: pillHeight
     implicitWidth: naturalWidth + minimumInset * 2
     radius: pillHeight / 2
-    color: held ? hoverFill : restFill
+    color: filled ? Theme.barAccent : held ? hoverFill : restFill
     anchors.verticalCenter: parent ? parent.verticalCenter : undefined
     // Reduced motion keeps the press tint but not the shrink.
     scale: pressFeedback && mouse.pressed && !Theme.reducedMotion ? 0.96 : 1
@@ -148,7 +155,7 @@ Rectangle {
         hitArea: mouse
         radius: root.radius
         pressed: mouse.pressed
-        tint: Theme.barTextHi
+        tint: root.filled ? root.fg : Theme.barTextHi
         pressPoint: Qt.point(mouse.mouseX + mouse.x, mouse.mouseY + mouse.y)
     }
 

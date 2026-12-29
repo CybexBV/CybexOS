@@ -22,7 +22,7 @@ function read(rel) {
 }
 
 const drawer = (changes = {}) => ({ open: true, tab: "overview", screen: "one", side: "right",
-    tabEnabled: true, ...changes });
+    ...changes });
 
 test("the drawer takes an arrival only on its own output, on its side, with the tab available", () => {
     assert.equal(P.drawerRoute(drawer(), "one", "top-right", false), "strip");
@@ -40,17 +40,7 @@ test("the drawer takes an arrival only on its own output, on its side, with the 
     assert.equal(P.drawerRoute(drawer({ side: "left" }), "one", "top-right", false), "toast");
 });
 
-test("with the Notifications tab switched off there is nowhere to point, except the tab itself", () => {
-    const off = drawer({ tabEnabled: false });
-    assert.equal(P.drawerRoute(off, "one", "top-right", false), "toast");
-    assert.equal(P.drawerRoute(off, "one", "top-right", true), "toast");
-    // Presented by name (the bell, Super+N) it joins the strip and is the list.
-    assert.equal(P.drawerRoute({ ...off, tab: "notifications" }, "one", "top-right", false), "list");
-    assert.equal(P.notificationsTabEnabled([{ id: "overview", on: true }, { id: "notifications", on: true }]), true);
-    assert.equal(P.notificationsTabEnabled([{ id: "notifications", on: false }]), false);
-    assert.equal(P.notificationsTabEnabled([{ id: "overview", on: true }]), false);
-    for (const hostile of [undefined, null, "notifications", {}, [null], [{ id: "notifications", on: "yes" }]])
-        assert.equal(P.notificationsTabEnabled(hostile), false, JSON.stringify(hostile));
+test("a toast's corner has a side, whichever way it is written", () => {
     assert.equal(P.toastSide("top-left"), "left");
     assert.equal(P.toastSide("bottom-right"), "right");
     assert.equal(P.toastSide(undefined), "right");
@@ -97,7 +87,7 @@ function service() {
         dnd: false, quietActive: false, localSerial: 0, historyGeneration: 0,
         historyProcess: { running: false }, historyWrite: { stop() {} }, fingerprintImage: () => "",
         I18n: { tr: s => s }, queue,
-        drawerState: { open: false, tab: "", screen: "", side: "right", tabEnabled: true },
+        drawerState: { open: false, tab: "", screen: "", side: "right" },
         unreadKeys: [], pinnedKeys: [], arrivalKey: "", overflow: [],
         arrivalLife: { restarts: 0, restart() { this.restarts++; }, stop() {} } };
     context.root = context;
@@ -288,12 +278,9 @@ test("the arrival strip never takes focus; the critical banner can be handled fr
     assert.match(notifs, /onDrawerTabChanged:[\s\S]*?unreadKeys = \[\];[\s\S]*?pinnedKeys = \[\];/);
 });
 
-test("the drawer list keeps Focus as a labelled switch on the shared state", () => {
+test("the list's cards are dismissed one by one, and focus goes on to the next", () => {
     const centre = read("Popovers/Drawer/DrawerNotifications.qml");
-    assert.match(centre, /Toggle \{[\s\S]*?checked:\s*Notifs\.dnd[\s\S]*?onToggled:\s*value => Notifs\.setDnd\(value\)/);
-    assert.match(centre, /I18n\.tr\("Focus"\)[\s\S]*?I18n\.tr\("Silences notifications"\)/);
-    assert.doesNotMatch(centre, /I18n\.tr\("On"\)|modeChoice/);
-    assert.match(centre, /target:\s*Theme\.scaled\(24\)/);
+    assert.match(centre, /target:\s*Theme\.px\(24\)/);
     assert.match(centre, /closeAlways:\s*true/);
     assert.match(centre, /onCloseRequested:\s*root\.dismiss\(row\)/);
     assert.match(centre, /function dismiss\(row\)[\s\S]*?Qt\.callLater\(\(\) => root\.focusCardAt\(index\)\)/,

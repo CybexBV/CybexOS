@@ -19,6 +19,8 @@ Item {
 
     property string name: ""
     property bool highlighted: false
+    // The ink on a chip that is filled because its panel is open.
+    property bool filled: false
     readonly property bool twoTone: name === "cybexos"
 
     implicitWidth: Theme.iconMedium
@@ -44,7 +46,7 @@ Item {
         readonly property real unit: Math.min(root.width, root.height) / 44
         // The mark's own red, from the same SVG.
         readonly property color brandRed: "#DC1E37"
-        property color longInk: root.highlighted ? Theme.barTextHi : Theme.barIcon
+        property color longInk: root.filled ? Theme.barAccentFg : root.highlighted ? Theme.barTextHi : Theme.barIcon
         property color shortInk: root.highlighted ? brandRed
             : Qt.rgba(Theme.barIcon.r, Theme.barIcon.g, Theme.barIcon.b, 0.55)
 

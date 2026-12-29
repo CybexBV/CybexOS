@@ -66,7 +66,7 @@ and Space on a row plays that row's player.
 
 ## Which player
 
-The chip, the panel, the drawer's Now Playing card and the Omarchy media
+The chip, the panel, the Control Center's picture and the Omarchy media
 service all show `Media.player`:
 
 1. A player picked in the panel stays until another player *starts*

@@ -89,7 +89,7 @@ BarModule {
         // on the bell rather than beside it. Urgency keeps the red identity.
         Rectangle {
             id: unreadMark
-            visible: Notifs.count > 0
+            visible: Notifs.count > 0 && !chip.held
             anchors.right: parent.right
             anchors.top: parent.top
             anchors.rightMargin: 4

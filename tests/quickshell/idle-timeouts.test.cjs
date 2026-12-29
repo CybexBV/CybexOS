@@ -217,7 +217,7 @@ test("saved idle changes restart hypridle and the power drawer links to them", (
     // hypridle keeps retrying the battery condition until the next input, so
     // an idle laptop unplugged after the timeout still suspends.
     assert.match(system, /description: "Waits while plugged in; suspends once unplugged"/);
-    assert.match(power, /Settings\.showSetting\("power", "idleLockMins"/);
+    assert.match(power, /Settings\.showPanel\("power", Popouts\.hostScreenName\)/);
     assert.doesNotMatch(power, /gnome-control-center/);
 });
 

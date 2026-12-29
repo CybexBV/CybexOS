@@ -32,7 +32,7 @@ PopoutPanel {
         id: bg
         visible: root.drawBackground
         anchors.fill: parent
-        radius: Theme.panelRadius
+        radius: Theme.popRadius
         color: root.surfaceColor
         border.width: Theme.surfaceBorderWidth
         border.color: root.surfaceBorderColor
@@ -61,7 +61,7 @@ PopoutPanel {
     Rectangle {
         id: backdropMask
         anchors.fill: parent
-        radius: Theme.panelRadius
+        radius: Theme.popRadius
         color: "white"
         visible: false
         layer.enabled: backdropLayer.visible
@@ -73,12 +73,5 @@ PopoutPanel {
         y: root.padding
         width: Math.max(0, parent.width - root.padding * 2)
         spacing: Theme.panelSectionSpacing
-    }
-
-    OpticalRim {
-        anchors.fill: parent
-        z: 50
-        visible: root.drawBackground
-        radius: bg.radius
     }
 }

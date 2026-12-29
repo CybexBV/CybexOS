@@ -21,7 +21,7 @@ const dockWindow = read("DockWindow.qml");
 const dock = read("Common/Dock.qml");
 const processList = read("Common/ProcessList.qml");
 const processes = read("Popovers/Drawer/DrawerProcesses.qml");
-const drawerOverview = read("Popovers/Drawer/DrawerOverview.qml");
+const controlCenter = read("Popovers/Drawer/DrawerPopover.qml");
 const bindings = untranslated(fs.readFileSync(path.resolve(shellDir, "../hypr/bindings.lua"), "utf8"));
 
 function functionBody(source, name) {
@@ -223,17 +223,19 @@ test("running web apps reuse their launcher's icon, name and pinned group", () =
 // ---- top processes ----------------------------------------------------------
 
 test("Top processes samples only while it is on screen", () => {
-    assert.match(drawerOverview,
-        /DrawerProcesses \{\s*visible: Settings\.drawerOverview\.processes === true/);
-    assert.ok(drawerOverview.indexOf("DrawerSystemHero {") < drawerOverview.indexOf("DrawerProcesses {"));
+    assert.match(controlCenter, /DrawerProcesses \{\s*id: processes\s*visible: Settings\.drawerOverview\.processes === true && root\.busiest/);
+    assert.match(processes, /model: Math\.min\(ProcessList\.limit, root\.maxRows\)/);
+    // The × of a row shows on demand, and the selected row is the captured
+    // PID, not a rank.
+    assert.match(processes, /revealed: slotHover\.hovered \|\| endButton\.activeFocus \|\| selected/);
+    assert.match(processes, /selected: row !== null && root\.subject !== null\s*&& root\.subject\.pid === row\.pid && root\.subject\.start === row\.start/);
     assert.match(processes, /Claim \{\s*active: root\.visible\s*onClaimed: ProcessList\.acquire\(\)\s*onReleased: ProcessList\.release\(\)/);
     assert.match(processList, /interval: 2000\s*running: root\.watchers > 0\s*repeat: true/);
     assert.match(processList, /command: \["bash", root\.helper, "list"\]\s*timeoutMs: 5000/,
         "a sample is one bounded process");
     assert.match(functionBody(processList, "release"), /confirming = null;\s*ending = null;/,
         "closing the drawer drops a pending question");
-    const settingsPage = read("Settings/DrawerPage.qml");
-    assert.match(settingsPage, /\{ key: "processes", label: "Top processes"/);
+    assert.match(read("Settings/DrawerPage.qml"), /\{ key: "processes", label: "Readings"/);
 });
 
 test("ending a process is confirmed, signals by start time, and escalates only when asked", () => {

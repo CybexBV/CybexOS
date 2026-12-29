@@ -3,19 +3,18 @@ import QtQuick
 import "../../Common"
 import "../../Common/PanelRegistryData.js" as PanelRegistry
 
-// What the open drawer shows of a notification it took instead of a toast
-// (the 2026-11 collision rule, NotifPolicy.drawerRoute), directly under the
-// tabs:
+// What the Control Center or a status icon's panel shows of a notification it
+// took instead of a toast (the 2026-11 collision rule,
+// NotifPolicy.drawerRoute), above everything else on it:
 //
 // - a one-line strip for five seconds — source mark · "App · Title — body" ·
-//   Show — that opens the Notifications tab when clicked. It never takes
-//   focus: it is gone before a keyboard could reach it, and the tab's
-//   persistent count (DrawerTabs) is what lasts;
+//   Show — that opens the panel under the bell when clicked. It never takes
+//   focus: it is gone before a keyboard could reach it, and the bell's dot is
+//   what lasts;
 // - a banner for a critical arrival, pinned until it is opened, acted on or
 //   dismissed (Notifs.pinned). It persists, so its two buttons are focusable.
 //
-// Neither shows while the Notifications tab is current: the list itself
-// takes the arrival at its top.
+// Neither shows under the bell: the list itself takes the arrival at its top.
 Item {
     id: root
 
@@ -27,9 +26,8 @@ Item {
     readonly property var arrival: !listShown && Notifs.arrival
         && (!banner || Notifs.arrival.key !== banner.key) ? Notifs.arrival : null
 
-    // Opens the tab the way the strip's own tabs do: by the panel name that
-    // presents it, which keeps the drawer on its side of the screen and tells
-    // Notifs the tab is being read.
+    // By the panel's own name, which keeps it on its side of the screen and
+    // tells Notifs the list is being read.
     function open() {
         const name = PanelRegistry.nameForTab("notifications");
         if (name !== "")
@@ -40,8 +38,9 @@ Item {
     implicitHeight: column.implicitHeight
     // From the revealers' own state, not their `visible`: a hidden parent
     // reports its children hidden too, which would latch this off for good.
-    visible: bannerReveal.reveal || stripReveal.reveal
+    readonly property bool showing: bannerReveal.reveal || stripReveal.reveal
         || bannerReveal.implicitHeight > 0.5 || stripReveal.implicitHeight > 0.5
+    visible: showing
 
     Column {
         id: column
@@ -64,7 +63,7 @@ Item {
 
                 width: bannerReveal.width
                 height: bannerRow.implicitHeight + Theme.controlSpacing * 2
-                radius: Theme.chipRadius + 3
+                radius: Theme.px(14)
                 color: bannerMouse.containsMouse ? Qt.tint(Theme.redBgSoft, Theme.chip) : Theme.redBgSoft
                 border.width: 1
                 border.color: Theme.redBorder
@@ -98,9 +97,9 @@ Item {
 
                     NotifIcon {
                         anchors.verticalCenter: parent.verticalCenter
-                        width: Theme.scaled(28)
-                        height: Theme.scaled(28)
-                        iconSize: Theme.scaled(20, Theme.typeScale)
+                        width: Theme.px(28)
+                        height: Theme.px(28)
+                        iconSize: Theme.type(20)
                         monogramSize: Theme.typography.secondary
                         framed: true
                         urgent: true
@@ -109,9 +108,9 @@ Item {
 
                     Column {
                         anchors.verticalCenter: parent.verticalCenter
-                        width: parent.width - Theme.scaled(28) - bannerShow.width
+                        width: parent.width - Theme.px(28) - bannerShow.width
                             - bannerDismiss.width - parent.spacing * 3
-                        spacing: Theme.scaled(1)
+                        spacing: Theme.px(1)
 
                         Text {
                             width: parent.width
@@ -144,14 +143,14 @@ Item {
                         id: bannerShow
                         anchors.verticalCenter: parent.verticalCenter
                         text: I18n.tr("Show")
-                        Accessible.description: I18n.tr("Open the Notifications tab")
+                        Accessible.description: I18n.tr("Open the notifications")
                         onTriggered: root.open()
                     }
 
                     Rectangle {
                         id: bannerDismiss
                         anchors.verticalCenter: parent.verticalCenter
-                        width: Theme.scaled(24)
+                        width: Theme.px(24)
                         height: width
                         radius: Theme.chipRadius
                         color: dismissMouse.containsMouse || activeFocus
@@ -207,8 +206,8 @@ Item {
                 readonly property var entry: root.arrival || shown || ({})
 
                 width: stripReveal.width
-                height: Math.max(Theme.scaled(40), stripText.implicitHeight + Theme.controlSpacing * 2)
-                radius: Theme.chipRadius + 3
+                height: Math.max(Theme.px(40), stripText.implicitHeight + Theme.controlSpacing * 2)
+                radius: Theme.px(14)
                 // A chip, not an accent field: Show carries the accent.
                 color: stripMouse.containsMouse ? Theme.chipHover : Theme.chip
                 border.width: Theme.cardEdgeWidth
@@ -216,7 +215,7 @@ Item {
                 Accessible.role: Accessible.Button
                 Accessible.name: I18n.format("New notification from %1: %2",
                     [entry.displayAppName || "", entry.displaySummary || ""])
-                Accessible.description: I18n.tr("Open the Notifications tab")
+                Accessible.description: I18n.tr("Open the notifications")
                 Accessible.onPressAction: root.open()
 
                 Connections {
@@ -240,9 +239,9 @@ Item {
                     id: stripIcon
                     x: Theme.controlSpacing + 2
                     anchors.verticalCenter: parent.verticalCenter
-                    width: Theme.scaled(22)
-                    height: Theme.scaled(22)
-                    iconSize: Theme.scaled(16, Theme.typeScale)
+                    width: Theme.px(22)
+                    height: Theme.px(22)
+                    iconSize: Theme.type(16)
                     monogramSize: Theme.typography.metadata
                     wellColor: Theme.chipHover
                     framed: true

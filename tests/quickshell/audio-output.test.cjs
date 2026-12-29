@@ -215,22 +215,23 @@ test("global mute state only counts channels that exist", () => {
     assert.equal(H.outputGlyph(0.8, true, true), "volume_off");
 });
 
-test("the Sound tab routes outputs, meters the microphone, and shares the blocked meter", () => {
+test("the Sound page routes outputs and meters the microphone", () => {
     const sound = untranslated(fs.readFileSync(path.join(shellDir,
         "Popovers/Drawer/DrawerSound.qml"), "utf8"));
     const blockMeter = untranslated(fs.readFileSync(path.join(shellDir,
         "Popovers/BlockMeter.qml"), "utf8"));
+    const outputs = untranslated(fs.readFileSync(path.join(shellDir,
+        "Popovers/Drawer/OutputList.qml"), "utf8"));
     const audio = untranslated(fs.readFileSync(path.join(shellDir, "Common/Audio.qml"), "utf8"));
 
     assert.match(sound, /PwNodePeakMonitor\s*\{[\s\S]{0,40}node:\s*Audio\.source/);
-    assert.match(sound, /detail:\s*Audio\.sourceMuted \? "muted" : Audio\.sourceVolume \+ "%"/);
+    assert.match(sound, /value:\s*Audio\.sourceLevel\s*peak:\s*root\.micPeak\s*enabled:\s*!Audio\.sourceMuted/);
     assert.doesNotMatch(sound, /Qt\.rgba\(1, 1, 1, 0\.10\)/,
         "microphone peak track must use a theme-aware hairline");
-    assert.match(sound, /onClicked:\s*Audio\.setDefaultSink\(sinkRow\.modelData\)/);
-    assert.match(sound, /Accessible\.role:\s*Accessible\.Button\s*Accessible\.name:\s*I18n\.format\("Switch output to %1"/);
+    assert.match(outputs, /accessibleName:\s*I18n\.format\("Switch output to %1", \[label\]\)\s*onPressed:\s*Audio\.setDefaultSink\(modelData\)/);
     assert.match(sound, /streamAudio\.volume = v;/);
     assert.match(blockMeter, /Format\.clamp01\(stepped\)/,
-        "the shared blocked control clamps interaction to 100%");
+        "the narrow meter clamps interaction to 100%");
     assert.match(blockMeter, /Accessible\.role:\s*Accessible\.Slider/);
     assert.match(blockMeter, /Qt\.Key_Left[\s\S]{0,300}Qt\.Key_Right/);
     assert.match(blockMeter, /Qt\.Key_Home[\s\S]{0,100}Qt\.Key_End/);

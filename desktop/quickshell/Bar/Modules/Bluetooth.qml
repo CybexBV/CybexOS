@@ -25,7 +25,7 @@ BarModule {
             name: BluetoothState.enabled ? "bluetooth" : "bluetooth_disabled"
             size: Theme.barIconSize
             // Not connected is dimmed in the readable disabled ink (Wifi.qml).
-            color: BluetoothState.connected ? chip.fg : Theme.barTextDisabled
+            color: chip.filled || BluetoothState.connected ? chip.fg : Theme.barTextDisabled
         }
     }
 }

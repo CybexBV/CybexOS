@@ -64,7 +64,7 @@ BarModule {
             blend: true
             // Offline is dimmed, not faded away: the disabled ink stays
             // readable (about 3:1) where a 35 % fade fell below 2:1.
-            color: EthernetState.connected || WifiState.connected
+            color: chip.filled || EthernetState.connected || WifiState.connected
                 ? chip.fg : Theme.barTextDisabled
         }
     }

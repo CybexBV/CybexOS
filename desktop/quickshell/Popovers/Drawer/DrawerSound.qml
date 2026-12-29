@@ -5,16 +5,14 @@ import Quickshell.Services.Pipewire
 import "../../Common"
 import "../../Common/AudioHelpers.js" as AudioHelpers
 import "../../Common/Format.js" as Format
-import ".."
 
-// The drawer's Sound tab: the default output and its level, every output
-// device as a row, the microphone with its live level, and per-application
-// streams. Without an output it says why in the drawer's one empty-state
-// pattern (DrawerEmptyState): the sound service is not running, or it has
-// no speakers or headphones to play on.
+// The Sound page, on the Control Center and in the menubar icon's own panel:
+// how loud it is, what plays it, each app's own volume and the microphone.
+// Without an output it says why in the shared empty-state pattern
+// (DrawerEmptyState): the sound service is not running, or it has no speakers
+// or headphones to play on.
 Column {
     id: root
-    property bool showSettingsAction: true
 
     // "" while there is an output to show; otherwise why there is none.
     readonly property string emptyKind: !Pipewire.ready ? "service"
@@ -22,33 +20,15 @@ Column {
     readonly property bool serviceDown: !Pipewire.ready
 
     readonly property var nodeValues: Pipewire.nodes ? Pipewire.nodes.values : []
-    readonly property var sinkCandidates: AudioHelpers.outputDevices(
-        nodeValues, Audio.outputSink, Audio.tuningPresent, Audio.speakerSink)
-    readonly property var sourceCandidates: AudioHelpers.sourceDevices(
-        nodeValues, Audio.source)
+    readonly property var sourceCandidates: AudioHelpers.sourceDevices(nodeValues, Audio.source)
     readonly property var playbackCandidates: AudioHelpers.playbackStreams(nodeValues)
     readonly property var readyStreams: AudioHelpers.sortPlaybackStreams(
         playbackCandidates.filter(node => node && node.audio), Media.players)
-
-    // Local outputs are the short list the drawer always shows; the AirPlay
-    // and network targets can be a dozen rows, so they sit behind one
-    // disclosure. A connected network sink stays visible while current.
-    readonly property var localSinks: AudioHelpers.localSinks(
-        sinkCandidates, Audio.outputSink)
-    readonly property var networkSinks: AudioHelpers.networkSinks(
-        sinkCandidates, Audio.outputSink)
-    readonly property var visibleSinks: {
-        const current = networkSinks.filter(node =>
-            AudioHelpers.sameNode(node, Audio.outputSink));
-        return networkOpen ? localSinks.concat(networkSinks)
-            : localSinks.concat(current);
-    }
-    property bool networkOpen: false
+    // What they are called takes the same room in every row.
+    readonly property real nameWidth: Math.round(width * 0.36)
 
     width: parent ? parent.width : 0
-    spacing: Theme.scaled(14)
 
-    PwObjectTracker { objects: root.sinkCandidates }
     PwObjectTracker { objects: root.sourceCandidates }
     PwObjectTracker { objects: root.playbackCandidates }
 
@@ -61,7 +41,7 @@ Column {
     }
 
     // The monitor's peak moves at the PipeWire buffer rate, and a meter bound
-    // straight to it redrew the popout at display rate for as long as the tab
+    // straight to it redrew the popout at display rate for as long as the page
     // was open. Sample it at ~15 Hz instead; the meter rounds to whole pixels,
     // so a quiet microphone draws nothing at all.
     property real micPeak: 0
@@ -85,352 +65,54 @@ Column {
         detail: root.emptyKind === "service"
             ? I18n.tr("Apps can't play sound until it starts.")
             : I18n.tr("Connect speakers or headphones to hear sound.")
-        actionText: root.showSettingsAction ? I18n.tr("Sound settings") : ""
+        actionText: I18n.tr("Sound settings")
         onAction: Settings.showPanel("sound", Popouts.hostScreenName)
     }
 
-    // ---- output header ---------------------------------------------------
-    Item {
+    // ---- how loud -----------------------------------------------------------
+    LevelRow {
+        objectName: "soundLevel"
         visible: root.emptyKind === ""
-        width: parent.width
-        height: 40
-
-        Column {
-            anchors.left: parent.left
-            anchors.leftMargin: 4
-            anchors.right: muteButton.left
-            anchors.rightMargin: 10
-            anchors.verticalCenter: parent.verticalCenter
-            spacing: 2
-
-            Text {
-                width: parent.width
-                text: Audio.outputName
-                font.family: Theme.fontMenu
-                font.pixelSize: Theme.typography.title
-                font.weight: Theme.weightSemibold
-                color: Theme.textHi
-                elide: Text.ElideRight
-            }
-
-            Text {
-                width: parent.width
-                // Shown only with an output (emptyKind), so there is always
-                // a real level to report.
-                text: (Audio.muted ? I18n.tr("Muted")
-                        : I18n.format("Volume %1%", [Audio.volume]))
-                    + (Audio.sourceReady
-                        ? " · " + (Audio.sourceMuted ? I18n.tr("Microphone muted")
-                            : I18n.format("Microphone %1%", [Audio.sourceVolume]))
-                        : "")
-                font.family: Theme.fontMenu
-                font.pixelSize: Theme.typography.secondary
-                color: Theme.textFaint
-                elide: Text.ElideRight
-            }
-        }
-
-        DrawerIconButton {
-            id: muteButton
-            anchors.right: parent.right
-            anchors.rightMargin: 2
-            anchors.verticalCenter: parent.verticalCenter
-            width: 28
-            height: 28
-            glyph: Audio.muted ? "volume_off" : "volume_up"
-            glyphSize: 16
-            tint: Audio.muted ? Theme.redText : Theme.textMid
-            enabled: Audio.ready
-            accessibleName: Audio.muted ? I18n.tr("Unmute output") : I18n.tr("Mute output")
-            onClicked: Audio.toggleMuted()
-        }
-    }
-
-    DrawerSliderRow {
-        visible: root.emptyKind === ""
-        glyph: Audio.muted || Audio.volume === 0 ? "volume_off"
-            : Audio.volume < 50 ? "volume_down" : "volume_up"
+        block: Theme.px(9)
+        glyph: Audio.muted || Audio.volume === 0 ? "volume_off" : Audio.volume < 50 ? "volume_down" : "volume_up"
+        glyphAction: Audio.muted ? I18n.tr("Unmute output") : I18n.tr("Mute output")
         value: Audio.level
-        ready: Audio.ready
-        showValue: true
-        iconClickable: true
-        plain: true
+        off: Audio.muted
+        offText: I18n.tr("Off")
         accessibleName: I18n.tr("Output volume")
-        onMoved: v => Audio.setVolume(v)
-        onIconClicked: Audio.toggleMuted()
+        onMoved: value => {
+            if (Audio.muted)
+                Audio.setMuted(false);
+            Audio.setVolume(value);
+        }
+        onGlyphPressed: Audio.toggleMuted()
     }
 
-    // ---- output devices --------------------------------------------------
-    Column {
+    // ---- what plays it --------------------------------------------------------
+    PanelCaption {
+        visible: outputs.visible
+        topPadding: Theme.px(8)
+        text: I18n.tr("Play on")
+    }
+
+    OutputList {
+        id: outputs
         visible: root.emptyKind === ""
-        width: parent.width
-        spacing: 2
-
-        // Both lists derive from every PipeWire node, so any stream coming or
-        // going — a notification sound, a browser tab, this tab's own mic
-        // monitor — produced a fresh array. The ScriptModels diff it by node
-        // identity: rows that survive keep their delegates, a slider mid-drag
-        // included.
-        Repeater {
-            model: ScriptModel {
-                values: root.visibleSinks
-            }
-
-            delegate: Rectangle {
-                id: sinkRow
-
-                required property var modelData
-                readonly property bool current: AudioHelpers.sameNode(
-                    modelData, Audio.outputSink)
-                    || (Audio.tuningPresent && AudioHelpers.sameNode(
-                        modelData, Audio.speakerSink)
-                        && AudioHelpers.sameNode(Audio.outputSink, Audio.tuningSink))
-
-                width: parent ? parent.width : 0
-                height: 36
-                radius: Theme.rowRadius
-                // In use: the selected list row (tint and edge), as Settings'
-                // ChoiceRow; hover keeps the chip fill, focus the ring alone.
-                color: current ? Theme.selectedFill
-                    : sinkMouse.containsMouse ? Theme.chip : "transparent"
-                border.width: Theme.focusWidth(activeFocus)
-                border.color: Theme.focusRing
-                activeFocusOnTab: true
-                Keys.onPressed: event => {
-                    if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter
-                            || event.key === Qt.Key_Space) {
-                        Audio.setDefaultSink(sinkRow.modelData);
-                        event.accepted = true;
-                    } else if (event.key === Qt.Key_Down || event.key === Qt.Key_Up) {
-                        const next = nextItemInFocusChain(event.key === Qt.Key_Down);
-                        if (next)
-                            next.forceActiveFocus();
-                        event.accepted = true;
-                    }
-                }
-                Accessible.onPressAction: Audio.setDefaultSink(sinkRow.modelData)
-
-                DrawerSelectedMark { shown: sinkRow.current }
-
-                Behavior on color {
-                    ColorAnimation { duration: Theme.chipFadeDuration }
-                }
-
-                Sym {
-                    id: sinkMark
-                    anchors.left: parent.left
-                    anchors.leftMargin: 8
-                    anchors.verticalCenter: parent.verticalCenter
-                    name: AudioHelpers.sinkGlyph(sinkRow.modelData)
-                    size: 16
-                    color: sinkRow.current ? Theme.accentText : Theme.textMid
-                }
-
-                Text {
-                    anchors.left: sinkMark.right
-                    anchors.leftMargin: 12
-                    anchors.right: sinkCheck.left
-                    anchors.rightMargin: 8
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: AudioHelpers.sinkLabel(sinkRow.modelData)
-                    font.family: Theme.fontMenu
-                    font.pixelSize: Theme.typography.primary
-                    font.weight: sinkRow.current
-                        ? Theme.weightSemibold : Theme.weightMedium
-                    color: sinkRow.current ? Theme.textHi : Theme.textMid
-                    elide: Text.ElideRight
-                }
-
-                Sym {
-                    id: sinkCheck
-                    anchors.right: parent.right
-                    anchors.rightMargin: 10
-                    anchors.verticalCenter: parent.verticalCenter
-                    name: "check"
-                    size: 16
-                    color: Theme.accentText
-                    visible: sinkRow.current
-                }
-
-                MouseArea {
-                    id: sinkMouse
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: Audio.setDefaultSink(sinkRow.modelData)
-                }
-
-                Accessible.role: Accessible.Button
-                Accessible.name: I18n.format("Switch output to %1",
-                    [AudioHelpers.sinkLabel(sinkRow.modelData)])
-            }
-        }
-
-        // The AirPlay / network targets, folded behind one row.
-        Rectangle {
-            visible: root.networkSinks.length > 0
-            width: parent.width
-            height: 32
-            radius: Theme.rowRadius
-            color: networkDisclosureMouse.containsMouse
-                ? Theme.chip : "transparent"
-            border.width: Theme.focusWidth(activeFocus)
-            border.color: Theme.focusRing
-            activeFocusOnTab: true
-            Keys.onPressed: event => {
-                if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter
-                        || event.key === Qt.Key_Space) {
-                    root.networkOpen = !root.networkOpen;
-                    event.accepted = true;
-                } else if (event.key === Qt.Key_Down || event.key === Qt.Key_Up) {
-                    const next = nextItemInFocusChain(event.key === Qt.Key_Down);
-                    if (next)
-                        next.forceActiveFocus();
-                    event.accepted = true;
-                }
-            }
-            Accessible.onPressAction: root.networkOpen = !root.networkOpen
-
-            Behavior on color {
-                ColorAnimation { duration: Theme.chipFadeDuration }
-            }
-
-            Sym {
-                id: networkDisclosureMark
-                anchors.left: parent.left
-                anchors.leftMargin: 8
-                anchors.verticalCenter: parent.verticalCenter
-                name: "cast"
-                size: 15
-                color: Theme.textFaint
-            }
-
-            Text {
-                anchors.left: networkDisclosureMark.right
-                anchors.leftMargin: 12
-                anchors.verticalCenter: parent.verticalCenter
-                text: root.networkOpen ? I18n.tr("Hide network outputs")
-                    : I18n.format("%1 network outputs", [root.networkSinks.length])
-                font.family: Theme.fontMenu
-                font.pixelSize: Theme.typography.control
-                font.weight: Theme.weightMedium
-                color: Theme.textFaint
-            }
-
-            Sym {
-                anchors.right: parent.right
-                anchors.rightMargin: 10
-                anchors.verticalCenter: parent.verticalCenter
-                name: root.networkOpen ? "expand_less" : "expand_more"
-                size: 16
-                color: Theme.textFaint
-            }
-
-            MouseArea {
-                id: networkDisclosureMouse
-                anchors.fill: parent
-                hoverEnabled: true
-                cursorShape: Qt.PointingHandCursor
-                onClicked: root.networkOpen = !root.networkOpen
-            }
-
-            Accessible.role: Accessible.Button
-            Accessible.name: root.networkOpen
-                ? I18n.tr("Hide network outputs") : I18n.tr("Show network outputs")
-        }
     }
 
-    // ---- microphone ------------------------------------------------------
-    Column {
-        visible: Audio.sourceReady
-        width: parent.width
-        spacing: 6
-
-        SectionLabel {
-            width: parent.width
-            text: I18n.tr("MICROPHONE")
-            detail: Audio.sourceMuted ? I18n.tr("muted") : Audio.sourceVolume + "%"
-        }
-
-        Rectangle {
-            width: parent.width
-            height: 36
-            radius: Theme.rowRadius
-            color: Theme.chip
-
-            Sym {
-                id: micMark
-                anchors.left: parent.left
-                anchors.leftMargin: 8
-                anchors.verticalCenter: parent.verticalCenter
-                name: Audio.sourceMuted ? "mic_off" : "mic"
-                size: 16
-                color: Audio.sourceMuted ? Theme.redText : Theme.accentText
-            }
-
-            Text {
-                anchors.left: micMark.right
-                anchors.leftMargin: 12
-                anchors.right: micLevel.left
-                anchors.rightMargin: 10
-                anchors.verticalCenter: parent.verticalCenter
-                text: AudioHelpers.sourceLabel(Audio.source)
-                font.family: Theme.fontMenu
-                font.pixelSize: Theme.typography.primary
-                font.weight: Theme.weightSemibold
-                color: Theme.textHi
-                elide: Text.ElideRight
-            }
-
-            Rectangle {
-                id: micLevel
-                anchors.right: micMute.left
-                anchors.rightMargin: 10
-                anchors.verticalCenter: parent.verticalCenter
-                width: 60
-                height: 4
-                radius: 2
-                color: Theme.hairline
-
-                Rectangle {
-                    anchors.left: parent.left
-                    anchors.top: parent.top
-                    anchors.bottom: parent.bottom
-                    width: Math.round(parent.width * root.micPeak)
-                    radius: 2
-                    color: Theme.ok
-                }
-            }
-
-            DrawerIconButton {
-                id: micMute
-                anchors.right: parent.right
-                anchors.rightMargin: 2
-                anchors.verticalCenter: parent.verticalCenter
-                width: 28
-                height: 28
-                glyph: Audio.sourceMuted ? "mic_off" : "mic"
-                glyphSize: 15
-                tint: Audio.sourceMuted ? Theme.redText : Theme.textFaint
-                accessibleName: Audio.sourceMuted
-                    ? I18n.tr("Unmute microphone") : I18n.tr("Mute microphone")
-                onClicked: Audio.toggleSourceMuted()
-            }
-        }
+    // ---- each app --------------------------------------------------------------
+    PanelCaption {
+        visible: streams.visible
+        text: I18n.tr("Apps")
     }
 
-    // ---- application streams ---------------------------------------------
     Column {
-        visible: root.readyStreams.length > 0
+        id: streams
+        visible: root.emptyKind === "" && root.readyStreams.length > 0
         width: parent.width
-        spacing: 2
 
-        SectionLabel {
-            width: parent.width
-            text: I18n.tr("APPS")
-            detail: String(root.readyStreams.length)
-        }
-
+        // Diffed by node, as OutputList: a stream that comes or goes leaves
+        // the other rows alone, a slider mid-drag included.
         Repeater {
             model: ScriptModel {
                 values: root.readyStreams
@@ -440,67 +122,122 @@ Column {
                 id: streamRow
 
                 required property var modelData
-                readonly property var streamAudio: modelData && modelData.audio
-                    ? modelData.audio : null
-                readonly property real streamLevel: streamAudio
-                    ? Format.clamp01(streamAudio.volume) : 0
+                readonly property var streamAudio: modelData && modelData.audio ? modelData.audio : null
+                readonly property string label: AudioHelpers.streamLabel(modelData, Media.players, root.readyStreams)
+                readonly property string picture: Media.streamIcon(modelData)
 
-                width: parent ? parent.width : 0
-                height: 32
+                width: streams.width
+                height: Theme.px(40)
 
-                Text {
-                    id: streamName
-                    anchors.left: parent.left
-                    anchors.leftMargin: 8
+                Item {
+                    id: streamMark
                     anchors.verticalCenter: parent.verticalCenter
-                    width: 72
-                    text: AudioHelpers.streamLabel(streamRow.modelData,
-                        Media.players, root.readyStreams)
-                    font.family: Theme.fontMenu
-                    font.pixelSize: Theme.typography.primary
-                    font.weight: Theme.weightMedium
-                    color: Theme.textHi
-                    elide: Text.ElideRight
+                    width: Theme.px(20)
+                    height: width
+                    opacity: streamRow.streamAudio && streamRow.streamAudio.muted ? 0.4 : 1
+
+                    Image {
+                        id: streamPicture
+                        anchors.fill: parent
+                        visible: status === Image.Ready
+                        source: streamRow.picture
+                        sourceSize: Qt.size(width * 2, height * 2)
+                        asynchronous: true
+                    }
+
+                    Sym {
+                        anchors.centerIn: parent
+                        visible: !streamPicture.visible
+                        name: "music_note"
+                        size: Theme.type(18)
+                        color: Theme.textHi
+                    }
                 }
 
-                HSlider {
-                    anchors.left: streamName.right
-                    anchors.leftMargin: 10
-                    anchors.right: streamPct.left
-                    anchors.rightMargin: 10
+                Text {
+                    anchors.left: streamMark.right
+                    anchors.leftMargin: Theme.px(10)
                     anchors.verticalCenter: parent.verticalCenter
-                    height: parent.height
-                    value: streamRow.streamLevel
-                    accessibleName: I18n.format("%1 volume", [streamName.text])
+                    width: root.nameWidth
+                    text: streamRow.label
+                    textFormat: Text.PlainText
+                    elide: Text.ElideRight
+                    font.family: Theme.fontMenu
+                    font.pixelSize: Theme.typography.primary
+                    color: Theme.textHi
+                    Accessible.ignored: true
+                }
+
+                LineSlider {
+                    x: Theme.px(30 + 14) + root.nameWidth
+                    width: parent.width - x
+                    anchors.verticalCenter: parent.verticalCenter
+                    value: streamRow.streamAudio ? Format.clamp01(streamRow.streamAudio.volume) : 0
+                    accessibleName: I18n.format("%1 volume", [streamRow.label])
                     onMoved: v => {
                         if (streamRow.streamAudio)
                             streamRow.streamAudio.volume = v;
                     }
                 }
-
-                Text {
-                    id: streamPct
-                    anchors.right: parent.right
-                    anchors.rightMargin: 8
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: 30
-                    horizontalAlignment: Text.AlignRight
-                    text: Math.round(streamRow.streamLevel * 100) + "%"
-                    font.family: Theme.fontNumeric
-                    font.pixelSize: Theme.typography.metadata
-                    font.features: Theme.tabularNumberFeatures
-                    color: Theme.textFaint
-                }
             }
         }
     }
 
-    // The empty state carries its own way to Settings.
-    DrawerFooter {
-        visible: root.showSettingsAction && root.emptyKind === ""
-        actionText: I18n.tr("Sound settings")
-        onActionClicked: {
-            Settings.showPanel("sound");
+    // ---- the microphone ----------------------------------------------------------
+    PanelCaption {
+        visible: microphone.visible
+        text: I18n.tr("Microphone")
+    }
+
+    Item {
+        id: microphone
+        visible: root.emptyKind === "" && Audio.sourceReady
+        width: parent.width
+        height: Theme.px(40)
+
+        RoundButton {
+            id: micMute
+            objectName: "micMute"
+            x: -Theme.px(9)
+            anchors.verticalCenter: parent.verticalCenter
+            width: Theme.px(36)
+            bare: true
+            glyph: Audio.sourceMuted ? "mic_off" : "mic"
+            accessibleName: Audio.sourceMuted ? I18n.tr("Unmute microphone") : I18n.tr("Mute microphone")
+            onClicked: Audio.toggleSourceMuted()
         }
+
+        Text {
+            x: Theme.px(30)
+            anchors.verticalCenter: parent.verticalCenter
+            width: root.nameWidth
+            text: Audio.sourceMuted ? I18n.tr("Muted") : AudioHelpers.sourceLabel(Audio.source)
+            textFormat: Text.PlainText
+            elide: Text.ElideRight
+            font.family: Theme.fontMenu
+            font.pixelSize: Theme.typography.primary
+            color: Audio.sourceMuted ? Theme.textMid : Theme.textHi
+            Accessible.ignored: true
+        }
+
+        LineSlider {
+            x: Theme.px(30 + 14) + root.nameWidth
+            width: parent.width - x
+            anchors.verticalCenter: parent.verticalCenter
+            value: Audio.sourceLevel
+            peak: root.micPeak
+            enabled: !Audio.sourceMuted
+            accessibleName: I18n.format("Microphone level, %1", [AudioHelpers.sourceLabel(Audio.source)])
+            onMoved: v => Audio.setSourceVolume(v)
+        }
+    }
+
+    PanelRule { visible: root.emptyKind === "" }
+
+    PanelLink {
+        objectName: "soundSettings"
+        visible: root.emptyKind === ""
+        text: I18n.tr("Sound settings")
+        onClicked: Settings.showPanel("sound", Popouts.hostScreenName)
     }
 }

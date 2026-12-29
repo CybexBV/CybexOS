@@ -638,7 +638,7 @@ ShellRoot {
     function runThemeLifecycle() {
         const theme = Common.Theme;
         // The default look is the Obsidian Glass theme's palette, applied by nothing.
-        check(theme.themePaletteActive && Qt.colorEqual(theme.background, "#0f1219"),
+        check(theme.themePaletteActive && Qt.colorEqual(theme.background, "#0b0b0d"),
             "the default look is not Obsidian Glass's");
         const palette = { mode: "dark", background: "#2e3440", surface: "#3b4252",
             surfaceRaised: "#434c5e", text: "#eceff4", textMuted: "#d8dee9", textDim: "#4c566a",
@@ -671,7 +671,7 @@ ShellRoot {
             page.destroy();
         }
         Common.Settings.undoReset();
-        check(theme.themePaletteActive && Qt.colorEqual(theme.background, "#0f1219"),
+        check(theme.themePaletteActive && Qt.colorEqual(theme.background, "#0b0b0d"),
             "Undo did not restore the previous look");
     }
 
@@ -1027,8 +1027,8 @@ ShellRoot {
         for (const size of [320, 540, 700]) {
             rows.push(pickerComponent.createObject(harness, { width: size }));
         }
-        const tabs = [160, 320, 400].map(size =>
-            tabsComponent.createObject(harness, { width: size }));
+        const choices = [160, 320, 400].map(size =>
+            choiceComponent.createObject(harness, { width: size }));
         const fieldRow = fieldComponent.createObject(harness);
         const collapsibleGroup = groupComponent.createObject(harness);
         const subsection = subsectionComponent.createObject(harness);
@@ -1053,19 +1053,18 @@ ShellRoot {
                 "subsection failed to include header and content");
             root.check(heading !== null && heading.height > Common.Theme.sectionHeaderHeight,
                 "long section heading did not grow");
-            for (const strip of tabs) {
-                root.check(strip !== null, "drawer tabs did not construct");
-                if (!strip) continue;
-                const lane = strip.children.find(child => child.children
-                    && child.children.some(item => item.modelData !== undefined));
-                root.check(lane !== undefined, "drawer tab lane missing");
-                if (lane) {
-                    const segments = lane.children.filter(item => item.modelData !== undefined);
-                    root.check(segments.every(item => item.width >= 0
-                        && item.x + item.width <= lane.width + 1),
-                        "drawer tabs exceed their host at " + strip.width);
+            for (const choice of choices) {
+                root.check(choice !== null, "segmented choice did not construct");
+                if (!choice) continue;
+                const grid = choice.children.find(child => child.columns !== undefined);
+                root.check(grid !== undefined, "segmented choice grid missing");
+                if (grid) {
+                    const segments = grid.children.filter(item => item.modelData !== undefined);
+                    root.check(segments.length === 3 && segments.every(item => item.width >= 0
+                        && grid.x + item.x + item.width <= choice.width + 1),
+                        "segments exceed their choice at " + choice.width);
                 }
-                strip.destroy();
+                choice.destroy();
             }
             root.check(fieldRow !== null, "settings field row did not construct");
             const field = fieldRow ? fieldRow.children.find(child =>
@@ -1124,8 +1123,11 @@ ShellRoot {
         }
     }
     Component {
-        id: tabsComponent
-        DrawerUi.DrawerTabs { current: "notifications" }
+        id: choiceComponent
+        DrawerUi.PanelSegments {
+            current: 1
+            model: [{ value: 0, label: "Saver" }, { value: 1, label: "Balanced" }, { value: 2, label: "Performance" }]
+        }
     }
     Component {
         id: fieldComponent
