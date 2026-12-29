@@ -390,14 +390,6 @@ Item {
                 Settings.togglePanel(undefined, root.host.outputName);
             }
         }
-        Sym {
-            anchors.horizontalCenter: parent.horizontalCenter
-            y: root.bottomEdge ? clock.y + 1 : clock.height - height - 1
-            size: Theme.type(11)
-            name: "pin"
-            color: Theme.barTextDim
-            opacity: root.pinned ? root.progress : 0
-        }
 
         component Action: IslandButton {
             id: action

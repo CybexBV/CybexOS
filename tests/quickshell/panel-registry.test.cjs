@@ -395,6 +395,13 @@ test("nothing in the bar binds visibility to another item's visibility", () => {
     assert.deepEqual(offenders, []);
 });
 
+test("the island's surface is one shape, so no line shows where its pieces would meet", () => {
+    const outline = read("Common/IslandOutline.qml").replace(/^\s*\/\/.*$/gm, "");
+    assert.doesNotMatch(outline, /HugCorner/, "a shoulder of its own leaves a seam halfway a pixel");
+    assert.equal(outline.match(/fillColor: root\.fill/g).length, 1);
+    assert.equal(outline.match(/Rectangle \{/g).length, 1, "only the panel's own surface under another bar colour");
+});
+
 test("only the bar decides whether a module is on screen", () => {
     // The dividers between grouped modules and the pill around them both read
     // `autoRule`, so a module that hides itself for its own reasons leaves a

@@ -1,9 +1,9 @@
-pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Shapes
 
-// Straight sides and two fixed-size shoulders. Changing the body dimensions
-// doesn't retessellate the curves or scale a texture of the contents.
+// The island's surface: two shoulders that lean on the screen's edge, straight
+// sides and round corners. It is one shape. Shoulders of their own next to a
+// rectangle leave a line between them wherever they meet halfway a pixel.
 Item {
     id: root
 
@@ -15,77 +15,111 @@ Item {
     // the clock on its own ink and surface even in that combination.
     readonly property bool split: Theme.barBg !== Theme.popoutBg
     readonly property color fill: split ? Theme.barBg : Theme.popoutSurface
+    // Of what the shape covers: all of it, or the clock's line on another surface.
+    readonly property real reach: split ? Math.min(header, height) : height
 
     Rectangle {
+        visible: root.split
         anchors.fill: parent
-        color: root.split ? Theme.popoutSurface : root.fill
+        color: Theme.popoutSurface
         topLeftRadius: root.bottomEdge ? root.corner : 0
         topRightRadius: topLeftRadius
         bottomLeftRadius: root.bottomEdge ? 0 : root.corner
         bottomRightRadius: bottomLeftRadius
     }
 
-    Rectangle {
-        visible: root.split
-        width: root.width
-        height: Math.min(root.header, root.height)
-        y: root.bottomEdge ? root.height - height : 0
-        color: root.fill
-        readonly property real extent: Math.max(0, root.corner - (root.height - height))
-        topLeftRadius: root.bottomEdge ? extent : 0
-        topRightRadius: topLeftRadius
-        bottomLeftRadius: root.bottomEdge ? 0 : extent
-        bottomRightRadius: bottomLeftRadius
-    }
-
-    // Stop the side strokes where the shoulders begin. A border around
-    // the whole rectangle would leave two seams and a line at the edge.
-    Item {
-        anchors.fill: parent
-        anchors.topMargin: root.bottomEdge ? 0 : root.shoulder
-        anchors.bottomMargin: root.bottomEdge ? root.shoulder : 0
-        clip: true
-        Rectangle {
-            width: parent.width
-            height: root.height
-            y: root.bottomEdge ? 0 : -root.shoulder
-            color: "transparent"
-            topLeftRadius: root.bottomEdge ? root.corner : 0
-            topRightRadius: topLeftRadius
-            bottomLeftRadius: root.bottomEdge ? 0 : root.corner
-            bottomRightRadius: bottomLeftRadius
-            border.color: Theme.surfaceBorderColor
-            border.width: Theme.surfaceBorderWidth
+    // Drawn for the top edge; the bottom one mirrors it.
+    Shape {
+        id: shape
+        x: -root.shoulder
+        width: root.width + 2 * root.shoulder
+        height: root.height
+        preferredRendererType: Shape.CurveRenderer
+        transform: Scale {
+            origin.y: root.height / 2
+            yScale: root.bottomEdge ? -1 : 1
         }
-    }
 
-    component Shoulder: HugCorner {
-        id: wing
-        y: root.bottomEdge ? root.height - height : 0
-        bottomCorner: root.bottomEdge
-        fillColor: root.fill
-        cornerSize: root.shoulder
-        Shape {
-            anchors.fill: parent
-            preferredRendererType: Shape.CurveRenderer
-            ShapePath {
-                strokeColor: Theme.surfaceBorderColor
-                strokeWidth: Theme.surfaceBorderWidth
-                fillColor: "transparent"
-                capStyle: ShapePath.FlatCap
-                startX: wing.width
-                startY: -Theme.surfaceBorderWidth / 2
-                PathCubic {
-                    control1X: wing.width * 0.46
-                    control1Y: -Theme.surfaceBorderWidth / 2
-                    control2X: -Theme.surfaceBorderWidth / 2
-                    control2Y: wing.height * 0.46
-                    x: -Theme.surfaceBorderWidth / 2
-                    y: wing.height
-                }
+        readonly property real start: root.shoulder
+        readonly property real end: width - root.shoulder
+        readonly property real bend: root.shoulder * 0.46
+
+        ShapePath {
+            fillColor: root.fill
+            strokeWidth: -1
+            startX: 0
+            startY: 0
+            PathCubic {
+                control1X: root.shoulder - shape.bend; control1Y: 0
+                control2X: shape.start; control2Y: shape.bend
+                x: shape.start; y: root.shoulder
+            }
+            PathLine { x: shape.start; y: root.reach - under.radius }
+            PathArc {
+                x: shape.start + under.radius; y: root.reach
+                radiusX: under.radius; radiusY: under.radius
+                direction: PathArc.Counterclockwise
+            }
+            PathLine { x: shape.end - under.radius; y: root.reach }
+            PathArc {
+                x: shape.end; y: root.reach - under.radius
+                radiusX: under.radius; radiusY: under.radius
+                direction: PathArc.Counterclockwise
+            }
+            PathLine { x: shape.end; y: root.shoulder }
+            PathCubic {
+                control1X: shape.end; control1Y: shape.bend
+                control2X: shape.end + shape.bend; control2Y: 0
+                x: shape.width; y: 0
+            }
+            PathLine { x: 0; y: 0 }
+        }
+
+        // The edge, just inside of it, and none along the screen's.
+        ShapePath {
+            fillColor: "transparent"
+            strokeColor: Theme.surfaceBorderColor
+            strokeWidth: Theme.surfaceBorderWidth > 0 ? Theme.surfaceBorderWidth : -1
+            capStyle: ShapePath.FlatCap
+            startX: 0
+            startY: -edge.half
+            PathCubic {
+                control1X: root.shoulder - shape.bend; control1Y: -edge.half
+                control2X: shape.start + edge.half; control2Y: shape.bend
+                x: shape.start + edge.half; y: root.shoulder
+            }
+            PathLine { x: shape.start + edge.half; y: root.height - edge.radius }
+            PathArc {
+                x: shape.start + edge.radius; y: root.height - edge.half
+                radiusX: edge.radius - edge.half; radiusY: radiusX
+                direction: PathArc.Counterclockwise
+            }
+            PathLine { x: shape.end - edge.radius; y: root.height - edge.half }
+            PathArc {
+                x: shape.end - edge.half; y: root.height - edge.radius
+                radiusX: edge.radius - edge.half; radiusY: radiusX
+                direction: PathArc.Counterclockwise
+            }
+            PathLine { x: shape.end - edge.half; y: root.shoulder }
+            PathCubic {
+                control1X: shape.end - edge.half; control1Y: shape.bend
+                control2X: shape.end + shape.bend; control2Y: -edge.half
+                x: shape.width; y: -edge.half
             }
         }
     }
-    Shoulder { x: -width; rightCorner: true }
-    Shoulder { x: root.width }
+
+    // A low island has no room for whole corners under its shoulders.
+    function round(wanted, bottom) {
+        return Math.max(0.01, Math.min(wanted, bottom - shoulder, width / 2));
+    }
+    QtObject {
+        id: under
+        readonly property real radius: root.round(root.corner - (root.height - root.reach), root.reach)
+    }
+    QtObject {
+        id: edge
+        readonly property real half: Theme.surfaceBorderWidth / 2
+        readonly property real radius: Math.max(half + 0.01, root.round(root.corner, root.height))
+    }
 }
