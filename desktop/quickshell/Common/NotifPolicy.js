@@ -186,6 +186,20 @@ function drawerRoute(drawer, screen, position, critical) {
     return critical ? "banner" : "strip";
 }
 
+// In the clock's island a message and an open page share one surface. An
+// ordinary arrival never pushes a page away under the pointer: it waits under
+// the bell ("centre"), or shows as the Control Center's own strip. `page` says
+// whether any page is open on that output.
+function islandRoute(drawer, page, critical) {
+    if (!page)
+        return "toast";
+    if (drawer && drawer.open && drawer.tab === "notifications")
+        return "list";
+    if (drawer && drawer.open)
+        return critical ? "banner" : "strip";
+    return critical ? "toast" : "centre";
+}
+
 // ---- the welcome guide (2026-11) ---------------------------------------------
 // The full-screen guide (WelcomeWindow) keeps Offline, the language and its
 // close button in a top bar exactly where toasts appear, and Back/Continue
@@ -299,7 +313,7 @@ if (typeof module !== "undefined" && module.exports)
         activeSnoozes: activeSnoozes, quietReason: quietReason, burst: burst,
         groups: groups, historyFold: historyFold, popupPlan: popupPlan, targetScreen: targetScreen,
         toastSide: toastSide,
-        drawerCovers: drawerCovers, drawerRoute: drawerRoute,
+        drawerCovers: drawerCovers, drawerRoute: drawerRoute, islandRoute: islandRoute,
         guideCovers: guideCovers, guideRoute: guideRoute, guideInset: guideInset,
         ASSISTANT_MIN_ROOM: ASSISTANT_MIN_ROOM, assistantClearance: assistantClearance,
         presentKeys: presentKeys, markKey: markKey,

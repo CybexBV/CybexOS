@@ -120,6 +120,12 @@ Singleton {
     property string arrivalKey: ""
     readonly property var arrival: arrivalKey !== ""
         ? entries.find(entry => entry.key === arrivalKey) || null : null
+    // Arrivals nobody has looked at yet, newest first: until the list under
+    // the bell is opened, or one is acted on, dismissed or withdrawn. The
+    // island counts them beside the clock, without the ones on screen now.
+    property var missedKeys: []
+    readonly property var missed: Policy.presentKeys(entries, missedKeys)
+        .filter(key => !toasts.some(entry => entry.key === key))
     // "+n more" on each output's toast stack ({ screenName: count }).
     property var overflow: []
     readonly property var toastOverflow: Policy.overflowCounts(overflow, entries, toasts)
@@ -130,6 +136,7 @@ Singleton {
         if (drawerTab === "notifications") {
             unreadKeys = [];
             pinnedKeys = [];
+            missedKeys = [];
         }
         if (drawerTab === "" || drawerTab === "notifications") {
             arrivalKey = "";
@@ -140,14 +147,30 @@ Singleton {
     // Opening the drawer over a stack also retires the toasts it covers,
     // as the Notifications tab now holds them: a critical one moves to the
     // banner. They are not expired, so their actions keep working there.
-    readonly property string drawerCover: Policy.drawerCovers(drawerState,
-        drawerState.screen, Settings.notifPosition)
+    readonly property string drawerCover: covers(drawerState.screen)
         ? drawerState.screen + "|" + drawerState.side : ""
+
+    // Whether the clock's island shows this output's messages. (A singleton
+    // the notification tests do not load.)
+    function inIsland(screenName) {
+        return typeof Island !== "undefined" && Island.showsNotices(screenName);
+    }
+
+    // The island is one surface, wherever the toasts' corner would be.
+    function covers(screenName) {
+        return inIsland(screenName) ? drawerState.open && drawerState.screen === screenName
+            : Policy.drawerCovers(drawerState, screenName, Settings.notifPosition);
+    }
+
+    // Any other page on the island: ordinary messages wait under the bell.
+    readonly property string pageCover: Popouts.open && inIsland(Popouts.hostScreenName) ? Popouts.hostScreenName : ""
+    onPageCoverChanged: if (pageCover !== "" && drawerTab === "")
+        toasts = toasts.filter(item => item.screenName !== pageCover || item.urgency === NotificationUrgency.Critical)
+
     onDrawerCoverChanged: {
         if (drawerCover === "")
             return;
-        const covered = toasts.filter(item => Policy.drawerCovers(drawerState,
-            item.screenName, Settings.notifPosition));
+        const covered = toasts.filter(item => covers(item.screenName));
         if (!covered.length)
             return;
         toasts = toasts.filter(item => covered.indexOf(item) < 0);
@@ -165,9 +188,13 @@ Singleton {
     }
 
     function routeToDrawer(entry, route) {
-        if (route === "list")
+        if (route === "list") {
+            handled(entry.key);
             return;
+        }
         unreadKeys = Policy.markKey(unreadKeys, entry.key);
+        if (route === "centre")
+            return;
         if (route === "banner") {
             pinnedKeys = Policy.markKey(pinnedKeys, entry.key);
             return;
@@ -179,6 +206,13 @@ Singleton {
     function unpin(key) {
         if (pinnedKeys.indexOf(key) >= 0)
             pinnedKeys = pinnedKeys.filter(item => item !== key);
+    }
+
+    // Acted on, looked at or withdrawn: nothing is left to tell about it.
+    function handled(key) {
+        unpin(key);
+        if (missedKeys.indexOf(key) >= 0)
+            missedKeys = missedKeys.filter(item => item !== key);
     }
 
     // Kept off an output's stack by its bounds: counted for "+n more".
@@ -364,7 +398,7 @@ Singleton {
         const current = entries.find(item => item.key === entry.key);
         if (!current || !current.live || !current.notif || !current.notif.hasInlineReply)
             return;
-        unpin(current.key);
+        handled(current.key);
         current.notif.sendInlineReply(message);
         hideToast(current, false);
     }
@@ -376,8 +410,8 @@ Singleton {
         const current = entries.find(item => item.key === entry.key);
         if (!current)
             return;
-        // Acting on a pinned critical card, in any way, is handling it.
-        unpin(current.key);
+        // Acting on a card, in any way, is handling it.
+        handled(current.key);
         if (action.kind === "copy-code") {
             if ((current.codes || []).indexOf(action.value) < 0 || current.restored)
                 return;
@@ -533,6 +567,9 @@ Singleton {
         if (!muted)
             rings++;
         const existing = toasts.some(item => item.key === entry.key);
+        // What a sender itself calls unimportant isn't worth a count.
+        if (entry.urgency !== NotificationUrgency.Low && !(notif && (notif.lastGeneration || notif.transient)))
+            missedKeys = Policy.markKey(missedKeys, entry.key);
         // Suppressed arrivals enter history only. Expiry never queues replay.
         if (muted || (notif && notif.lastGeneration)) {
             hideToast(entry, false);
@@ -546,8 +583,10 @@ Singleton {
                 : (Screens.focused ? Screens.focused.name : ""), Quickshell.screens, fullscreenOutputs, Settings.notifFullscreen);
             if (!display)
                 return entry;
-            const route = Policy.drawerRoute(drawerState, display, Settings.notifPosition,
-                entry.urgency === NotificationUrgency.Critical);
+            const critical = entry.urgency === NotificationUrgency.Critical;
+            const route = inIsland(display)
+                ? Policy.islandRoute(drawerState, Popouts.open && Popouts.hostScreenName === display, critical)
+                : Policy.drawerRoute(drawerState, display, Settings.notifPosition, critical);
             if (!gate.allowed || groupHoldQueue.isHeld(entry.sourceKey)) {
                 if (route === "toast")
                     noteOverflow([{ key: entry.key, screenName: display }]);
@@ -728,7 +767,7 @@ Singleton {
             const changed = () => Qt.callLater(refresh);
             for (const name of root.replaceableSignals)
                 notif[name].connect(changed);
-            notif.closed.connect(() => {
+            notif.closed.connect(reason => {
                 open = false;
                 for (const name of root.replaceableSignals)
                     notif[name].disconnect(changed);
@@ -736,8 +775,12 @@ Singleton {
                 if (current && current.notif === notif) {
                     root.updateEntry(entry.key, { live: false, notif: null, actions: [] });
                     root.toasts = root.toasts.filter(item => item.key !== entry.key);
-                    // The sender withdrew it: nothing is left to handle.
-                    root.unpin(entry.key);
+                    // The sender withdrew it: nothing is left to handle. One
+                    // whose time was up is still unread.
+                    if (reason === NotificationCloseReason.Expired)
+                        root.unpin(entry.key);
+                    else
+                        root.handled(entry.key);
                 }
             });
         }
@@ -756,6 +799,7 @@ Singleton {
         toasts = [];
         unreadKeys = [];
         pinnedKeys = [];
+        missedKeys = [];
         arrivalKey = "";
         overflow = [];
         for (const entry of list) {

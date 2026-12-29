@@ -21,6 +21,9 @@ Item {
     required property bool expanded
     required property bool pinned
     property bool blocked: false
+    // A message shows under it: passing over the clock on the way to its
+    // buttons must not open a page in its place.
+    property bool busy: false
     readonly property bool over: pointer.over
     readonly property bool flashing: flash.running
     readonly property bool seconds: Settings.modOpts.clock.seconds
@@ -192,7 +195,7 @@ Item {
     // Only the clock arms dwell. Aiming past the clock at a tab restarts
     // the wait. Once dismissed it cannot reopen under a resting pointer.
     function arm(x, y) {
-        if (expanded || blocked || mouse.pressed)
+        if (expanded || blocked || busy || mouse.pressed)
             return;
         settled = Qt.point(x, y);
         dwell.restart();
@@ -204,7 +207,7 @@ Item {
     Timer {
         id: dwell
         interval: 215
-        onTriggered: if (pointer.over && !mouse.pressed && !root.blocked && !Popouts.open)
+        onTriggered: if (pointer.over && !mouse.pressed && !root.blocked && !root.busy && !Popouts.open)
             root.peek()
     }
     MouseArea {

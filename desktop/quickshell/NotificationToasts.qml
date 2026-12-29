@@ -76,8 +76,10 @@ Scope {
             // same output; reading that property here closes a cycle via visible.
             readonly property var screenGroups: Notifs.toastGroups.map(group => ({
                 key: group.key, app: group.app,
-                items: group.items.filter(entry => root.modelData.screen && entry.screenName === root.modelData.screen.name
-                    && !toasts.underGuide(entry))
+                // The clock's island shows them itself where it is in view.
+                items: Island.showsNotices(root.screenName) ? []
+                    : group.items.filter(entry => root.modelData.screen && entry.screenName === root.modelData.screen.name
+                        && !toasts.underGuide(entry))
             })).filter(group => group.items.length > 0)
             readonly property var groupKeys: screenGroups.map(group => group.key)
             readonly property string screenName: root.modelData.screen ? root.modelData.screen.name : ""
