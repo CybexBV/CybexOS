@@ -21,4 +21,6 @@ PopoutPanel PopoutPanel.qml
 PopoverHeader PopoverHeader.qml
 SectionLabel SectionLabel.qml
 Surface Surface.qml
+TrayMenuList TrayMenuList.qml
+TrayMenuPopover TrayMenuPopover.qml
 WeatherPopover WeatherPopover.qml

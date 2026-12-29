@@ -89,9 +89,8 @@ test("menubar icons keep bright system ink and shared monochrome brands", () => 
     assert.match(mediaArt, /layer\.enabled:\s*visible && tintAmount > 0\.001/,
         "the player icon must not hold an offscreen layer at rest");
     assert.match(tray, /Theme\.barTextHi : Theme\.barIcon/);
-    assert.match(tray, /tintAmount:\s*itemHover\.over \? 1 : 0/);
-    assert.match(tray, /layer\.enabled:\s*tintAmount > 0\.001/,
-        "tray icons must not hold an offscreen layer at rest");
+    // An app's icon has its own colours: tinted, it was a white blob.
+    assert.doesNotMatch(tray, /colorization|MultiEffect/);
     assert.match(volume, /idleColor:\s*Audio\.muted \? Theme\.barRedText : Theme\.barIcon/);
     assert.match(volume, /color:\s*chip\.fg/);
     // Offline and unconnected marks are dimmed in the readable disabled ink

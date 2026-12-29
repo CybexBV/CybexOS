@@ -63,6 +63,8 @@ var PANELS = [
     { name: "reminders", island: "center", moduleId: "indicators", source: "Popovers/ReminderPopover.qml" },
     { name: "media", island: "left", moduleId: "media", source: "Popovers/MediaPopover.qml" },
     { name: "overflow", island: "right", moduleId: "", source: "Popovers/OverflowPopover.qml" },
+    // The menu of a tray icon, whichever was asked for (Common/TrayMenu.qml).
+    { name: "traymenu", island: "right", moduleId: "", source: "Popovers/TrayMenuPopover.qml" },
 
     // Compatibility route for bar actions and `popouts open settings` IPC.
     // Popouts forwards it to the independent window before mapping a popout.
@@ -75,7 +77,7 @@ var PANELS = [
 ];
 
 // Bar modules that own no panel of their own. `ws` has no detail view,
-// `tray` opens each item's own menu. `assistant`
+// `tray` opens each item's own menu ("traymenu"). `assistant`
 // shows and hides the assistant's own overlay; "updates" opens the Software
 // Update window. Listed so the
 // test can insist the module id and panel spaces account for each other

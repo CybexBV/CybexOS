@@ -31,6 +31,7 @@ singleton LauncherProviders LauncherProviders.qml
 singleton Notifs Notifs.qml
 singleton SysInfo SysInfo.qml
 singleton Osd Osd.qml
+singleton TrayMenu TrayMenu.qml
 singleton Weather Weather.qml
 singleton Calendar Calendar.qml
 singleton Wallpaper Wallpaper.qml
