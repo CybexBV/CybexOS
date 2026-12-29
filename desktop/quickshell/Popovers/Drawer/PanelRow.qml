@@ -88,7 +88,7 @@ Rectangle {
 
     Column {
         id: names
-        anchors.left: mark.right
+        anchors.left: mark.visible ? mark.right : mark.left
         anchors.leftMargin: mark.visible ? Theme.px(12) : 0
         anchors.right: detailText.left
         anchors.rightMargin: Theme.controlSpacing

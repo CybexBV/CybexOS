@@ -56,21 +56,24 @@ Item {
         anchors.top: summary.bottom
         anchors.topMargin: Theme.px(10)
         anchors.bottom: more.top
-        width: parent.width
+        // As wide as the row under it, so a lit one is whole.
+        x: more.x
+        width: more.width
         model: root.events
         clip: true
         boundsBehavior: Flickable.StopAtBounds
         delegate: PanelRow {
             id: entry
             required property var modelData
-            width: list.width + reach
+            width: list.width
             label: modelData.summary
             detail: modelData.allDay ? I18n.tr("All day") : Qt.formatDateTime(new Date(modelData.startMs), Settings.timeFormat)
             onPressed: root.detail(modelData)
         }
 
         Text {
-            width: parent.width
+            x: more.reach
+            width: parent.width - 2 * x
             visible: list.count === 0
             text: !Calendar.enabled ? I18n.tr("Calendar events are turned off.")
                 : !Calendar.available ? I18n.tr("Calendar events can't be shown right now.")
