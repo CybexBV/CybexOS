@@ -145,7 +145,8 @@ nearby places into the date for 1.1 seconds, with no change in bar height.
   Middle-click the clock to play or pause, scroll to switch workspaces and
   right-click for Settings.
 - The header opens music, the calendar, workspaces and tools, the shelf,
-  notifications and Control Center. Stay awake, Focus and recording have direct controls.
+  notifications and Control Center. The calendar's icon goes straight to the
+  full schedule. Stay awake, Focus and recording have direct controls.
   Active indicators stay beside the clock. An available update gets one
   icon. Hovering an indicator never opens the panel.
 - The original bar still reserves the same space. A centred layer hosts

@@ -145,7 +145,7 @@ Surface {
     function openOnToday() {
         monthTurns = false;
         monthOffset = 0;
-        fullSchedule = false;
+        fullSchedule = Popouts.view === "schedule";
         monthTurns = true;
         const now = new Date();
         selectedDate = new Date(now.getFullYear(), now.getMonth(), now.getDate());
@@ -163,6 +163,16 @@ Surface {
     Component.onCompleted: {
         if (visible)
             openOnToday();
+    }
+
+    // The day at a glance is open already: the rest of it unfolds there.
+    Connections {
+        target: Popouts
+        enabled: root.visible
+        function onChanged() {
+            if (root.compact && Popouts.open && Popouts.currentName === "calendar" && Popouts.view === "schedule")
+                root.showSchedule();
+        }
     }
 
     onVisibleChanged: {

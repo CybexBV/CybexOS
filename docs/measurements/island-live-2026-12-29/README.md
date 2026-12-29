@@ -22,6 +22,13 @@ of its own under **Settings → Bar & Control Center → Island**.
 | ![A pin under the clock, and names cut short](calendar-before.webp) | ![No pin, and the names start at the edge](calendar-after.webp) |
 | ![A line up through the round shoulder](shoulder-before.webp) | ![A shoulder without a line](shoulder-after.webp) |
 
+The calendar's icon goes straight to the full schedule. It opened the short
+view first, which the clock still does.
+
+| The calendar's icon |
+| --- |
+| ![The month beside today's schedule](schedule.webp) |
+
 The shoulders are of the closed island at 1.5x, enlarged and lightened.
 The body and its two shoulders were separate pieces whose edges met
 halfway a pixel; they are one shape now. No line shows at 1x, 1.25x,
