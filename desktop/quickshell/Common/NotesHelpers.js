@@ -3,11 +3,15 @@
 // transformations can be verified without constructing the shell.
 
 var VERSION = 2;
+// Cybex OS 1.0.96 let a note have a `color` and be `pinned`. Nothing shows
+// them now, but they stay with their note, and the file keeps its version.
+var STYLED_VERSION = 3;
 var LEGACY_VERSION = 1;
 var MAX_TITLE_LENGTH = 50;
 var UNTITLED_TITLE = "Untitled note";
 var ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 var RECORD_KEYS = ["id", "title", "body", "createdAt", "updatedAt"];
+var STYLE_KEYS = ["color", "pinned"];
 var LEGACY_RECORD_KEYS = ["id", "body", "createdAt", "updatedAt"];
 var MINUTE_MS = 60000;
 var HOUR_MS = 60 * MINUTE_MS;
@@ -146,8 +150,15 @@ function fillTemplate(template, values) {
     });
 }
 
+function isStyled(record) {
+    return STYLE_KEYS.some(function(key) { return key in record; });
+}
+
 function validRecord(record) {
-    return isObject(record) && hasOnlyKeys(record, RECORD_KEYS)
+    return isObject(record)
+        && hasOnlyKeys(record, RECORD_KEYS.concat(STYLE_KEYS.filter(function(key) { return key in record; })))
+        && (!("color" in record) || (typeof record.color === "string" && /^[a-z]{1,20}$/.test(record.color)))
+        && (!("pinned" in record) || record.pinned === true)
         && validId(record.id) && validTitle(record.title)
         && typeof record.body === "string"
         && !isBlank(record.body) && validTimestamp(record.createdAt)
@@ -162,13 +173,16 @@ function validLegacyRecord(record) {
 }
 
 function copyRecord(record) {
-    return {
-        id: record.id,
-        title: record.title,
-        body: record.body,
-        createdAt: record.createdAt,
-        updatedAt: record.updatedAt
-    };
+    var copy = {};
+    RECORD_KEYS.concat(STYLE_KEYS).forEach(function(key) {
+        if (key in record)
+            copy[key] = record[key];
+    });
+    return copy;
+}
+
+function changedCopy(record, changes) {
+    return Object.assign(copyRecord(record), changes);
 }
 
 // Newest edits lead. The remaining comparisons make equal timestamps stable
@@ -185,12 +199,15 @@ function sortRecords(records) {
     return ((Array.isArray(records) || records instanceof Array) ? records : []).map(copyRecord).sort(compareRecords);
 }
 
-function validateRecords(records, legacy) {
+// By the rules of the file's version; without one, of the newest.
+function validateRecords(records, version) {
     if (!(Array.isArray(records) || records instanceof Array))
         return { ok: false, reason: "notes is not an array" };
     var seen = Object.create(null);
     for (var i = 0; i < records.length; i++) {
-        if (!(legacy ? validLegacyRecord(records[i]) : validRecord(records[i])))
+        var valid = version === LEGACY_VERSION ? validLegacyRecord(records[i])
+            : validRecord(records[i]) && (version !== VERSION || !isStyled(records[i]));
+        if (!valid)
             return { ok: false, reason: "invalid note at index " + i };
         if (Object.prototype.hasOwnProperty.call(seen, records[i].id))
             return { ok: false, reason: "duplicate note id" };
@@ -214,12 +231,12 @@ function parseState(text) {
         return { status: "corrupt", value: null, records: [], error: "Invalid JSON" };
     }
     if (!isObject(parsed) || !hasOnlyKeys(parsed, ["v", "notes"])
-            || (parsed.v !== VERSION && parsed.v !== LEGACY_VERSION)) {
+            || [LEGACY_VERSION, VERSION, STYLED_VERSION].indexOf(parsed.v) === -1) {
         return { status: "corrupt", value: null, records: [],
             error: "Unsupported Notes state" };
     }
     var migrated = parsed.v === LEGACY_VERSION;
-    var checked = validateRecords(parsed.notes, migrated);
+    var checked = validateRecords(parsed.notes, parsed.v);
     if (!checked.ok)
         return { status: "corrupt", value: null, records: [], error: checked.reason };
     var source = migrated ? parsed.notes.map(function(record) {
@@ -234,7 +251,7 @@ function parseState(text) {
     var records = sortRecords(source);
     return {
         status: "ok",
-        value: { v: VERSION, notes: records },
+        value: { v: migrated ? VERSION : parsed.v, notes: records },
         records: records,
         error: "",
         migrated: migrated
@@ -248,8 +265,8 @@ function serializeState(records) {
     if (!checked.ok)
         throw new Error(checked.reason);
     var ordered = {
-        v: VERSION,
-        notes: sortRecords(records).map(copyRecord)
+        v: records.some(isStyled) ? STYLED_VERSION : VERSION,
+        notes: sortRecords(records)
     };
     return JSON.stringify(ordered, null, 2) + "\n";
 }
@@ -296,13 +313,7 @@ function updateRecord(records, id, body, now) {
     var next = list.map(function(record) {
         if (record.id !== id)
             return copyRecord(record);
-        updated = {
-            id: record.id,
-            title: record.title,
-            body: body,
-            createdAt: record.createdAt,
-            updatedAt: Math.max(now, record.updatedAt)
-        };
+        updated = changedCopy(record, { body: body, updatedAt: Math.max(now, record.updatedAt) });
         return updated;
     });
     return { changed: true, records: sortRecords(next), record: copyRecord(updated) };
@@ -327,13 +338,7 @@ function updateTitleRecord(records, id, title, now) {
     var next = list.map(function(record) {
         if (record.id !== id)
             return copyRecord(record);
-        updated = {
-            id: record.id,
-            title: normalized,
-            body: record.body,
-            createdAt: record.createdAt,
-            updatedAt: Math.max(now, record.updatedAt)
-        };
+        updated = changedCopy(record, { title: normalized, updatedAt: Math.max(now, record.updatedAt) });
         return updated;
     });
     return { changed: true, records: sortRecords(next), record: copyRecord(updated) };
@@ -351,13 +356,7 @@ function applyGeneratedTitle(records, id, title) {
     var next = list.map(function(record) {
         if (record.id !== id)
             return copyRecord(record);
-        updated = {
-            id: record.id,
-            title: normalized,
-            body: record.body,
-            createdAt: record.createdAt,
-            updatedAt: record.updatedAt
-        };
+        updated = changedCopy(record, { title: normalized });
         return updated;
     });
     return { changed: true, records: sortRecords(next), record: copyRecord(updated) };

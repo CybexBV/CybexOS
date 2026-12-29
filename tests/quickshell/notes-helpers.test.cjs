@@ -51,7 +51,11 @@ test("malformed, duplicate, and invalid records block the complete state", () =>
     const corrupt = [
         "{broken",
         JSON.stringify([]),
-        JSON.stringify({ v: 3, notes: [] }),
+        JSON.stringify({ v: 4, notes: [] }),
+        JSON.stringify({ v: 2, notes: [{ ...valid, pinned: true }] }),
+        JSON.stringify({ v: 3, notes: [{ ...valid, pinned: 1 }] }),
+        JSON.stringify({ v: 3, notes: [{ ...valid, color: null }] }),
+        JSON.stringify({ v: 3, notes: [{ ...valid, archived: true }] }),
         JSON.stringify({ v: 2 }),
         JSON.stringify({ v: 2, notes: [], extra: true }),
         JSON.stringify({ v: 2, notes: "not-an-array" }),
@@ -72,6 +76,23 @@ test("malformed, duplicate, and invalid records block the complete state", () =>
         v: 2,
         notes: [note("toString", "valid inherited-key id", 1, 2)]
     })).status, "ok");
+});
+
+test("notes coloured or pinned in 1.0.96 open, and keep that through every change", () => {
+    const styled = { ...note("one", "body", 1, 2), color: "amber", pinned: true };
+    const plain = note("two", "other", 1, 3);
+    const text = JSON.stringify({ v: 3, notes: [plain, styled] }, null, 2) + "\n";
+    const parsed = H.parseState(text);
+    assert.equal(parsed.status, "ok");
+    assert.equal(H.serializeState(parsed.records), text, "nothing in the file changes by opening it");
+    const style = record => [record.color, record.pinned];
+    assert.deepEqual(style(H.updateRecord(parsed.records, "one", "edited", 9).record), ["amber", true]);
+    assert.deepEqual(style(H.updateTitleRecord(parsed.records, "one", "Title", 9).record), ["amber", true]);
+    assert.deepEqual(style(H.applyGeneratedTitle(parsed.records, "one", "Named").record), ["amber", true]);
+    const removed = H.removeRecord(parsed.records, "one");
+    assert.equal(JSON.parse(H.serializeState(removed.records)).v, 2, "no colour or pin is left");
+    assert.deepEqual(style(H.restoreDeleted(removed.records, removed.deleted).records.find(one => one.id === "one")),
+        ["amber", true]);
 });
 
 test("schema-v1 notes migrate locally with exact content and timestamps", () => {
