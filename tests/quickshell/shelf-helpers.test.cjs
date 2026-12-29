@@ -54,3 +54,18 @@ test("each kind has its own sign, and the look at the disk is read line by line"
     assert.equal(S.name("/tmp/a/"), "a");
     assert.deepEqual(plain(S.present("0 f\n2 d\nx\n")), { 0: "f", 2: "d" });
 });
+
+test("the shelf offers actions for the selection, with no conversion back to the same format", () => {
+    const actions = (...paths) => plain(S.actions(paths, { "/folder.png": true }));
+    assert.deepEqual(actions(), []);
+    assert.deepEqual(actions("/photo.JPEG"), ["smaller", "strip", "png", "webp", "zip"]);
+    assert.deepEqual(actions("/photo.webp"), ["smaller", "strip", "jpg", "png", "zip"]);
+    assert.deepEqual(actions("/photo.PNG"), ["smaller", "strip", "jpg", "webp", "zip"]);
+    assert.deepEqual(actions("/scan.bmp"), ["smaller", "jpg", "png", "webp", "zip"]);
+    assert.deepEqual(actions("/film.MOV"), ["smaller", "mp3", "mp4", "zip"]);
+    assert.deepEqual(actions("/film.mp4"), ["smaller", "mp3", "zip"]);
+    assert.deepEqual(actions("/song.flac"), ["mp3", "zip"]);
+    for (const path of ["/folder.png", "/box", "/song.mp3", "/manual.pdf"])
+        assert.deepEqual(actions(path), ["zip"]);
+    assert.deepEqual(actions("/one.jpg", "/two.jpg"), ["zip"]);
+});

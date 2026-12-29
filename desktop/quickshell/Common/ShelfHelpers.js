@@ -30,6 +30,31 @@ function glyph(path, folder) {
     return kind ? kind[1] : "description";
 }
 
+// Only a deliberate selection can be bundled. A screenshot arriving while
+// the shelf is open must never change which files go in a ZIP.
+function actions(paths, folders) {
+    if (!paths.length)
+        return [];
+    var file = paths[0];
+    if (paths.length > 1 || folders[file])
+        return ["zip"];
+    var kind = glyph(file, false);
+    if (image(file)) {
+        var format = file.split(".").pop().toLowerCase().replace(/^jpeg$/, "jpg");
+        var options = ["smaller"];
+        if (["jpg", "png", "webp"].includes(format))
+            options.push("strip");
+        return options.concat(["jpg", "png", "webp"].filter(function (target) {
+            return target !== format;
+        }), ["zip"]);
+    }
+    if (kind === "movie")
+        return /\.mp4$/i.test(file) ? ["smaller", "mp3", "zip"] : ["smaller", "mp3", "mp4", "zip"];
+    if (kind === "music_note" && !/\.mp3$/i.test(file))
+        return ["mp3", "zip"];
+    return ["zip"];
+}
+
 function name(path) {
     return String(path).replace(/\/+$/, "").split("/").pop() || "/";
 }
@@ -135,4 +160,4 @@ function present(text) {
 if (typeof module !== "undefined" && module.exports)
     module.exports = { MOST: MOST, MOST_SHOTS: MOST_SHOTS, SHOT_AGE: SHOT_AGE, image: image, glyph: glyph, name: name,
         uri: uri, uriList: uriList, maybeFiles: maybeFiles, fetched: fetched, paths: paths, add: add, tidy: tidy, parse: parse, serialize: serialize,
-        present: present };
+        present: present, actions: actions };
