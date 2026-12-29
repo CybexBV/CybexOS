@@ -23,6 +23,18 @@ of its own under **Settings → Bar & Control Center → Island**.
 | --- |
 | ![Two screenshots on the shelf](shelf.webp) |
 
+## The open island's edge and calendar
+
+| Before, in 1.0.99 | After |
+| --- | --- |
+| ![A pin under the clock, and names cut short](calendar-before.webp) | ![No pin, and the names start at the edge](calendar-after.webp) |
+| ![A line up through the round shoulder](shoulder-before.webp) | ![A shoulder without a line](shoulder-after.webp) |
+
+The shoulders are of the closed island at 1.5x, enlarged and lightened.
+The body and its two shoulders were separate pieces whose edges met
+halfway a pixel; they are one shape now. No line shows at 1x, 1.25x,
+1.5x or 2x, solid or glass.
+
 ## What was checked
 
 [`tests/control-center.py --part moments`](../../../tests/control-center.py)
