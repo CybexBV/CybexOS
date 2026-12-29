@@ -5,7 +5,7 @@
 # instead: on a busy host the VM needs longer than that to boot at all, and
 # the race failed releases 1.0.67 and 1.0.78 for nothing.
 #   1. Quickshell reaches "Configuration Loaded" quickly after "Launching config".
-#   2. The menubar (qs-bar) is mapped and visible before network-online.target.
+#   2. The menubar and its clock island are mapped before network-online.target.
 #   3. power-profiles-daemon starts early without waiting on multi-user.target,
 #      display-manager.target, or network-online.target, and no other shell
 #      startup dependency is ordered after network-online.target.
@@ -110,12 +110,16 @@ in pkgs.testers.runNixOSTest {
             data = json.loads(out)
         except ValueError:
             return False
-        for monitor in data.values():
-            for level in monitor.get("levels", {}).values():
-                for layer in level:
-                    if layer.get("namespace") == "qs-bar" and layer.get("w", 0) > 0 and layer.get("h", 0) > 0:
-                        return True
-        return False
+        # The bar reserves the space. The clock itself is on the second layer.
+        return any(
+            {"qs-bar", "qs-bar-popout"} <= {
+                layer.get("namespace")
+                for level in monitor.get("levels", {}).values()
+                for layer in level
+                if layer.get("w", 0) > 0 and layer.get("h", 0) > 0
+            }
+            for monitor in data.values()
+        )
 
     def loaded_and_bar_visible(_):
         entries = shell_entries()

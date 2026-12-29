@@ -23,6 +23,10 @@ let
   fingers = pkgs.writeShellScript "cybexos-motion-fingers" ''
     exec ${pkgs.python3.withPackages (packages: [ packages.evdev ])}/bin/python3 -B ${./fingers.py} "$@"
   '';
+  fullBar = pkgs.writeShellScript "cybexos-motion-full-bar" ''
+    file=$HOME/.config/cybexos/shell.json
+    ${pkgs.jq}/bin/jq '.barStyle = "hug"' "$file" > "$file.new" && mv "$file.new" "$file"
+  '';
   parts = {
     marks = ./tiling-marks.py;
     moves = ./tiling-moves.py;
@@ -42,6 +46,7 @@ let
       time.sleep(8)
       move(1240, 780, 0.5)
       FINGERS = "${fingers}"
+      FULL_BAR = "${fullBar}"
 
       def fresh(layout="dwindle"):
           """Workspace 1, empty, in that layout, and the pointer in its corner:
