@@ -1,0 +1,40 @@
+# Clock island, 29 December 2026
+
+The two menubar styles below show the same desktop while a song is playing.
+Choose **Settings → Bar & Control Center → Layout → Style → Island** to try it.
+Switch back to recover the previous widget layout.
+
+### Before, with Hug
+
+![Full menubar while music plays](before.webp)
+
+### After, with Island
+
+![Clock and date while music plays](clock.webp)
+
+| Playing | Paused or stopped |
+| --- | --- |
+| ![Compact music player with a seek bar](player.webp) | ![The selected day's agenda and month grid](calendar.webp) |
+
+| Update, Stay awake and Focus | Switching to workspace 2 |
+| --- | --- |
+| ![Three active icons around the clock](active.webp) | ![Workspace number and dots in the date position](workspace.webp) |
+
+| Control Center | Workspaces and tools |
+| --- | --- |
+| ![Pinned Control Center](controls.webp) | ![Workspace strip and available tools](tools.webp) |
+
+## What was checked
+
+[`tests/control-center.py --part island`](../../../tests/control-center.py)
+drove the running shell with a virtual pointer and keyboard in a private
+1440 × 900 Sway session. These are native-size crops with the desktop's
+fonts and Aurora wallpaper. The player, calendar events, update, radios,
+battery and workspace data are test fixtures. System readings reflect the
+test environment.
+
+The test recorded 14 intermediate frames on opening the player. The layer
+kept its dimensions across the frames and panel switches. With reduced
+motion, only the end states appeared. This checks animation behaviour
+without measuring frame pacing on a physical display. Sway cannot exercise
+Hyprland's outside-click focus grab or compositor blur.
