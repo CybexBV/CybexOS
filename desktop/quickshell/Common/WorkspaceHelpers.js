@@ -185,6 +185,26 @@ function barEntries(snapshot, name, live, minSlots, hideEmpty, activeId) {
     return rows;
 }
 
+// Five neighbours in the compositor's order. A long jump keeps both
+// endpoints, and the intervening places nearest the destination. A monitor's
+// local numbers and guest labels must never be treated as global IDs.
+function journey(snapshot, name, live, from, to) {
+    var output = monitor(snapshot, name);
+    var rows = output && snapshot.mode === "per-monitor"
+        ? output.workspaces.map(function (id) { return workspace(snapshot, id); }).filter(numbered)
+        : barEntries(snapshot, name, live, Math.max(5, from), false, to);
+    var start = rows.findIndex(function (row) { return row.id === from; });
+    var end = rows.findIndex(function (row) { return row.id === to; });
+    if (start < 0 || end < 0)
+        return [];
+    if (end - start > 4)
+        return [rows[start]].concat(rows.slice(end - 3, end + 1));
+    if (start - end > 4)
+        return rows.slice(end, end + 4).concat([rows[start]]);
+    var first = Math.max(0, Math.min(Math.max(end - 2, start - 4), start, rows.length - 5));
+    return rows.slice(first, first + 5);
+}
+
 function decorateOverview(entries, snapshot, targetMonitor) {
     if (!snapshot)
         return entries;
@@ -203,6 +223,6 @@ var exported = { regularId: regularId, addressKey: addressKey, layout: layout, l
     numbered: numbered,
     commandSucceeded: commandSucceeded,
     parseSnapshot: parseSnapshot, monitor: monitor, workspace: workspace,
-    minimizedWindow: minimizedWindow, minimizedOn: minimizedOn, barEntries: barEntries, decorateOverview: decorateOverview };
+    minimizedWindow: minimizedWindow, minimizedOn: minimizedOn, barEntries: barEntries, journey: journey, decorateOverview: decorateOverview };
 if (typeof module !== "undefined" && module.exports)
     module.exports = exported;

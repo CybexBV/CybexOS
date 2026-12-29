@@ -16,6 +16,7 @@ IslandClock IslandClock.qml
 IslandLine IslandLine.qml
 IslandShot IslandShot.qml
 IslandTray IslandTray.qml
+IslandWorkspaces IslandWorkspaces.qml
 Cluster Cluster.qml
 ControlIconGlyph ControlIconGlyph.qml
 Divider Divider.qml

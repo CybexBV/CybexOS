@@ -30,6 +30,19 @@ function fixture() {
 const snapshot = () => H.parseSnapshot(JSON.stringify(fixture()));
 const live = (id, occupied = true) => ({ id, name: String(id), toplevels: { values: occupied ? [{}] : [] } });
 
+test("the island keeps five slots and both ends of a jump, in local order", () => {
+    const ids = (from, to) => Array.from(H.journey(null, "DP-3", [], from, to), row => row.id);
+    assert.deepEqual(ids(2, 4), [1, 2, 3, 4, 5]);
+    assert.deepEqual(ids(5, 1), [1, 2, 3, 4, 5]);
+    assert.deepEqual(ids(1, 10), [1, 7, 8, 9, 10]);
+    assert.deepEqual(ids(10, 1), [1, 2, 3, 4, 10]);
+    assert.deepEqual(ids(9, 8), [5, 6, 7, 8, 9]);
+    const local = H.journey(snapshot(), "eDP-1", [], 41, 8);
+    assert.deepEqual(Array.from(local, row => row.label), ["1", "2", "901 · DP-9"]);
+    assert.equal(H.journey(snapshot(), "eDP-1", [], 7, 8).length, 0);
+    assert.equal(H.journey(null, "DP-3", [{id: 2, name: "notes"}], 2, 4).length, 0);
+});
+
 test("eval errors fail even when hyprctl exits zero", () => {
     assert.equal(H.commandSucceeded(0, 0, "ok\n"), true);
     for (const output of ["", "nil", "Lua error: stale window", "ok\nLua error", "error: unknown layout"])
