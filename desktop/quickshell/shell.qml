@@ -795,7 +795,7 @@ ShellRoot {
 
     LazyLoader {
         id: captureStudioLoader
-        readonly property bool wanted: CaptureStudio.open
+        readonly property bool wanted: CaptureStudio.open && shell.warming === 0
         readonly property string target: "CaptureStudioWindow.qml"
         active: false
         function sync() {
@@ -812,7 +812,7 @@ ShellRoot {
         id: assistantLoader
         active: false
         source: "AssistantWindow.qml"
-        property bool wanted: Assistant.shown
+        property bool wanted: Assistant.shown && shell.warming === 0
         onWantedChanged: if (wanted) active = true
         Component.onCompleted: if (wanted) active = true
     }
@@ -829,6 +829,10 @@ ShellRoot {
     property bool prewarmed: false
     property bool systemServicesStarted: false
     property var _warmComponents: []
+    // How many of those are still being compiled. A window asked for in that
+    // moment waits for it: made from a type that is not ready yet, it would
+    // stay empty.
+    property int warming: 0
 
     // Attach system D-Bus singletons (PowerProfiles, UPower, NetworkManager,
     // BlueZ) only once the bar has drawn its first frame, orchestrated here
@@ -854,8 +858,14 @@ ShellRoot {
         // Pre-compile component prototypes only (zero instances, zero idle cost).
         const urls = ["OverviewView.qml", "AssistantWindow.qml", "CaptureStudioWindow.qml"];
         const compiled = [];
-        for (const u of urls)
-            compiled.push(Qt.createComponent(Qt.resolvedUrl(u), Component.Asynchronous));
+        for (const u of urls) {
+            const component = Qt.createComponent(Qt.resolvedUrl(u), Component.Asynchronous);
+            compiled.push(component);
+            if (component.status !== Component.Loading)
+                continue;
+            warming++;
+            component.statusChanged.connect(() => warming--);
+        }
         _warmComponents = compiled;
     }
 
