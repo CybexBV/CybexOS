@@ -132,7 +132,7 @@ function notesHarness(disk, blockWrites) {
     const store = fileView(disk, blockWrites);
     const later = [];
     const context = {
-        NotesHelpers, FileViewError, console: { warn() {} }, I18n: { tr: text => text },
+        NotesHelpers, FileViewError, console: { warn() {} },
         Qt: { callLater: fn => later.push(fn) },
         records: [], ready: false, dirty: false, writeInFlight: false,
         flushRequested: false, writeSnapshot: "", persistedText: "", storeText: "",

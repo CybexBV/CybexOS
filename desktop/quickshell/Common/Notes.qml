@@ -6,8 +6,8 @@ import "NotesHelpers.js" as NotesHelpers
 import "PanelRegistryData.js" as PanelRegistry
 
 // Process-wide Markdown notes with a strict, atomic local state file. The
-// panel may be gone whenever its popout is closed, so all durable and undo
-// state, and what is being written, lives here rather than in NotesPopover.
+// editor view is rebuilt whenever its popout closes, so all durable and undo
+// state lives here rather than in NotesPopover.
 Singleton {
     id: root
 
@@ -29,8 +29,6 @@ Singleton {
     property string error: ""
     property string errorKind: ""
     property var deletedRecord: null
-    // What is in the write box and not kept yet.
-    property string draft: ""
     property int idCounter: 0
     property bool initialLoadHandled: false
 
@@ -119,16 +117,6 @@ Singleton {
         return id;
     }
 
-    // What was in the write box becomes a note. The title helper names it when
-    // it is on and there is something to name.
-    function keep(text) {
-        const written = NotesHelpers.splitDraft(text);
-        const id = add(written.body, written.title);
-        if (id !== "" && NotesHelpers.shouldAutoGenerateTitle(written.title, titleProvider(), written.body))
-            requestTitle(id);
-        return id;
-    }
-
     function update(id, body) {
         if (!canMutate())
             return false;
@@ -148,24 +136,6 @@ Singleton {
             return false;
         invalidateTitleRequest(id);
         const result = NotesHelpers.updateTitleRecord(records, id, title, Date.now());
-        if (!result.changed)
-            return false;
-        records = result.records;
-        markDirty();
-        return true;
-    }
-
-    // Ticks the checkbox on that line of the note, or takes the tick back.
-    function toggleCheck(id, line) {
-        const note = record(id);
-        return note !== null && update(id, NotesHelpers.toggleCheck(note.body, line));
-    }
-
-    // { color } or { pinned }: how a note looks, which leaves its time alone.
-    function setStyle(id, style) {
-        if (!canMutate())
-            return false;
-        const result = NotesHelpers.styleRecord(records, id, style);
         if (!result.changed)
             return false;
         records = result.records;
@@ -394,7 +364,7 @@ Singleton {
         flushRequested = false;
         dirty = true;
         errorKind = "save";
-        error = I18n.tr("Could not save notes");
+        error = "Could not save notes";
         console.warn("notes save failed:", FileViewError.toString(fileError));
     }
 
@@ -408,7 +378,7 @@ Singleton {
             dirty = false;
             saveTimer.stop();
             errorKind = "load";
-            error = I18n.tr("Notes file is malformed and was left untouched");
+            error = "Notes file is malformed and was left untouched";
             console.warn("notes load blocked:", parsed.error, "at", filePath);
             return;
         }
@@ -439,7 +409,7 @@ Singleton {
         dirty = false;
         saveTimer.stop();
         errorKind = "load";
-        error = I18n.tr("Could not load notes; the file was left untouched");
+        error = "Could not load notes; the file was left untouched";
         console.warn("notes load failed:", FileViewError.toString(fileError));
     }
 

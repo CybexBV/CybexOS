@@ -62,12 +62,6 @@ Singleton {
         return target && StatusHelpers.playerBrand(target) === "youtube" ? "youtube" : "";
     }
 
-    // What a person calls the player: the site where its brand is known,
-    // else the app.
-    function nameFor(target) {
-        return brandFor(target) !== "" ? "YouTube" : target && target.identity ? target.identity : "";
-    }
-
     // ---- position -----------------------------------------------------------
     // MprisPlayer.position is read on demand: nothing announces that time
     // passed. One tick a second while something plays keeps the chip's ring
@@ -126,9 +120,10 @@ Singleton {
         objects: root.trackedStreams
     }
 
-    // The one its level is read from and heard on (SoundLevel).
-    readonly property var stream: playerStreams.find(node => node && node.audio) ?? null
-    readonly property var streamAudio: stream ? stream.audio : null
+    readonly property var streamAudio: {
+        const stream = playerStreams.find(node => node && node.audio);
+        return stream ? stream.audio : null;
+    }
     readonly property bool mprisVolume: streamAudio === null && player !== null
         && player.volumeSupported && player.canControl
     readonly property bool volumeAvailable: streamAudio !== null || mprisVolume
@@ -211,15 +206,14 @@ Singleton {
         return Icons.path(value);
     }
 
-    // `app` asks for the app itself, also for one that shows a known site.
-    function resolvePlayerIcon(target, app = false) {
+    function resolvePlayerIcon(target) {
         if (!target)
             return "";
 
         // The YouTube shortcut is a browser --app window (Chrome's, or Brave's),
         // so it has no desktop entry of its own. Its MPRIS URL is classified
         // in the pure helper.
-        if (!app && StatusHelpers.playerBrand(target) === "youtube")
+        if (StatusHelpers.playerBrand(target) === "youtube")
             return "";
 
         const candidates = StatusHelpers.playerIconCandidates(target);

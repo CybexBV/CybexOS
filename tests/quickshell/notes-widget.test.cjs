@@ -97,6 +97,8 @@ test("Notes persistence and title generation are independently queued and retrya
     assert.match(notes, /errorKind !== "load"/,
         "a malformed file must close every mutation path");
     assert.match(notes, /property var titleQueue:\s*\[\]/);
+    assert.doesNotMatch(notes, /finishInitialTitle|initialTitleIds/,
+        "closing a new note must never request a title automatically");
     assert.match(notes,
         /titleRequestCurrent\(records, request, provider,[\s\S]*?titleModel\(provider\), titleEffort\(provider\)\)/,
         "provider, model, effort, body, and title changes must stale a result");
@@ -109,95 +111,133 @@ test("Notes persistence and title generation are independently queued and retrya
         "a valid v1 file must be rewritten atomically as v2");
 });
 
-// What the panel does with a pointer and a keyboard is tests/notes-panel.py,
-// which drives the real one. These are the contracts a run would not notice.
+test("the editor is adaptive, document-shaped, and keeps explicit actions", () => {
+    const panel = read("Popovers/NotesPopover.qml");
 
-test("the write box keeps its draft in Notes and hands what is typed to it", () => {
-    const composer = read("Popovers/Notes/NoteComposer.qml");
-    assert.match(composer, /onTyped: Notes\.draft = text/, "closing the panel, or losing it, loses nothing");
-    assert.match(composer, /field\.set\(Notes\.draft\)/);
-    assert.match(composer, /most: lineHeight \* 6/);
-    assert.match(composer, /NotesHelpers\.isBlank\(field\.text\) \? "" : Notes\.keep\(field\.text\)/);
-    const notes = read("Common/Notes.qml");
-    const keep = notes.slice(notes.indexOf("function keep("), notes.indexOf("function update("));
-    assert.match(keep, /NotesHelpers\.splitDraft\(text\)/);
-    assert.match(keep, /shouldAutoGenerateTitle\(written\.title, titleProvider\(\), written\.body\)\)\s*requestTitle\(id\)/);
-});
-
-test("the editor keeps every action, its shortcuts and one way out", () => {
-    const editor = read("Popovers/Notes/NoteEditor.qml");
-    const text = read("Popovers/Notes/NoteText.qml");
+    assert.match(panel, /Math\.round\(heightEnvelope \* 0\.55\)/);
+    assert.match(panel, /Theme\.scaled\(320\)[\s\S]*?Theme\.scaled\(440\)/);
+    assert.match(panel, /Math\.min\(heightEnvelope/,
+        "the preferred editor height must remain inside the host envelope");
+    assert.match(panel, /id:\s*documentSurface[\s\S]*?color:\s*Theme\.tile/);
+    assert.doesNotMatch(panel, /id:\s*titleFrame/,
+        "the prominent title must not be boxed as a separate form control");
+    assert.match(panel,
+        /id:\s*titleEdit[\s\S]*?maximumLength:\s*NotesHelpers\.MAX_TITLE_LENGTH[\s\S]*?font\.pixelSize:\s*Theme\.typography\.title/);
+    assert.match(panel, /Accessible\.role:\s*Accessible\.EditableText/);
     for (const action of ["bold", "italic", "bullet", "checklist", "link", "code"])
-        assert.match(editor, new RegExp(`written\\.format\\("${action}"\\)`));
-    assert.match(text, /Qt\.Key_B \? "bold"\s*: event\.key === Qt\.Key_I \? "italic" : event\.key === Qt\.Key_K \? "link"/);
-    assert.match(text, /edit\.select\(written\.selectionStart, written\.selectionEnd\)[\s\S]*?takeFocus\(\)/,
-        "a format keeps the selection and the keyboard in the text");
-    assert.match(text, /persistentSelection: true/, "a press on a tool must not drop what it is for");
-    // Ctrl+Enter is Done wherever the keyboard is; the tools hand it on.
-    assert.match(editor, /function leaves\(event\)[\s\S]*?Qt\.ControlModifier[\s\S]*?done\(\)/);
-    assert.ok((editor.match(/Keys\.forwardTo: \[root\]/g) || []).length >= 3);
-    assert.match(editor, /maximumLength: NotesHelpers\.MAX_TITLE_LENGTH/);
-    assert.match(editor, /interval: 250\s*onTriggered: root\.save\(\)/);
+        assert.match(panel, new RegExp(`applyFormat\\("${action}"\\)`));
+    assert.match(panel, /Accessible\.name:\s*"Note title"/);
+    assert.match(panel,
+        /editorTitleActionVisible:\s*editingId !== ""[\s\S]*?Settings\.modOpts\.notes\.titleProvider !== "off"/,
+        "the sparkle is offered only for a real note with a configured provider");
+    assert.match(panel, /id:\s*titleAction[\s\S]*?"auto_awesome"/);
+    assert.match(panel, /root\.editorTitlePending[\s\S]*?"progress_activity"/);
+    assert.match(panel,
+        /RotationAnimation on rotation[\s\S]*?button\.spinning[\s\S]*?!Theme\.reducedMotion/);
+    assert.match(panel, /Generating title…/);
+    assert.match(panel, /Use the sparkle button to retry/);
+    assert.match(panel, /Notes\.retryTitle\(editingId\)[\s\S]*?Notes\.requestTitle\(editingId\)/);
+    assert.match(panel, /Accessible\.AlertMessage/,
+        "persistence and generation failures must be announced accessibly");
+    assert.match(panel, /id:\s*editorFlick[\s\S]*?anchors\.bottom:\s*formatDivider\.top/);
+    assert.match(panel, /id:\s*formatDivider[\s\S]*?anchors\.bottom:\s*formatRail\.top/);
+    assert.match(panel, /id:\s*deleteButton[\s\S]*?actionName:\s*"Delete note"/,
+        "Delete stays isolated at the right edge of the formatting rail");
+    assert.match(panel, /function deleteEditing\([\s\S]*?if \(id !== ""\)[\s\S]*?Notes\.remove\(id\)/,
+        "Delete discards an untouched draft and removes a materialized note");
+});
 
-    const leave = editor.slice(editor.indexOf("function leave("), editor.indexOf("function remove("));
-    assert.match(leave, /isBlank\(written\.text\)\)\s*Notes\.remove\(noteId\)/, "an emptied note is a deleted one, with its Undo");
-    assert.match(leave, /touched && NotesHelpers\.shouldAutoGenerateTitle\(heading\.text, Settings\.modOpts\.notes\.titleProvider, written\.text\)/,
-        "looking at an untitled note sends it nowhere");
+test("overview rows show titles, fresh relative times, and stable contextual actions", () => {
     const panel = read("Popovers/NotesPopover.qml");
-    assert.match(panel, /Component\.onDestruction: editor\.leave\(\)/);
-    assert.match(panel, /onVisibleChanged: \{\s*if \(visible\)\s*return;\s*leave\(\);/);
-    assert.match(panel, /Popouts\.currentName !== PanelRegistry\.NOTES\)\s*root\.leave\(\)/);
+
+    assert.match(panel, /text:\s*noteCard\.modelData\.title/);
+    assert.doesNotMatch(panel, /id:\s*notePreview|Text\.MarkdownText/,
+        "the overview must not render note-body excerpts");
+    assert.match(panel, /id:\s*noteList[\s\S]*?visible:\s*Notes\.count > 0/,
+        "the list must not create a visibility/implicit-height cycle");
+    assert.doesNotMatch(panel, /modelData\.body|ExternalUrl/,
+        "the overview must expose only stored titles");
+    assert.match(panel, /NotesHelpers\.relativeTimeLabel\([\s\S]*?modelData\.updatedAt, root\.relativeNow,\s*\(template, values\) => I18n\.format\(template, values\)\)/,
+        "the compact age is translated whole, unit and all");
+    assert.match(panel, /id:\s*relativeTimeTimer[\s\S]*?interval:\s*60000[\s\S]*?repeat:\s*true/);
+    assert.match(panel, /rowStatus:\s*titleBusy[\s\S]*?"Generating…"[\s\S]*?"Title failed"[\s\S]*?compactTime/);
+    assert.match(panel,
+        /actionsRevealed:\s*noteHover\.hovered[\s\S]*?activeFocus[\s\S]*?cardActions\.activeFocus/,
+        "hover, row focus, and action focus all hold contextual actions open");
+    assert.match(panel, /id:\s*cardActions[\s\S]*?visible:\s*noteCard\.actionsRevealed/);
+    assert.match(panel, /actionName:\s*"Retry title generation"/);
+    assert.ok((panel.match(/actionName:\s*"Delete note"/g) || []).length >= 2,
+        "both contextual rows and the editor expose deletion");
+    assert.match(panel, /new Date\(updatedAt\)\.toLocaleString\(\)/);
+    assert.match(panel, /Accessible\.description: titleBusy\s*\? I18n\.format\("%1\. Generating title", \[exactModified\]\)[\s\S]*?\[exactModified, titleFailure\]\)\s*: exactModified/,
+        "each row exposes its exact local modified time");
+    // Empty, a plain icon and one line stand in for the list, and "Write a
+    // note" takes over from the header's Add (and its first focus).
+    assert.match(panel, /Accessible\.name:\s*"No notes yet"[\s\S]*?Jot down a thought, a list or a link\./);
+    assert.match(panel, /readonly property bool empty: Notes\.ready && Notes\.count === 0/);
+    assert.match(panel, /id: emptyState\s*visible: root\.empty[\s\S]*?objectName: "notesEmptyIcon"[\s\S]*?Sym \{[\s\S]*?id: writeButton[\s\S]*?label: "Write a note"[\s\S]*?onTriggered: root\.beginNew\(\)/);
+    // Nothing moves in it: no character, no arc.
+    assert.doesNotMatch(panel, /Wiz|MagicArc|WandArc/);
+    assert.match(panel, /id: addButton\s*visible: !root\.empty/);
+    assert.match(panel, /\(root\.empty \? writeButton : addButton\)\.forceActiveFocus\(\)/);
+    assert.match(panel, /function deleteCard\([\s\S]*?focusInitial\(\)/,
+        "deleting a focused card must return keyboard focus to Add");
+    assert.match(panel, /label:\s*"Undo"[\s\S]*?Notes\.undoDelete\(\)/);
+    assert.match(panel, /label:\s*"Retry"[\s\S]*?Notes\.retrySave\(\)/);
+    assert.doesNotMatch(panel, /Saving…|Saved/,
+        "ordinary background saves must not show visual confirmation");
 });
 
-test("the title helper shows only when it is on, says what it does and can be asked again", () => {
-    const editor = read("Popovers/Notes/NoteEditor.qml");
-    const card = read("Popovers/Notes/NoteCard.qml");
-    assert.match(editor, /helped: Settings\.modOpts\.notes\.titleProvider !== "off"/);
-    assert.match(editor, /visible: root\.helped[\s\S]*?"auto_awesome"/);
-    assert.match(editor, /"progress_activity"[\s\S]*?running: root\.titlePending && root\.visible && !Theme\.reducedMotion/);
-    assert.match(editor, /Generating title…/);
-    assert.match(editor, /Accessible\.AlertMessage[\s\S]*?Use the sparkle button to retry/);
-    assert.match(editor, /Notes\.retryTitle\(noteId\)[\s\S]*?Notes\.requestTitle\(noteId\)/);
-    assert.match(editor, /onRecordsChanged\(\)[\s\S]*?note\.title !== root\.seenTitle/, "a generated title reaches the open note");
-    assert.match(card, /root\.naming \? "Generating title…" : root\.namingError !== "" \? "Title failed"/);
-});
-
-test("a card and what is on it say what they are to a screen reader", () => {
-    const card = read("Popovers/Notes/NoteCard.qml");
-    assert.match(card, /Accessible\.role: Accessible\.Button\s*Accessible\.name: I18n\.format\("Edit note: %1", \[name\]\)/);
-    assert.match(card, /new Date\(note\.updatedAt\)\.toLocaleString\(\)/, "with the exact time it was changed");
-    assert.match(card, /Accessible\.role: Accessible\.CheckBox\s*Accessible\.name: shown\.text\s*Accessible\.checked: shown\.done === true/);
-    assert.match(card, /Accessible\.name: root\.pinned \? "Unpin" : "Pin to top"/);
-    assert.match(card, /hover\.hovered \|\| root\.holdsFocus \? 1 : 0/, "the pin shows for the pointer and for the keyboard");
-    const editor = read("Popovers/Notes/NoteEditor.qml");
-    assert.match(editor, /Accessible\.role: Accessible\.RadioButton\s*Accessible\.name: I18n\.tr\(modelData\.label\)\s*Accessible\.checked: on/);
-});
-
-test("a hidden Notes panel does nothing, and hundreds of notes are made in steps", () => {
+test("editor navigation, shortcuts, and lifecycle commits are explicit", () => {
     const panel = read("Popovers/NotesPopover.qml");
-    const columns = read("Popovers/Notes/NoteColumns.qml");
-    assert.match(read("Bar/PopoutHost.qml"), /warmNames: \[[^\]]*"notes"/, "it stays warm between openings");
-    const timers = [...`${panel}\n${columns}`.matchAll(/Timer \{[\s\S]*?running: ([^\n]*)/g)].map(match => match[1]);
-    assert.equal(timers.length, 2);
-    for (const running of timers)
-        assert.match(running, /^root\.visible/);
-    assert.match(panel, /live: root\.settled && root\.visible/);
-    assert.match(columns, /made < root\.ids\.length && root\.full < root\.reach/);
-});
+    const finishEditing = panel.slice(panel.indexOf("function finishEditing"),
+        panel.indexOf("function deleteEditing"));
 
-test("the ink on every card clears its contrast, resting and lit", () => {
-    const tones = read("Popovers/Notes/NoteTones.qml");
-    assert.match(tones, /ink = color => SettingsHelpers\.ensureContrast\(color\.toString\(\), lit, 4\.5\)/);
-    assert.match(tones, /mark: SettingsHelpers\.ensureContrast\(hex, lit, 3\)/);
-    // The lit card is the lighter of the two in the dark and the darker one in
-    // daylight, so what reads on it reads on the resting one as well.
-    const Notes = load("NotesHelpers.js");
-    for (const [ground, resting, lit, ink] of [["#0f1219", 0.24, 0.31, "#a1abc0"], ["#ffffff", 0.22, 0.3, "#4b536a"]])
-        for (const { hex } of Notes.COLORS) {
-            const dim = Settings.ensureContrast(ink, Settings.mixHex(ground, hex, lit), 4.5);
-            for (const share of [resting, lit])
-                assert.ok(Settings.contrastRatio(dim, Settings.mixHex(ground, hex, share)) >= 4.5, `${hex} on ${ground}`);
-        }
+    assert.match(panel, /Qt\.callLater\(noteEdit\.forceActiveFocus\)/,
+        "new and existing notes initially focus the body");
+    assert.match(panel, /id:\s*backButton[\s\S]*?onTriggered:\s*root\.finishEditing\(true\)/);
+    assert.match(panel, /id:\s*doneButton[\s\S]*?onTriggered:\s*root\.finishEditing\(true\)/);
+    assert.match(panel, /function handleEscape\(\): bool[\s\S]*?finishEditing\(true\)/);
+    assert.match(panel, /Qt\.Key_B[\s\S]*?applyFormat\("bold"\)/);
+    assert.match(panel, /Qt\.Key_I[\s\S]*?applyFormat\("italic"\)/);
+    assert.match(panel, /Qt\.Key_K[\s\S]*?applyFormat\("link"\)/);
+    assert.match(panel,
+        /Qt\.ControlModifier[\s\S]*?Qt\.Key_Return[\s\S]*?root\.finishEditing\(true\)/);
+    assert.match(panel, /id:\s*backButton[\s\S]*?KeyNavigation\.tab:\s*doneButton/);
+    assert.match(panel, /id:\s*doneButton[\s\S]*?KeyNavigation\.tab:\s*titleEdit/);
+    assert.match(panel, /id:\s*titleEdit[\s\S]*?KeyNavigation\.tab:\s*titleAction\.visible/);
+    assert.match(panel, /id:\s*noteEdit[\s\S]*?KeyNavigation\.tab:\s*boldButton/);
+    assert.match(panel, /id:\s*deleteButton[\s\S]*?KeyNavigation\.tab:\s*backButton/);
+    assert.match(panel, /KeyNavigation\.backtab:/,
+        "the visual Tab order must be reversible");
+    assert.match(panel,
+        /noteEdit\.select\(transformed\.selectionStart, transformed\.selectionEnd\)[\s\S]*?noteEdit\.forceActiveFocus\(\)/,
+        "format actions restore both the selection and body focus");
+    assert.doesNotMatch(panel, /lostGeneration|hadFocus/,
+        "ordinary focus movement must not dismiss the editor");
+    assert.match(panel, /Component\.onDestruction:\s*finishEditing\(false\)/);
+    assert.match(panel,
+        /Popouts\.currentName !== PanelRegistry\.NOTES\)[\s\S]*?root\.finishEditing\(false\)/,
+        "closing or switching the popover commits through the same boundary");
+    assert.match(panel, /property string observedTitle:\s*""/);
+    assert.match(panel, /property bool persistingTitle:\s*false/);
+    assert.match(panel, /observedTitle = note \? note\.title : ""/,
+        "persisting the first body edit may observe the stored title without filling the input");
+    assert.match(panel,
+        /if \(!persistingTitle && titleEdit\.text !== note\.title\)[\s\S]*?setEditorTitle\(note\.title\)/,
+        "a generated title must reach the separate input even if it still owns focus");
+    assert.doesNotMatch(panel,
+        /persistEditor\(\)[\s\S]*?if \(!titleTouched\)[\s\S]*?syncEditorTitle/,
+        "body persistence must not mirror a fallback into the title input");
+    assert.match(panel, /visible:\s*titleEdit\.text === ""[\s\S]*?text:\s*"Title"/);
+    assert.doesNotMatch(panel, /Title from the first line/);
+    assert.match(finishEditing,
+        /shouldAutoGenerateTitle\([\s\S]*?titleEdit\.text,[\s\S]*?Settings\.modOpts\.notes\.titleProvider\)/,
+        "closing an untitled editor must require an explicitly configured provider");
+    assert.match(finishEditing,
+        /Notes\.update\(id, body\);[\s\S]*?if \(autoGenerateTitle\)[\s\S]*?Notes\.requestTitle\(id\)/,
+        "the latest body must persist before background title generation starts");
+    assert.match(finishEditing, /Notes\.flush\(\)/);
 });
 
 test("Notes widget settings expose provider-specific model and effort selectors", () => {
@@ -231,4 +271,18 @@ test("Notes widget settings expose provider-specific model and effort selectors"
     assert.match(detail,
         /sent when you click Generate or leave a note untitled, up to 12,000 characters/);
     assert.match(search, /AI note titles[\s\S]*?codex claude model provider effort/);
+});
+
+test("Notes follows the popover rules: the shared header and two button styles", () => {
+    const panel = read("Popovers/NotesPopover.qml");
+    // The shared header, with Add as its primary action.
+    assert.match(panel, /PopoverHeader \{\s*id: overviewHeader\s*glyph: "sticky_note_2"[\s\S]{0,120}?title: "Notes"[\s\S]{0,120}?ActionButton \{\s*id: addButton\s*visible: !root\.empty\s*primary: true\s*glyph: "add"\s*label: "Add"/);
+    // The one confirming action in each state is primary; the rest are the
+    // quiet secondary chip, with no ad-hoc accent or transparent fills.
+    assert.match(panel, /label: "Write a note"\s*primary: true/);
+    assert.match(panel, /id: doneButton[\s\S]{0,200}?label: "Done"\s*primary: true/);
+    assert.match(panel, /id: backButton[\s\S]{0,200}?label: "Back"\s*glyph: "arrow_back"\s*activeFocusOnTab/);
+    assert.doesNotMatch(panel, /fill: Theme\.accentBgSoft|fill: "transparent"|fill: Theme\.redBgSoft/);
+    // Retry and Undo sit in a strip as tall as they are.
+    assert.match(panel, /height: visible \? Math\.max\(Theme\.scaled\(28\), Theme\.inlineActionHeight\) : 0/);
 });

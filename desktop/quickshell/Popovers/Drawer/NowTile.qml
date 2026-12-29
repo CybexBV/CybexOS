@@ -6,20 +6,85 @@ import "../../Common/Format.js" as Format
 import "ControlHelpers.js" as ControlHelpers
 
 // The Control Center's largest tile: what is playing, on its own cover, or
-// today's date with the next appointment while nothing is.
+// today's date with the next appointment while nothing is. The cover goes
+// grey while it is paused, as the menubar's does.
 Item {
     id: root
 
     readonly property bool music: Media.hasTrack
     readonly property var player: Media.player
-    readonly property bool hasCover: face.hasCover
+    readonly property bool hasCover: art.hasArt
     // What the volume beside it is filled with.
-    readonly property color colour: face.colour
+    readonly property color colour: music && hasCover ? cover.colour : Theme.accent
 
     Claim {
         active: root.visible && !root.music
         onClaimed: Calendar.acquire()
         onReleased: Calendar.release()
+    }
+
+    CoverColour {
+        id: cover
+        source: root.music && root.player ? root.player.trackArtUrl || "" : ""
+        fallback: Theme.accent
+    }
+
+    component Key: Rectangle {
+        id: key
+
+        property string glyph: ""
+        property string label: ""
+        property bool main: false
+        signal pressed()
+
+        anchors.verticalCenter: parent ? parent.verticalCenter : undefined
+        width: main ? Theme.scaled(34) : Theme.scaled(31)
+        height: Theme.scaled(34)
+        radius: main ? width / 2 : Theme.controlRowRadius
+        color: main ? "#ffffff" : keyMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.16) : "transparent"
+        opacity: enabled ? 1 : 0.4
+        scale: keyMouse.pressed && !Theme.reducedMotion ? 0.94 : 1
+        activeFocusOnTab: enabled
+        border.width: Theme.focusWidth(activeFocus)
+        border.color: main ? "#22143a" : "#ffffff"
+        Accessible.role: Accessible.Button
+        Accessible.name: label
+        Accessible.onPressAction: key.pressed()
+
+        Behavior on scale {
+            NumberAnimation { duration: Theme.pressDuration; easing.type: Easing.OutCubic }
+        }
+
+        Keys.onPressed: event => {
+            if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space) {
+                key.pressed();
+                event.accepted = true;
+            }
+        }
+
+        Sym {
+            anchors.centerIn: parent
+            name: key.glyph
+            blend: key.main
+            size: Theme.scaled(17, Theme.typeScale)
+            color: key.main ? "#22143a" : "#ffffff"
+        }
+
+        ControlTip {
+            text: key.label
+            wanted: keyMouse.containsMouse
+        }
+
+        MouseArea {
+            id: keyMouse
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: {
+                key.forceActiveFocus();
+                key.pressed();
+            }
+        }
     }
 
     component Line: Text {
@@ -41,10 +106,49 @@ Item {
         Accessible.role: Accessible.Grouping
         Accessible.name: [title.text, artist.text].filter(Boolean).join(", ")
 
-        CoverFace {
-            id: face
+        // Without a cover: the dusk the player's own mark stands in.
+        Rectangle {
             anchors.fill: parent
-            player: root.music ? root.player : null
+            radius: Theme.controlTileRadius
+            visible: !root.hasCover
+            gradient: Gradient {
+                GradientStop { position: 0; color: Qt.tint("#2c2a45", Theme.accentAlpha(0.34)) }
+                GradientStop { position: 1; color: "#14121f" }
+            }
+        }
+
+        MediaArt {
+            id: art
+            anchors.fill: parent
+            radius: Theme.controlTileRadius
+            player: root.player
+            tile: false
+            markSize: 0
+            dimmed: !Media.playing
+        }
+
+        MediaArt {
+            visible: !root.hasCover
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: Math.round(parent.height * 0.17)
+            width: Theme.scaled(48)
+            height: Theme.scaled(48)
+            player: root.player
+            markOnly: true
+            tile: false
+            markColor: "#ffffff"
+        }
+
+        // The foot is always dark enough for what is written on it.
+        Rectangle {
+            anchors.fill: parent
+            radius: Theme.controlTileRadius
+            gradient: Gradient {
+                GradientStop { position: 0; color: Qt.rgba(0.04, 0.02, 0.09, 0.10) }
+                GradientStop { position: 0.28; color: Qt.rgba(0.04, 0.02, 0.09, 0.10) }
+                GradientStop { position: 0.74; color: Qt.rgba(0.04, 0.02, 0.09, 0.76) }
+                GradientStop { position: 1; color: Qt.rgba(0.04, 0.02, 0.09, 0.84) }
+            }
         }
 
         // The player's window is behind its cover.
@@ -115,23 +219,20 @@ Item {
             height: Theme.scaled(34)
             spacing: Theme.scaled(2)
 
-            CoverKey {
-                anchors.verticalCenter: parent.verticalCenter
+            Key {
                 glyph: "skip_previous"
                 label: I18n.tr("Previous track")
                 enabled: root.player !== null && root.player.canGoPrevious
                 onPressed: root.player.previous()
             }
-            CoverKey {
-                anchors.verticalCenter: parent.verticalCenter
+            Key {
                 objectName: "controlPlay"
                 main: true
                 glyph: Media.playing ? "pause" : "play_arrow"
                 label: Media.playing ? I18n.tr("Pause") : I18n.tr("Play")
                 onPressed: root.player.togglePlaying()
             }
-            CoverKey {
-                anchors.verticalCenter: parent.verticalCenter
+            Key {
                 glyph: "skip_next"
                 label: I18n.tr("Next track")
                 enabled: root.player !== null && root.player.canGoNext

@@ -3,8 +3,8 @@
 The menubar's media chip shows what an MPRIS player is playing. Its panel
 controls the player. The chip hides itself when no player has a track. The
 code is `desktop/quickshell/Bar/Modules/Media.qml` (the chip),
-`Popovers/MediaPopover.qml` with `Popovers/Music/` (the panel) and
-`Common/Media.qml` (which player, its position and its volume).
+`Popovers/MediaPopover.qml` (the panel) and `Common/Media.qml` (which player,
+its position and its volume).
 
 ## The chip
 
@@ -41,45 +41,28 @@ menu before the clock, the workspaces or the right cluster give anything up.
 
 ## The panel
 
-The owner's design of 2026-12-28, made of the Control Center's pieces
-([shell-states.md](shell-states.md#control-center)) and as wide as it. From top
-to bottom:
+From top to bottom:
 
-- **The stage:** the cover fills the large tile, dark at its foot for what is
-  written on it and grey while paused. A player without a cover shows its own
-  mark in the dusk. On it:
-  - the app's icon and name; a click shows the player's window and closes the
-    panel. A YouTube tab is called YouTube, with its browser's icon;
-  - the title (two lines), and the artist and album;
-  - the seek bar. It thickens under the pointer and shows the time there. A
-    drag seeks once, on release;
-  - previous, play/pause, next, shuffle and repeat. The last two take the
-    cover's colour while on (high contrast adds a dot), and repeat-one has its
-    own mark. They are hidden for players that do not support them;
-  - the time and the length. Click it to show the time remaining instead (for
-    the session). Where both do not fit, it shows the one that was asked for.
-    A player with no length that cannot seek shows **Live**.
-- **The volume** beside it is this player's own, in the cover's colour, with
-  its icon at the foot. Press or drag anywhere in it, or use the wheel; the
-  speaker mutes. The lighter band is the player's own sound as it is heard.
-  Without a volume to set, the cover takes the whole width.
-- **Where it plays:** the output, and its charge when it is a Bluetooth device
-  that reports one. It opens a tray with the outputs to choose from: the same
-  list as the Control Center's sound tray (`Drawer/OutputList.qml`), network
-  outputs folded. Without a sound service the row is hidden.
+- **Header:** the player's name and whether it is playing, and a button
+  that shows the player's window.
+- **Track:** the cover, the title (two lines), the artist and the album. The
+  cover's colours wash the top of the panel.
+- **Seek bar:** it thickens under the pointer and shows the time there. A
+  drag seeks once, on release. Click the end time to show the time remaining
+  instead (for the session). A player with no length that cannot seek shows
+  **Live**.
+- **Transport:** shuffle, previous, play/pause, next and repeat, centred.
+  Shuffle and repeat show a dot while on, and repeat-one has its own mark.
+  They are hidden for players that do not support them.
+- **Volume:** this player's own volume, with a mute button.
 - **Other players:** every other player with a track, playing ones first.
   Click a row to bring that player to the top. Its button plays or pauses it
   where it is.
 
-While the player plays, its cover's colour lights the panel around it
-(`Drawer/CoverLight.qml`, part of Optical effects). When the last player quits
-while the panel is open, the stage says "Nothing playing". On a screen too
-short for everything the stage stays and the rows under it scroll.
-
 Keys: **Space** plays or pauses, **←/→** seek 10 s, **Shift+←/→** skip,
 **↑/↓** change the volume, **Tab** moves between controls, and **Esc** closes
-the outputs first, then the panel. A focused control keeps its own keys: the
-volume takes the arrows, and Space on a row plays that row's player.
+the panel. A focused control keeps its own keys: a slider takes the arrows,
+and Space on a row plays that row's player.
 
 ## Which player
 
@@ -105,17 +88,13 @@ that player's name. A player without a matching stream falls back to its MPRIS
 `Volume`, if it has one. Browsers do not report an MPRIS volume, but their
 streams are always there.
 
-The band inside the volume is a peak monitor on the player's first stream
-(`Drawer/SoundLevel.qml`). It holds a capture stream open, so it runs only
-while the panel is open and the player plays, and not with reduced motion.
-
 ## Showing the player's window
 
-Hyprland does not focus a window for an MPRIS `Raise` by default. The app's
-name therefore activates the player's window from the dock's window list
+Hyprland does not focus a window for an MPRIS `Raise` by default. The header
+button therefore activates the player's window from the dock's window list
 first, and calls `Raise` only when it finds none. A YouTube web app only
-matches its own window, never just any window of its browser. When neither
-works the name is only a name.
+matches its own window, never just any window of its browser. The button is
+hidden when neither works.
 
 ## Testing
 
@@ -136,8 +115,5 @@ MultiEffect. Set `CYBEXOS_MEDIA_SCREENSHOTS=DIR` to keep the screenshots and
 nix develop -c python3 -B tests/media-player.py
 ```
 
-The test has no PipeWire. The players' volume goes over MPRIS, and stand-ins
-hold the outputs and the headphones' charge. Which stream belongs to a player
-is covered by `streamsForPlayer` in `tests/quickshell/audio-output.test.cjs`;
-the level inside the volume was checked by hand with PipeWire and WirePlumber
-on 2026-12-28.
+The test has no PipeWire, so it exercises the MPRIS volume path. The stream
+path is covered by `streamsForPlayer` in `tests/quickshell/audio-output.test.cjs`.

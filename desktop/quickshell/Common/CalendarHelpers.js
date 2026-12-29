@@ -278,6 +278,19 @@ function stepTimeMinutes(hours, minutes, deltaMinutes) {
     return { hours: Math.floor(wrapped / 60), minutes: wrapped % 60 };
 }
 
+function timeSlots(stepMinutes) {
+    var step = Math.max(5, Math.min(60, Math.floor(Number(stepMinutes) || 15)));
+    var out = [];
+    for (var total = 0; total < 1440; total += step) {
+        out.push({
+            hours: Math.floor(total / 60),
+            minutes: total % 60,
+            totalMinutes: total
+        });
+    }
+    return out;
+}
+
 function dateFromIso(dateIso, fallbackDate) {
     var parsed = parseDateIso(dateIso);
     if (parsed)
@@ -353,6 +366,104 @@ function inclusiveEndDateIso(event) {
     return formatDateIso(inclusive);
 }
 
+// Group events by local day across [windowStartMs, windowEndMs). Today (when
+// inside the window) and an optional selected/anchor date always get a section
+// so clicking an empty day on the month grid has a visible anchor to scroll to.
+// Uses a single O(N + D) pass over the window days instead of D linear scans.
+function dayGroups(events, windowStartMs, windowEndMs, todayMs, selectedMs) {
+    var list = (Array.isArray(events) || events instanceof Array) ? events : [];
+    var startDay = localDayStartMs(windowStartMs);
+    var endDay = localDayStartMs(windowEndMs);
+    if (!Number.isFinite(startDay) || !Number.isFinite(endDay) || endDay <= startDay)
+        return [];
+
+    var validMs = function(value) {
+        return value !== null && value !== undefined && value !== ""
+            && Number.isFinite(Number(value)) && Number(value) >= 0;
+    };
+    var todayDay = validMs(todayMs) ? localDayStartMs(todayMs) : NaN;
+    var selectedDay = validMs(selectedMs) ? localDayStartMs(selectedMs) : NaN;
+
+    var dayDates = [];
+    var dayStarts = [];
+    var cursor = new Date(startDay);
+    var safety = 0;
+    while (cursor.getTime() < endDay && safety < 400) {
+        safety++;
+        dayDates.push(cursor);
+        dayStarts.push(cursor.getTime());
+        cursor = new Date(cursor.getFullYear(), cursor.getMonth(), cursor.getDate() + 1);
+    }
+    var dayCount = dayDates.length;
+    if (dayCount === 0)
+        return [];
+    dayStarts.push(cursor.getTime());
+    var actualEnd = dayStarts[dayCount];
+
+    var buckets = new Array(dayCount);
+    for (var b = 0; b < dayCount; b++)
+        buckets[b] = [];
+
+    for (var i = 0; i < list.length; i++) {
+        var ev = list[i];
+        if (!ev || ev.endMs <= startDay || ev.startMs >= actualEnd)
+            continue;
+        var approx = Math.max(0, Math.floor((ev.startMs - startDay) / DAY_MS) - 1);
+        while (approx < dayCount && dayStarts[approx + 1] <= ev.startMs)
+            approx++;
+        for (var idx = approx; idx < dayCount && dayStarts[idx] < ev.endMs; idx++) {
+            if (ev.startMs < dayStarts[idx + 1])
+                buckets[idx].push(ev);
+        }
+    }
+
+    var groups = [];
+    var seenSelected = false;
+    for (var d = 0; d < dayCount; d++) {
+        var dayStart = dayStarts[d];
+        var matches = buckets[d];
+        if (matches.length > 1) {
+            matches.sort(function(a, b) {
+                if (a.allDay !== b.allDay)
+                    return a.allDay ? -1 : 1;
+                return a.startMs - b.startMs || a.endMs - b.endMs
+                    || a.summary.localeCompare(b.summary);
+            });
+        }
+        var keep = matches.length > 0 || dayStart === todayDay || dayStart === selectedDay;
+        if (keep) {
+            if (dayStart === selectedDay)
+                seenSelected = true;
+            groups.push({
+                dayStartMs: dayStart,
+                dateIso: formatDateIso(dayDates[d]),
+                events: matches
+            });
+        }
+    }
+
+    if (Number.isFinite(selectedDay) && !seenSelected) {
+        var selDate = new Date(selectedDay);
+        var selNext = new Date(selDate.getFullYear(), selDate.getMonth(), selDate.getDate() + 1);
+        var selMatches = eventsInRange(list, selectedDay, selNext.getTime());
+        if (selMatches.length > 1) {
+            selMatches.sort(function(a, b) {
+                if (a.allDay !== b.allDay)
+                    return a.allDay ? -1 : 1;
+                return a.startMs - b.startMs || a.endMs - b.endMs
+                    || a.summary.localeCompare(b.summary);
+            });
+        }
+        groups.push({
+            dayStartMs: selectedDay,
+            dateIso: formatDateIso(selDate),
+            events: selMatches
+        });
+        groups.sort(function(a, b) { return a.dayStartMs - b.dayStartMs; });
+    }
+    return groups;
+}
+
 // Single O(N) pass that buckets event colours into all 42 cells of a
 // Monday-first month grid (at most `limit` marks per cell). Replaces 42
 // per-cell eventsInRange() scans and 42 nested dot Repeaters.
@@ -386,6 +497,57 @@ function monthDayDots(events, firstOfMonth, limit) {
         }
     }
     return buckets;
+}
+
+// Flat row model for a virtualized ListView schedule. Only builds the visible
+// viewport rows instead of instantiating every event across a 6-week window.
+function agendaRows(events, windowStartMs, windowEndMs, todayMs, emptyAnchorMs) {
+    var groups = dayGroups(events, windowStartMs, windowEndMs, todayMs, emptyAnchorMs);
+    var rows = [];
+    for (var i = 0; i < groups.length; i++) {
+        var group = groups[i];
+        rows.push({
+            kind: "day",
+            key: "day:" + group.dateIso,
+            dayStartMs: group.dayStartMs,
+            dateIso: group.dateIso,
+            count: group.events.length,
+            event: null
+        });
+        if (group.events.length === 0) {
+            rows.push({
+                kind: "empty",
+                key: "empty:" + group.dateIso,
+                dayStartMs: group.dayStartMs,
+                dateIso: group.dateIso,
+                count: 0,
+                event: null
+            });
+        } else {
+            for (var j = 0; j < group.events.length; j++) {
+                var ev = group.events[j];
+                rows.push({
+                    kind: "event",
+                    key: "ev:" + group.dateIso + ":" + (ev.id || ev.uid || j),
+                    dayStartMs: group.dayStartMs,
+                    dateIso: group.dateIso,
+                    count: group.events.length,
+                    event: ev
+                });
+            }
+        }
+    }
+    return rows;
+}
+
+function dayRowIndex(rows, targetDayMs) {
+    if (!(Array.isArray(rows) || rows instanceof Array) || !Number.isFinite(Number(targetDayMs)))
+        return -1;
+    for (var i = 0; i < rows.length; i++) {
+        if (rows[i] && rows[i].kind === "day" && rows[i].dayStartMs === targetDayMs)
+            return i;
+    }
+    return -1;
 }
 
 function writableCalendars(calendars) {
@@ -439,31 +601,6 @@ function extractMeetingUrl(event) {
         var match = HTTPS_URL_RE.exec(fields[i]);
         if (match)
             return match[0].replace(/[.,;:!?]+$/, "");
-    }
-    return "";
-}
-
-// The places people meet online. Any other link in an event is only a link.
-var MEETING_HOSTS = ["meet.google.com", "zoom.us", "zoomgov.com", "teams.microsoft.com", "teams.live.com", "teams.cloud.microsoft",
-    "webex.com", "whereby.com", "meet.jit.si", "bluejeans.com", "gotomeeting.com", "gotomeet.me", "chime.aws", "join.skype.com",
-    "facetime.apple.com"];
-
-function meetingHost(link) {
-    var host = link.slice("https://".length).split(/[\/?#:]/)[0].toLowerCase();
-    return MEETING_HOSTS.some(function(known) {
-        return host === known || host.slice(-known.length - 1) === "." + known;
-    });
-}
-
-// The event's link to an online meeting, or "".
-function meetingUrl(event) {
-    if (!event || typeof event !== "object")
-        return "";
-    var words = [event.url, event.location, event.description].join(" ").split(/[\s<>"')\]]+/);
-    for (var i = 0; i < words.length; i++) {
-        var at = words[i].toLowerCase().indexOf("https://");
-        if (at >= 0 && meetingHost(words[i].slice(at)))
-            return words[i].slice(at).replace(/[.,;:!?]+$/, "");
     }
     return "";
 }
@@ -545,17 +682,21 @@ var exported = {
     formatHoursMinutes: formatHoursMinutes,
     formatTimeInput: formatTimeInput,
     stepTimeMinutes: stepTimeMinutes,
+    timeSlots: timeSlots,
     dateFromIso: dateFromIso,
     durationMinutesBetween: durationMinutesBetween,
+    applyDuration: applyDuration,
     shiftPreservingDuration: shiftPreservingDuration,
     addDaysIso: addDaysIso,
     inclusiveEndDateIso: inclusiveEndDateIso,
+    dayGroups: dayGroups,
     monthDayDots: monthDayDots,
+    agendaRows: agendaRows,
+    dayRowIndex: dayRowIndex,
     writableCalendars: writableCalendars,
     defaultCalendarUid: defaultCalendarUid,
     recurrenceKind: recurrenceKind,
     extractMeetingUrl: extractMeetingUrl,
-    meetingUrl: meetingUrl,
     validateDraft: validateDraft
 };
 

@@ -279,8 +279,7 @@ class ControlCenter(overlay.Session):
         self.patch(drawer / "DrawerSound.qml", ("Pipewire.nodes ? Pipewire.nodes.values : []", "Audio.fakeNodes"),
                    ('!Pipewire.ready ? "service"', 'false ? "service"'))
         self.patch(drawer / "DrawerPopover.qml", ("        node: Audio.outputSink\n", "        node: null\n"))
-        self.patch(drawer / "OutputList.qml", ("Pipewire.nodes ? Pipewire.nodes.values : []", "Audio.fakeNodes"))
-        self.patch(drawer / "DrawerPopover.qml", ("import QtQuick\n", "import QtQuick\nimport Quickshell.Io\n"),
+        self.patch(drawer / "DrawerPopover.qml", ("import QtQuick.Shapes\n", "import QtQuick.Shapes\nimport Quickshell.Io\n"),
                    ("    // ---- the trays ----", LOOK + "\n    // ---- the trays ----"))
         self.done = base / "done.txt"
         self.at = (720, 450)
@@ -593,12 +592,11 @@ def glyphs(session):
 PARTS = {part.__name__: part for part in (lighting, faders, trays, switches, notes, states, glyphs)}
 
 
-def main(parts=PARTS, session_type=ControlCenter, script=__file__, about=__doc__):
-    name = Path(script).stem
-    parser = argparse.ArgumentParser(description=about.split("\n")[0])
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--screenshots", type=Path, help="save each state here")
     parser.add_argument("--size", default="1440x900", help="the screen's size (default %(default)s)")
-    parser.add_argument("--part", choices=parts, help="only this part (default: all of them, side by side)")
+    parser.add_argument("--part", choices=PARTS, help="only this part (default: all of them, side by side)")
     options = parser.parse_args()
     for executable in ("qs", "wtype", *(("grim",) if options.screenshots else ())):
         if not shutil.which(executable):
@@ -607,14 +605,14 @@ def main(parts=PARTS, session_type=ControlCenter, script=__file__, about=__doc__
         import shell_fonts
         # Read once for all of them: working out where it is takes as long as a part.
         env = {**os.environ, **({"CYBEXOS_TEST_FONTS_ETC": str(shell_fonts.installed_fonts_etc())} if options.screenshots else {})}
-        running = {part: subprocess.Popen([sys.executable, "-B", script, *sys.argv[1:], "--part", part], env=env) for part in parts}
+        running = {part: subprocess.Popen([sys.executable, "-B", __file__, *sys.argv[1:], "--part", part], env=env) for part in PARTS}
         failed = [part for part, process in running.items() if process.wait() != 0]
-        raise SystemExit(f"{name}: failed: {', '.join(failed)}" if failed else 0)
+        raise SystemExit(f"control-center: failed: {', '.join(failed)}" if failed else 0)
     width, height = map(int, options.size.split("x"))
     with tempfile.TemporaryDirectory(prefix="cxo-", dir="/tmp") as temporary:
         cover = Path(temporary) / "cover.svg"
         shutil.copyfile(ROOT / "tests/fixtures/control-center/cover.svg", cover)
-        session = session_type(Path(temporary), cover)
+        session = ControlCenter(Path(temporary), cover)
         try:
             if options.screenshots:
                 import shell_fonts
@@ -633,7 +631,7 @@ def main(parts=PARTS, session_type=ControlCenter, script=__file__, about=__doc__
             session.pointer = overlay.VirtualPointer(session.env, width, height)
             session.start([*overlay.DBUS, "qs", "--no-color", "-p", str(session.shell)], "qs.log")
             session.wait(session.look, "the shell to start", timeout=60)
-            parts[options.part](session)
+            PARTS[options.part](session)
             errors = [line for line in session.log().splitlines() if overlay.QML_ERRORS.search(line)]
             assert not errors, "\n".join(errors[:20])
         except BaseException:
@@ -643,7 +641,7 @@ def main(parts=PARTS, session_type=ControlCenter, script=__file__, about=__doc__
             raise
         finally:
             session.stop()
-    print(f"{name}: {options.part} work with real clicks and keys")
+    print(f"control-center: {options.part} work with real clicks and keys")
 
 
 if __name__ == "__main__":

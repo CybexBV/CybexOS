@@ -160,8 +160,7 @@ test("the header and footer stay, and only what is between them scrolls", () => 
 test("nothing runs for a Control Center that is not looked at", () => {
     assert.match(drawer, /Claim \{\s*active: root\.visible\s*onClaimed: \{\s*SysInfo\.acquire\(\);/);
     // The output's level holds a capture stream open.
-    assert.match(drawer, /listening: root\.visible && volume\.shown && Media\.playing && Audio\.ready && !Audio\.muted\s*&& !Theme\.reducedMotion/);
-    assert.match(read("SoundLevel.qml"), /enabled: root\.listening\s*\}\s*Timer \{\s*interval: 50\s*repeat: true\s*running: root\.listening/);
+    assert.match(drawer, /enabled: root\.visible && volume\.shown && Media\.playing && Audio\.ready && !Audio\.muted\s*&& !Theme\.reducedMotion/);
     assert.match(read("NowTile.qml"), /Claim \{\s*active: root\.visible && !root\.music\s*onClaimed: Calendar\.acquire\(\)/);
     assert.match(read("ControlTray.qml"), /visible: out\b/, "a closed tray is hidden, so its claims let go");
 });

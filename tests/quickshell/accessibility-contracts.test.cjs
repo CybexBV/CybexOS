@@ -91,16 +91,14 @@ test("Bluetooth and media panels announce state and expose one focusable action 
     assert.match(bluetooth, /Accessible\.role:\s*Accessible\.AlertMessage/);
 
     const media = read("Popovers/MediaPopover.qml");
-    assert.match(media, /function focusInitial\(\)[\s\S]*if \(!cover\.focusPlay\(\)\)\s*root\.forceActiveFocus\(\)/);
-    assert.match(read("Popovers/Drawer/CoverKey.qml"),
-        /activeFocusOnTab:\s*enabled[\s\S]*Accessible\.role:\s*toggle \? Accessible\.CheckBox : Accessible\.Button[\s\S]*Accessible\.checked:\s*toggle && on/);
+    assert.match(media, /function focusInitial\(\)[\s\S]*playButton\.forceActiveFocus/);
+    assert.match(media,
+        /component TransportButton:[\s\S]*activeFocusOnTab:\s*shown && available[\s\S]*Accessible\.checked:\s*toggle && active/);
     // Arrows act on playback wherever focus is: seek, skip with Shift, volume.
     assert.match(media, /Keys\.onPressed:[\s\S]*Qt\.Key_Right[\s\S]*Qt\.ShiftModifier[\s\S]*Media\.seekBy[\s\S]*Media\.stepVolume/);
     // The other players are a list of focusable rows, not a cycling switch.
-    assert.match(read("Popovers/Music/MusicRow.qml"),
-        /activeFocusOnTab:\s*true\s*Accessible\.role:\s*Accessible\.Button\s*Accessible\.name: accessibleName\s*Accessible\.description: accessibleDetail\s*Accessible\.onPressAction:\s*root\.pressed\(\)/);
-    assert.match(read("Popovers/Music/OtherPlayer.qml"),
-        /accessibleName:[^\n]*\n\s*accessibleDetail: title\s*onPressed: Media\.pin\(modelData\)\s*Keys\.onSpacePressed: root\.toggle\(\)/);
+    assert.match(media,
+        /id:\s*otherRow[\s\S]*activeFocusOnTab:\s*true[\s\S]*Accessible\.onPressAction:\s*Media\.pin\(otherRow\.modelData\)/);
     assert.match(media, /Accessible\.role:\s*Accessible\.AlertMessage/);
     const chip = read("Bar/Modules/Media.qml");
     assert.match(chip, /id:\s*playButton[\s\S]*Accessible\.role:\s*Accessible\.Button[\s\S]*Accessible\.onPressAction/);

@@ -102,8 +102,7 @@ Item {
                 active: visited || root.current === modelData.name
                 visible: out
                 sourceComponent: modelData.content
-                // The panel may be gone before the turn ends.
-                onLoaded: Qt.callLater(() => { if (page) page.visited = true; })
+                onLoaded: Qt.callLater(() => { page.visited = true; })
             }
         }
     }

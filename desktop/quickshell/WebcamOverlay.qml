@@ -167,7 +167,7 @@ PanelWindow {
         Spring { id: homeY; length: Theme.calm; onValueChanged: bubble.y = value }
 
         // VideoOutput has no radius of its own; round it with the shell's
-        // masking idiom (see Common/MediaArt.qml).
+        // masking idiom (see Popovers/MediaPopover.qml).
         Item {
             anchors.fill: parent
             layer.enabled: true
