@@ -65,11 +65,19 @@ Item {
     property var passed: []
     readonly property bool crowd: more > 0
 
-    onCardsChanged: Qt.callLater(root.advance)
+    // Changing bar style clears the cards and unloads the island in the same
+    // turn. A timer owned by the tray drops the pending update with it.
+    Timer {
+        id: advanceSoon
+        interval: 0
+        onTriggered: root.advance()
+    }
+
+    onCardsChanged: advanceSoon.start()
     onHeldChanged: {
         pace();
         if (!held)
-            Qt.callLater(root.advance);
+            advanceSoon.start();
     }
     onRepeatsChanged: if (repeats > 1) begin()
 

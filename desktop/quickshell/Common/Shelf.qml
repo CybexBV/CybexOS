@@ -178,9 +178,17 @@ Singleton {
     // ---- new screenshots --------------------------------------------------
     readonly property double started: Date.now()
     property double newest: started
+    // On a fresh account Omasnap creates this folder with the first picture.
+    // Qt can only watch a folder that already exists when we point it there.
+    Process {
+        id: prepareShots
+        command: ["mkdir", "-p", "-m", "0700", "--", root.shots]
+        running: Settings.islandShots && root.home !== ""
+    }
     FolderListModel {
         id: folder
-        folder: Settings.islandShots ? "file://" + root.shots : ""
+        property bool refreshing: false
+        folder: Settings.islandShots && !prepareShots.running && !refreshing ? "file://" + root.shots : ""
         nameFilters: ["*.png", "*.jpg", "*.jpeg", "*.webp"]
         showDirs: false
         sortField: FolderListModel.Time
@@ -287,14 +295,14 @@ Singleton {
             root.remove(path);
         }
     }
-    // The model doesn't see a folder that was made after it looked.
+    // Pick up a folder removed and recreated during the session.
     Timer {
         interval: 60000
         repeat: true
         running: Settings.islandShots && folder.count === 0
         onTriggered: {
-            folder.folder = "";
-            Qt.callLater(() => { folder.folder = Qt.binding(() => Settings.islandShots ? "file://" + root.shots : ""); });
+            folder.refreshing = true;
+            Qt.callLater(() => { folder.refreshing = false; });
         }
     }
 }

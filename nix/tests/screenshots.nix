@@ -1,7 +1,8 @@
 # Screenshots in a real Hyprland session (docs/keyboard-shortcuts.md#capture):
 # the Print keys reach Omasnap through the Cybex OS bindings, a click on a
 # window captures exactly that window, and the capture is saved, copied and
-# previewed. Shift+Print saves the screen at once and announces it through
+# previewed on the Island shelf or in Omasnap with the Hug bar. On Hug,
+# Shift+Print saves the screen at once and announces it through
 # Omasnap's notification adapter, and a click on that notification opens
 # the editor. The shortcut pressed again closes the overlay, and the
 # scrolling capture opens its picker. Omasnap's controls use the shell's
@@ -26,6 +27,10 @@ let
     hyprctl -i 0 dispatch 'hl.dsp.window.resize({ x = 480, y = 320, window = "class:cxo-shot" })'
     hyprctl -i 0 dispatch 'hl.dsp.window.move({ x = 200, y = 200, window = "class:cxo-shot" })'
   '';
+  fullBar = pkgs.writeShellScript "cybexos-screenshots-full-bar" ''
+    file=$HOME/.config/cybexos/shell.json
+    ${pkgs.jq}/bin/jq '.barStyle = "hug"' "$file" > "$file.new" && mv "$file.new" "$file"
+  '';
 in pkgs.testers.runNixOSTest {
   name = "cybexos-screenshots";
   # A hang fails here, not after the driver's hour (and its retry): about
@@ -37,6 +42,13 @@ in pkgs.testers.runNixOSTest {
     networking.hostName = "machine";
     users.users.tester.initialPassword = "qualification-only";
     services.displayManager.autoLogin = { enable = true; user = "tester"; };
+    # Keep the default bar and give the settings watcher a file at sign-in
+    # so it sees the switch to Hug after the first capture.
+    systemd.tmpfiles.rules = [
+      "d /home/tester/.config 0700 tester users -"
+      "d /home/tester/.config/cybexos 0700 tester users -"
+      ''f /home/tester/.config/cybexos/shell.json 0600 tester users - {"v":30}''
+    ];
     virtualisation = {
       memorySize = 8192;
       cores = 8;
@@ -140,26 +152,46 @@ in pkgs.testers.runNixOSTest {
     machine.screenshot("desktop")
 
     # ---- Print: pick a window ----------------------------------------------
-    machine.send_key("print")
-    assert wait(lambda: layers("omasnap"), 15), "Print did not open Omasnap"
+    def capture_window(style):
+        before = set(shots())
+        machine.send_key("print")
+        assert wait(lambda: layers("omasnap"), 15), "Print did not open Omasnap"
+        time.sleep(1)
+        machine.screenshot(f"{style}-picker")
+        centre = (window["at"][0] + window["size"][0] // 2, window["at"][1] + window["size"][1] // 2)
+        move(centre[0] - 40, centre[1])
+        move(*centre, 0.8)
+        machine.screenshot(f"{style}-picker-window")
+        click(*centre)
+        assert wait(lambda: len(shots()) == len(before) + 1, 15), shots()
+        name, = set(shots()) - before
+        assert png_size(name) == tuple(window["size"]), (png_size(name), window)
+        assert "image/png" in user(f"env {wayland} wl-paste --list-types").split(), "the capture is not on the clipboard"
+        assert wait(lambda: not layers("omasnap"), 10), "the overlay stayed open"
+        return name
+
+    # The default Island takes over the preview, including on the first capture.
+    assert json.loads(user("cybexos-runtime ipc settings values"))["barStyle"] == "island"
+    island = capture_window("island")
+    machine.wait_until_succeeds(
+        f"""${pkgs.jq}/bin/jq -e --arg path '{SHOTS}/{island}' 'any(.items[]; .from == "shot" and .path == $path)' """
+        "/home/tester/.local/state/cybexos/shell/shelf.json", timeout=15)
     time.sleep(1)
-    machine.screenshot("picker")
-    centre = (window["at"][0] + window["size"][0] // 2, window["at"][1] + window["size"][1] // 2)
-    move(centre[0] - 40, centre[1])
-    move(*centre, 0.8)
-    machine.screenshot("picker-window")
-    click(*centre)
-    assert wait(lambda: len(shots()) == 1, 15), shots()
-    first = shots()[0]
-    assert png_size(first) == tuple(window["size"]), (png_size(first), window)
-    assert "image/png" in user(f"env {wayland} wl-paste --list-types").split(), "the capture is not on the clipboard"
-    assert wait(lambda: not layers("omasnap"), 10), "the overlay stayed open"
+    assert not omasnap_clients() and not layers("qs-notifications"), "two previews for one capture"
+    machine.screenshot("island-preview")
+
+    # On a full bar Omasnap still shows its own preview and notification.
+    user("${fullBar}")
+    assert wait(lambda: json.loads(user("cybexos-runtime ipc settings values"))["barStyle"] == "hug"), "Hug did not load"
+    first = capture_window("hug")
     assert wait(lambda: omasnap_clients(), 10), "no preview after the capture"
     preview = omasnap_clients()[0]
     machine.screenshot("preview")
     move(preview["at"][0] + preview["size"][0] // 2, preview["at"][1] + preview["size"][1] // 2, 0.8)
     machine.screenshot("preview-hover")
-    move(1100, 120, 0.3)
+    # Stay off the top-right notification as well. Hover holds that card
+    # open and sends the next capture to "+1 more" behind it.
+    move(740, 570, 0.3)
     # The preview leaves by itself after 7 seconds without the pointer.
     assert wait(lambda: not omasnap_clients(), 20), omasnap_clients()
 
@@ -169,19 +201,21 @@ in pkgs.testers.runNixOSTest {
     time.sleep(1)
     machine.send_key("print")
     assert wait(lambda: not layers("omasnap"), 10), "a second Print did not close the overlay"
-    assert len(shots()) == 1, shots()
+    assert set(shots()) == {island, first}, shots()
 
     # ---- Shift+Print: the whole screen, announced ---------------------------
+    assert wait(lambda: not layers("qs-notifications"), 15), "the previous notification stayed open"
     machine.send_key("shift-print")
-    assert wait(lambda: len(shots()) == 2, 15), shots()
-    second = next(name for name in shots() if name != first)
+    assert wait(lambda: len(shots()) == 3, 15), shots()
+    second, = set(shots()) - {island, first}
     assert png_size(second) == (1280, 800), png_size(second)
     assert wait(lambda: layers("qs-notifications"), 10), "no notification"
     time.sleep(1)
     machine.screenshot("fullscreen-notification")
     toast = layers("qs-notifications")[0]
-    # The card's body is its default action: edit the capture.
-    click(toast["x"] + toast["w"] // 2, toast["y"] + 56)
+    # The layer extends over the bar. Aim inside the card, clear of the
+    # padding at the top, to take its default action and edit the capture.
+    click(toast["x"] + toast["w"] // 2, toast["y"] + toast["h"] // 2)
     assert wait(lambda: layers("omasnap") or omasnap_clients(), 15), "the notification did not open the editor"
     time.sleep(1.5)
     machine.screenshot("editor")
@@ -195,7 +229,7 @@ in pkgs.testers.runNixOSTest {
     machine.screenshot("scroll-picker")
     machine.send_key("esc")
     assert wait(lambda: not layers("omasnap"), 10)
-    assert len(shots()) == 2, shots()
+    assert set(shots()) == {island, first, second}, shots()
 
     # The captures themselves, for review: the window without the pointer, and the screen.
     machine.copy_from_machine(f"{SHOTS}/{first}", "captures")
@@ -206,7 +240,7 @@ in pkgs.testers.runNixOSTest {
     (out / "session.log").write_text(session_log)
     assert "Could not start omarchy-notification-send" not in session_log
     # The menubar files this change touched must be clean.
-    errors = [line for line in shell_log.splitlines() if QML_ERRORS.search(line) and re.search(r"Recorder|Indicators", line)]
+    errors = [line for line in shell_log.splitlines() if QML_ERRORS.search(line) and re.search(r"Recorder|Indicators|Island|Shelf", line)]
     assert not errors, "\n".join(errors)
   '';
 }
