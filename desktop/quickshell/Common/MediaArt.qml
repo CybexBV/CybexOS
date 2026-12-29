@@ -52,9 +52,6 @@ Item {
         layer.effect: MultiEffect {
             maskEnabled: true
             maskSource: coverMask
-            // Blended along the corner instead of cut off at a pixel.
-            maskThresholdMin: 0.5
-            maskSpreadAtMin: 1
             saturation: -0.8 * root.drain
             brightness: -0.12 * root.drain
         }

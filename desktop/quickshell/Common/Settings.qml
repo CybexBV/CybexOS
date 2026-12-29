@@ -95,7 +95,6 @@ Singleton {
     property string osd: defaults.osd
     property real scrollFactor: defaults.scrollFactor
     property bool nightLight: defaults.nightLight
-    property string nightLightSchedule: defaults.nightLightSchedule
     property int idleLockMins: defaults.idleLockMins
     property int idleScreenOffMins: defaults.idleScreenOffMins
     property int idleSuspendMins: defaults.idleSuspendMins
@@ -122,9 +121,10 @@ Singleton {
     property int notifPopupGroups: defaults.notifPopupGroups
     property int notifPopupPerGroup: defaults.notifPopupPerGroup
     property string notifFullscreen: defaults.notifFullscreen
-    property var controlTiles: defaults.controlTiles
+    property var drawerTabs: defaults.drawerTabs
     property var drawerOverview: defaults.drawerOverview
     property string drawerHover: defaults.drawerHover
+    property bool compactControls: defaults.compactControls
     property int drawerWidth: defaults.drawerWidth
     property string controlIcon: defaults.controlIcon
     property bool controlIconPrompt: defaults.controlIconPrompt
@@ -279,7 +279,7 @@ Singleton {
     readonly property var keyPages: ({
         clock24: "region", unit: "region",
         scrollFactor: "touchpad",
-        nightLight: "displays", nightLightSchedule: "displays", warmth: "displays",
+        nightLight: "displays", warmth: "displays",
         osd: "notifications",
         recoveryPoints: "backup",
         idleLockMins: "power", idleScreenOffMins: "power", idleSuspendMins: "power",
@@ -380,7 +380,7 @@ Singleton {
         // The dock moved to Workspaces & dock with its switches (2026-10).
         workspaces: ["dock", "dockAutoHide", "dockPinned"],
         plugins: [],
-        drawer: ["controlTiles", "drawerOverview", "drawerHover", "drawerWidth",
+        drawer: ["drawerTabs", "drawerOverview", "drawerHover", "drawerWidth", "compactControls",
             "controlIcon", "controlIconPrompt"],
         notifications: ["notifDnd", "notifDndUntilMs", "notifQuiet", "notifQuietStart", "notifQuietEnd",
             "notifDuration", "notifPosition", "notifDensity", "notifIcons",
@@ -389,7 +389,7 @@ Singleton {
             "notifDedupeSeconds", "notifBurstLimit", "notifPopupGroups",
             "notifPopupPerGroup", "notifFullscreen"],
         // Night light is a shell setting that lives beside the display rows.
-        displays: ["nightLight", "nightLightSchedule", "warmth"],
+        displays: ["nightLight", "warmth"],
         touchpad: ["scrollFactor"],
         power: ["idleLockMins", "idleScreenOffMins", "idleSuspendMins",
             "idleSuspendBatteryOnly", "idleInhibitMode", "idleInhibitUntilMs"],
@@ -687,13 +687,21 @@ Singleton {
         mods = SettingsHelpers.normalizeMods({ left: left, center: center, right: right });
     }
 
-    // The Control Center's switches: `index` puts one there, an index below
-    // zero takes it off.
-    function placeControlTile(id, index) {
-        const next = controlTiles.filter(item => item !== id);
-        if (index >= 0)
-            next.splice(Math.min(index, next.length), 0, id);
-        set("controlTiles", next);
+    function setDrawerTabEnabled(id, on) {
+        clearUndo();
+        markExplicit("drawerTabs");
+        drawerTabs = SettingsHelpers.normalizeDrawerTabs(drawerTabs.map(tab =>
+            tab.id === id ? ({ id: tab.id, on: on }) : tab));
+    }
+
+    function setDrawerTabOrder(ids) {
+        clearUndo();
+        markExplicit("drawerTabs");
+        const held = {};
+        for (const tab of drawerTabs)
+            held[tab.id] = tab.on;
+        drawerTabs = SettingsHelpers.normalizeDrawerTabs(ids.map(id =>
+            ({ id: id, on: held[id] !== false })));
     }
 
     function setDrawerOverviewKey(key, on) {
@@ -1268,7 +1276,6 @@ Singleton {
     onWarmthChanged: scheduleSave()
     onOsdChanged: scheduleSave()
     onNightLightChanged: scheduleSave()
-    onNightLightScheduleChanged: scheduleSave()
     onIdleLockMinsChanged: scheduleSave()
     onIdleScreenOffMinsChanged: scheduleSave()
     onIdleSuspendMinsChanged: scheduleSave()
@@ -1299,9 +1306,10 @@ Singleton {
     onNotifPopupGroupsChanged: scheduleSave()
     onNotifPopupPerGroupChanged: scheduleSave()
     onNotifFullscreenChanged: scheduleSave()
-    onControlTilesChanged: scheduleSave()
+    onDrawerTabsChanged: scheduleSave()
     onDrawerOverviewChanged: scheduleSave()
     onDrawerHoverChanged: scheduleSave()
+    onCompactControlsChanged: scheduleSave()
     onDrawerWidthChanged: scheduleSave()
     onControlIconChanged: {
         scheduleSave();

@@ -1,7 +1,7 @@
 # Keyboard shortcuts
 
-Press `Super+K` to open the shortcut sheet. The Control Center can have a
-**Shortcuts** tile for it (**Edit**, at its foot). It lists the keybindings Hyprland actually has, read with
+Press `Super+K`, or use **Keyboard shortcuts** in the Control Center, to open
+the shortcut sheet. It lists the keybindings Hyprland actually has, read with
 `hyprctl binds -j` each time the sheet opens. There is no separate list to
 fall out of date. A failed read says "Couldn't read your shortcuts right
 now.", with the command's reason (such as `hyprctl exited with status 1`) in a

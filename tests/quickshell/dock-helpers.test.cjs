@@ -263,8 +263,8 @@ test("the settings schema defaults to automatic floating docks and normalizes pi
     const legacy = S.merge({ v: S.VERSION, position: "bottom" });
     assert.equal(legacy.position, "bottom");
     assert.equal(legacy.dock, false);
-    assert.equal(legacy.drawerOverview.system, true);
-    assert.equal(S.merge({ v: S.VERSION, drawerOverview: { system: false } }).drawerOverview.system, false);
+    assert.equal(legacy.drawerOverview.processes, true);
+    assert.equal(S.merge({ v: S.VERSION, drawerOverview: { processes: false } }).drawerOverview.processes, false);
     assert.equal(S.merge({ v: 28, dock: false }).dock, false,
         "migrating a prior shell schema keeps the dock opt-out");
 });

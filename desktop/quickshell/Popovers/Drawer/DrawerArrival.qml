@@ -3,19 +3,19 @@ import QtQuick
 import "../../Common"
 import "../../Common/PanelRegistryData.js" as PanelRegistry
 
-// What the open Control Center shows of a notification it took instead of a
-// toast while a tray covers its list (the 2026-11 collision rule,
-// NotifPolicy.drawerRoute), directly under the header:
+// What the open drawer shows of a notification it took instead of a toast
+// (the 2026-11 collision rule, NotifPolicy.drawerRoute), directly under the
+// tabs:
 //
 // - a one-line strip for five seconds — source mark · "App · Title — body" ·
-//   Show — that opens the notifications when clicked. It never takes focus:
-//   it is gone before a keyboard could reach it, and the list's own count is
-//   what lasts;
+//   Show — that opens the Notifications tab when clicked. It never takes
+//   focus: it is gone before a keyboard could reach it, and the tab's
+//   persistent count (DrawerTabs) is what lasts;
 // - a banner for a critical arrival, pinned until it is opened, acted on or
 //   dismissed (Notifs.pinned). It persists, so its two buttons are focusable.
 //
-// Neither shows while the notifications are in view: the list itself takes
-// the arrival at its top.
+// Neither shows while the Notifications tab is current: the list itself
+// takes the arrival at its top.
 Item {
     id: root
 

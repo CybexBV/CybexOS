@@ -32,7 +32,7 @@ PopoutPanel {
         id: bg
         visible: root.drawBackground
         anchors.fill: parent
-        radius: root.cornerRadius
+        radius: Theme.panelRadius
         color: root.surfaceColor
         border.width: Theme.surfaceBorderWidth
         border.color: root.surfaceBorderColor
@@ -61,7 +61,7 @@ PopoutPanel {
     Rectangle {
         id: backdropMask
         anchors.fill: parent
-        radius: root.cornerRadius
+        radius: Theme.panelRadius
         color: "white"
         visible: false
         layer.enabled: backdropLayer.visible

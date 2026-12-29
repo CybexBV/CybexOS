@@ -223,10 +223,11 @@ test("the Sound tab routes outputs, meters the microphone, and shares the blocke
     const audio = untranslated(fs.readFileSync(path.join(shellDir, "Common/Audio.qml"), "utf8"));
 
     assert.match(sound, /PwNodePeakMonitor\s*\{[\s\S]{0,40}node:\s*Audio\.source/);
-    assert.match(sound, /value:\s*Audio\.sourceLevel\s*peak:\s*root\.micPeak\s*enabled:\s*!Audio\.sourceMuted/);
+    assert.match(sound, /detail:\s*Audio\.sourceMuted \? "muted" : Audio\.sourceVolume \+ "%"/);
     assert.doesNotMatch(sound, /Qt\.rgba\(1, 1, 1, 0\.10\)/,
         "microphone peak track must use a theme-aware hairline");
-    assert.match(sound, /accessibleName:\s*I18n\.format\("Switch output to %1", \[label\]\)\s*onPressed:\s*Audio\.setDefaultSink\(modelData\)/);
+    assert.match(sound, /onClicked:\s*Audio\.setDefaultSink\(sinkRow\.modelData\)/);
+    assert.match(sound, /Accessible\.role:\s*Accessible\.Button\s*Accessible\.name:\s*I18n\.format\("Switch output to %1"/);
     assert.match(sound, /streamAudio\.volume = v;/);
     assert.match(blockMeter, /Format\.clamp01\(stepped\)/,
         "the shared blocked control clamps interaction to 100%");

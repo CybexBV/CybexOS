@@ -238,13 +238,14 @@ test("names sharing one view switch the front slot in place, never cross-fade a 
         "a same-source request must not restart an incubation");
     assert.match(host, /warmNames\.some\(warm => sameSource\(warm, nameFor\(slot\)\)\)/,
         "the warm latch must match by source, whatever name last presented it");
-    // Because its instance survives a change of name, the Control Center
-    // follows the presenting name while one is up — and keeps what it showed
-    // when another surface takes over (drawerTab resolves to "").
+    // Because its instance now survives a tab switch, the drawer follows the
+    // presenting name while one is up — and freezes on its last tab when
+    // another surface takes over (drawerTab resolves to "").
     assert.match(drawer,
-        /const next = PanelRegistry\.drawerTab\(Popouts\.currentName\);/);
-    assert.match(drawer, /if \(next === ""\)\s*return;/);
-    assert.match(drawer, /root\.tab = next;/);
+        /const tab = PanelRegistry\.drawerTab\(Popouts\.currentName\);/);
+    assert.match(drawer, /if \(tab === ""\)\s*return;/);
+    assert.match(drawer, /root\.showTab\(tab, turn\);/);
+    assert.match(drawer, /root\.tab = name;/);
 });
 
 test("panelName is what actually drives the panel wiring", () => {

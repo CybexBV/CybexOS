@@ -143,8 +143,3 @@ test("optical enhancements stay wired to all nine target surfaces", () => {
     assert.match(read("NotificationToasts.qml"), /id:\s*arrivalSheen/);
     assert.match(read("OverviewView.qml"), /readonly property bool opticalActive:/);
 });
-
-test("the rim watches the pointer from its card, so what lies under it still lights up", () => {
-    // tests/qml/tst_optical_rim.qml shows why.
-    assert.match(read("Common/OpticalRim.qml"), /HoverHandler \{\s*id: rimHover\s*parent: root\.parent\s/);
-});

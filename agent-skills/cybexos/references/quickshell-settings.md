@@ -48,8 +48,8 @@ The stable top-level setting families are:
   (desktop entry ids, a complete ordered list).
 - The Control Center button: `controlIcon` and `controlIconPrompt` (the same
   icon in the terminal prompt).
-- System behavior: `clock24`, `unit` (temperature), `warmth`, `nightLight` and
-  `nightLightSchedule` (`always` or `sunset`), `osd` (its edge) and `scrollFactor` (touchpad).
+- System behavior: `clock24`, `unit` (temperature), `warmth` and `nightLight`,
+  `osd` (its edge) and `scrollFactor` (touchpad).
 - Idle and sleep: `idleLockMins`, `idleScreenOffMins`, `idleSuspendMins`,
   `idleSuspendBatteryOnly`, and the stay-awake state `idleInhibitMode` and
   `idleInhibitUntilMs`.
@@ -57,9 +57,8 @@ The stable top-level setting families are:
   `pointerHideTyping`, `pointerHideIdle` and `pointerShake`.
 - Notifications: the `notif*` keys: do not disturb, quiet hours, duration,
   position, density, icons, progress, body-line limit, history and grouping.
-- Composite layout: the Control Center's `controlTiles` (tile ids, in order),
-  `drawerOverview` (its sections), `drawerHover` and `drawerWidth`; `mods` and
-  `modOpts`. How often bar modules poll lives in
+- Composite layout: `drawerTabs`, `drawerOverview`, `drawerHover`,
+  `drawerWidth`, `mods`, and `modOpts`. How often bar modules poll lives in
   their options: `modOpts.clock.pollMins`, `modOpts.weather.pollMins` and
   `modOpts.updates.pollMins`; there is no global polling cap.
 - The assistant: the `assistant*` keys (agent, models, efforts, tool
@@ -72,7 +71,7 @@ The interface language is not a `shell.json` key: it follows the session's
 locale (Settings → Region & language, or `cybex region set --locale`).
 
 Always consult the active `merge()` and option validators for exact accepted
-values. Arrays such as `mods` and `controlTiles` are complete ordered structures,
+values. Arrays such as `mods` and `drawerTabs` are complete ordered structures,
 not partial patches. Do not set or lower the `v` field manually.
 
 ## When you are the assistant

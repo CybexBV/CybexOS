@@ -20,6 +20,5 @@ ReminderPopover ReminderPopover.qml
 PopoutPanel PopoutPanel.qml
 PopoverHeader PopoverHeader.qml
 SectionLabel SectionLabel.qml
-SegmentedChoice SegmentedChoice.qml
 Surface Surface.qml
 WeatherPopover WeatherPopover.qml

@@ -42,15 +42,6 @@
       "timeout": 10
     },
     {
-      "name": "control-center",
-      "where": "beast-nix",
-      "about": "The real Control Center in private headless Sways, with clicks, drags and keys, when it or what it reads changed.",
-      "when": ["desktop/quickshell/Popovers/Drawer/**", "desktop/quickshell/Popovers/SegmentedChoice.qml", "desktop/quickshell/Bar/PopoutHost.qml", "desktop/quickshell/Common/ControlTiles.js", "desktop/quickshell/Common/OpticalRim.qml", "desktop/quickshell/Common/Notifs.qml", "desktop/quickshell/Common/Popouts.qml",
-        "desktop/quickshell/Common/SysInfo.qml", "desktop/quickshell/Common/Media.qml", "tests/control-center.py", "tests/fixtures/control-center/**", "tests/assistant-overlay.py", "tests/shell_fonts.py", "tests/fast-test-container"],
-      "run": "tests/fast-test-container python3 -B tests/control-center.py",
-      "timeout": 10
-    },
-    {
       "name": "single-tests",
       "where": "beast-nix",
       "about": "A changed standalone test script, one after the other. Each one's Quickshell has a home, runtime directory, session bus and compositor of its own, so the step runs beside the others and beside another run.",
@@ -58,7 +49,7 @@
       "unless": ["tests/user-plugins.py", "tests/media-player.py", "tests/display-settings.py", "tests/keybindings-model.py",
         "tests/shell_native.py", "tests/shell_guard.py", "tests/settings-guide.py", "tests/test_*.py", "tests/settings-pages.py", "tests/shortcut-editor.py", "tests/software-app.py",
         "tests/update-flow.py", "tests/app-windows.py", "tests/wallpaper-picker.py", "tests/welcome-guide.py", "tests/shell_fonts.py",
-        "tests/assistant-overlay.py", "tests/assistant-reply-views.py", "tests/launcher.py", "tests/control-center.py", "tests/settings-runtime.py", "tests/omarchy-runtime.py",
+        "tests/assistant-overlay.py", "tests/assistant-reply-views.py", "tests/launcher.py", "tests/settings-runtime.py", "tests/omarchy-runtime.py",
         "tests/plugin-packages.py", "tests/theme-packs.py", "tests/system-settings.py", "tests/settings-ownership.py", "tests/qml-lifecycle.py", "tests/shell-motion.py"],
       "run": "tests/fast-test-container sh -c 'for f in \"$@\"; do python3 -B \"$f\" || exit 1; done' sh {files}"
     },

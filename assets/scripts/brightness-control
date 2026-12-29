@@ -46,9 +46,6 @@ hid_nodes=${BRIGHTNESS_HID_NODES:-"/dev/usb/hiddev* /dev/hiddev*"}
 device=""
 raw=""
 
-# brightnessctl is always told the class: without a screen backlight, as on a
-# desktop PC, it takes the first light there is instead, such as Caps Lock's.
-
 clamp() {
   local value=$1
   (( value < 0 )) && value=0
@@ -138,9 +135,9 @@ up|down)
       asdcontrol --silent --brief "$device" -- "-$step%" >/dev/null
     fi
   elif [[ $verb == up ]]; then
-    brightnessctl --class=backlight set "$step%+" >/dev/null
+    brightnessctl set "$step%+" >/dev/null
   else
-    brightnessctl --class=backlight set "$step%-" >/dev/null
+    brightnessctl set "$step%-" >/dev/null
   fi
   ping_osd
   ;;
@@ -155,7 +152,7 @@ set)
     # control, so the floor there is one percent rather than none. The Apple
     # range has its own floor built in: 0% maps to 400, not to off.
     (( target < 1 )) && target=1
-    brightnessctl --class=backlight set "$target%" >/dev/null
+    brightnessctl set "$target%" >/dev/null
   fi
   ping_osd
   ;;
@@ -163,7 +160,7 @@ get)
   if [[ -n $device ]]; then
     asd_percent "$device"
   else
-    brightnessctl --class=backlight -m 2>/dev/null | head -1 | cut -d, -f4 | tr -d '%'
+    brightnessctl -m 2>/dev/null | head -1 | cut -d, -f4 | tr -d '%'
   fi
   ;;
 *)

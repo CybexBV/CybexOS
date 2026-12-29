@@ -236,99 +236,117 @@ administrator (before and after:
 
 ## Control Center
 
-The owner's design of 2026-12-28 ([before and after](measurements/control-center-2026-12-28/README.md)):
-one surface with everything on it, `Popovers/Drawer/DrawerPopover.qml`.
-`tests/control-center.py` drives it with real clicks and keys.
-
-- **No pages:** the detail of a row opens in a tray right under it
-  (`ControlTray`), one at a time, and the rest moves down. A tray is cut into
-  the panel (`Theme.controlWell`), where tiles lie on it. A menubar glyph
-  opens the Control Center with its own tray out. Escape closes the tray
-  first, then the Control Center.
-- **One shape:** every tile takes `Theme.controlTileRadius`, the panel
-  `controlPanelRadius`, both rounder than the other popovers'. Tiles are the
-  chip in the dark and white cards in daylight (`Theme.controlTile`). The row
-  in use inside a tray rests on the tile fill with a tick, without the accent
-  edge other lists have.
-- **Order:** how the computer is doing, with Lock, Settings and the session
-  beside it; the one thing that needs you, if anything does; what plays,
-  brightness and volume; Wi-Fi and Bluetooth; the switches; notifications;
-  the computer's readings and **Edit**. The first and last rows stay put, and
-  what is between them scrolls when the screen is too short.
-- **The first line** is how long the battery lasts, amber or red when it is
-  low. Without a battery it is "Everything is fine", or the one thing that
-  needs doing (a full disk, full memory, heat).
-- **Faders:** brightness and volume are upright and are their whole tile
-  (`ControlFader`): press or drag anywhere, or use the wheel or the arrow keys
-  in steps of 5%. The volume takes its colour from the cover beside it
-  (`CoverColour`) and its lighter band is the sound being played. Brightness
-  turns warm with Night light. A muted volume keeps its level without colour.
-- **Colour means on.** Each switch has its own (`Common/ControlTiles.js`), in
-  the family of the Settings sidebar's marks, and its tile says its state in
-  words too. Wi-Fi's and Bluetooth's mark is their switch; the rest of the tile
-  opens its tray. A chevron on a switch opens its choices: how long Focus or
-  Stay awake lasts, when Night light is on and how warm.
-- **What is in effect:** a switch shows what is so, not what was asked for:
-  Night light and Stay awake are on only while their process runs (or, for
-  Night light, while it waits for sunset). While a change runs the mark is the
-  spinner, still under Reduce motion. A change that fails says "Failed" for
-  four seconds, then the actual state; pressing it again retries.
-- **Edit** puts the switches in order (drag, or the arrow keys), takes them
-  off (−, or Delete) and offers the ones that are not on it.
-- **Ending the session:** Sleep acts at once. Log out, Restart and Shut down
-  are held for 0.9 seconds while they fill; letting go early changes nothing.
-  A screen reader's press has no length, so it asks, with Cancel focused.
-- **The one thing that needs you** (`ControlNotice`): a low battery that Saver
-  is not helping yet, else an update by the updater's own rule. A failed check
-  appears only once it is real: the updater has answered this session, a check
-  ran and failed, and none is running.
-- **Segmented choices** (`Popovers/SegmentedChoice.qml`) are radio groups. Tab
-  reaches the chosen one, the arrows, Home and End move and choose, and Enter
-  or Space chooses, as `Settings/PillRow`.
-- **Lists:** every row takes Tab, Enter or Space, and Up and Down. A network
-  being joined shows the spinner and "Connecting…"; one that needs a password
-  its lock, not its security type.
-- **Processes:** three rows, named as people know them (".firefox-wrapped"
-  reads "firefox"). The end button appears on hover or keyboard focus and asks
-  first (name and PID, then Force quit if ignored).
-- **Nothing there:** Sound, Network, Bluetooth and Power share one empty state
+- **Pinned rows:** the tab strip and the session row stay put on every tab;
+  only the body scrolls, with a fade while more is below.
+- **Steady height:** while the drawer stays open it is at least as tall as
+  the other tabs it has shown, so switching tabs never moves Lock, Power and
+  More under the pointer. A tab's own content still grows and shrinks (Show
+  details), and each opening starts over (`DrawerPopover`'s body viewport).
+- **Lists:** what is in use now (the joined Wi-Fi network, the sound output,
+  a connected Bluetooth device) is a selected list row: the accent tint and
+  the 3 px edge (`DrawerSelectedMark`), never the hover fill. Every row takes
+  Tab, Enter or Space, and Up and Down. Network's header names Wi-Fi, beside
+  the switch that turns it off; the joined network leads the line under it.
+  A network being joined shows the spinner and "Connecting…" on its row;
+  a password network shows its lock, not its security type. A Bluetooth
+  row's action (Pair, Connect, Disconnect) is drawn as a secondary button,
+  and a named device near by says "Ready to pair" instead of its address.
+- **Tabs:** every tab shows its icon with a short label under it
+  (Overview, Sound, Network, Bluetooth, Power, Alerts; the tooltip and
+  description keep "Notifications"). Tabs take their natural width plus an
+  equal share of the rest; when the labels do not fit whole (a narrow drawer,
+  a larger text size, a longer translation) the strip wraps onto more rows,
+  label beside icon, rather than cutting one short
+  (`DrawerFormat.tabLayout`).
+- **Session row:** three labelled secondary buttons. **Lock** acts at once;
+  **Power ▴** is a menu of Sleep, Restart…, Shut down… and Log out…; **More ▴**
+  a menu of Settings, Keyboard shortcuts and Screenshot (`DrawerMenu`: Up and
+  Down move, Esc closes it and returns to its button before it would close
+  the drawer). Sleep acts at once. Log out, Restart and Shut down turn the
+  row into a question with Cancel focused: Enter confirms, Esc cancels
+  without closing the drawer.
+- **Overview order:** quick toggles, sliders, now playing, a ready update,
+  the system summary, then processes. That order is also what stays above
+  the fold at every text size, and the Overview section switches in Settings
+  still hide any of them.
+- **Quick toggles:** Dark mode, Focus, Night light and Stay awake, named in
+  full. A toggle that is on is filled with the accent; an outline is only
+  ever keyboard focus, drawn in `accentFg` a step inside an on tile. A name
+  that does not fit wraps onto a second line, and every tile in the row
+  grows with it.
+  A tile shows what is in effect, not what was asked for: Night light and
+  Stay awake are on only while their process runs. While a change runs, the
+  glyph becomes the spinner (it holds still under reduced motion), and assistive
+  technology hears "Turning on…" or "Turning off…". A change that fails
+  while the drawer is open shows a red alert glyph and "Failed" in the
+  name's place for four seconds, then the actual state; pressing it again
+  retries. No outline or amber marks these states.
+- **Segmented choices:** the power profiles and the DNS providers are radio
+  groups. Tab reaches the chosen one, the arrows, Home and End move and
+  choose, and Enter or Space chooses (`DrawerFormat.segmentTarget`, as
+  `Settings/PillRow`).
+- **Update card:** shown by the updater's own rule, except that a failed
+  check appears only once it is real: the updater has answered this session,
+  a check ran and failed, and none is running. Before any check, or with no
+  updater answering, the card stays away; Software Update shows every error.
+  With no update to name, its second line says when the sources were last
+  checked ("Last checked 14:02", in the clock's format), or nothing.
+- **Cards:** the summary, now playing, update and arrival cards, the tab
+  strip, the resting quick toggles and notification cards take light mode's
+  card edge (`cardEdgeWidth`, `cardEdge`). Something inset in a rounded
+  container takes `Theme.concentricRadius`: tab segments in the strip, a
+  focus ring inside an on tile, and the tab strip itself once the panel
+  corners are rounder than its own.
+- **Details:** the system summary shows the machine and one plain line of
+  readings ("CPU 6% · Memory 34% · Disk 62%", amber or red when one needs
+  attention). Its **Show details** reveals the usage meters, the system
+  facts and the top processes, and the choice holds for the session
+  (`DrawerViewState`). Collapsed, the process list does not sample at all.
+- **Processes:** five rows, three when the body is short, named as people
+  know them (".firefox-wrapped" reads "firefox"). The end button appears on
+  hover or keyboard focus and opens the existing confirmation (name and PID,
+  then Force quit if ignored).
+- **Missing devices:** a slider without a device is faded and shows a
+  full-contrast reason with a link ("No output device · Sound settings").
+- **Empty tabs:** Sound, Network, Bluetooth and Power share one empty state
   (`DrawerEmptyState`): a quiet glyph, the cause in one plain line, a
   sentence on what it means, and at most one action. Missing hardware ("No
   Bluetooth adapter found"), something turned off ("Wi-Fi is off", with
   **Turn on**) and a service that is not running ("Sound service isn't
-  running") read differently. Features that are not installed (Tailscale) stay
-  out of sight.
+  running") read differently. The tab's other controls and its footer step
+  aside while it shows; switches stay out of sight for hardware that is not
+  there, and so do features that are not installed (Tailscale).
 
 ## Notifications
 
-- **Card:** the same card in toasts and the Control Center's full list:
+- **Card:** the same card in toasts and the drawer list:
   - an app icon, or a monogram when there is none;
   - the app name and time on one line, then the title on its own line;
   - the body, two lines when the card has buttons;
   - up to two action buttons, the rest under **More**.
 
   Clicking the body runs the default action and dismisses the card. Toasts
-  never take keyboard focus; the keyboard path is the Control Center.
-- **On the Control Center** the two newest show at a glance, one line each
-  (`ControlNotes`); the bell, Super+N or "2 more" shows them all.
-- **The full list:** repeated notifications from one app fold into one row:
+  never take keyboard focus; the keyboard path is the drawer's Notifications
+  tab.
+- **Drawer list:** repeated notifications from one app fold into one row:
   the newest card with the count. Clicking it, or Enter, shows them all under
   a header with **Show less**; its × clears the whole group. A critical
   notification never folds. Folding is presentation only, so unread counts,
   the arrival strip and the critical banner are unchanged
-  (`NotifPolicy.historyFold`). The × buttons are drawn at 24 px and answer to 32 px.
-- **Collision rule:** when the Control Center is open on the output and side
-  where toasts appear, and it shows notifications, a new arrival does not
-  toast (`NotifPolicy.drawerRoute`). It lands at the top of its list. While a
-  tray covers the list:
-  - A one-line strip appears under the first row for 5 s.
+  (`NotifPolicy.historyFold`). Each state says one thing: "3 new", "Nothing
+  new" over older ones, or, with nothing kept, "You're all caught up." The × buttons are drawn at 24 px and answer to 32 px.
+- **Collision rule:** when the drawer is open on the output and side where
+  toasts appear, and the Notifications tab is enabled, a new arrival does not
+  toast (`NotifPolicy.drawerRoute`):
+  - The tab keeps an unread count until it is viewed.
+  - A one-line strip appears under the tabs for 5 s.
   - A critical arrival instead pins a banner until it is handled.
 
   Focus, quiet hours, snoozes and placement are applied first, and nothing
-  replays when the Control Center closes.
+  replays when the drawer closes.
 - **Welcome guide:** while the full-screen guide covers an output, an
   ordinary toast there goes quietly to the notification centre: it stays in
-  history
+  history and counts as unread on the Notifications tab
   (`NotifPolicy.guideRoute`). A critical one still shows, below the guide's
   top bar or above its footer (`NotifPolicy.guideInset`). The drawer rule is
   unchanged.

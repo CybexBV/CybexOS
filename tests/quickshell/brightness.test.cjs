@@ -130,25 +130,3 @@ test("brightness-control keeps the verbs its callers use", () => {
     assert.match(bindings, /brightness-control up 5/);
     assert.match(bindings, /brightness-control down 5/);
 });
-
-test("a computer without a screen backlight has no brightness, whatever other lights it has", () => {
-    // brightnessctl left to itself takes the first light there is: on a
-    // desktop PC the Caps Lock LED, so the Control Center showed a slider at 0%.
-    const { spawnSync } = require("node:child_process");
-    const dir = fs.mkdtempSync(path.join(require("node:os").tmpdir(), "brightness-"));
-    try {
-        fs.writeFileSync(path.join(dir, "brightnessctl"), `#!/bin/sh
-case " $* " in
-  *" --class=backlight "*) [ -n "$PANEL" ] || { echo "Failed to read any devices of class 'backlight'." >&2; exit 1; }
-    echo "intel_backlight,backlight,300,72%,416" ;;
-  *) echo "input3::capslock,leds,0,0%,1" ;;
-esac
-`, { mode: 0o755 });
-        const get = env => spawnSync("bash", [path.join(shellDir, "../../assets/scripts/brightness-control"), "get"],
-            { env: { ...process.env, PATH: dir + ":" + process.env.PATH, XDG_RUNTIME_DIR: dir, ...env }, encoding: "utf8" }).stdout.trim();
-        assert.equal(get({ PANEL: "1" }), "72");
-        assert.equal(get({}), "");
-    } finally {
-        fs.rmSync(dir, { recursive: true });
-    }
-});

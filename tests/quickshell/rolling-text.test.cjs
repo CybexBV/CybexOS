@@ -38,6 +38,7 @@ test("the time always rolls up, and nothing rolls every second or while a key is
     assert.match(text, /if \(animateChange && calm && visible && !Theme\.reducedMotion\)/);
     assert.match(text, /active: root\.rolling !== null/, "at rest it is one Text");
     assert.match(text, /textFormat: Text\.PlainText/);
-    for (const file of ["Bar/Modules/Volume.qml", "Bar/Modules/Battery.qml", "Bar/Modules/Weather.qml", "OsdWindow.qml"])
+    for (const file of ["Bar/Modules/Volume.qml", "Bar/Modules/Battery.qml", "Bar/Modules/Weather.qml", "OsdWindow.qml",
+        "Popovers/Drawer/DrawerSliderRow.qml", "Popovers/Drawer/DrawerSessionFooter.qml"])
         assert.match(read(file), /RollingText \{/, file);
 });

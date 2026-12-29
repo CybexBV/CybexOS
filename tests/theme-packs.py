@@ -501,7 +501,7 @@ class ApplyAndPersist(Scratch):
             name = f'theme-alpine-{scene}.jpg'
             self.assertEqual(payload['patch']['wall'], name)
             self.assertEqual(payload['patch']['themeMode'], mode)
-            self.assertNotIn('controlTiles', payload['patch'])
+            self.assertNotIn('compactControls', payload['patch'])
             original = (SCRIPTS.parent / 'assets/alpine' / (scene + '.jpg')).read_bytes()
             self.assertEqual((walls / name).read_bytes(), original)
             (walls / name).write_bytes(JPEG)
