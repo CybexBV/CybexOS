@@ -159,22 +159,46 @@ What happens now shows in the island too. Each part has its own switch
 under **Settings → Bar & Control Center → Island**
 ([pictures](measurements/island-live-2026-12-29/README.md)).
 
-- **Live information** sits beside the clock: an update, reminders and Ask
-  Cybex, a low battery, unread notifications, and who uses the camera or
+- **Live information** sits beside the clock: an update, a reminder in its
+  last hour with a ring that empties, Ask Cybex, a low battery, unread notifications, and who uses the camera or
   microphone. Music leaves the clock alone. Two of them have
   words at most, and a full side folds the least important ones into "+2",
   which opens a list of all of them (`IslandHelpers.rest`). A countdown
   keeps its width while it counts.
 - **Notifications** open under the clock, one at a time and each for two
-  seconds at least (`IslandHelpers.nextNotice`). The pointer holds one, a
-  swipe sends it away, and a critical one stays until it is handled. When its
-  time is up it folds into the bell, which counts it until the list is
-  opened. A page that is open never gives way to an ordinary one.
-- **Volume and brightness** take the message's place while their keys are
-  pressed, and give it back.
+  seconds at least (`IslandHelpers.nextNotice`). The pointer holds one, and a
+  critical one stays until it is handled. The wheel goes through the others
+  that wait. Swiped aside it is gone; swiped to the edge of the screen, or
+  when its time is up, its picture folds into the bell, which counts it until
+  the list is opened. **Reply** writes an answer right there, when the sender
+  takes one. A page that is open never gives way to an ordinary one.
+- **Reminders** stay until **Done** or a **Snooze**, also through Focus, quiet
+  hours and a restart: the helper keeps the record until then
+  (`quickshell-reminder`, `Common/Reminders.qml`).
+- **Volume and brightness** roll through the clock's own line while their keys
+  are pressed (`Bar/IslandLine.qml`). Nothing gets taller, so a message or an
+  open page stays where it is. The wheel over the clock then sets that level.
+- **Devices** take the same line for 2.6 seconds: headphones that connect, a
+  different sound output and a charger that goes in
+  (`Common/IslandEvents.qml`). What was there at login is no news.
+- **A new screenshot** shows its picture with **Copy text**, **Edit**,
+  **Delete** and a pin for seven seconds, in place of Omasnap's preview in
+  the corner. The picture can be dragged into a window. Then it goes to the
+  shelf.
 - **The shelf** opens when files are dragged onto the island. It keeps where
   they are, not a copy, and lets them be dragged out again. The last six
   screenshots of the day are there as well.
+
+What goes first when two things happen at once is one list, `MOMENTS` in
+`Common/IslandHelpers.js`. A card and a line can show together. To see one
+without the device, the key or the sender:
+
+```bash
+cybexos-runtime ipc island play headphones
+```
+
+It takes `volume`, `brightness`, `headphones`, `output`, `charger`, `message`,
+`messages`, `critical`, `reminder` and `screenshot`.
 
 ### Standard layouts
 

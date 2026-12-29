@@ -192,6 +192,7 @@ for line in sys.stdin:
 LOOK = """
     readonly property var panelRoot: activePanel
     property var samples: null
+    property string replied: ""
     Connections {
         target: host.Window.window
         enabled: host.samples !== null
@@ -280,6 +281,7 @@ LOOK = """
                 night: SysInfo.nightLight, awake: SysInfo.idleInhibitMode, playing: Media.playing, busiest: DrawerViewState.busiest,
                 notes: Notifs.count, toasts: Notifs.toasts.length, dark: Theme.dark, settings: Settings.panelOpen === true,
                 level: Popouts.levelsInView, key: Osd.active, kind: Osd.kind, carrying: Shelf.dragging,
+                typing: host.bar.islandTyping, replied: host.replied, missed: Notifs.missed.length, sound: Audio.sinkAudio.volume,
                 still: Math.abs(cardH.value - renderedH) < 0.5 && Math.abs(cardX.value - renderedX) < 0.5 && openProgress > 0.99 });
         }
         function workspace(number: int): void {
@@ -305,6 +307,13 @@ LOOK = """
         function note(app: string, summary: string, text: string): void {
             Notifs.send({ appName: app, desktopEntry: app.toLowerCase(), summary: summary, body: text, expireTimeout: 30 });
         }
+        // One whose sender takes an answer.
+        function question(app: string, summary: string, text: string): void {
+            Notifs.publish({ appName: app, desktopEntry: app.toLowerCase(), summary: summary, body: text, expireTimeout: 30 }, {
+                hasInlineReply: true, inlineReplyPlaceholder: "", actions: [], transient: false, lastGeneration: false,
+                sendInlineReply: words => host.replied = words, dismiss: () => {}, expire: () => {} });
+        }
+        function output(name: string): void { Audio.setDefaultSink(Audio.fakeNodes.find(node => node.description === name)); }
         function update(kind: string): void { Updates.fake(kind); }
     }
 """
@@ -426,6 +435,20 @@ print(kept.read_text() if kept.exists() else 72)
         for step in range(1, 7):
             self.pointer.move(*(a + (b - a) * step / 6 for a, b in zip(start, (x, y))), pause=0.015)
         self.at = (x, y)
+
+    def tap(self, name):
+        """A click in the closed island, which has no panel to wait for."""
+        self.over(name)
+        self.pointer.button(True)
+        self.pointer.button(False)
+
+    def over(self, name):
+        item = self.place(name)
+        self.travel(item["x"] + item["width"] / 2, item["y"] + item["height"] / 2)
+        return item
+
+    def away(self):
+        self.travel(60, 500)
 
     def click(self, name, x=0.5, y=0.5, hold=0.0, button=0x110):
         self.still()
@@ -843,36 +866,33 @@ def island(session):
     session.open()
 
 
-def moments(session):
-    """What happens now, in the island: a message, a level, and files on the shelf."""
-    home = Path(session.env["HOME"])
-
-    def tap(name):
-        item = session.place(name)
-        session.travel(item["x"] + item["width"] / 2, item["y"] + item["height"] / 2)
-        session.pointer.button(True)
-        session.pointer.button(False)
-
-    def away():
-        session.travel(60, 500)
-
-    def closed(what):
-        session.until(what, open=False, settled=True, depth=rest)
-
+def at_rest(session):
+    """The closed island with a picture behind it. Gives how tall it is."""
     session.ask("control-center", "set", "wallDir", json.dumps(str(session.shell / "assets/alpine")))
     session.ask("control-center", "set", "wall", '"aurora.jpg"')
     session.ask("control-center", "set", "notifDuration", "3")
     session.until("the island at rest", island=True, open=False, playing=True, settled=True)
     time.sleep(1)
-    rest = session.look()["depth"]
+    return session.look()["depth"]
+
+
+def moments(session):
+    """What happens now, in the island: a message, everything that is on, and files on the shelf."""
+    rest = at_rest(session)
+
+    def closed(what):
+        session.until(what, open=False, settled=True, depth=rest)
+
     session.ask("control-center", "note", "Signal", "Sam", "Still on for lunch at 12:30?")
     session.place("islandNotice")
-    notice = session.until("room for the message", depth=lambda depth: depth > 2 * rest)["depth"]
+    session.until("room for the message", depth=lambda depth: depth > 2 * rest)
     session.screenshot("notice.png")
+    # A level takes the clock's own line, so the message stays where it is.
     session.ask("control-center", "press", "volume")
-    session.until("the volume in its place", key=True, depth=lambda depth: rest < depth < notice)
-    session.screenshot("level.png")
-    session.until("the message comes back", key=False, depth=lambda depth: depth > 2 * rest)
+    session.place("islandLevel")
+    session.until("both at once", key=True, depth=lambda depth: depth > 2 * rest)
+    session.screenshot("notice-level.png")
+    session.place("islandFlyer")
     closed("the message folds away")
     assert session.place("islandBell")["width"] > 0, "it waits under the bell"
     session.ask("control-center", "battery", "true", "12", "false")
@@ -881,32 +901,32 @@ def moments(session):
     session.screenshot("busy.png")
 
     # A page in use is never pushed away.
-    tap("islandBell")
+    session.tap("islandBell")
     session.until("the list", open=True, shown="notifications", settled=True)
     session.ask("control-center", "note", "Mail", "Second", "With a page open.")
     session.until("it joins the list", toasts=0, notes=2, open=True)
     session.ask("popouts", "close")
-    away()
+    session.away()
     closed("the list closes")
 
     session.ask("popouts", "open", "activity")
     session.until("everything that is on", open=True, shown="activity", settled=True)
-    tap("activityItem0")
+    session.tap("activityItem0")
     session.until("the song's own page", open=True, shown="media", settled=True)
     session.ask("popouts", "close")
-    away()
+    session.away()
     closed("the player closes")
 
-    shots = home / "Pictures/Screenshots"
+    shots = Path(session.env["HOME"]) / "Pictures/Screenshots"
+    session.ask("control-center", "set", "islandShots", "true")
     for number in (1, 2):
         shutil.copyfile(session.shell / "assets/alpine/aurora.jpg", shots / f"screenshot-{number}.jpg")
         time.sleep(0.1)
     session.place("islandShelf")
-    tap("islandShelf")
+    session.tap("islandShelf")
     session.until("the shelf", open=True, shown="shelf", settled=True)
     session.place("shelfFile1")
-    first = session.place("shelfFile0")
-    session.travel(first["x"] + first["width"] / 2, first["y"] + first["height"] / 2)
+    first = session.over("shelfFile0")
     session.place("shelfRemove0")
     time.sleep(0.6)
     session.screenshot("shelf.png")
@@ -918,19 +938,229 @@ def moments(session):
     session.ask("popouts", "close")
     session.until("the page to be gone", open=False, settled=True, carrying=False)
     session.pointer.button(False)
-    away()
-    tap("islandShelf")
+    session.away()
+    session.tap("islandShelf")
     session.until("the shelf again", open=True, shown="shelf", settled=True)
-    first = session.place("shelfFile0")
-    session.travel(first["x"] + first["width"] / 2, first["y"] + first["height"] / 2)
-    tap("shelfRemove0")
+    session.over("shelfFile0")
+    session.tap("shelfRemove0")
     session.wait(lambda: not session.answer("item", "shelfFile1"), "one of them to leave")
     assert session.answer("item", "shelfFile0") and len(list(shots.iterdir())) == 2, "the file itself stays"
     (shots / "screenshot-1.jpg").unlink()
     (shots / "screenshot-2.jpg").unlink()
     session.wait(lambda: not session.answer("item", "shelfFile0"), "a file that is gone to leave the shelf")
-    tap("islandClock")
+    session.tap("islandClock")
     closed("the shelf closes")
+
+
+def lines(session):
+    """The volume, the brightness and small news roll through the clock's own line."""
+    rest = at_rest(session)
+    clock = session.place("islandClock")["width"]
+
+    def over_with():
+        session.until("the time again", key=False, open=False, settled=True, depth=rest)
+        session.wait(lambda: not session.answer("item", "islandLevel") and not session.answer("item", "islandNews"), "the line to be empty")
+
+    session.ask("control-center", "level", "0.6", "false")
+    session.ask("control-center", "press", "volume")
+    session.place("islandLevel")
+    # Nothing gets taller. The clock makes room for twenty blocks.
+    session.until("the volume in the clock's line", key=True, depth=rest, settled=True)
+    assert session.place("islandClock")["width"] > clock
+    session.screenshot("level.png")
+    # The wheel over it goes on with the level, and changes no workspace.
+    session.over("islandClock")
+    session.ask("control-center", "press", "volume")
+    session.pointer.scroll(-1)
+    session.until("one step of the wheel", sound=lambda level: abs(level - 0.55) < 0.01, flashing=False)
+    session.away()
+    session.ask("control-center", "level", "0.6", "true")
+    session.ask("control-center", "press", "volume")
+    session.until("muted", key=True, settled=True)
+    session.screenshot("level-muted.png")
+    over_with()
+    session.until("its own width", settled=True)
+    assert session.place("islandClock")["width"] == clock
+
+    # Over an open page the clock keeps its width, and the page its place.
+    session.ask("popouts", "open", "calendar")
+    page = session.until("a page", open=True, shown="calendar", settled=True)
+    session.ask("control-center", "press", "brightness")
+    session.place("islandLevel")
+    assert session.until("the brightness above it", key=True, open=True, settled=True)["depth"] == page["depth"]
+    session.screenshot("level-page.png")
+    session.ask("popouts", "close")
+    over_with()
+
+    # Headphones that were there from the start are no news; another output is.
+    time.sleep(max(0, 9 - (time.monotonic() - session.began)))
+    assert not session.answer("item", "islandNews")
+    session.ask("control-center", "output", "Studio Display")
+    session.wait(lambda: session.place("islandNewsText")["text"] == "Studio Display", "where the sound goes")
+    session.until("it in its place", settled=True, depth=rest)
+    session.screenshot("news-output.png")
+    over_with()
+    session.ask("control-center", "battery", "true", "64", "true")
+    session.wait(lambda: session.place("islandNewsText")["text"] == "Charging", "the charger")
+    session.until("it in its place", settled=True, depth=rest)
+    session.screenshot("news-charger.png")
+    # A click goes to what it is about.
+    session.tap("islandClock")
+    session.until("the battery's page", open=True, name="battery", settled=True)
+    session.ask("popouts", "close")
+    session.away()
+    over_with()
+
+    # The same without the devices. A level goes first, and the news after it.
+    assert "headphones" in session.ask("island", "play", "nothing")
+    session.ask("island", "play", "headphones")
+    session.wait(lambda: session.place("islandNewsText")["text"] == "WH-1000XM6", "the headphones")
+    session.until("them in their place", settled=True, depth=rest)
+    session.screenshot("news-headphones.png")
+    session.ask("island", "play", "volume")
+    session.place("islandLevel")
+    session.wait(lambda: not session.answer("item", "islandNews"), "the level to go first")
+    session.wait(lambda: session.answer("item", "islandNews"), "the news again", timeout=5)
+    over_with()
+
+
+def cards(session):
+    """What one does with a card: go through them, put one away, answer, snooze, and work on a screenshot."""
+    rest = at_rest(session)
+    kept = session.home / ".local/state/cybexos/shell/reminders"
+    shots = Path(session.env["HOME"]) / "Pictures/Screenshots"
+
+    def closed(what):
+        session.until(what, open=False, settled=True, depth=rest)
+
+    def swipe(dx, dy):
+        item = session.over("islandNotice")
+        x, y = item["x"] + item["width"] * 0.6, item["y"] + 50
+        session.travel(x, y)
+        session.pointer.button(True)
+        for step in range(1, 9):
+            session.pointer.move(x + dx * step / 8, y + dy * step / 8)
+        session.pointer.button(False)
+
+    def said():
+        return session.place("islandCount")["text"]
+
+    # Three wait. The wheel goes through them, and what it went past is seen.
+    for app, summary in (("Mail", "Invoice 2041"), ("Calendar", "Stand-up"), ("Signal", "Sam")):
+        session.ask("control-center", "note", app, summary, "Nothing else to do.")
+    session.place("islandNotice")
+    session.over("islandNotice")
+    session.until("three of them", toasts=3, settled=True)
+    assert said() == "+2 more", said()
+    session.pointer.scroll(-1)
+    session.wait(lambda: said() == "2 of 3", "the next one")
+    time.sleep(0.6)
+    session.screenshot("pile.png")
+    session.pointer.scroll(1)
+    session.wait(lambda: said() == "1 of 3", "back again")
+    time.sleep(0.6)
+    session.pointer.scroll(-1)
+    session.wait(lambda: said() == "2 of 3", "on to the next")
+    session.away()
+    session.until("all of them put away", toasts=0)
+    closed("the pile folds away")
+
+    # Towards the edge puts it away unread; aside is gone.
+    notes = session.look()
+    session.ask("control-center", "note", "Signal", "Robin", "Later is fine.")
+    session.until("the message", toasts=1, settled=True)
+    swipe(0, -60)
+    session.until("put away unread", toasts=0, notes=notes["notes"] + 1, missed=notes["missed"] + 1)
+    session.away()
+    closed("the room closes")
+    session.ask("control-center", "note", "Signal", "Robin", "Never mind.")
+    session.until("the message", toasts=1, settled=True)
+    swipe(300, 0)
+    session.until("gone", toasts=0, notes=notes["notes"] + 1)
+    session.away()
+    closed("the room closes again")
+
+    # An answer, in the island.
+    session.ask("control-center", "question", "Signal", "Sam", "Still on for lunch at 12:30?")
+    session.until("the question", toasts=1, settled=True)
+    session.tap("notifAction-reply")
+    session.until("the keyboard", typing=True, settled=True)
+    session.wait(lambda: session.place("replyField")["focus"], "the field to have it")
+    session.press("Yes, see you there")
+    session.screenshot("reply.png")
+    session.press("-k", "Escape")
+    session.until("no answer after all", typing=False, replied="")
+    session.tap("notifAction-reply")
+    session.until("the keyboard again", typing=True, settled=True)
+    session.wait(lambda: session.place("replyField")["focus"], "the field to have it again")
+    session.press("Yes, see you there")
+    session.press("-k", "Return")
+    session.until("the answer sent", replied="Yes, see you there", typing=False, toasts=0)
+    session.away()
+    closed("it is done with")
+
+    # A reminder: a ring in its last hour, then a card until it is answered.
+    kept.mkdir(parents=True, exist_ok=True)
+    now = int(time.time())
+
+    def record():
+        return json.loads((kept / "garage.json").read_text()) if (kept / "garage.json").exists() else None
+
+    def write(**fields):
+        (kept / "garage.json").write_text(json.dumps({"id": "garage", "minutes": 60, "message": "Call the garage", "created": now, **fields}))
+        session.ask("reminders", "refresh")
+
+    write(due=now + 5 * 3600)
+    time.sleep(0.5)
+    assert not session.answer("item", "islandReminder"), "far off it only waits"
+    write(due=now + 24 * 60)
+    session.place("islandReminder")
+    session.until("its ring", settled=True)
+    time.sleep(0.3)
+    session.screenshot("reminder-ring.png")
+    subprocess.run([session.base / "bin/quickshell-reminder", "fire", "garage"], env=session.env, check=True, timeout=10)
+    session.place("islandNotice")
+    session.until("the reminder", toasts=1, settled=True)
+    session.screenshot("reminder.png")
+    swipe(300, 0)
+    session.away()
+    time.sleep(4)
+    session.until("it stays", toasts=1, settled=True, depth=lambda depth: depth > 2 * rest)
+    session.tap("notifAction-reminder-later")
+    session.until("ten more minutes", toasts=0)
+    session.wait(lambda: record() and "fired" not in record() and record()["minutes"] == 10, "the helper to know")
+    subprocess.run([session.base / "bin/quickshell-reminder", "fire", "garage"], env=session.env, check=True, timeout=10)
+    session.until("the reminder again", toasts=1, settled=True)
+    session.tap("notifAction-reminder-done")
+    session.until("done", toasts=0)
+    session.wait(lambda: record() is None, "the reminder to be gone")
+    session.away()
+    closed("nothing left")
+
+    # A screenshot that was just made.
+    def shoot(name):
+        shutil.copyfile(session.shell / "assets/alpine/aurora.jpg", shots / name)
+        session.place("islandShotCard")
+        session.until("room for the picture", settled=True, depth=lambda depth: depth > 2 * rest)
+        return shots / name
+
+    shot = shoot("screenshot-1.jpg")
+    assert not session.answer("item", "islandShelf"), "not on the shelf while its card is there"
+    time.sleep(0.4)
+    session.screenshot("shot.png")
+    session.tap("shotText")
+    session.ran(f"screen-ocr --file {shot}")
+    session.wait(lambda: session.place("shotAnswer")["text"] == "Text copied", "its text")
+    session.tap("shotDelete")
+    session.wait(lambda: not shot.exists(), "the file to be gone")
+    session.away()
+    closed("the card closes")
+    shot = shoot("screenshot-2.jpg")
+    session.tap("shotEdit")
+    session.ran(f"omasnap --file {shot}")
+    session.away()
+    closed("the card closes again")
+    assert session.place("islandShelf"), "it lies on the shelf"
 
 
 def install_widget(session):
@@ -985,7 +1215,7 @@ def widgets(session):
 
 
 # Each in a session of its own, so they run side by side (main).
-PARTS = {part.__name__: part for part in (front, pages, tiles, ending, notes, states, icons, daylight, keys, fraction, island, moments, widgets)}
+PARTS = {part.__name__: part for part in (front, pages, tiles, ending, notes, states, icons, daylight, keys, fraction, island, moments, lines, cards, widgets)}
 
 
 def main(parts=PARTS, session_type=ControlCenter, script=__file__, about=__doc__):
@@ -1017,9 +1247,17 @@ def main(parts=PARTS, session_type=ControlCenter, script=__file__, about=__doc__
         session = session_type(Path(temporary), cover)
         if options.part == "widgets":
             install_widget(session)
-        if options.part == "moments":
+        if options.part in ("moments", "cards"):
             (Path(session.env["HOME"]) / "Pictures/Screenshots").mkdir(parents=True, exist_ok=True)
-        if session_type is ControlCenter and options.part not in ("island", "moments", "widgets"):
+        if options.part == "cards":
+            # The real helper, with its timers left out and this shell to tell.
+            (session.base / "bin/quickshell-reminder").symlink_to(ROOT / "assets/scripts/quickshell-reminder")
+            session.script("systemctl", "")
+            session.script("systemd-run", "")
+            session.script("cybexos-runtime", f"import os, sys\nif sys.argv[1:2] == ['ipc']:\n    os.execvp('qs', ['qs', 'ipc', '-p', {str(session.shell)!r}, 'call', *sys.argv[2:]])\nsys.exit(1)\n")
+            session.script("omasnap", f"import sys\nopen({str(session.done)!r}, 'a').write('omasnap ' + ' '.join(sys.argv[1:]) + '\\n')\n")
+            session.script("gio", "import os, sys\nif sys.argv[1:3] == ['trash', '--']:\n    os.unlink(sys.argv[3])\n")
+        if session_type is ControlCenter and options.part not in ("island", "moments", "lines", "cards", "widgets"):
             # These parts drive the full bar's icons and their anchored panels.
             session.preferences.write_text(json.dumps({"v": 30, "barStyle": "hug"}) + "\n")
         if options.part == "island":
@@ -1052,6 +1290,7 @@ def main(parts=PARTS, session_type=ControlCenter, script=__file__, about=__doc__
             session.pointer = overlay.VirtualPointer(session.env, round(width / float(options.scale)), round(height / float(options.scale)))
             session.start([*overlay.DBUS, "qs", "--no-color", "-p", str(session.shell)], "qs.log")
             session.wait(session.look, "the shell to start", timeout=60)
+            session.began = time.monotonic()
             parts[options.part](session)
             errors = [line for line in session.log().splitlines() if overlay.QML_ERRORS.search(line)]
             assert not errors, "\n".join(errors[:20])
