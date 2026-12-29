@@ -1,16 +1,18 @@
 # Dictation
 
 Press **Alt+Space** (or **F9**, **Super+Ctrl+X**, or the microphone mute key)
-and speak. A small glass [orb](#the-orb) near the top of the screen listens and
-shows your voice. Take your time: a pause ends nothing. Press the key again, or
-**Escape**, when you are done: the finished words are tidied up and typed into
-the window you were using, which keeps its focus the whole time. A click on the
-orb also stops it. The menubar's microphone action does the same; a middle click
-on it, or **Super+Ctrl+Shift+X**, opens the [history](#history).
+and speak. The island replaces its clock and icons with a voice meter.
+The light follows your microphone and the timer counts up. Enable **Live
+text** in **Settings → Assistant → Dictation** to see your latest words
+below the meter. Otherwise you see the name of the window in use.
 
-The orb names the [window your words go to](#the-right-window). Did they end up
-somewhere else? Go to the right window and press **Alt+Shift+Space**: the last
-dictation is typed there.
+Take your time. By default a pause ends nothing. Press the key again,
+press **Escape** or click the meter when you are done. The finished words
+are tidied up and typed into the window you were using. The meter never
+takes the keyboard. **Super+Ctrl+Shift+X** opens the [history](#history).
+
+If the [window your words go to](#the-right-window) was the wrong one,
+go to the right window and press **Alt+Shift+Space** to type them again.
 
 Dictation comes with the developer tooling feature
 (`cybexos.features.developer`, default on). When it was left out at
@@ -25,6 +27,12 @@ push-to-talk (Super+I) uses the same daemon and settings
 ([assistant.md](assistant.md)).
 
 ### The orb
+
+When a page is open, a fullscreen app covers the island or you use another
+bar style, a floating orb replaces the meter. Click it to stop. Both views
+share one microphone monitor and silence timer, even if you change screens.
+On other bar styles you can also click the menubar microphone to stop or
+middle-click it to open the history.
 
 The orb (`DictationOrb.qml`, `Common/VoiceOrb.qml`,
 `Shaders/voice_orb.frag`) shows each step without
@@ -46,21 +54,21 @@ shows the same steps and fills with light while it hears you.
 ### The right window
 
 Focus follows the mouse, so a nudge while you talk can put another window in
-use. The orb therefore shows the icon and name of the window in use, with its
-title when the app has more than one. It follows you: go to the right window
+use. The meter and orb show the window in use before live words arrive,
+with its title when the app has more than one. It follows you: go to the right window
 and keep talking. With no window in use it turns amber and says so.
 
 Stopping fixes the place. The words are typed only if the same window (or the
 same box of the shell's own, such as the launcher or Ask Cybex) still has the
 keyboard when they are ready. If you went to another window meanwhile, none is
-in use, the screen is locked or a password is asked for, the orb holds them and
+in use, the screen is locked or a password is asked for, dictation holds them and
 says *Not typed yet*: click the right window and press **Alt+Shift+Space**. The
-orb leaves after 15 seconds; the key keeps working.
+message leaves after 15 seconds; the key keeps working.
 
 **Alt+Shift+Space** types the last dictation once more, whatever became of it.
 It waits until you let go of the keys, since Hyprland would take the words for
 shortcuts otherwise. A window can be right while no text field in it has the
-cursor. Apps do not report that reliably, so the orb cannot warn you; the key is
+cursor. Apps do not report that reliably, so dictation cannot warn you; the key is
 the way back.
 
 ## First use
@@ -116,8 +124,8 @@ indicator's module options (`modOpts.indicators.dictation*` in `shell.json`).
     speech (`Common/VoiceLevel.js`), and steady music or talk around you counts.
   - **Orb position**: **Top** (default), **Center** or **Bottom** of the
     screen you are on, or where you dragged it.
-  - **Live text** (default off): your words while you speak, beside the orb and
-    in the assistant's field. It keeps
+  - **Live text** (default off): your words while you speak, under the meter,
+    beside the orb or in the assistant's field. It keeps
     the speech model loaded so the words can follow you; off, the model
     loads when a dictation starts and is released afterwards, and the words
     arrive when you stop.
@@ -162,11 +170,11 @@ tidied before they are typed:
   out what was said; a reply more than twice as long as the dictation is
   refused, and the reply is typed as one line (a line break would be typed
   as Enter). It takes two or three seconds with Claude and up to ten with
-  Codex. The orb says *Polishing with Claude…*; a click on it types the
+  Codex. The island or orb says *Polishing with Claude…*; a click on it types the
   words as said instead. Without the agent installed and signed in, the
   basic text is typed and only Settings says why. If the agent is slower
   than 30 seconds (5 without a network) or refuses, the basic text is typed
-  and the orb says so.
+  and a message tells you.
   Polish is the default since 2026-12-23 (owner's decision). Settings saved
   before that keep the level they hold.
 - In a terminal or code editor (Ghostty, kitty, Alacritty, foot, WezTerm,
@@ -187,7 +195,7 @@ was typed, the words as heard, the app it went to, the tidy-up used and
 whether it was typed or copied. Nothing leaves this computer.
 
 The history opens from the menubar's dictation action (middle click),
-**Super+Ctrl+Shift+X**, Settings and the orb. It lists the dictations by
+**Super+Ctrl+Shift+X**, Settings and the island or orb. It lists the dictations by
 day, newest first, with a search field. Each one can be typed again into the
 window underneath (the panel closes first), copied, corrected, deleted, and,
 with a recording, played (`pw-play`) or transcribed again with the current
@@ -195,7 +203,7 @@ speech model (`voxtype transcribe`). Escape or a click elsewhere closes it.
 
 Words that were held, or could not be typed (no virtual keyboard and no
 clipboard), are kept even with Don't save, until you type them again or delete
-them; the orb offers **Open history**. For Alt+Shift+Space, the last dictation
+them; the island or orb offers **Open history**. For Alt+Shift+Space, the last dictation
 is remembered in `$XDG_RUNTIME_DIR/cybexos-dictation/last.json` (mode 0600):
 which entry it is, or with Don't save its words, until the next one, **Clear
 history** or logging out. Expired entries and their recordings are
@@ -214,7 +222,7 @@ typed while you speak. Cybex OS patches Voxtype
 (`nix/patches/voxtype/`) to:
 
 - write the running text (committed words plus the current guess) to
-  `PATH.live`, which the orb shows with Live text on;
+  `PATH.live`, which the island or orb shows with Live text on;
 - publish a streamed transcript's outcome in `PATH.done`, as Voxtype already
   does for one transcribed after recording, so the shell knows it is
   complete;
@@ -255,20 +263,20 @@ step to the shell as a JSON line (`tidying`, `typing` with the text, then
 says is in use, and the shell (`Common/DictationTarget.qml`) answers `type` or
 `hold`; no answer is a hold. Where no virtual keyboard is available the words are copied to
 the clipboard instead, with a notification. A `PATH.original` file, which
-a click on the orb creates while tidy-up runs, makes it type the words as
+a click on the island or orb creates while tidy-up runs, makes it type the words as
 heard. Voxtype's state file
 (`$XDG_RUNTIME_DIR/voxtype/state`) keeps the menubar's microphone action
 honest for every recording, including ones the shell did not start.
 
-Escape belongs to the window you are using, except while the orb listens: the
+Escape belongs to the window you are using, except while you dictate: the
 shell then has Hyprland hold it (`Common/DictationEscape.js`), and lets go as
 soon as it stops listening.
 
 Silence produces nothing (Voxtype's energy voice detection), instead of
-Whisper's invented "Thank you." The orb says *No speech heard* and leaves. A
+Whisper's invented "Thank you." The island or orb says *No speech heard* and leaves. A
 sound without words in it, such as a knock, passes that detection but yields an
 empty transcript, for which Voxtype publishes no outcome: a second after it goes
-idle without one, the orb says *No words recognized* and leaves too.
+idle without one, it says *No words recognized* and leaves too.
 
 ### Configuration
 

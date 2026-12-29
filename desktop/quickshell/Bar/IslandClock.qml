@@ -26,7 +26,7 @@ Item {
     // How wide the line would like the clock to be, 0 while the time shows.
     readonly property alias lineWidth: line.wanted
     readonly property bool lineOn: line.on
-    readonly property bool level: line.level
+    readonly property alias notice: line.line
     readonly property bool seconds: Settings.modOpts.clock.seconds
     readonly property date now: seconds ? secondClock.date : WallClock.date
     readonly property int workspace: DesktopWorkspaces.activeWorkspaceId(outputName)

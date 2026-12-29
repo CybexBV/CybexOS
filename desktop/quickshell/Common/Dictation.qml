@@ -10,8 +10,8 @@ import "SettingsHelpers.js" as SettingsHelpers
 // keeps the menubar honest even when this shell did not start the recording.
 //
 // The shell's own dictations record to a file instead of letting Voxtype type
-// as it goes: the dictation orb listens (with Live text it shows the words
-// from the `.live` file the Cybex OS patch writes) and they are typed once,
+// as it goes. With Live text the island or orb shows the words from the
+// `.live` file the Cybex OS patch writes. They are typed once,
 // finished, when you stop, after corrections and tidy-up (scripts/dictation.py
 // deliver), which also keeps them in the dictation history. Settings owns the
 // speech model, languages, live text and vocabulary; changes are written to
@@ -44,7 +44,7 @@ Singleton {
 
     // This shell's own dictation: "" (none), "starting", "listening",
     // "finishing", "tidying", "typing", then briefly "done", "copied",
-    // "empty", "held" or "failed" for the orb to say how it ended. Held words
+    // "empty", "held" or "failed" to say how it ended. Held words
     // had no window to go to, or another than when the dictation was stopped.
     property string phase: ""
     readonly property bool sessionActive: phase === "starting" || phase === "listening"

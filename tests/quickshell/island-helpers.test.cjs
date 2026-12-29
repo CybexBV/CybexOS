@@ -106,7 +106,8 @@ test("one list says what wins: a reminder, what is critical, a screenshot, a mes
     assert.equal(I.winner([]), null);
     assert.deepEqual(["reminder", "critical", "screenshot", "message", "level", "nothing"].map(I.stays),
         [true, true, false, false, false, false]);
-    assert.ok(I.rank("level") < I.rank("workspace") && I.rank("workspace") < I.rank("charger"));
+    const order = ["dictation", "level", "workspace", "track", "charger"];
+    assert.deepEqual(order.slice().reverse().sort((a, b) => I.rank(a) - I.rank(b)), order);
     assert.ok(I.rank("made-up") >= I.MOMENTS.length, "what the list doesn't know comes last");
     assert.ok(I.MOMENTS.every(item => ["card", "line"].includes(item.place)));
     assert.ok(I.lasts("charger") > 0 && I.lasts("message") === 0);

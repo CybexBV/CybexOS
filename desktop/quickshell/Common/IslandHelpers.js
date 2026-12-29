@@ -11,6 +11,7 @@ var MOMENTS = [
     { kind: "critical", place: "card", stays: true },
     { kind: "screenshot", place: "card", lasts: 7000 },
     { kind: "message", place: "card" },
+    { kind: "dictation", place: "line" },
     { kind: "level", place: "line" },
     { kind: "workspace", place: "line", lasts: 1450 },
     { kind: "track", place: "line", lasts: 2450 },

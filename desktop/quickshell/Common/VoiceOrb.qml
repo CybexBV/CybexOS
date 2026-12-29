@@ -3,8 +3,8 @@ import QtQuick
 import "VoiceLevel.js" as VoiceLevel
 
 // The glass and the light inside it, shared by dictation and Ask Cybex.
-// The caller owns the clock and the microphone. The returned voice level
-// also drives dictation's silence timer, even when the light is off.
+// Ask Cybex supplies raw peaks. Dictation shares its calibrated level with
+// the Island and its silence timer, even when the light is off.
 Item {
     id: orb
 
@@ -37,17 +37,19 @@ Item {
 
     function advance(seconds, peak) {
         hearing = VoiceLevel.step(hearing, peak, seconds);
-        const voice = hearing.voice;
+        advanceLevel(seconds, hearing.voice);
+    }
+
+    function advanceLevel(seconds, voice) {
         // Quick to rise, slower to fall: speech reads as movement, not flicker.
         level += (voice - level) * (1 - Math.exp(-seconds * (voice > level ? 28 : 9)));
         swell += (level - swell) * (1 - Math.exp(-seconds * 4));
         if (!animate)
-            return voice;
+            return;
         time += seconds;
         // Thinking is calmer than listening, not busier.
         flow += seconds * (0.5 + 2.4 * level - 0.12 * think);
         breathing = think > 0.001 ? breathing + seconds * think : 0;
-        return voice;
     }
 
     Loader {

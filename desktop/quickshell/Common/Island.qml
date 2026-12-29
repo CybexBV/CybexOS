@@ -18,13 +18,22 @@ Singleton {
             && !(Welcome.open && !Welcome.aside && Welcome.screenName === screenName);
     }
 
+    // Only the focused screen can show private words. An open page keeps
+    // its header and the floating orb remains available over fullscreen apps.
+    readonly property string dictationScreen: {
+        if (!Dictation.phase || !Screens.focused)
+            return "";
+        const name = Screens.focused.name;
+        return inView(name) && !(Popouts.open && Popouts.hostScreenName === name) ? name : "";
+    }
+
     function showsNotices(screenName) {
         return Settings.islandNotices && inView(screenName);
     }
 
     // In the clock's own line, so an open page doesn't move for them.
     function showsLevels(screenName) {
-        return Settings.islandLevels && inView(screenName);
+        return Settings.islandLevels && inView(screenName) && dictationScreen !== screenName;
     }
 
     function showsShots(screenName) {

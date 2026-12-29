@@ -12,6 +12,7 @@ function read(relative) {
 
 const dictation = read("Common/Dictation.qml");
 const orb = read("DictationOrb.qml");
+const feedback = read("Common/DictationFeedback.qml");
 const light = read("Common/VoiceOrb.qml");
 const offer = read("DictationOffer.qml");
 const history = read("DictationHistory.qml");
@@ -37,7 +38,7 @@ test("the shell's dictations record to a file and type the finished words once",
     // The live words show the corrections they will be typed with.
     assert.match(dictation, /readonly property string shownText: SettingsHelpers\.applyDictationCorrections\(liveText,/);
     // The orb keeps the words off the screen unless Live text is on.
-    assert.match(orb, /readonly property string words: Settings\.modOpts\.indicators\.dictationLiveText && \(listening \|\| phase === "finishing"\)\s*\? tail\(Dictation\.shownText\) : ""/);
+    assert.match(feedback, /readonly property string words: Settings\.modOpts\.indicators\.dictationLiveText && \(listening \|\| phase === "finishing"\)\s*\? tail\(Dictation\.shownText\) : ""/);
     // "streaming" is a recording: the menubar must not read it as idle.
     assert.match(dictation, /readonly property bool recording: state === "recording" \|\| state === "streaming"/);
     assert.match(dictation, /\["idle", "recording", "streaming", "transcribing"\]\.indexOf\(value\)/);
@@ -72,9 +73,11 @@ test("tidy-up can be skipped for the words as said, and the original is a click 
     assert.match(dictation, /function typeOriginal\(\) \{[\s\S]*?Quickshell\.execDetached\(\["touch", transcriptPath \+ "\.original"\]\);/);
     assert.match(dictation, /function copyOriginal\(\) \{[\s\S]*?Quickshell\.execDetached\(\["wl-copy", "--", text\]\);/);
     assert.match(orb, /readonly property bool clickable: root\.listening \|\| \(root\.tidying && !Dictation\.originalRequested\)/);
-    assert.match(orb, /if \(root\.phase === "done"\)\s*Dictation\.copyOriginal\(\);\s*else\s*Dictation\.openHistory\(\);/);
+    assert.match(orb, /onClicked: DictationFeedback\.act\(\)/);
+    assert.match(read("Bar/IslandDictation.qml"), /DictationFeedback\.act\(\)/);
+    assert.match(feedback, /if \(root\.phase === "done"\)\s*Dictation\.copyOriginal\(\);\s*else\s*Dictation\.openHistory\(\);/);
     // The orb says something of a finished dictation only when there is something to say.
-    assert.match(orb, /readonly property bool doneNote: phase === "done" && \(result\.tidied === true \|\| result\.polishFailed === true\)/);
+    assert.match(feedback, /readonly property bool doneNote: phase === "done" && \(result\.tidied === true \|\| result\.polishFailed === true\)/);
 });
 
 test("the history opens from the menubar, a shortcut and Settings, and gives the keyboard back", () => {
@@ -168,8 +171,11 @@ test("the seeded Voxtype configuration reads the finished recording, detects sil
 
 test("the orb listens only while it is asked to, and rests under reduced motion", () => {
     // The peak monitor holds the microphone open: only while recording.
-    assert.match(orb, /enabled: root\.listening && !!Audio\.source && !Audio\.sourceMuted/);
-    assert.match(orb, /VoiceOrb \{[\s\S]*advance\(seconds, microphone\.enabled \? microphone\.peak : 0\)/);
+    assert.match(feedback, /enabled: root\.listening && !!Audio\.source && !Audio\.sourceMuted/);
+    assert.match(feedback, /VoiceLevel\.step\(hearing, microphone\.enabled \? microphone\.peak : 0, seconds\)/);
+    assert.match(orb, /VoiceOrb \{[\s\S]*advanceLevel\(Math\.min\(frameTime, 0\.05\), DictationFeedback\.level\)/);
+    assert.match(read("Bar/IslandDictation.qml"), /DictationFeedback\.level/);
+    assert.match(feedback, /FrameAnimation \{\s*running: root\.listening/);
     assert.match(light, /readonly property bool animate: !Theme\.reducedMotion/);
     assert.match(orb, /running: root\.visible && \(orb\.animate \|\| root\.listening\)/);
     // Without a GPU or optical effects a plain disc says the same.
@@ -196,7 +202,7 @@ test("a drag moves the orb and keeps it there, and is not a click", () => {
     assert.match(orb, /Settings\.setModuleOptions\("indicators", \{\s*dictationOrb: "custom",/);
     assert.match(orb, /onClicked: \{\s*if \(moved \|\| !clickable\)\s*return;/);
     // It never leaves the screen, nor hides under a drag that ends the dictation.
-    assert.match(orb, /visible: phase !== "" \|\| dragging \|\|/);
+    assert.match(orb, /visible: !inIsland && \(phase !== "" \|\| dragging \|\|/);
 });
 
 test("the orb keeps its shape and size whatever it hears", () => {
@@ -249,7 +255,7 @@ test("the orb tells a voice from the room it is in", () => {
 test("the orb's window goes away with it", () => {
     // Its opacity stays 1 with animations on: it must not keep the window, and
     // the clock that draws it, going.
-    assert.match(orb, /visible: phase !== "" \|\| dragging \|\| orb\.appear > 0\.004 \|\| caption\.opacity > 0\.001\n/);
+    assert.match(orb, /visible: !inIsland && \(phase !== "" \|\| dragging \|\| orb\.appear > 0\.004 \|\| caption\.opacity > 0\.001\)\n/);
 });
 
 test("the speaker ends a dictation; a silence does where Settings says so", () => {
@@ -270,7 +276,7 @@ test("the speaker ends a dictation; a silence does where Settings says so", () =
     assert.ok(run(paused, 0.3, () => 0.6).silent === 0, "speaking again starts over");
     assert.ok(run(paused, 0.6, () => 0).silent >= 2, "a silence ends it");
 
-    assert.match(orb, /if \(root\.phase === "listening"\) \{\s*turn = VoiceLevel\.listen\(turn, voice, seconds\);\s*if \(turn\.silent >= VoiceLevel\.patience\(turn, root\.options\.dictationAutoStop\)\)\s*Dictation\.stop\(\);/);
+    assert.match(feedback, /if \(root\.phase === "listening"\) \{\s*turn = VoiceLevel\.listen\(turn, voice, seconds\);\s*if \(turn\.silent >= VoiceLevel\.patience\(turn, root\.options\.dictationAutoStop\)\)\s*Dictation\.stop\(\);/);
     // Off, only a microphone nobody talks to is turned off.
     assert.equal(voiceLevel.patience(talk, 0), 60);
     assert.equal(voiceLevel.patience(talk, 5), 5);
@@ -290,7 +296,7 @@ test("a sound without words in it ends the dictation", () => {
     assert.match(dictation, /if \(state === "idle" && sawRecording && phase === "finishing"\)\s*noOutcome\.restart\(\);\s*else\s*noOutcome\.stop\(\);/);
     assert.match(dictation, /id: noOutcome\s*interval: 1000\s*onTriggered: \{\s*if \(root\.phase !== "finishing"\)\s*return;\s*root\.failure = "words";\s*root\.finish\("empty"\);/);
     assert.match(dictation, /function finish\(outcome\) \{[^}]*noOutcome\.stop\(\);/);
-    assert.match(orb, /case "empty":\s*return Dictation\.failure === "words" \? "No words recognized"\s*: Dictation\.failure === "nothing" \? "There is no dictation to type again"\s*: "No speech heard";/);
+    assert.match(feedback, /case "empty":\s*return Dictation\.failure === "words" \? "No words recognized"\s*: Dictation\.failure === "nothing" \? "There is no dictation to type again"\s*: "No speech heard";/);
 });
 
 test("Escape ends a dictation, and is the window's own the rest of the time", () => {
@@ -357,7 +363,7 @@ test("Alt+Shift+Space types the last dictation again", () => {
     assert.match(read("shell.qml"), /name: "dictationAgain"[^}]*onPressed: Dictation\.typeLast\(\)/);
     assert.match(dictation, /function typeLast\(\) \{\s*if \(busy \|\| sessionActive \|\| deliverProc\.running\)\s*return;/);
     // The orb names the key as it is set, and is not in the way of the window.
-    assert.match(orb, /Keybindings\.keysFor\("dictation\.again"\)/);
+    assert.match(feedback, /Keybindings\.keysFor\("dictation\.again"\)/);
     assert.match(orb, /item: root\.action !== "" \? caption : null/);
-    assert.match(orb, /readonly property var goal: listening \? DictationTarget : working \? Dictation\.target : null/);
+    assert.match(feedback, /readonly property var goal: listening \? DictationTarget : working \? Dictation\.target : null/);
 });

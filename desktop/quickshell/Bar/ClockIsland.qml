@@ -118,7 +118,14 @@ Item {
     // and its hit targets never move out from under the pointer.
     readonly property bool changingTrack: IslandEvents.showingTrack && IslandEvents.trackScreen === host.outputName
         && Island.inView(host.outputName)
-    readonly property Item moment: open || clock.level ? null : places.flashing ? places : changingTrack ? track : null
+    readonly property bool dictating: host.outputName !== "" && Island.dictationScreen === host.outputName
+    readonly property Item moment: open ? null : Helpers.winner([
+        clock.notice,
+        dictating ? { kind: "dictation", item: voice } : null,
+        places.flashing ? { kind: "workspace", item: places } : null,
+        changingTrack ? { kind: "track", item: track } : null
+    ].filter(Boolean))?.item ?? null
+    readonly property real extra: moment === voice ? voice.extra : 0
     readonly property real halfRow: moment ? Math.min(limit, moment.implicitWidth) / 2 : 0
     readonly property real leftSide: moment ? halfRow : side + pad + plan.left
     readonly property real rightSide: moment ? halfRow : side + pad + plan.right
@@ -128,7 +135,8 @@ Item {
     readonly property real restLeft: Math.max(leftSide, spread)
     readonly property real restRight: Math.max(rightSide, spread)
     readonly property bool settled: !unfold.moving && !depth.moving && !breadth.moving
-        && !leftWing.moving && !rightWing.moving && !traySpring.moving && !clockSpring.moving && !roll.moving && !places.moving
+        && !leftWing.moving && !rightWing.moving && !traySpring.moving && !clockSpring.moving
+        && !roll.moving && !places.moving && !caption.moving
 
     Binding {
         target: root.host
@@ -263,8 +271,9 @@ Item {
     Spring { id: clockSpring; to: root.clockWidth; live: root.host.animationsReady }
     Spring { id: roll; to: root.moment ? 1 : 0; near: 0.002; length: Theme.steady }
     Spring { id: traySpring; to: tray.wantedHeight; live: root.host.animationsReady }
-    readonly property real lineBottom: blend(restHeight, headerHeight)
-    readonly property real drawnHeight: blend(restHeight, depth.value) + traySpring.value
+    Spring { id: caption; to: root.extra; live: root.host.animationsReady }
+    readonly property real lineBottom: blend(restHeight, headerHeight) + caption.value
+    readonly property real drawnHeight: blend(restHeight, depth.value) + traySpring.value + caption.value
     readonly property real drawnLeft: blend(leftWing.value, breadth.value / 2)
     readonly property real drawnRight: blend(rightWing.value, breadth.value / 2)
 
@@ -274,7 +283,7 @@ Item {
         x: root.centre - (root.open ? root.panelWidth / 2 : root.restLeft)
         y: root.bottomEdge ? root.height - height : 0
         width: root.open ? root.panelWidth : root.restLeft + root.restRight
-        height: root.host.hidden ? 8 : (root.open ? root.panelHeight : root.restHeight) + tray.wantedHeight
+        height: root.host.hidden ? 8 : (root.open ? root.panelHeight : root.restHeight + root.extra) + tray.wantedHeight
     }
 
     Item {
@@ -299,7 +308,7 @@ Item {
             height: root.drawnHeight
             bottomEdge: root.bottomEdge
             header: root.lineBottom
-            corner: Theme.px(16) + Theme.px(9) * Math.max(root.progress, Math.min(1, traySpring.value / Theme.px(40)))
+            corner: Theme.px(16) + Theme.px(9) * Math.max(root.progress, Math.min(1, (traySpring.value + caption.value) / Theme.px(40)))
         }
 
         // A fixed-width panel behind a moving clip. No layout of the calendar
@@ -373,13 +382,26 @@ Item {
             id: row
             property Item shown: null
             width: Math.min(root.drawnLeft, root.drawnRight) * 2
-            height: root.restHeight
+            height: root.restHeight + caption.value
             anchors.horizontalCenter: parent.horizontalCenter
             y: root.bottomEdge ? parent.height - height : 0
             clip: true
             opacity: roll.value
             visible: opacity > 0
             enabled: !!root.moment
+
+            IslandDictation {
+                id: voice
+                host: root.host
+                objectName: "islandVoice"
+                visible: root.dictating
+                lineHeight: root.restHeight
+                bottomEdge: root.bottomEdge
+                anchors.horizontalCenter: parent.horizontalCenter
+                y: (bottomEdge ? parent.height - height : 0) + (1 - roll.value) * lineHeight * 0.5
+                width: Math.min(implicitWidth, root.limit)
+                height: implicitHeight
+            }
 
             IslandTrack {
                 id: track
@@ -396,7 +418,7 @@ Item {
                 id: places
                 objectName: "islandJourney"
                 current: clock.workspace
-                outputName: root.host.outputName
+                host: root.host
                 visible: row.shown === places
                 anchors.horizontalCenter: parent.horizontalCenter
                 y: (1 - roll.value) * height * 0.5
