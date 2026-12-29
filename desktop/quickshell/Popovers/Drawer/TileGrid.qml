@@ -22,6 +22,12 @@ Grid {
     columnSpacing: Theme.px(8)
     rowSpacing: Theme.px(8)
 
+    // A tile at rest is the thinnest tint of the ink there is on a panel, so the
+    // ones that are on stand out in both modes.
+    function wash(strength) {
+        return Qt.rgba(Theme.textHi.r, Theme.textHi.g, Theme.textHi.b, strength);
+    }
+
     function isOn(id) {
         switch (id) {
         case "dark": return Theme.dark;
@@ -169,7 +175,7 @@ Grid {
             width: root.cellWidth
             height: root.cellHeight
             radius: Theme.px(16)
-            color: on ? Theme.accent : mouse.containsMouse ? Theme.chip : Theme.hairlineSoft
+            color: on ? Theme.accent : root.wash(mouse.containsMouse ? 0.105 : 0.055)
             scale: mouse.pressed && !Theme.reducedMotion ? 0.97 : 1
             activeFocusOnTab: true
             Accessible.role: kind.tool ? Accessible.Button : Accessible.CheckBox
