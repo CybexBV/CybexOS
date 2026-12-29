@@ -432,8 +432,7 @@ test("the toast surface takes its band from the assistant rule", () => {
     assert.match(toasts, /band\.end - band\.start \+ listPad \* 2 \+ shadowRoom\)/, "the surface ends where the band does");
     const window = read("AssistantWindow.qml");
     assert.ok(window.includes('property: "panelArea"'));
-    // Where it ends up, so the toasts step aside once and not on every frame.
-    assert.match(window, /value: root\.boxOpen && root\.visible \? Qt\.rect\([\s\S]*?panel\.fullHeight, panel\.width, panel\.fullHeight\) : null/);
+    assert.ok(window.includes('root.visible ? Qt.rect(dock.x, dock.y, dock.width, dock.height) : null'));
 });
 
 test("notification close and group buttons answer to a 32 px target", () => {

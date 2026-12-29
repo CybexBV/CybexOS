@@ -40,16 +40,6 @@ Item {
         grower.scale = smallest;
     }
 
-    // In its place at once, as when it was there all along.
-    function place() {
-        entering.stop();
-        leaving.stop();
-        inward = true;
-        mover.y = 0;
-        mover.opacity = 1;
-        grower.scale = 1;
-    }
-
     function open() {
         if (inward)
             return;

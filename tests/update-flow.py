@@ -217,16 +217,7 @@ IPC = '''
             const rect = chip ? chip.mapToItem(null, 0, 0) : null;
             const review = shell.updateFind(updateTestAssistant ? updateTestAssistant.contentItem : null,
                 "assistantReviewChange");
-            const reviewAt = review ? review.mapToItem(null, review.width/2, review.height/2) : null;
-            // On the output: the assistant's layer is only as large as its panel gets.
-            // While it flies in from the clock it says where it left from: it has
-            // landed once it is all there.
-            let reviewSeen = review ? 1 : 0;
-            for (let item = review; item; item = item.parent)
-                reviewSeen *= item.opacity;
-            const reviewRect = reviewAt && reviewSeen === 1 ? {x: updateTestAssistant.margins.left + reviewAt.x,
-                y: updateTestAssistant.screen.height - updateTestAssistant.height
-                    - updateTestAssistant.margins.bottom + reviewAt.y} : null;
+            const reviewRect = review ? review.mapToItem(null, review.width/2, review.height/2) : null;
             const content = updateTestWindow && updateTestWindow.visible ? updateTestWindow.contentItem : null;
             return JSON.stringify({loaded: Updates.statusLoaded && Updates.sourcesLoaded,
                 indicator: Updates.showIndicator, hasUpdates: Updates.hasUpdates, upstream: (Updates.sources.upstream || {}).available,
@@ -436,14 +427,7 @@ def main():
                     session.call('updates', 'close')
                     session.wait(lambda: not session.state().get('window'), 'review initially closed')
                 session.call('update-test', 'assistantReply')
-                # Once the panel has landed and stopped growing: two looks alike.
-                seen = [None]
-
-                def landed():
-                    now = session.state().get('assistantReview')
-                    alike, seen[0] = now == seen[0], now
-                    return now if now and alike else None
-                review = session.wait(landed, 'assistant review button')
+                review = session.wait(lambda: session.state().get('assistantReview'), 'assistant review button')
                 mouse.move(review['x'], review['y'])
                 mouse.button(True); mouse.button(False)
                 session.wait(lambda: session.state().get('window') and session.state().get('page') == 'ready'

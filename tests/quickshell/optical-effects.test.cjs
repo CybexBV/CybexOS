@@ -113,7 +113,7 @@ test("every GPU ShaderEffect is gated on opticalEffects, GPU availability and ac
     const orb = read("Common/VoiceOrb.qml");
     assert.match(orb, /glassActive: Theme\.opticalEffects && gpuReady && visible/);
     assert.match(orb, /active: orb\.glassActive/);
-    assert.match(read("Assistant/AssistantLight.qml"), /moving: orb\.glassActive && live/);
+    assert.match(read("Assistant/AssistantVisualizer.qml"), /FrameAnimation \{\s*running: orb\.glassActive/);
 
     // Infinite UniformAnimators must run only while visible and active (0 fps at rest).
     const loopingHolders = [
@@ -130,7 +130,7 @@ test("every GPU ShaderEffect is gated on opticalEffects, GPU availability and ac
 
 test("optical enhancements stay wired to all nine target surfaces", () => {
     for (const rel of ["Bar/PopoutHost.qml", "Popovers/Surface.qml", "LauncherWindow.qml",
-        "Assistant/AssistantPanel.qml", "PolkitWindow.qml", "OsdWindow.qml",
+        "Assistant/AssistantSurface.qml", "PolkitWindow.qml", "OsdWindow.qml",
         "DockWindow.qml", "DictationOrb.qml", "NotificationToasts.qml", "OverviewView.qml"])
         assert.match(read(rel), /OpticalRim\s*\{/, `${rel} attaches OpticalRim`);
 
