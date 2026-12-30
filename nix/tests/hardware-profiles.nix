@@ -2,14 +2,15 @@
 # nix build --impure --no-link --expr 'import ./nix/tests/hardware-profiles.nix {
 #   nixpkgs = (builtins.getFlake (toString ./.)).inputs.nixpkgs;
 # }'
-{ nixpkgs, system ? "x86_64-linux" }:
+{ nixpkgs, system ? "x86_64-linux", stockPkgs ? import nixpkgs { inherit system; config = { }; overlays = [ ]; } }:
 let
   inherit (nixpkgs) lib;
-  pkgs = nixpkgs.legacyPackages.${system};
+  pkgs = stockPkgs;
   catalogue = builtins.fromJSON (builtins.readFile ../../lifecycle/cybexos/hardware-profiles.json);
   evaluate = settings: (lib.nixosSystem {
     inherit system;
     modules = [
+      { nixpkgs.pkgs = pkgs; }
       ../modules/hardware-profiles.nix
       ({ lib, pkgs, ... }: {
         options.cybexos = {

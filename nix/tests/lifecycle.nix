@@ -1,4 +1,4 @@
-{ pkgs, nixpkgs, module, inputSources, candidate }:
+{ pkgs, stockPkgs ? pkgs, nixpkgs, module, inputSources, candidate }:
 let
   passwordSink = pkgs.writeShellScript "cybexos-plymouth-answer" ''
     ${pkgs.coreutils}/bin/cat > /run/cybexos-plymouth-answer
@@ -37,7 +37,12 @@ let
   # policy and the region change.
   preview = extra: nixpkgs.lib.nixosSystem {
     system = "x86_64-linux";
-    modules = [ module ../../templates/machine/settings.nix ./machine.nix ../../templates/machine/local/maintenance.nix
+    modules = [
+      {
+        nixpkgs.pkgs = stockPkgs;
+        cybexos.updates.stockKernel = stockPkgs.linuxPackages_latest.kernel;
+      }
+      module ../../templates/machine/settings.nix ./machine.nix ../../templates/machine/local/maintenance.nix
       ({ lib, ... }: { cybexos.release.revision = lib.mkForce "uncommitted"; }) extra ];
   };
   software = (preview { cybexos.software.packages = [ "hello" ]; }).config;
@@ -80,6 +85,7 @@ in pkgs.testers.runNixOSTest {
   requiredFeatures.kvm = false;
   nodes.machine = { lib, ... }: {
     imports = [ module ];
+    cybexos.updates.stockKernel = stockPkgs.linuxPackages_latest.kernel;
     cybexos = { enable = true; primaryUser = "tester"; features = { proprietary = false; steam = false; docker = false; }; };
     virtualisation = {
       memorySize = 4096; cores = 4; graphics = true; diskSize = 4096;

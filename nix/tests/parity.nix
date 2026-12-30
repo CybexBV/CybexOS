@@ -2,15 +2,23 @@
 # runs only the installer; the product it installs is the payload system it
 # carries. Compare that payload with an ordinary machine importing the public
 # module, and check the medium's own shared release, update and network contract.
-{ nixpkgs, pkgs, module, installer, system, inputSources, inputNarHashes }:
+{ nixpkgs, pkgs, stockPkgs ? pkgs, unfreePkgs ? import nixpkgs { inherit system; config.allowUnfree = true; overlays = [ ]; }, module, installer, system, inputSources, inputNarHashes }:
 let
+  sharedStock = {
+    nixpkgs.pkgs = stockPkgs;
+    cybexos.updates.stockKernel = stockPkgs.linuxPackages_latest.kernel;
+  };
+  sharedUnfree = {
+    nixpkgs.pkgs = unfreePkgs;
+    cybexos.updates.stockKernel = stockPkgs.linuxPackages_latest.kernel;
+  };
   lock = builtins.fromJSON (builtins.readFile ../../flake.lock);
   lockedNarHashes = map (node: node.locked.narHash)
     (builtins.attrValues (builtins.removeAttrs lock.nodes [ lock.root ]));
   payload = installer.cybexos.installer.payload.config;
   machine = nixpkgs.lib.nixosSystem {
     inherit system;
-    modules = [ module ({ ... }: {
+    modules = [ sharedStock module ({ ... }: {
       cybexos = {
         enable = true;
         primaryUser = payload.cybexos.primaryUser;
@@ -108,27 +116,30 @@ let
   # choice, including the installer's persisted medium channel, always wins.
   channel = extra: (builtins.fromJSON (nixpkgs.lib.nixosSystem {
     inherit system;
-    modules = [ module ./machine.nix extra ];
+    modules = [ sharedStock module ./machine.nix extra ];
   }).config.environment.etc."cybexos/update.json".text).channel;
   prerelease = builtins.match "[0-9]+\\.[0-9]+\\.[0-9]+-.+" (nixpkgs.lib.trim (builtins.readFile ../../VERSION)) != null;
   live = contract payload;
   installed = contract machine.config;
   xps = (nixpkgs.lib.nixosSystem {
     inherit system;
-    modules = [ module ./machine.nix {
+    modules = [ sharedStock module ./machine.nix {
       cybexos.hardware.xps = { enable = true; sku = "0DB9"; camera = true; };
     } ];
   }).config;
   # The LG OLED panel (EDID 30e4c607) on SKU 0DB9: PSR off, and LOBF with it.
   xpsPanel = (nixpkgs.lib.nixosSystem {
     inherit system;
-    modules = [ module ./machine.nix {
+    modules = [ sharedStock module ./machine.nix {
       cybexos.hardware.xps = { enable = true; sku = "0DB9"; panel = "30e4c607"; };
     } ];
   }).config;
   laptop = hardware: (nixpkgs.lib.nixosSystem {
     inherit system;
-    modules = [ module ./machine.nix { cybexos.hardware = hardware; } ];
+    modules = [
+      (if hardware.nvidia or false then sharedUnfree else sharedStock)
+      module ./machine.nix { cybexos.hardware = hardware; }
+    ];
   }).config;
   # XPS 13 DX13260: Panther Lake (0E54) and Wildcat Lake (0E53).
   xps13 = laptop { xps = { enable = true; sku = "0E54"; panel = "30e4abcd"; }; };
@@ -140,14 +151,14 @@ let
   stage1Nouveau = c: lib.elem "nouveau" c.system.build.modulesClosure.rootModules;
   encrypted = (nixpkgs.lib.nixosSystem {
     inherit system;
-    modules = [ module ./machine.nix {
+    modules = [ sharedStock module ./machine.nix {
       cybexos.encrypted = true;
       cybexos.autoLogin = true;
     } ];
   }).config;
   proprietary = nixpkgs.lib.nixosSystem {
     inherit system;
-    modules = [ module ./machine.nix ({ lib, ... }: { cybexos.features.proprietary = lib.mkForce true; }) ];
+    modules = [ sharedUnfree module ./machine.nix ({ lib, ... }: { cybexos.features.proprietary = lib.mkForce true; }) ];
   };
   chromeExtensions = overrides:
     let c = (proprietary.extendModules { modules = [ overrides ]; }).config;
@@ -156,7 +167,7 @@ let
   # A machine whose Omasnap an app update pinned past the release's own.
   omasnapPinned = (nixpkgs.lib.nixosSystem {
     inherit system;
-    modules = [ module ./machine.nix ({ lib, ... }: {
+    modules = [ sharedStock module ./machine.nix ({ lib, ... }: {
       cybexos.apps.pins.omasnap = { version = "999.0.0"; url = "https://example.com/omasnap-999.0.0.tar.gz";
                                     hash = lib.fakeHash; };
       # Pins from before every account updated these two itself: they do
@@ -175,7 +186,7 @@ let
   # updater but not how the computer starts or logs in.
   nextRelease = (nixpkgs.lib.nixosSystem {
     inherit system;
-    modules = [ module ./machine.nix ({ options, lib, ... }: {
+    modules = [ sharedStock module ./machine.nix ({ options, lib, ... }: {
       cybexos.encrypted = true;
       cybexos.autoLogin = true;
       cybexos.release.version = lib.mkForce "9.9.9";
@@ -205,12 +216,13 @@ let
   # UTC/en_US fixtures alone cannot detect equal-priority default conflicts.
   regional = extra: (nixpkgs.lib.nixosSystem {
     inherit system;
-    modules = [ module ./machine.nix ] ++ extra;
+    modules = [ sharedStock module ./machine.nix ] ++ extra;
   }).config;
   dutchInstall = { lib, ... }: {
     time.timeZone = lib.mkDefault "Europe/Amsterdam";
     i18n.defaultLocale = lib.mkDefault "nl_NL.UTF-8";
   };
+  dutch = regional [ dutchInstall ];
   englishInstall = { lib, ... }: {
     time.timeZone = lib.mkDefault "Europe/London";
     i18n.defaultLocale = lib.mkDefault "en_GB.UTF-8";
@@ -295,12 +307,12 @@ assert lib.all (name: builtins.elem name installer.boot.initrd.availableKernelMo
 assert (regional [ { boot.kernelPackages = pkgs.linuxPackages; } ]).boot.kernelPackages.kernel
   == pkgs.linuxPackages.kernel;
 assert regionValues (regional [ ]) == { timezone = "UTC"; locale = "en_US.UTF-8"; };
-assert regionValues (regional [ dutchInstall ]) == { timezone = "Europe/Amsterdam"; locale = "nl_NL.UTF-8"; };
+assert regionValues dutch == { timezone = "Europe/Amsterdam"; locale = "nl_NL.UTF-8"; };
 assert regionValues (regional [ englishInstall ]) == { timezone = "Europe/London"; locale = "en_GB.UTF-8"; };
 assert regionValues (regional [ dutchInstall regionalSettings ]) == { timezone = "Europe/Berlin"; locale = "de_DE.UTF-8"; };
 assert regionValues (regional [ dutchInstall regionalSettings personalRegion ]) == { timezone = "America/New_York"; locale = "en_US.UTF-8"; };
 # Force the complete locale-dependent system evaluation, not just the scalars.
-assert builtins.isString (regional [ dutchInstall ]).system.build.toplevel.drvPath;
+assert builtins.isString dutch.system.build.toplevel.drvPath;
 # The medium runs only the installer: no desktop, live account, sudo or SSH.
 assert installer.cybexos.installationMedium && !installer.cybexos.enable;
 assert !installer.programs.hyprland.enable && !installer.services.displayManager.sddm.enable;
@@ -477,10 +489,7 @@ assert builtins.elem "systemd-user-sessions.service" generic.systemd.suppressedS
 assert builtins.elem "systemd-user-sessions.service" generic.systemd.targets.multi-user.wants;
 assert lib.any (package: lib.hasInfix "X-RestartIfChanged=false" (package.overrides or "")
     && lib.hasInfix "CYBEXOS_PERSONAL=kept" (package.overrides or ""))
-  (nixpkgs.lib.nixosSystem {
-    inherit system;
-    modules = [ module ./machine.nix { systemd.services.systemd-user-sessions.environment.CYBEXOS_PERSONAL = "kept"; } ];
-  }).config.systemd.packages;
+  (regional [ { systemd.services.systemd-user-sessions.environment.CYBEXOS_PERSONAL = "kept"; } ]).systemd.packages;
 # power-profiles-daemon ships without upstream's After=multi-user.target
 # display-manager.target and starts in graphical.target, while still keeping
 # personal unit overrides and letting personal modules disable PPD cleanly.
@@ -490,14 +499,9 @@ assert builtins.elem (builtins.unsafeDiscardStringContext generic.services.power
   generic.system.build.cybexosExpectedBuilds;
 assert !(builtins.elem (builtins.unsafeDiscardStringContext generic.services.power-profiles-daemon.package.drvPath)
   generic.system.build.cybexosDeclaredBuilds);
-assert !(nixpkgs.lib.nixosSystem {
-  inherit system;
-  modules = [ module ./machine.nix { services.power-profiles-daemon.enable = lib.mkForce false; } ];
-}).config.systemd.units ? "power-profiles-daemon.service";
-assert lib.hasInfix "CYBEXOS_PERSONAL=kept" (nixpkgs.lib.nixosSystem {
-  inherit system;
-  modules = [ module ./machine.nix { systemd.services.power-profiles-daemon.environment.CYBEXOS_PERSONAL = "kept"; } ];
-}).config.systemd.units."power-profiles-daemon.service".text;
+assert !(regional [ { services.power-profiles-daemon.enable = lib.mkForce false; } ]).systemd.units ? "power-profiles-daemon.service";
+assert lib.hasInfix "CYBEXOS_PERSONAL=kept"
+  (regional [ { systemd.services.power-profiles-daemon.environment.CYBEXOS_PERSONAL = "kept"; } ]).systemd.units."power-profiles-daemon.service".text;
 # The system's icon folders have no cache, which the shell would read once
 # and never again, and the desktop's own never stands in for the hicolor one.
 assert !generic.gtk.iconCache.enable;
@@ -533,7 +537,7 @@ assert let drv = package: builtins.unsafeDiscardStringContext package.drvPath;
 # for NixOS like any other.
 assert let personal = nixpkgs.lib.nixosSystem {
     inherit system;
-    modules = [ module ./machine.nix ({ pkgs, ... }: { environment.systemPackages = [ (own pkgs) pkgs.hello ]; }) ];
+    modules = [ sharedStock module ./machine.nix ({ pkgs, ... }: { environment.systemPackages = [ (own pkgs) pkgs.hello ]; }) ];
   };
   own = pkgs: pkgs.stdenv.mkDerivation { pname = "personal-app"; version = "1"; src = ./machine.nix; }; in
   personal.config.system.build.cybexosPersonalBuilds == [ (builtins.unsafeDiscardStringContext (own personal.pkgs).drvPath) ]
