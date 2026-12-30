@@ -631,6 +631,15 @@ home = Path(os.environ["HOME"])
             return turn if turn and turn["prompt"] == prompt and turn["status"] in ("completed", "failed") else None
         return self.wait(done, f"the answer to {prompt!r}")
 
+    def bus(self):
+        """The address of the shell's own bus, which only what runs on it knows."""
+        parent = next(process.pid for process in self.processes if process.args[-1] == str(self.shell))
+        for pid in subprocess.run(["pgrep", "-g", str(parent)], capture_output=True, text=True, check=True).stdout.split():
+            for line in Path(f"/proc/{pid}/environ").read_text(errors="replace").split("\0"):
+                if line.startswith("DBUS_SESSION_BUS_ADDRESS=unix:path=/tmp"):
+                    return line.split("=", 1)[1]
+        raise AssertionError("the shell's bus has no address")
+
     def log(self):
         path = self.base / "qs.log"
         return path.read_text(errors="replace") if path.exists() else ""

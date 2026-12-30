@@ -114,15 +114,6 @@ class Tray(overlay.Session):
     def closed(self, what):
         self.wait(lambda: self.ask("open") is False, what, timeout=5)
 
-    def bus(self):
-        """The address of the shell's own bus, which only what runs on it knows."""
-        parent = next(process.pid for process in self.processes if process.args[-1] == str(self.shell))
-        for pid in subprocess.run(["pgrep", "-g", str(parent)], capture_output=True, text=True, check=True).stdout.split():
-            for line in Path(f"/proc/{pid}/environ").read_text(errors="replace").split("\0"):
-                if line.startswith("DBUS_SESSION_BUS_ADDRESS=unix:path=/tmp"):
-                    return line.split("=", 1)[1]
-        raise AssertionError("the shell's bus has no address")
-
 
 def check(session):
     log = session.base / "app.log"
