@@ -21,7 +21,7 @@ package.path = source_dir .. "/?.lua;" .. source_dir .. "/?/init.lua;"
   .. user_dir .. "/?.lua;" .. user_dir .. "/?/init.lua;" .. package.path
 
 for _, module in ipairs({ "features", "monitors", "input", "input_preferences", "bindings", "keybinding_preferences", "keybinding_helpers", "keybinding_json", "looknfeel", "autostart", "early_wallpaper", "displays",
-    "workspaces", "workspace_model", "workspace_state", "workspace_layouts", "window_flight", "window_light", "tile_marks", "tile_moves", "pointer_shake" }) do
+    "workspaces", "workspace_model", "workspace_state", "workspace_layouts", "window_flight", "island_drop", "window_light", "tile_marks", "tile_moves", "pointer_shake" }) do
   package.loaded[module] = nil
 end
 

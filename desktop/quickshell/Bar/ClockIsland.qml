@@ -169,6 +169,16 @@ Item {
     readonly property real restLeft: actionWidth ? actionWidth / 2 : side + pad + plan.left
     readonly property real restRight: actionWidth ? actionWidth / 2 : side + pad + plan.right
     readonly property real marksOpacity: clock.opacity * (open ? 1 : 1 - clock.lineShown)
+    // A window that drips out of the island takes its shape and colour from
+    // here (Common/IslandDrop.qml), and the island gives a little as it lets go.
+    readonly property bool drawable: GraphicsInfo.api !== GraphicsInfo.Software && GraphicsInfo.api !== GraphicsInfo.Unknown
+    readonly property real originX: host.screen ? (host.screen.width - width) / 2 : 0
+    readonly property alias corner: outline.corner
+    readonly property alias surfaceInk: outline.fill
+    readonly property real sway: IslandDrop.output === host.outputName ? IslandDrop.sway : 0
+    Component.onCompleted: IslandDrop.register(root)
+    Component.onDestruction: IslandDrop.forget(root)
+
     readonly property bool settled: !unfold.moving && !depth.moving && !breadth.moving
         && !leftWing.moving && !rightWing.moving && !clockSpring.moving
         && !traySpring.moving && traySpring.to === tray.wantedHeight
@@ -319,9 +329,9 @@ Item {
     Spring { id: caption; to: root.extra; live: root.host.animationsReady }
     readonly property real remaining: restHeight * (1 - coverCard.value)
     readonly property real lineBottom: blend(remaining, headerHeight) + caption.value
-    readonly property real drawnHeight: blend(remaining, depth.value) + traySpring.value + caption.value
-    readonly property real drawnLeft: blend(leftWing.value, breadth.value / 2)
-    readonly property real drawnRight: blend(rightWing.value, breadth.value / 2)
+    readonly property real drawnHeight: blend(remaining, depth.value) + traySpring.value + caption.value + sway
+    readonly property real drawnLeft: blend(leftWing.value, breadth.value / 2) - sway * 0.8
+    readonly property real drawnRight: blend(rightWing.value, breadth.value / 2) - sway * 0.8
 
     // The compositor hears only about the destination, never every frame.
     Item {

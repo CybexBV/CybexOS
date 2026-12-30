@@ -243,7 +243,7 @@ SettingsPage {
         // to draw a preview. The narrow layout has its own sample below.
         Loader {
             visible: page.detail === "" && !page.compactLayout
-            active: visible && Settings.panelOpen
+            active: visible && Settings.panelInSight
             width: parent.width
             sourceComponent: DesktopPreview {}
         }
@@ -270,14 +270,14 @@ SettingsPage {
                     radius: Theme.scaled(6)
                     Image {
                         anchors.fill: parent
-                        source: visible && Settings.panelOpen ? Wallpaper.current : ""
+                        source: visible && Settings.panelInSight ? Wallpaper.current : ""
                         asynchronous: true
                         retainWhileLoading: true
                         sourceSize: Qt.size(320, 180)
                         fillMode: Image.PreserveAspectCrop
                     }
                     Rectangle {
-                        visible: miniature.visible && Settings.panelOpen && !OmarchyPlugins.replacementActive
+                        visible: miniature.visible && Settings.panelInSight && !OmarchyPlugins.replacementActive
                         width: parent.width
                         height: Math.round(parent.height * 0.12)
                         y: Settings.position === "top" ? 0 : parent.height - height

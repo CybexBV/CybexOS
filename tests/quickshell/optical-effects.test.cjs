@@ -21,6 +21,7 @@ const EXPECTED_SHADERS = [
     "bar_sheen",
     "biometric_halo",
     "dock_caustic",
+    "island_drop",
     "media_aura",
     "specular_rim",
     "voice_orb",

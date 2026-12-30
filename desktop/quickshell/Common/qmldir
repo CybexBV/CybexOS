@@ -35,6 +35,7 @@ singleton SysInfo SysInfo.qml
 singleton Osd Osd.qml
 OsdLevel OsdLevel.qml
 singleton Island Island.qml
+singleton IslandDrop IslandDrop.qml
 singleton IslandEvents IslandEvents.qml
 singleton Privacy Privacy.qml
 singleton TrayMenu TrayMenu.qml

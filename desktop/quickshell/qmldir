@@ -23,6 +23,7 @@ OverviewView OverviewView.qml
 WindowSwitcherWindow WindowSwitcherWindow.qml
 CaptureStudioWindow CaptureStudioWindow.qml
 DockWindow DockWindow.qml
+IslandDropWindow IslandDropWindow.qml
 WebcamOverlay WebcamOverlay.qml
 SoftwareWindow SoftwareWindow.qml
 SoftwareUpdateWindow SoftwareUpdateWindow.qml

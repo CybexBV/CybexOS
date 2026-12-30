@@ -294,6 +294,9 @@ PopoutPanel {
                 palette.hide();
                 changesSheet.hide();
                 accountPicker.hide();
+                // The focus is back on the rail for the next time. Nobody went
+                // there, and the window is still in sight as it leaves.
+                FocusModality.pointer();
                 // Shown once is enough: a reopened narrow window starts clean.
                 if (root.searchHintShown)
                     root.searchHintSeen = true;

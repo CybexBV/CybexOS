@@ -14,7 +14,7 @@ import "../Common/DockHelpers.js" as DockHelpers
 PreviewFrame {
     id: preview
     objectName: "settingsDesktopPreview"
-    readonly property bool live: visible && Settings.panelOpen
+    readonly property bool live: visible && Settings.panelInSight
     readonly property real unit: Math.min(width / 600, height / 214)
     // Resolve the shared type scale at the miniature desktop's own size.
     readonly property var type: Typography.resolve(Theme.typography.primary * Math.min(1, unit))
