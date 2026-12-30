@@ -530,6 +530,22 @@ class Session(welcome.Session):
             stack.extend(node.get('nodes', []) + node.get('floating_nodes', []))
         return None
 
+    def drag_header(self):
+        # Inside the app, below Sway's title bar, between the brand and tabs.
+        start = self.wait(self.window_rect, 'Software on screen')
+        x, y = start['x'] + start['width'] * 0.23, start['y'] + 52
+        mouse = updates.pointer.VirtualPointer(self.env, 1440, 900)
+        try:
+            mouse.move(x, y)
+            mouse.button(True)
+            mouse.move(x + 40, y)
+            self.wait(lambda: self.window_rect()['x'] > start['x'] + 30, 'drag Software by its header')
+            mouse.move(x, y)
+            mouse.button(False)
+            mouse.move(0, 0)
+        finally:
+            mouse.close()
+
     def shot(self, directory, name, settle=1.0):
         if directory is None:
             return
@@ -625,6 +641,7 @@ def main():
             assert current['counts']['popular'] == 8, current
             assert not session.calls(), 'opening Software checks or stages nothing'
             session.themed(shots, 'software-explore', check=True)
+            session.drag_header()
             session.call('software-test', 'scrollTo', 'softwareExplorePage', '1')
             session.themed(shots, 'software-explore-collections')
 

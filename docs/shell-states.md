@@ -196,9 +196,10 @@ last check and **Check again** stay in reach as you scroll.
   it is. The real window lies under it in its place from the start, with a clear
   border and without a shadow or blur (`desktop/hypr/island_drop.lua`), and
   shows through.
-- Settings always opens in the middle, so the drop falls at once. Where
-  Software's tile comes depends on the other windows: it opens unseen, Hyprland
-  says where it is, and then the drop falls there.
+- Settings and Software [float in the middle](measurements/software-float-2026-12-30/README.md)
+  of the focused screen. Opening either leaves the tiled windows in place.
+  Drag an empty part of the header to move the window. It returns to the
+  island from wherever you leave it.
 - One window drops at a time. A window that closes makes way for one that
   opens; while one opens, another opens as other windows do.
 - A window that drops has `fromIsland` (`AppWindow.qml`), its contents in an
