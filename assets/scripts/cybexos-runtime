@@ -385,6 +385,74 @@ scrub_stale_session_data_dirs() {
   systemctl --user try-restart --no-block xdg-desktop-portal.service xdg-desktop-portal-gtk.service 2>/dev/null || true
 }
 
+# Whether a hardware 3D DRM render node is present in sysfs. Real GPUs
+# (Intel i915/xe, AMD amdgpu/radeon, NVIDIA nvidia/nouveau, VMware vmwgfx)
+# expose renderD* nodes; virtual/2D devices (simpledrm, bochs-drm, vgem, vkms,
+# evdi, and virtio-gpu without virgl/venus 3D) do not provide hardware 3D, so
+# Mesa EGL falls back to CPU llvmpipe while still reporting OpenGL to Qt 6.
+has_hardware_drm_render_node() {
+  local drm_root=${CYBEXOS_DRM_ROOT:-/sys/class/drm}
+  local node driver dev feat_file features
+  # If sysfs DRM is unavailable or unreadable, fail open so a restricted
+  # environment never disables shaders on a real GPU.
+  [[ -d $drm_root && -r $drm_root ]] || return 0
+  for node in "$drm_root"/renderD*; do
+    [[ -e $node ]] || continue
+    driver=$(readlink -- "$node/device/driver" 2>/dev/null || true)
+    driver=${driver##*/}
+    dev=$(readlink -f -- "$node/device" 2>/dev/null || true)
+    dev=${dev##*/}
+    case $driver in
+      vgem|vkms|evdi) continue ;;
+      virtio-pci|virtio_gpu)
+        # virtio-gpu only has 3D when VIRTIO_GPU_F_VIRGL (bit 0) or
+        # VIRTIO_GPU_F_CONTEXT_INIT (bit 4) is negotiated. On PCI virtio the
+        # DRM device link targets the PCI parent whose virtio* child carries
+        # the feature bitstring.
+        for feat_file in "$node/device/features" "$node/device"/virtio*/features; do
+          [[ -r $feat_file ]] || continue
+          features=$(<"$feat_file") || continue
+          if [[ ${features:0:1} == 1 || ${features:4:1} == 1 ]]; then
+            return 0
+          fi
+        done
+        continue
+        ;;
+    esac
+    case $dev in
+      vgem|vgem.*|vkms|vkms.*|evdi|evdi.*) continue ;;
+    esac
+    return 0
+  done
+  return 1
+}
+
+# Export CYBEXOS_SOFTWARE_GL=1 when this session runs software OpenGL (Mesa
+# llvmpipe/softpipe/swr or Qt's software backend) so Theme.softwareRenderer can
+# unload custom fragment shaders and multisampled FBOs. Respects any explicit
+# CYBEXOS_SOFTWARE_GL override (0 or 1).
+configure_software_gl() {
+  local override=${CYBEXOS_SOFTWARE_GL:-}
+  local libgl=${LIBGL_ALWAYS_SOFTWARE:-}
+  local gallium=${GALLIUM_DRIVER:-}
+  local qt_backend=${QT_QUICK_BACKEND:-}
+  local wlr_renderer=${WLR_RENDERER:-}
+  [[ -z $override ]] || return 0
+  case ${libgl,,} in
+    1|true|yes|on) export CYBEXOS_SOFTWARE_GL=1; return 0 ;;
+  esac
+  case ${gallium,,} in
+    llvmpipe|softpipe|swr) export CYBEXOS_SOFTWARE_GL=1; return 0 ;;
+  esac
+  if [[ ${qt_backend,,} == software || ${wlr_renderer,,} == pixman ]]; then
+    export CYBEXOS_SOFTWARE_GL=1
+    return 0
+  fi
+  if ! has_hardware_drm_render_node; then
+    export CYBEXOS_SOFTWARE_GL=1
+  fi
+}
+
 exec_runtime() {
   local kind=$1 selected user_config themed
   case $kind in
@@ -396,6 +464,7 @@ exec_runtime() {
         return 1
       }
       scrub_stale_session_data_dirs
+      configure_software_gl
       # The authentication UI belongs to the selected shell. Stop the old
       # agent synchronously before QML registers its listener; this also
       # handles an upgrade while the previous agent is still running.
