@@ -238,7 +238,7 @@ Column {
         title: root.current.title
         body: root.current.body
         progress: root.page === "preparing" ? root.preparation.fraction
-            : root.deployment.state === "firmware" && typeof root.firmware.percent === "number" ? root.firmware.percent / 100 : -1
+            : Helpers.firmwareProgress(root.deployment)
         progressLabel: root.page !== "preparing" ? root.current.title : root.preparation.fraction >= 0
             ? I18n.tr("Download progress") : I18n.tr("Update preparation progress")
 

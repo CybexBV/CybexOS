@@ -58,7 +58,7 @@ Column {
                 width: track.width * Format.clamp01(root.progress)
                 height: track.height
                 radius: height / 2
-                color: "#f3f2ec"
+                color: Island.styled ? "#9bccff" : "#f3f2ec"
             }
             Rectangle {
                 id: sweep
@@ -66,7 +66,7 @@ Column {
                 width: track.width * 0.32
                 height: track.height
                 radius: height / 2
-                color: "#f3f2ec"
+                color: Island.styled ? "#9bccff" : "#f3f2ec"
                 x: Theme.reducedMotion ? (track.width - width) / 2 : 0
                 // A loop's period, not a transition, so no motion token
                 // applies; it matches Software's queue bar sweep and stops

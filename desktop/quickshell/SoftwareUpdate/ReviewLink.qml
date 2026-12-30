@@ -44,13 +44,13 @@ Rectangle {
             visible: !root.apps.length
             width: Theme.scaled(36)
             height: width
-            color: Theme.chip
+            color: Island.styled ? "transparent" : Theme.chip
             radius: Theme.chipRadius
             Sym {
                 anchors.centerIn: parent
                 name: "stack-2"
                 size: Theme.iconLarge
-                color: Theme.textHi
+                color: Island.styled ? Island.appInk : Theme.textHi
             }
         }
     }

@@ -560,6 +560,12 @@ const PREPARATION_LABELS = { inputs: "Preparing update sources", evaluating: "Pr
     "window-manager": "Compiling window manager", "graphics-backend": "Compiling graphics backend",
     "window-decorations": "Compiling window decorations", desktop: "Building the desktop" };
 
+function firmwareProgress(deployment) {
+    const percent = (deployment.firmware || {}).percent;
+    return deployment.state === "firmware" && Number.isFinite(percent) && percent >= 0 && percent <= 100
+        ? percent / 100 : -1;
+}
+
 function preparation(deployment) {
     const value = deployment || {};
     const progress = value.progress;
@@ -599,5 +605,5 @@ if (typeof module !== "undefined") module.exports = {
     active, pending, statusPollInterval, validSources, validDeployment, channel, packages, scope, scopeLabel, capabilities, firmwareRestart, restartSuggested,
     overviewVisible, indicator, waitingPackages, incompatible, held, quietHold, holdTarget, repoHold, holdCleared, COMPONENTS, component, page, wentBack, personalBuilds, confirmFailed, problem, statusIcon, keptRelease,
     announce, releaseNotes, versionParts, releaseOrder, newerRelease, IDENTITY_ORDER, trialVersions,
-    summary, noteItems, sizeChange, targetKey, autoPrepare, preparedUpdate, replacement, replacementRequest, PREPARATION_LABELS, preparation, elapsed, downloadSize
+    summary, noteItems, sizeChange, targetKey, autoPrepare, preparedUpdate, replacement, replacementRequest, PREPARATION_LABELS, preparation, firmwareProgress, elapsed, downloadSize
 };
