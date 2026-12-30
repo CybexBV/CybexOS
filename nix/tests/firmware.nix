@@ -25,7 +25,7 @@ in pkgs.testers.runNixOSTest {
     boot.kernelParams = [ "plymouth.ignore-serial-consoles" ];
     system.stateVersion = "26.05";
     virtualisation = {
-      memorySize = 4096; cores = 4; graphics = true;
+      memorySize = 2048; cores = 2; graphics = true;
       qemu.options = [ "-no-user-config" ];
     };
     # Replace only the helper inside the worker's mount namespace. Everything

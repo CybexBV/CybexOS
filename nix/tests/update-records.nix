@@ -25,7 +25,7 @@ pkgs.testers.runNixOSTest {
     services.getty.autologinUser = "tester";
     networking.hostName = "machine";
     system.stateVersion = "26.05";
-    virtualisation = { memorySize = 4096; cores = 4; qemu.options = [ "-no-user-config" ]; };
+    virtualisation = { memorySize = 2048; cores = 2; qemu.options = [ "-no-user-config" ]; };
   };
   testScript = ''
     import json

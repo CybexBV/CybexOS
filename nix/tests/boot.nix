@@ -27,7 +27,14 @@ pkgs.testers.runNixOSTest {
       };
     in {
       imports = [ module ];
-      cybexos = { enable = true; primaryUser = "tester"; features = { proprietary = false; steam = false; docker = false; }; };
+      cybexos = {
+        enable = true;
+        primaryUser = "tester";
+        features = { proprietary = false; steam = false; docker = false; };
+        # Keep the full NVIDIA-capable ~1.46 GB initrd so GRUB's boot path is
+        # tested under real hardware initrd size.
+        hardware.earlyNouveau = true;
+      };
       networking.hostName = "machine";
       users.users.tester.initialPassword = "qualification-only";
       boot.consoleLogLevel = lib.mkForce 0;
