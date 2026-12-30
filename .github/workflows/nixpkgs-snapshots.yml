@@ -75,7 +75,10 @@ jobs:
         run: |
           set -euo pipefail
           # Toolchains this job doesn't use, on the runner's own small disk.
-          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          # Removing them in the background unblocks Nix setup immediately;
+          # /nix lives on /mnt/nix while these toolchains live on /.
+          nohup sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL \
+            > /dev/null 2>&1 &
           sudo mkdir -p /nix
           if mountpoint -q /mnt; then
             sudo mkdir -p /mnt/nix /mnt/work
@@ -90,12 +93,22 @@ jobs:
           sudo udevadm trigger --name-match=kvm --settle
           test -r /dev/kvm && test -w /dev/kvm
           df -h / /nix /mnt/work
+      # Cybex OS's own packages from an earlier run (scripts/built-packages);
+      # Nix takes one from here only when nothing it is made from changed.
+      # actions/cache/restore v5.1.0.
+      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25
+        with:
+          path: ${{ runner.temp }}/built-packages
+          key: built-packages-newest
+          restore-keys: built-packages-
+      - run: mkdir -p "$RUNNER_TEMP/built-packages/nar"
       - uses: cachix/install-nix-action@75c75c31ebece974e48ebc36b4ad125bd97bd97b
         with:
           github_access_token: ${{ github.token }}
           extra_nix_config: |
             max-jobs = 2
             cores = 0
+            extra-substituters = file://${{ runner.temp }}/built-packages?trusted=true&priority=10
             fallback = true
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
