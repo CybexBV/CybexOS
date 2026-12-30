@@ -170,7 +170,8 @@ Item {
     readonly property real restRight: actionWidth ? actionWidth / 2 : side + pad + plan.right
     readonly property real marksOpacity: clock.opacity * (open ? 1 : 1 - clock.lineShown)
     readonly property bool settled: !unfold.moving && !depth.moving && !breadth.moving
-        && !leftWing.moving && !rightWing.moving && !traySpring.moving && !clockSpring.moving
+        && !leftWing.moving && !rightWing.moving && !clockSpring.moving
+        && !traySpring.moving && traySpring.to === tray.wantedHeight
         && !roll.moving && !places.moving && !caption.moving && !coverCard.moving && !clock.lineMoving
 
     Binding {
@@ -306,7 +307,15 @@ Item {
     Spring { id: clockSpring; to: root.clockWidth; live: root.host.animationsReady }
     Spring { id: roll; to: root.moment ? 1 : 0; near: 0.002; length: Theme.steady }
     Spring { id: coverCard; to: root.cardOnly ? 1 : 0; near: 0.002; live: root.host.animationsReady }
-    Spring { id: traySpring; to: tray.wantedHeight; live: root.host.animationsReady }
+    Spring { id: traySpring; live: root.host.animationsReady }
+    // With reduced motion the spring jumps immediately. Finish measuring the
+    // card before that jump can hide it and unload the content being measured.
+    Binding {
+        target: traySpring
+        property: "to"
+        value: tray.wantedHeight
+        delayed: true
+    }
     Spring { id: caption; to: root.extra; live: root.host.animationsReady }
     readonly property real remaining: restHeight * (1 - coverCard.value)
     readonly property real lineBottom: blend(remaining, headerHeight) + caption.value

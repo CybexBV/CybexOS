@@ -968,6 +968,22 @@ def takeovers(session):
     session.until("clock restored", settled=True, depth=depth, flashing=False)
     session.place("islandClock")
 
+    # An instant resize must not unload a card while measuring it. A message
+    # arriving behind a meter waits, then survives another interruption.
+    session.ask("control-center", "set", "reducedMotion", "true")
+    session.ask("control-center", "press", "brightness")
+    session.ask("control-center", "note", "Signal", "Sam", "Lunch at 12:30?")
+    session.until("queued behind brightness", depth=depth, key=True, toasts=1, settled=True)
+    assert not session.answer("item", "islandNotice")
+    session.place("islandNotice")
+    card = session.until("message comes through", key=False, toasts=1, depth=lambda h: h > depth, settled=True)
+    session.ask("control-center", "workspace", 4)
+    session.until("switch during a message", depth=depth, flashing=True, toasts=1, settled=True)
+    assert session.answer("item", "islandJourney") and not session.answer("item", "islandNotice")
+    session.until("message comes back", flashing=False, toasts=1, depth=card["depth"], settled=True)
+    session.place("islandNotice")
+    session.until("message finished", depth=depth, toasts=0, settled=True)
+
 
 def moments(session):
     """What happens now, in the island: a message, everything that is on, and files on the shelf."""

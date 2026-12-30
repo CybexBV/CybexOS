@@ -251,6 +251,8 @@ Item {
             swap.stop();
             passed = [];
             leafed = false;
+            if (drawn <= 0)
+                shown = null;
         } else if (!shown || shown.key === notice.key || drawn < 1 || Theme.reducedMotion) {
             swap.stop();
             shown = notice;
