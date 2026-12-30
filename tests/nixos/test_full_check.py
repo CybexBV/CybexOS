@@ -12,6 +12,7 @@ from pathlib import Path
 import re
 import subprocess
 import tempfile
+import threading
 import unittest
 from unittest import mock
 
@@ -253,30 +254,56 @@ class ImageReuseTests(unittest.TestCase):
 
 class CheckGroupTests(unittest.TestCase):
     @staticmethod
-    def checks(*extra, without=()):
+    def checks(*extra, without=(), cores=None):
         vms = {name for names in vm_test.vm_tests().values() for name in names}
         names = sorted((vms | {'omasnap', 'folio', 'system', *extra}) - set(without))
-        return {name: {'drv': f'/nix/store/{name}.drv', 'driver': f'/nix/store/{name}-driver.drv' if name in vms else None}
-                for name in names}, vms
+        entries = {}
+        for name in names:
+            entry = {'drv': f'/nix/store/{name}.drv', 'driver': f'/nix/store/{name}-driver.drv' if name in vms else None}
+            if cores is not None and name in cores:
+                entry['cores'] = cores[name]
+            entries[name] = entry
+        return entries, vms
 
     def test_every_check_is_built_and_every_vm_test_runs(self):
         checks, vms = self.checks('a-new-check')
         chosen = groups.groups(checks)
-        built = {path for part in chosen.values() for path in part}
+        built = {re.sub(r'\^\*(?:@\d+)?$', '', spec) for part in chosen.values() for spec in part}
         self.assertEqual({name for name, check in checks.items() if check['drv'] not in built}, groups.SOURCE_JOB)
-        self.assertEqual(chosen['ALONE'], ['/nix/store/shell-startup.drv'])
+        self.assertEqual(chosen['ALONE'], ['/nix/store/shell-startup.drv^*'])
         # The machines are built before the tests that run them.
-        self.assertEqual({path for path in chosen['PACKAGES'] if path.endswith('-driver.drv')},
-                         {f'/nix/store/{name}-driver.drv' for name in vms - groups.ALONE})
-        self.assertEqual(sorted(chosen['VMS']), sorted(f'/nix/store/{name}.drv' for name in vms - groups.ALONE))
-        self.assertEqual(chosen['VMS'][:2], ['/nix/store/settings-audit.drv', '/nix/store/settings-audit-2.drv'])
+        self.assertEqual({spec for spec in chosen['PACKAGES'] if spec.endswith('-driver.drv^*')},
+                         {f'/nix/store/{name}-driver.drv^*' for name in vms - groups.ALONE})
+        self.assertEqual(sorted(chosen['VMS']),
+                         sorted(f'/nix/store/{name}.drv^*@{groups.DEFAULT_CORES}' for name in vms - groups.ALONE))
+        self.assertEqual(chosen['VMS'][:len(groups.LONGEST)],
+                         [f'/nix/store/{name}.drv^*@{groups.DEFAULT_CORES}' for name in groups.LONGEST])
+        # The three 8-vCPU motion tests are prioritized ahead of the tail.
+        for name in ('tiling-motion-2', 'tiling-motion', 'screen-cover', 'installer-disk', 'window-motion'):
+            self.assertIn(name, groups.LONGEST)
+
+    def test_vm_checks_carry_their_declared_cores_and_fallback_to_default(self):
+        checks, _ = self.checks(cores={
+            'tiling-motion-2': 8,
+            'installer-disk': 2,
+            'boot': 4,
+            'vm': None,
+            'dictation': 0,
+        })
+        chosen = groups.groups(checks)
+        by_drv = dict(spec.split('@', 1) for spec in chosen['VMS'])
+        self.assertEqual(by_drv['/nix/store/tiling-motion-2.drv^*'], '8')
+        self.assertEqual(by_drv['/nix/store/installer-disk.drv^*'], '2')
+        self.assertEqual(by_drv['/nix/store/boot.drv^*'], '4')
+        self.assertEqual(by_drv['/nix/store/vm.drv^*'], str(groups.DEFAULT_CORES))
+        self.assertEqual(by_drv['/nix/store/dictation.drv^*'], str(groups.DEFAULT_CORES))
 
     def test_a_check_the_flake_lost_is_an_error(self):
         for name in ('folio', 'boot'):
             with self.subTest(name), self.assertRaisesRegex(ValueError, name):
                 groups.groups(self.checks(without=[name])[0])
 
-    def run_vms(self, outcomes):
+    def run_vms(self, outcomes, args=('--jobs', '1'), specs=None):
         """Runs the script's main with a nix that gives each test its next outcome; the order it saw and the exit code."""
         order = []
 
@@ -284,8 +311,9 @@ class CheckGroupTests(unittest.TestCase):
             name = command[-1]
             order.append(name)
             return mock.Mock(stdout=[f'{name}> output\n'], wait=mock.Mock(return_value=outcomes[name].pop(0)))
+        argv = ['run-vm-checks', *args, *(specs if specs is not None else outcomes)]
         with mock.patch.object(run_vms.subprocess, 'Popen', side_effect=start), \
-                mock.patch.object(run_vms.sys, 'argv', ['run-vm-checks', '--jobs', '1', *outcomes]), \
+                mock.patch.object(run_vms.sys, 'argv', argv), \
                 contextlib.redirect_stdout(io.StringIO()) as out:
             return run_vms.main(), order, out.getvalue()
 
@@ -296,6 +324,125 @@ class CheckGroupTests(unittest.TestCase):
         code, order, out = self.run_vms({'long': [1, 1], 'short': [0]})
         self.assertEqual(code, 1)
         self.assertIn('run-vm-checks: failed: long', out)
+
+    def test_annotated_specs_strip_cores_before_calling_nix(self):
+        code, order, out = self.run_vms(
+            {'/nix/store/a.drv^*': [1, 0], '/nix/store/b.drv^*': [0]},
+            args=('--jobs', '1', '--max-vcpus', '16'),
+            specs=('/nix/store/a.drv^*@8', '/nix/store/b.drv^*@4'),
+        )
+        self.assertEqual((code, order), (0, ['/nix/store/a.drv^*', '/nix/store/b.drv^*', '/nix/store/a.drv^*']))
+        self.assertIn('::warning title=Checks retried::These failed and run once more: /nix/store/a', out)
+
+    def test_vcpu_budget_prevents_three_8_vcpu_tests_from_running_together(self):
+        weights = {'m1': 8, 'm2': 8, 'm3': 8}
+        state_lock = threading.Lock()
+        active_vcpus = 0
+        peak_vcpus = 0
+        active_jobs = 0
+        peak_jobs = 0
+        first_pair = threading.Barrier(2, timeout=5)
+        m3_started_during_pair = False
+
+        def fake_run(installable):
+            nonlocal active_vcpus, peak_vcpus, active_jobs, peak_jobs, m3_started_during_pair
+            with state_lock:
+                active_vcpus += weights[installable]
+                active_jobs += 1
+                peak_vcpus = max(peak_vcpus, active_vcpus)
+                peak_jobs = max(peak_jobs, active_jobs)
+                if installable == 'm3' and active_jobs > 2:
+                    m3_started_during_pair = True
+            if installable in ('m1', 'm2'):
+                first_pair.wait()
+            with state_lock:
+                active_vcpus -= weights[installable]
+                active_jobs -= 1
+            return True
+
+        with mock.patch.object(run_vms, 'run', side_effect=fake_run), \
+                mock.patch.object(run_vms.sys, 'argv',
+                                  ['run-vm-checks', '--jobs', '3', '--max-vcpus', '16', 'm1@8', 'm2@8', 'm3@8']), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(run_vms.main(), 0)
+        self.assertEqual(peak_vcpus, 16)
+        self.assertEqual(peak_jobs, 2)
+        self.assertFalse(m3_started_during_pair)
+
+    def test_vcpu_budget_packs_8_vcpu_test_with_two_4_vcpu_tests(self):
+        weights = {'s1': 4, 'm1': 8, 'm2': 8, 's2': 4}
+        state_lock = threading.Lock()
+        active_vcpus = 0
+        peak_vcpus = 0
+        peak_jobs = 0
+        active_jobs = 0
+        trio = threading.Barrier(3, timeout=5)
+        started_order = []
+
+        def fake_run(installable):
+            nonlocal active_vcpus, peak_vcpus, active_jobs, peak_jobs
+            with state_lock:
+                started_order.append(installable)
+                active_vcpus += weights[installable]
+                active_jobs += 1
+                peak_vcpus = max(peak_vcpus, active_vcpus)
+                peak_jobs = max(peak_jobs, active_jobs)
+            # s1 (4) + m1 (8) + s2 (4) = 16 vCPUs run concurrently; m2 (8) waits.
+            if installable in ('s1', 'm1', 's2'):
+                trio.wait()
+            with state_lock:
+                active_vcpus -= weights[installable]
+                active_jobs -= 1
+            return True
+
+        with mock.patch.object(run_vms, 'run', side_effect=fake_run), \
+                mock.patch.object(run_vms.sys, 'argv',
+                                  ['run-vm-checks', '--jobs', '3', '--max-vcpus', '16', 's1@4', 'm1@8', 'm2@8', 's2@4']), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(run_vms.main(), 0)
+        self.assertEqual(peak_vcpus, 16)
+        self.assertEqual(peak_jobs, 3)
+        self.assertEqual(set(started_order[:3]), {'s1', 'm1', 's2'})
+        self.assertEqual(started_order[3], 'm2')
+
+    def test_a_test_larger_than_max_vcpus_still_runs_without_deadlock(self):
+        state_lock = threading.Lock()
+        active_jobs = 0
+        peak_jobs = 0
+        ran = []
+
+        def fake_run(installable):
+            nonlocal active_jobs, peak_jobs
+            with state_lock:
+                active_jobs += 1
+                peak_jobs = max(peak_jobs, active_jobs)
+                ran.append(installable)
+            with state_lock:
+                active_jobs -= 1
+            return True
+
+        with mock.patch.object(run_vms, 'run', side_effect=fake_run), \
+                mock.patch.object(run_vms.sys, 'argv',
+                                  ['run-vm-checks', '--jobs', '3', '--max-vcpus', '4', 'huge@8', 'small@2']), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(run_vms.main(), 0)
+        self.assertEqual(ran, ['huge', 'small'])
+        self.assertEqual(peak_jobs, 1)
+
+    def test_backwards_compatibility_without_max_vcpus_or_cores(self):
+        trio = threading.Barrier(3, timeout=5)
+        seen = []
+
+        def fake_run(installable):
+            seen.append(installable)
+            trio.wait()
+            return True
+
+        with mock.patch.object(run_vms, 'run', side_effect=fake_run), \
+                mock.patch.object(run_vms.sys, 'argv', ['run-vm-checks', '--jobs', '3', 'a', 'b', 'c']), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(run_vms.main(), 0)
+        self.assertEqual(set(seen), {'a', 'b', 'c'})
 
     def test_the_source_job_builds_what_the_checks_job_leaves_out(self):
         source = WORKFLOW.split('\n  source:\n', 1)[1].split('\n  checks:\n', 1)[0]
@@ -308,6 +455,11 @@ class CheckGroupTests(unittest.TestCase):
         for check in ('tests/assistant-overlay.py', 'tests/assistant-reply-views.py',
                       'tests/launcher.py', 'tests/nixos-native'):
             self.assertIn(f'check {check} scripts/once-more python3 -B {check}', source)
+
+    def test_the_checks_job_extracts_cores_and_caps_vcpus(self):
+        checks_job = WORKFLOW.split('\n  checks:\n', 1)[1].split('\n  image:\n', 1)[0]
+        self.assertIn('virtualisation.cores', checks_job)
+        self.assertIn('scripts/run-vm-checks --jobs 3 --max-vcpus 16', checks_job)
 
 
 class FollowerTests(unittest.TestCase):

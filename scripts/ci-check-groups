@@ -4,10 +4,12 @@
     scripts/ci-check-groups CHECKS.json
 
 CHECKS.json holds, for each of checks.x86_64-linux, its derivation (`drv`) and,
-for a VM test, its driver's (`driver`: the machines and disk images it runs).
+for a VM test, its driver's (`driver`: the machines and disk images it runs)
+and guest vCPU count (`cores`, optional, defaulting to 4).
 Prints CHECKS_ALONE, CHECKS_PACKAGES (with the drivers, so the VM tests only
-have to run) and CHECKS_VMS for $GITHUB_ENV. Every check lands in one of them,
-except those the source job builds: a new check is never left out.
+have to run) and CHECKS_VMS (annotated with `@CORES` for vCPU-aware scheduling)
+for $GITHUB_ENV. Every check lands in one of them, except those the source job
+builds: a new check is never left out.
 """
 import json
 from pathlib import Path
@@ -15,9 +17,34 @@ import sys
 
 SOURCE_JOB = {'omasnap', 'folio'}  # built in the workflow's source job
 ALONE = {'shell-startup'}
-# The VM tests that take longest start first; any order gives a right result.
-LONGEST = ('settings-audit', 'settings-audit-2', 'boot', 'vm', 'dictation', 'session-restarts', 'wayland-scale',
-           'hyprland-pointer', 'browser-1password', 'lock-terminal')
+DEFAULT_CORES = 4
+# The VM tests that take longest start first (measured CI durations); any order gives a right result.
+LONGEST = (
+    'settings-audit',
+    'settings-audit-2',
+    'boot',
+    'tiling-motion-2',
+    'tiling-motion',
+    'dictation',
+    'screen-cover',
+    'vm',
+    'installer-disk',
+    'window-motion',
+    'hyprland-pointer',
+    'session-restarts',
+    'wayland-scale',
+    'browser-1password',
+    'browser-ardia',
+    'desktop-sessions',
+    'lock-terminal',
+)
+
+
+def vm_cores(check):
+    cores = check.get('cores')
+    if isinstance(cores, int) and not isinstance(cores, bool) and cores > 0:
+        return cores
+    return DEFAULT_CORES
 
 
 def groups(checks):
@@ -27,9 +54,9 @@ def groups(checks):
     rest = {name: check for name, check in checks.items() if name not in SOURCE_JOB | ALONE}
     vms = sorted((name for name, check in rest.items() if check['driver']),
                  key=lambda name: LONGEST.index(name) if name in LONGEST else len(LONGEST))
-    return {'ALONE': [checks[name]['drv'] for name in sorted(ALONE)],
-            'PACKAGES': [check['driver'] or check['drv'] for check in rest.values()],
-            'VMS': [rest[name]['drv'] for name in vms]}
+    return {'ALONE': [f"{checks[name]['drv']}^*" for name in sorted(ALONE)],
+            'PACKAGES': [f"{check['driver'] or check['drv']}^*" for check in rest.values()],
+            'VMS': [f"{rest[name]['drv']}^*@{vm_cores(rest[name])}" for name in vms]}
 
 
 def main(argv):
@@ -37,8 +64,8 @@ def main(argv):
         chosen = groups(json.loads(Path(argv[0]).read_text()))
     except ValueError as error:
         sys.exit(f'ci-check-groups: {error}')
-    for key, derivations in chosen.items():
-        print(f'CHECKS_{key}=' + ' '.join(f'{derivation}^*' for derivation in derivations))
+    for key, specs in chosen.items():
+        print(f'CHECKS_{key}=' + ' '.join(specs))
     return 0
 
 
