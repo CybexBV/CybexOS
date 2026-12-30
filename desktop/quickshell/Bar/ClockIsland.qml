@@ -29,10 +29,9 @@ Item {
     readonly property real step: Math.max(32, Theme.px(36))
     // The clock's own width, which an open page is laid out around.
     readonly property real clockRoom: Math.min(clock.implicitWidth, width * 0.53)
-    // While a line takes its place it gets the room that needs. Not over an
-    // open page: that would push its buttons away from under the pointer.
-    readonly property real clockWidth: open || progress > 0.01 ? clockRoom
-        : Math.max(clockRoom, Math.min(clock.lineWidth, limit - 2 * pad))
+    // The meter and device lines include their own padding. They keep the
+    // clock's gestures, and its original width only over an open page.
+    readonly property real clockWidth: !open && clock.lineOn ? Math.min(clock.lineWidth, limit) : clockRoom
     readonly property real restHeight: Theme.barHeight
     readonly property real lineHeight: Math.max(restHeight, Theme.px(48))
     readonly property real limit: Math.max(1, width - 2 * Theme.px(16))
@@ -43,7 +42,7 @@ Item {
     readonly property real panelHeight: headerHeight + (ready ? pageHeight : 0)
     readonly property real progress: unfold.value
     readonly property real centre: width / 2
-    readonly property real side: clockWidth / 2
+    readonly property real side: clockRoom / 2
     readonly property real recordWidth: 2 * step - Theme.px(8)
     readonly property bool awake: SysInfo.idleInhibitEffective
     readonly property bool focusOn: Notifs.dnd
@@ -154,24 +153,25 @@ Item {
     readonly property bool changingTrack: IslandEvents.showingTrack && IslandEvents.trackScreen === host.outputName
         && Island.inView(host.outputName)
     readonly property bool dictating: host.outputName !== "" && Island.dictationScreen === host.outputName
-    readonly property Item moment: open ? null : Helpers.winner([
+    readonly property Item moment: open || tray.working ? null : Helpers.winner([
         clock.notice,
         dictating ? { kind: "dictation", item: voice } : null,
         places.flashing ? { kind: "workspace", item: places } : null,
         changingTrack ? { kind: "track", item: track } : null
     ].filter(Boolean))?.item ?? null
     readonly property real extra: moment === voice ? voice.extra : 0
-    readonly property real halfRow: moment ? Math.min(limit, moment.implicitWidth) / 2 : 0
-    readonly property real leftSide: moment ? halfRow : side + pad + plan.left
-    readonly property real rightSide: moment ? halfRow : side + pad + plan.right
-    // While something shows under the clock, the island is as wide as that,
-    // and the same on both sides of it.
-    readonly property real spread: tray.active ? Math.max(leftSide, rightSide, tray.wantedWidth / 2) : 0
-    readonly property real restLeft: Math.max(leftSide, spread)
-    readonly property real restRight: Math.max(rightSide, spread)
+    // One centred action owns the entire closed island, including the hit
+    // region. A long label or a mark on just one side cannot move it.
+    readonly property bool cardOnly: !open && tray.active
+    readonly property bool lineOnly: !open && clock.lineOn && !cardOnly && !moment
+    readonly property real actionWidth: cardOnly ? tray.wantedWidth : moment ? Math.min(limit, moment.implicitWidth)
+        : lineOnly ? clockWidth : 0
+    readonly property real restLeft: actionWidth ? actionWidth / 2 : side + pad + plan.left
+    readonly property real restRight: actionWidth ? actionWidth / 2 : side + pad + plan.right
+    readonly property real marksOpacity: clock.opacity * (open ? 1 : 1 - clock.lineShown)
     readonly property bool settled: !unfold.moving && !depth.moving && !breadth.moving
         && !leftWing.moving && !rightWing.moving && !traySpring.moving && !clockSpring.moving
-        && !roll.moving && !places.moving && !caption.moving
+        && !roll.moving && !places.moving && !caption.moving && !coverCard.moving && !clock.lineMoving
 
     Binding {
         target: root.host
@@ -305,10 +305,12 @@ Item {
     Spring { id: depth; to: root.panelHeight; live: root.progress > 0 }
     Spring { id: clockSpring; to: root.clockWidth; live: root.host.animationsReady }
     Spring { id: roll; to: root.moment ? 1 : 0; near: 0.002; length: Theme.steady }
+    Spring { id: coverCard; to: root.cardOnly ? 1 : 0; near: 0.002; live: root.host.animationsReady }
     Spring { id: traySpring; to: tray.wantedHeight; live: root.host.animationsReady }
     Spring { id: caption; to: root.extra; live: root.host.animationsReady }
-    readonly property real lineBottom: blend(restHeight, headerHeight) + caption.value
-    readonly property real drawnHeight: blend(restHeight, depth.value) + traySpring.value + caption.value
+    readonly property real remaining: restHeight * (1 - coverCard.value)
+    readonly property real lineBottom: blend(remaining, headerHeight) + caption.value
+    readonly property real drawnHeight: blend(remaining, depth.value) + traySpring.value + caption.value
     readonly property real drawnLeft: blend(leftWing.value, breadth.value / 2)
     readonly property real drawnRight: blend(rightWing.value, breadth.value / 2)
 
@@ -318,7 +320,7 @@ Item {
         x: root.centre - (root.open ? root.panelWidth / 2 : root.restLeft)
         y: root.bottomEdge ? root.height - height : 0
         width: root.open ? root.panelWidth : root.restLeft + root.restRight
-        height: root.host.hidden ? 8 : (root.open ? root.panelHeight : root.restHeight + root.extra) + tray.wantedHeight
+        height: root.host.hidden ? 8 : (root.open ? root.panelHeight : root.cardOnly ? 0 : root.restHeight + root.extra) + tray.wantedHeight
     }
 
     Item {
@@ -372,6 +374,7 @@ Item {
             id: tray
             objectName: "islandTray"
             host: root.host
+            paused: !root.open && !working && (clock.lineOn || root.moment !== null)
             limit: root.limit
             drawn: traySpring.value
             bottomEdge: root.bottomEdge
@@ -392,8 +395,8 @@ Item {
             expanded: root.open
             pinned: root.pinned
             busy: tray.active || root.moment !== null
-            enabled: !root.moment
-            opacity: 1 - roll.value
+            enabled: !root.moment && !root.cardOnly
+            opacity: (1 - roll.value) * (1 - coverCard.value)
             visible: opacity > 0
             transform: Translate { y: -roll.value * root.restHeight * 0.5 }
             onPeek: if (!root.capture.length) root.visit(true)
@@ -409,8 +412,8 @@ Item {
             model: [-1, 1]
             delegate: Rectangle {
                 required property int modelData
-                visible: (modelData < 0 ? root.plan.left : root.plan.right) > 0 && !clock.lineOn
-                opacity: (1 - root.progress) * clock.opacity
+                visible: (modelData < 0 ? root.plan.left : root.plan.right) > 0
+                opacity: (1 - root.progress) * root.marksOpacity
                 x: root.centre + modelData * root.side
                 y: clock.y + (clock.height - height) / 2
                 width: 1
@@ -522,9 +525,9 @@ Item {
             bottomEdge: root.bottomEdge
             noteShown: kept.text ? 1 - Math.min(1, root.progress * 1.6) : 0
             noteLimit: root.noteLimit
-            opacity: (1 - roll.value) * coverage * (persist ? (offered ? 1 : 1 - reveal) : offered ? reveal : 0)
+            opacity: root.marksOpacity * coverage * (persist ? (offered ? 1 : 1 - reveal) : offered ? reveal : 0)
             visible: opacity > 0
-            enabled: root.open ? offered && reveal > 0.65 : !root.moment && persist && root.progress < 0.25
+            enabled: root.open ? offered && reveal > 0.65 : !root.actionWidth && persist && root.progress < 0.25
             filled: checkable && on && !recording && root.open
         }
 

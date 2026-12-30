@@ -231,7 +231,7 @@ LOOK = """
             const at = found.mapToItem(null, 0, 0);
             const offset = host.island ? (host.bar.screen.width - host.width) / 2 : 0;
             return JSON.stringify({ x: at.x + offset, y: at.y + (host.bottomBar ? host.bar.screen.height - host.height : 0), width: found.width, height: found.height, focus: found.activeFocus,
-                text: found.text === undefined ? "" : String(found.text) });
+                text: found.text === undefined ? "" : String(found.text), note: found.note || "" });
         }
         // The squares of a blocked bar: where each is, how large, and which are lit.
         function blocks(name: string): string {
@@ -276,6 +276,9 @@ LOOK = """
                 settled: !!host.island && host.island.settled, flashing: !!host.island && host.island.flashing,
                 awakeEffective: SysInfo.idleInhibitEffective, surface: [host.width, host.height],
                 depth: host.island ? host.island.drawnHeight : 0, position: Media.position,
+                hitWidth: host.island ? host.island.hitRegion.width : 0,
+                hitHeight: host.island ? host.island.hitRegion.height : 0,
+                cardBusy: Island.busyCardScreen === host.bar.outputName,
                 page: panel && panel.page !== undefined ? panel.page : "", x: host.targetX, width: host.targetW, height: host.targetH,
                 tiles: Settings.controlTiles, wifi: WifiState.enabled, volume: Audio.volume, muted: Audio.muted,
                 brightness: SysInfo.brightness, output: Audio.outputName, profile: PowerProfileState.profile, dnd: Notifs.dnd,
@@ -375,12 +378,13 @@ print(kept.read_text() if kept.exists() else 72)
         assert count == 1
         (common / "Updates.qml").write_text(text)
         self.patch(common / "Updates.qml", ("    function show() {", """    function fake(kind) {
-        const ready = kind === "restart";
+        const restart = kind === "restart";
         if (kind === "available")
             sources = { upstream: { state: "current" }, cybexos: { state: "available", version: "9.9.9" } };
         sourcesLoaded = statusLoaded = kind !== "";
         checkedAt = new Date();
-        deployment = ready ? { state: "awaiting-boot", scope: "cybexos", availableVersion: "9.9.9", available: true } : { state: "idle" };
+        deployment = kind === "ready" ? { state: "ready", scope: "cybexos" }
+            : restart ? { state: "awaiting-boot", scope: "cybexos", availableVersion: "9.9.9", available: true } : { state: "idle" };
     }
 
     function show() {"""))
@@ -972,17 +976,37 @@ def moments(session):
     def closed(what):
         session.until(what, open=False, settled=True, depth=rest)
 
+    session.ask("control-center", "update", "available")
+    session.place("islandUpdate")
+    session.until("update icon", settled=True)
+    icon_width = session.place("islandUpdate")["width"]
+    session.ask("control-center", "update", "ready")
+    session.until("staged update", settled=True)
+    icon = session.place("islandUpdate")
+    assert not icon["note"] and icon["width"] == icon_width
+    session.screenshot("ready.png")
+
     session.ask("control-center", "note", "Signal", "Sam", "Still on for lunch at 12:30?")
     session.place("islandNotice")
-    session.until("room for the message", depth=lambda depth: depth > 2 * rest)
+    message = session.until("room for the message", settled=True, depth=lambda depth: depth > 2 * rest)
+    tray = session.place("islandTray")
+    assert tray["height"] == message["depth"] == message["hitHeight"]
+    assert tray["width"] == message["hitWidth"]
+    assert not session.answer("item", "islandClock") and not session.answer("item", "islandUpdate")
     session.screenshot("notice.png")
-    # A level takes the clock's own line, so the message stays where it is.
+    # A key press borrows the whole island. The message waits and comes back.
     session.ask("control-center", "press", "volume")
     session.place("islandLevel")
-    session.until("both at once", key=True, depth=lambda depth: depth > 2 * rest)
+    session.until("the level alone", key=True, settled=True, depth=rest, toasts=1)
+    assert not session.answer("item", "islandNotice") and not session.answer("item", "islandUpdate")
     session.screenshot("notice-level.png")
+    session.until("message restored", key=False, settled=True, depth=message["depth"], toasts=1)
+    session.place("islandNotice")
     session.place("islandFlyer")
     closed("the message folds away")
+    assert session.place("islandUpdate")["width"] == icon_width
+    session.ask("control-center", "update", "")
+    session.wait(lambda: not session.answer("item", "islandUpdate"), "the update to leave the activity list")
     assert session.place("islandBell")["width"] > 0, "it waits under the bell"
     session.ask("control-center", "battery", "true", "12", "false")
     session.place("islandBattery")
@@ -1120,9 +1144,11 @@ time.sleep(30)
 
 
 def lines(session):
-    """The volume, the brightness and small news roll through the clock's own line."""
+    """The volume, brightness and device changes fill the closed island."""
     rest = at_rest(session)
     clock = session.place("islandClock")["width"]
+    session.ask("control-center", "battery", "true", "12", "false")
+    session.place("islandBattery")
 
     def over_with():
         session.until("the time again", key=False, open=False, settled=True, depth=rest)
@@ -1132,8 +1158,9 @@ def lines(session):
     session.ask("control-center", "press", "volume")
     session.place("islandLevel")
     # Nothing gets taller. The clock makes room for the rail and percentage.
-    session.until("the volume in the clock's line", key=True, depth=rest, settled=True)
-    assert session.place("islandClock")["width"] > clock
+    level = session.until("the volume alone", key=True, depth=rest, settled=True)
+    assert level["hitWidth"] == session.place("islandClock")["width"] > clock
+    assert not session.answer("item", "islandBattery")
     assert session.place("levelReading")["text"] == "60%"
     assert session.place("islandRail")["width"] > session.place("islandRail")["height"] * 10
     assert not session.answer("item", "osdBlocks")
@@ -1151,6 +1178,7 @@ def lines(session):
     over_with()
     session.until("its own width", settled=True)
     assert session.place("islandClock")["width"] == clock
+    session.place("islandBattery")
 
     # Over an open page the clock keeps its width, and the page its place.
     session.ask("popouts", "open", "calendar")
@@ -1168,6 +1196,7 @@ def lines(session):
     session.ask("control-center", "output", "Studio Display")
     session.wait(lambda: session.place("islandNewsText")["text"] == "Studio Display", "where the sound goes")
     session.until("it in its place", settled=True, depth=rest)
+    assert not session.answer("item", "islandBattery")
     session.screenshot("news-output.png")
     over_with()
     session.ask("control-center", "battery", "true", "64", "true")
@@ -1205,7 +1234,8 @@ def cards(session):
 
     def swipe(dx, dy):
         item = session.over("islandNotice")
-        x, y = item["x"] + item["width"] * 0.6, item["y"] + 50
+        # Start far enough inside the card to keep the full swipe on screen.
+        x, y = item["x"] + item["width"] * 0.6, item["y"] + max(50, -dy)
         session.travel(x, y)
         session.pointer.button(True)
         for step in range(1, 9):
@@ -1263,14 +1293,23 @@ def cards(session):
     session.tap("notifAction-reply")
     session.until("the keyboard", typing=True, settled=True)
     session.wait(lambda: session.place("replyField")["focus"], "the field to have it")
+    session.ask("control-center", "press", "volume")
+    session.until("the reply keeps the keyboard", key=True, typing=True, cardBusy=True, settled=True)
+    assert not session.answer("item", "islandLevel")
+    assert session.place("replyField")["focus"]
     session.press("Yes, see you there")
     session.screenshot("reply.png")
+    session.until("the level outside the island is gone", key=False)
     session.press("-k", "Escape")
-    session.until("no answer after all", typing=False, replied="")
+    session.until("no answer after all", typing=False, cardBusy=False, replied="")
     session.tap("notifAction-reply")
     session.until("the keyboard again", typing=True, settled=True)
     session.wait(lambda: session.place("replyField")["focus"], "the field to have it again")
-    session.press("Yes, see you there")
+    session.press("Yes, see")
+    session.ask("control-center", "press", "volume")
+    session.until("volume during a draft", key=True, typing=True, cardBusy=True)
+    assert session.place("replyField")["text"] == "Yes, see"
+    session.press(" you there")
     session.press("-k", "Return")
     session.until("the answer sent", replied="Yes, see you there", typing=False, toasts=0)
     session.away()
@@ -1298,6 +1337,7 @@ def cards(session):
     subprocess.run([session.base / "bin/quickshell-reminder", "fire", "garage"], env=session.env, check=True, timeout=10)
     session.place("islandNotice")
     session.until("the reminder", toasts=1, settled=True)
+    assert not session.answer("item", "islandClock")
     session.screenshot("reminder.png")
     swipe(300, 0)
     session.away()
@@ -1319,6 +1359,7 @@ def cards(session):
         shutil.copyfile(session.shell / "assets/alpine/aurora.jpg", shots / name)
         session.place("islandShotCard")
         session.until("room for the picture", settled=True, depth=lambda depth: depth > 2 * rest)
+        assert not session.answer("item", "islandClock")
         return shots / name
 
     shot = shoot("screenshot-1.jpg")

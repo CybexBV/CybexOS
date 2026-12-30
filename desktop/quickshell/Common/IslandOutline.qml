@@ -14,7 +14,9 @@ Item {
     property color wash: "transparent"
     // A custom bar colour can be the opposite of the panel palette. Keep
     // the clock on its own ink and surface even in that combination.
-    readonly property bool split: Theme.barBg !== Theme.popoutBg
+    // With no clock above a card, its surface reaches the screen edge,
+    // including the shoulders. A shorter strip cannot contain their curves.
+    readonly property bool split: header >= shoulder && Theme.barBg !== Theme.popoutBg
     readonly property color fill: split ? Theme.barBg : Theme.popoutSurface
     // Of what the shape covers: all of it, or the clock's line on another surface.
     readonly property real reach: split ? Math.min(header, height) : height

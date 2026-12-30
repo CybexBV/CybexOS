@@ -19,13 +19,14 @@ Item {
     required property bool expanded
     required property bool pinned
     property bool blocked: false
-    // A message shows under it: passing over the clock on the way to its
-    // buttons must not open a page in its place.
+    // A card or another action has the island. Don't arm a hover preview.
     property bool busy: false
     readonly property bool over: pointer.over
     // How wide the line would like the clock to be, 0 while the time shows.
     readonly property alias lineWidth: line.wanted
     readonly property bool lineOn: line.on
+    readonly property alias lineShown: line.shown
+    readonly property alias lineMoving: line.moving
     readonly property alias notice: line.line
     readonly property bool seconds: Settings.modOpts.clock.seconds
     readonly property date now: seconds ? secondClock.date : WallClock.date

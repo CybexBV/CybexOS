@@ -24,6 +24,7 @@ Item {
     readonly property bool news: on && !level
     // 0 the time, 1 the line.
     readonly property real shown: Math.max(levelRoll.value, newsRoll.value)
+    readonly property bool moving: levelRoll.moving || newsRoll.moving
     readonly property real travel: height * 0.6
     readonly property real wanted: !on ? 0 : pad * 2 + (level ? levels.implicitWidth : words.wanted)
     readonly property real pad: Theme.px(14)

@@ -4,10 +4,8 @@ import "../Common"
 import "../Common/Format.js" as Format
 import "../Common/IslandHelpers.js" as Helpers
 
-// The room that opens under the clock for something that happens now: one card
-// at a time, a message, a reminder or a screenshot. The island makes the room
-// and draws the surface (ClockIsland.qml); this decides what is in it and for
-// how long. What goes first is in the one list of IslandHelpers.js.
+// One card fills the island at a time: a message, reminder or screenshot.
+// ClockIsland draws the surface. This decides what is in it and for how long.
 //
 // A card waits for the pointer, and a critical one and a reminder for an
 // answer. The wheel goes through the others that wait. When its time is up, or
@@ -21,6 +19,7 @@ Item {
     required property real limit
     // How far the room is open, from the island's spring.
     required property real drawn
+    required property bool paused
     property bool bottomEdge: false
 
     // A card's picture goes on to its mark beside the clock: which card, from
@@ -28,12 +27,11 @@ Item {
     signal folded(var card, Item mark)
 
     readonly property string screenName: host.outputName
-    readonly property bool active: notice !== null
+    readonly property bool active: notice !== null && !paused
     readonly property real wantedWidth: active ? cardWidth + 2 * margin : 0
     readonly property real wantedHeight: active ? card.height + above + (crowd ? rest.height : margin) : 0
     readonly property real margin: Theme.px(8)
-    // The clock's own line leaves enough air above it.
-    readonly property real above: Theme.px(1)
+    readonly property real above: host.popoutActive ? Theme.px(1) : margin
     readonly property real cardWidth: Math.max(1, Math.min(limit - 2 * margin, Theme.px(390)))
 
     // ---- which card -------------------------------------------------------
@@ -54,8 +52,15 @@ Item {
     // The message on it, as it is now: a sender can change it in place.
     property var message: null
     // Nothing is taken away from under the pointer, or while it is worked on.
-    readonly property bool held: over.hovered || swipe.active || lift.active || replying
+    readonly property bool working: swipe.active || lift.active || replying
         || notice !== null && notice.kind === "screenshot" && (Shelf.answer === "reading" || Shelf.dragging)
+    readonly property bool held: paused || over.hovered || working
+    Binding {
+        target: Island
+        property: "busyCardScreen"
+        value: root.screenName
+        when: root.working
+    }
     // The others that wait here, and those the group bounds kept off.
     readonly property int more: notice ? cards.length - 1 + (Notifs.toastOverflow[screenName] || 0) : 0
     readonly property int repeats: notice && notice.entry ? notice.entry.occurrences || 1 : 0
@@ -74,6 +79,17 @@ Item {
     }
 
     onCardsChanged: advanceSoon.start()
+    // During a level change or workspace switch, keep the current card and
+    // its place in the queue. Hidden time never counts towards its minimum.
+    property double pausedAt: 0
+    onPausedChanged: {
+        if (paused) {
+            pausedAt = Date.now();
+            again.stop();
+        } else if (notice && pausedAt) {
+            turn = { key: turn.key, since: turn.since + Date.now() - pausedAt, seen: turn.seen };
+        }
+    }
     onHeldChanged: {
         pace();
         if (!held)
@@ -82,7 +98,7 @@ Item {
     onRepeatsChanged: if (repeats > 1) begin()
 
     function advance() {
-        if (held && notice)
+        if (paused || (held && notice))
             return;
         const next = Helpers.nextNotice(cards, turn, Date.now());
         again.stop();
@@ -280,6 +296,7 @@ Item {
     height: drawn
     clip: true
     visible: drawn > 0.5
+    enabled: active
 
     HoverHandler { id: over; enabled: root.active }
 

@@ -1,10 +1,9 @@
 // What the clock's island shows at rest, and what it shows of what happens.
 // No Qt in here, so tests/quickshell/island-helpers.test.cjs runs it in Node.
 
-// Everything that can happen in the island, the most important first. This one
-// list decides what wins when two come at once. A card opens room under the
-// clock; a line rolls into the clock's own line and out again, so one of each
-// can show together. What stays waits for an answer; the rest goes by itself.
+// Priority within the queue of cards and within the temporary lines.
+// A line briefly replaces a card unless someone is working on it.
+// What stays waits for an answer; the rest goes by itself.
 // `lasts` is in milliseconds, where nothing else says how long.
 var MOMENTS = [
     { kind: "reminder", place: "card", stays: true },
