@@ -15,7 +15,7 @@ Item {
     // A fade into the panel colour along the bottom, under a caption.
     property bool fade: false
     property int status: Image.Null
-    readonly property bool rounded: GraphicsInfo.api !== GraphicsInfo.Software
+    readonly property bool rounded: GraphicsInfo.api !== GraphicsInfo.Software && !Theme.softwareRenderer
 
     Loader {
         anchors.fill: parent

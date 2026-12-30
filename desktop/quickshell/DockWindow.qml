@@ -287,7 +287,7 @@ PanelWindow {
                 id: card
 
                 readonly property bool gpuReady: GraphicsInfo.api !== GraphicsInfo.Software
-                    && GraphicsInfo.api !== GraphicsInfo.Unknown
+                    && GraphicsInfo.api !== GraphicsInfo.Unknown && !Theme.softwareRenderer
                 property Item hoveredIcon: null
                 property real causticX: 0.5
                 readonly property bool causticShown: Theme.opticalEffects && dockHover.hovered

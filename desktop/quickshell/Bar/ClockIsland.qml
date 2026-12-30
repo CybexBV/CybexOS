@@ -205,7 +205,8 @@ Item {
     readonly property real marksOpacity: clock.opacity * (open ? 1 : 1 - clock.lineShown)
     // A window that drips out of the island takes its shape and colour from
     // here (Common/IslandDrop.qml), and the island gives a little as it lets go.
-    readonly property bool drawable: GraphicsInfo.api !== GraphicsInfo.Software && GraphicsInfo.api !== GraphicsInfo.Unknown
+    readonly property bool drawable: GraphicsInfo.api !== GraphicsInfo.Software
+        && GraphicsInfo.api !== GraphicsInfo.Unknown && !Theme.softwareRenderer
     readonly property real originX: host.screen ? (host.screen.width - width) / 2 : 0
     readonly property alias corner: outline.corner
     readonly property alias surfaceInk: outline.fill

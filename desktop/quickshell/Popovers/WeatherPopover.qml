@@ -121,7 +121,7 @@ Surface {
         id: skyBackdrop
 
         readonly property bool gpuReady: GraphicsInfo.api !== GraphicsInfo.Software
-            && GraphicsInfo.api !== GraphicsInfo.Unknown
+            && GraphicsInfo.api !== GraphicsInfo.Unknown && !Theme.softwareRenderer
         readonly property bool activeSky: Theme.opticalEffects && gpuReady
             && root.visible && Weather.locationSet && Weather.ready
 

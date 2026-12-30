@@ -954,6 +954,7 @@ FocusScope {
                             id: tileClip
                             anchors.fill: parent
                             visible: !tile.modelData.isNew && GraphicsInfo.api !== GraphicsInfo.Software
+                                && !Theme.softwareRenderer
                             radius: surface.radius
                             color: Theme.chip
                         }

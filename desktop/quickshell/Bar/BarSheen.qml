@@ -17,7 +17,7 @@ Item {
     property real edgeInset: 0
 
     readonly property bool gpuReady: GraphicsInfo.api !== GraphicsInfo.Software
-        && GraphicsInfo.api !== GraphicsInfo.Unknown
+        && GraphicsInfo.api !== GraphicsInfo.Unknown && !Theme.softwareRenderer
     readonly property bool active: Theme.opticalEffects && visible && gpuReady
         && width > 2 && height > 2
     property real hoverLevel: hovered ? 1.0 : 0.0
