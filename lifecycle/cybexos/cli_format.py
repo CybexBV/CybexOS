@@ -205,9 +205,9 @@ def format_highlights(highlights, *, changes='', restart='', desktop_restart='',
             if len(packages) > 15:
                 lines.append(style.dim(f'  … and {len(packages) - 15} more packages'))
 
-        # NixOS published a new package set, and none of it is on this computer.
+        # One that changes nothing at all is never prepared (staging.py, _changes_nothing).
         if rebuilt == 0 and [row.get('id') for row in components] == ['nixos'] and not (apps or tools or packages):
-            lines.extend(('', '  Nothing you use changes: only the NixOS version number and its manual do.'))
+            lines.extend(('', "  No package gets a new version: only the system's own files and settings change."))
 
         summary_bits = []
         if rebuilt:
@@ -298,6 +298,8 @@ def format_update_check(data, *, style=None):
         lines.append(f'  Packages   {style.warn(upstream.get("reason") or "Paused while updates are checked")}')
     elif u_state == 'current' and upstream.get('held'):
         lines.append(f'  Packages   {style.dim(upstream["held"])}')
+    elif u_state == 'current' and upstream.get('unchanged'):
+        lines.append(f'  Packages   {style.ok("Up to date")} {style.dim("(the newest change nothing on this computer)")}')
     elif u_state == 'current':
         lines.append(f'  Packages   {style.ok("Up to date")}')
     elif u_state:

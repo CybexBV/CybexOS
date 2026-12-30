@@ -39,8 +39,8 @@ HIGHLIGHTS = {'schema': 1,
     'tools': [{'name': 'hello', 'kind': 'updated', 'before': '1', 'after': '2'}],
     'packages': [{'name': f'library-{number}', 'kind': 'updated', 'before': '1.0', 'after': '1.1'} for number in range(20)],
     'background': 20, 'rebuilt': 7, 'sizeChange': 40000000}
-# NixOS published a new package set, and nothing on this computer is in it.
-NOTHING = {'schema': 1, 'components': [{'id': 'nixos', 'before': '26.05.20261024.abcdef1', 'after': '26.05.20261027.1234567'}],
+# Files and settings of the system change, and no package does.
+SYSTEM_FILES = {'schema': 1, 'components': [{'id': 'nixos', 'before': '26.05.20261024.abcdef1', 'after': '26.05.20261027.1234567'}],
     'apps': [], 'tools': [], 'packages': [], 'background': 0, 'rebuilt': 0, 'sizeChange': 0}
 # A kept Cybex OS release as the worker's completed record keeps it.
 NOTES = ('## Highlights\n- **Status icons** now show how an update is going.\n'
@@ -672,13 +672,13 @@ def main():
             session.wait(lambda:session.state()['packagesListed']==20,'every other package')
             session.trigger('updateAllPackages')
             session.wait(lambda:session.state()['packagesListed']==12,'the short list again')
-            # A newer NixOS in which nothing on this computer changed says so.
+            # An update without a new version of any package says so.
             ready = json.loads((session.runtime/'status.json').read_text())
-            session.status(**{**ready, 'highlights':NOTHING, 'restartRequired':False})
-            session.wait(lambda:session.state().get('changeCount')=='Nothing you use changes','an update without changes')
+            session.status(**{**ready, 'highlights':SYSTEM_FILES, 'restartRequired':False})
+            session.wait(lambda:session.state().get('changeCount')=='No package gets a new version','an update without new versions')
             state = session.state()
             assert (state['components'], state['programs'], state['packagesListed'], state['rebuilt']) == (1, 0, 0, None), state
-            shot('software-update-nothing.png')
+            shot('software-update-system-files.png')
             session.status(**ready)
             session.wait(lambda:session.state().get('changeCount')=='24 packages change','the prepared update again')
             session.trigger('updatePrimary')
@@ -911,6 +911,25 @@ def main():
             for _ in range(3):
                 session.call('update-test','refresh'); time.sleep(1)
             assert session.units().count(['--no-ask-password','start','--no-block','cybexos-update-auto.service'])==1, session.units()
+            # Nothing outside the page points at NixOS packages alone until
+            # preparing them shows that they change something here.
+            quiet = {'installedIdentity':'installed-lock','changeKind':'update','scope':'upstream','automatic':{'prepare':True,'confirm':True}}
+            for values in ({'state':'done','updatedAt':100}, {'state':'building','updatedAt':110}, {'state':'done','updatedAt':120}):
+                session.write_json(session.runtime/'status.json', {**quiet, **values})
+                session.wait(lambda:session.state().get('state')==values['state'] and session.state().get('hasUpdates'),
+                             'unproven packages: '+values['state'])
+                assert not session.state()['indicator'] and not session.state().get('islandStatus'), session.state()
+            # These change nothing. The worker was done between two polls.
+            session.fixture(sources={**sources,'upstream':{'state':'current','unchanged':'new-revision'}})
+            session.write_json(session.runtime/'status.json', {**quiet, 'state':'done','updatedAt':200})
+            session.wait(lambda:session.state().get('page')=='current' and not session.state().get('hasUpdates'),'packages that change nothing')
+            shot('software-update-nothing-new.png')
+            # One that couldn't be prepared needs the person.
+            session.fixture(sources=sources)
+            session.status(state='failed',changeKind='update',scope='upstream',error='No space left',automatic={'prepare':True,'confirm':True})
+            session.wait(lambda:session.state().get('indicator'),'a failed preparation is pointed at')
+            session.status(state='done',changeKind='update',automatic={'prepare':True,'confirm':True})
+            session.wait(lambda:session.state().get('state')=='done','the last result again')
 
             session.fixture(sources={'upstream':{'state':'unreachable','error':'offline'},'cybexos':{'state':'unavailable'}})
             session.call('update-test','refresh')

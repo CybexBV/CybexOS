@@ -387,6 +387,113 @@ class Staging(unittest.TestCase):
         self.assertIn(rev(1), snapshots.failed(self.engine.channel_state))
 
 
+class NothingChanges(unittest.TestCase):
+    """NixOS packages in which nothing on this computer changes are no update."""
+
+    CURRENT = {'state': 'current', 'available': '1.0.0'}
+
+    def setUp(self):
+        Staging.setUp(self)
+        self.same, self.compared = True, []
+        original = self.engine.run
+        def run(*args, **kwargs):
+            if args[:3] == ('nix', 'store', 'diff-closures'):
+                return ''
+            if args[0] == 'cat' and args[1].endswith('/etc/cybexos/software.json'):
+                return json.dumps({'schema': 1, 'packages': []})
+            if args[0] == 'cat' and args[1].endswith('/etc/cybexos/components.json'):
+                before = args[1].startswith(lifecycle.OLD_SYSTEM)
+                return json.dumps({'schema': 1, 'components': {'nixos': '26.11.1.aaaaaaa' if before else '26.11.2.bbbbbbb'}})
+            if args[:3] == ('nix', 'flake', 'archive'):
+                return json.dumps(json.loads(original(*args, **kwargs)) | {'inputs': {'nixpkgs': {'path': '/nix/store/' + 'n' * 32 + '-source'}}})
+            return original(*args, **kwargs)
+        run.log = run.observer = None
+        self.engine.run = run
+        self.engine.rebuilt = lambda previous, system: 0
+        def only_nixos(runner, before, after):
+            self.compared.append((before, after))
+            if not self.same:
+                raise Failure('The update changes more than the version of NixOS')
+        patched = patch('cybexos.staging.closure.only_nixos', only_nixos)
+        patched.start()
+        self.addCleanup(patched.stop)
+
+    def found(self):
+        return self.engine.upstream(read(self.config / 'flake.lock'), self.CURRENT)
+
+    def test_they_are_not_offered_until_something_else_changes(self):
+        self.assertEqual(self.found()['state'], 'available')
+        self.assertIsNone(cli.stage_update(self.engine, 'upstream', 'a' * 32))
+        status = read(self.engine.status_path)
+        self.assertEqual((status['state'], status['transaction'], status['error']), ('idle', None, ''))
+        self.assertIn('change nothing on this computer', status['phase'])
+        self.assertEqual(self.found(), {'state': 'current', 'installed': self.pinned['rev'], 'available': self.pinned['rev'], 'unchanged': rev(1)})
+        before, after = self.compared[0]
+        self.assertEqual(before['system'], lifecycle.OLD_SYSTEM)
+        self.assertTrue({'26.11.1.aaaaaaa', self.pinned['rev'], self.pinned['narHash']} <= set(before['stamps']))
+        self.assertTrue({'26.11.2.bbbbbbb', rev(1), rev(1)[:7], str(NOW)} <= set(after['stamps']))
+        # Older ones hold nothing new either; newer ones are tried.
+        self.list = record(entry(2, NOW - DAY, releases=['1.0.0']))
+        self.assertEqual(self.found()['state'], 'current')
+        self.list = record(entry(1, NOW, releases=['1.0.0']), entry(3, NOW + DAY, releases=['1.0.0']))
+        self.assertEqual(self.found()['available'], rev(3))
+        # So are these, once the system or the release is another.
+        self.list = record(entry(1, NOW, releases=['1.0.0', RELEASE]))
+        self.assertEqual(self.found()['state'], 'current')
+        with_release = self.engine.upstream(read(self.config / 'flake.lock'), {'state': 'available', 'available': RELEASE},
+                                            candidate={'nixpkgs': self.pinned})
+        self.assertEqual((with_release['state'], with_release['available']), ('available', rev(1)), 'they come along with a release')
+        self.system.unlink()
+        self.system.symlink_to(self.base / 'another-system')
+        self.assertEqual(self.found()['state'], 'available')
+
+    def test_an_unreadable_record_offers_them(self):
+        self.engine.stage('upstream')
+        for broken in ('{', '[]', '{"rev": 1}', '{"rev": "x", "lastModified": "later"}'):
+            (self.engine.channel_state / snapshots.UNCHANGED).write_text(broken)
+            self.assertEqual(self.found()['state'], 'available', broken)
+
+    def test_whatever_does_change_is_still_an_update(self):
+        cases = {
+            'files or settings of NixOS itself': lambda: setattr(self, 'same', False),
+            'a package built again': lambda: setattr(self.engine, 'rebuilt', lambda previous, system: 1),
+            'systems that could not be compared': lambda: setattr(self.engine, 'rebuilt', lambda previous, system: None),
+        }
+        for name, change in cases.items():
+            with self.subTest(name):
+                self.same, self.engine.rebuilt = True, lambda previous, system: 0
+                change()
+                stage = self.engine.stage('upstream')
+                self.assertEqual((stage['scope'], read(self.engine.status_path)['state']), ('upstream', 'ready'))
+                self.assertEqual(self.found()['state'], 'available')
+                self.engine.discard(stage['id'])
+
+    def test_waiting_device_firmware_still_gets_its_review(self):
+        firmware = {'state': 'available', 'devices': [{'id': 'x', 'name': 'Dock', 'version': '1', 'available': '2'}]}
+        with patch('cybexos.staging.firmware.discover', return_value=firmware):
+            self.assertEqual(self.engine.stage('upstream')['firmware'], firmware)
+
+    def test_a_prepared_update_and_the_last_result_stay(self):
+        self.same = False
+        prepared = self.engine.stage('upstream')
+        self.same, self.list = True, record(entry(3, NOW + DAY, releases=['1.0.0']))
+        self.content = {'hash': entry(3, NOW)['narHash'], 'locked': {'lastModified': NOW + DAY}}
+        with patch.object(self.engine, 'nix', lambda *args, **options: json.dumps(self.content) if args[:2] == ('flake', 'prefetch')
+                          else type(self.engine).nix(self.engine, *args, **options)):
+            self.assertIsNone(self.engine.stage('upstream'))
+        self.assertEqual((read(self.engine.status_path)['state'], read(self.engine.status_path)['transaction']), ('ready', prepared['id']))
+        self.engine.discard(prepared['id'])
+        # In the background, What's New and a suggested restart stay as well.
+        self.engine.status(state='done', phase='Installed', transaction='f' * 32, restartSuggested=True)
+        self.list, self.content = record(entry(1, NOW, releases=['1.0.0'])), {'hash': entry(1, NOW)['narHash'], 'locked': {'lastModified': NOW}}
+        with patch.object(self.engine, 'background', lambda request: request == 'b' * 32):
+            self.assertIsNone(self.engine.stage('upstream', request_id='b' * 32))
+            status = read(self.engine.status_path)
+            self.assertEqual((status['state'], status['phase'], status['restartSuggested']), ('done', 'Installed', True))
+            self.assertIsNone(self.engine.stage('upstream', request_id='a' * 32))
+            self.assertEqual(read(self.engine.status_path)['state'], 'idle', 'the person who asked gets the answer')
+
+
 class TrialBoot(unittest.TestCase):
     def test_a_new_desktop_stack_needs_a_trial_boot(self):
         from cybexos.config_tree import boot_path

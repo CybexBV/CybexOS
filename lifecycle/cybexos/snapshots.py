@@ -42,6 +42,9 @@ INSTALLED = 'snapshot-installed.json'
 FAILED = 'failed-snapshots.json'
 FAILED_SECONDS = 7 * 24 * 3600
 WEEK = 7 * 24 * 3600
+# The newest packages that changed nothing on this machine, so they and older
+# ones aren't offered (owner's decision, 2026-12-30).
+UNCHANGED = 'unchanged-packages.json'
 
 ENTRY = {'rev', 'narHash', 'lastModified', 'ref', 'release', 'testedAt', 'releases'}
 # What a snapshot may be tested without: machines that have it wait for the next one.
@@ -170,6 +173,21 @@ def forget_failure(state, rev):
     known = failed(state)
     if known.pop(rev, None) is not None:
         atomic(state / FAILED, known, 0o644)
+
+
+def remember_unchanged(state, pin, release, system):
+    """`system`, running `release`, stays what it is with these packages."""
+    atomic(state / UNCHANGED, {'rev': pin['rev'], 'lastModified': pin['lastModified'], 'release': release, 'system': str(system)}, 0o644)
+
+
+def unchanged(state, pin, release, system):
+    """Whether these packages change nothing on this system: they, or newer ones, were tried."""
+    try:
+        known = read(state / UNCHANGED, {}) or {}
+        return (known['release'] == release and known['system'] == str(system)
+                and (known['rev'] == pin['rev'] or pin['lastModified'] < known['lastModified']))
+    except (Failure, OSError, KeyError, TypeError):
+        return False
 
 
 def remember_installed(state, rev, now=None):

@@ -495,12 +495,17 @@ class Engine(ConfigTreeMixin, StagingMixin, ActivationMixin):
             # The release's own packages can still be offered; without newer
             # ones there, "up to date" would be a guess.
             entry, unknown = None, str(error)
+        # Packages that change nothing here are no update. With a new release
+        # they come along: that one is an update by itself.
+        target = entry or (pinned if pinned is not None and inputs.newer(pinned, lock) else None)
+        if target and not available and snapshots.unchanged(self.channel_state, target, source, self.current_system.resolve()):
+            return {'state': 'current', 'installed': installed, 'available': installed, 'unchanged': target['rev']}
         if entry:
             return {'state': 'available', 'installed': installed, 'available': entry['rev'], 'release': source,
                     'snapshot': entry['release'], 'testedAt': entry['testedAt'],
                     'detail': f'These NixOS packages were tested with Cybex OS {source}. '
                               'Prepare them to build and review the actual package changes.'}
-        if pinned is None or not inputs.newer(pinned, lock):
+        if not target:
             if unknown:
                 return {'state': 'unreachable', 'installed': installed,
                         'error': f'NixOS package status is unknown: {unknown.rstrip(".")}. Retry when connected.'}

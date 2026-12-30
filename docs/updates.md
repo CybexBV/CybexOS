@@ -70,6 +70,32 @@ A snapshot gets fewer checks than a release, so the machine checks more itself:
 Preparing stays automatic and installing stays the person's click. A prepared
 update that still waits after a day is brought up to date.
 
+### Packages that change nothing here
+
+Most package sets NixOS publishes change nothing on a given computer except
+NixOS's own version number and manual. Those are no update (owner's decision,
+2026-12-30). Once such a set is built, the updater compares the whole content
+of the running and the new system (`closure.only_nixos`). When only NixOS's
+version, date and manual differ, nothing is prepared:
+
+- The computer is up to date, and `cybex update check` adds that the newest
+  packages change nothing on it (`unchanged` in its JSON). NixOS's version
+  number stays behind until the next update that does something.
+- `/var/lib/cybexos/unchanged-packages.json` remembers the set for this
+  system and release. A newer set, another system (after installing an app, for
+  example) or a new Cybex OS release tries again.
+- Anything else still arrives: a new version, a package built again at the
+  same version, a changed setting or service of NixOS itself, waiting device
+  firmware, or two systems that can't be compared.
+- With automatic preparation on, the menu bar, Control Center, Home and the
+  Updates tab's dot don't point at new NixOS packages alone before preparing them has shown
+  that they change something. After half an hour without an answer, as on a metered
+  connection, they do.
+
+Before, such a set was [an update to install](measurements/skip-empty-updates-2026-12-30/before.png).
+Now the page says that the computer is [up to date](measurements/skip-empty-updates-2026-12-30/after.png).
+These use example updates in isolated desktop sessions.
+
 ### What a release pins
 
 Each Cybex OS release also pins one Nixpkgs revision: the one in its own
@@ -328,9 +354,9 @@ the rest. Pieces of one package at the same versions (`docker-runc` of
 have no newer version to show, so the page only counts them: a fix in a
 library reaches its users this way. Nixpkgs does not label security fixes.
 
-NixOS often publishes a package set in which nothing on this computer
-changed. The summary then says **Nothing you use changes**: only NixOS's own
-version number and manual do.
+When only files and settings of the system itself change, the summary says
+**No package gets a new version**. A package set in which nothing changes
+[isn't offered](#packages-that-change-nothing-here).
 
 The worker groups changes as `highlights` in `cybex update status`:
 `components` (versions from `/etc/cybexos/components.json`), `apps` (names and
@@ -341,11 +367,8 @@ same groups.
 
 See the page [before](measurements/update-contents-2026-12-30/before.png) and
 after, in [dark](measurements/update-contents-2026-12-30/after-dark.png) and
-[light](measurements/update-contents-2026-12-30/after-light.png) mode, and an
-update in which nothing changes
-[before](measurements/update-contents-2026-12-30/before-nothing.png) and
-[after](measurements/update-contents-2026-12-30/after-nothing.png). These use
-example updates in isolated desktop sessions.
+[light](measurements/update-contents-2026-12-30/after-light.png) mode. These
+use example updates in isolated desktop sessions.
 **What's new** includes the release notes for skipped versions
 (see [combined updates](#combined-updates)).
 

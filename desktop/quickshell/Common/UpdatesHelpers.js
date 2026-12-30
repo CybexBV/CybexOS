@@ -97,6 +97,18 @@ function overviewVisible(hasUpdates, deployment, error) {
         || error !== "";
 }
 
+// NixOS packages alone that background preparation has yet to build. Most of
+// those sets change nothing on this computer and are then skipped, so nothing
+// points at them before that is known.
+function unproven(sources, automatic, deployment) {
+    const available = name => ((sources || {})[name] || {}).state === "available";
+    const value = deployment || {};
+    return !!(automatic || {}).prepare && available("upstream") && !["cybexos", "apps", "firmware"].some(available)
+        && !firmwareRestart(value)
+        && (["idle", "done"].includes(value.state || "idle")
+            || (["discovering", "building", "validating"].includes(value.state) && value.scope === "upstream" && !value.replaces));
+}
+
 function indicator(hasUpdates, state, holdTarget) {
     return hasUpdates && holdTarget !== "same"
         && !["activating", "firmware", "awaiting-boot", "awaiting-login", "recovering", "recovery-failed"].includes(state);
@@ -468,9 +480,10 @@ function changedPackages(review) {
         + review.apps.length + review.tools.length + (review.packages.length || review.background);
 }
 
-// NixOS published a newer package set in which nothing on this computer
-// changed: only NixOS's own version number and manual do.
-function nothingChanges(review) {
+// An update without one new or rebuilt package: files and settings of the
+// system itself change. One that changes nothing at all is never prepared
+// (lifecycle/cybexos/staging.py).
+function onlySystemFiles(review) {
     return review.rebuilt === 0 && changedPackages(review) === 0
         && review.components.length === 1 && review.components[0].id === "nixos";
 }
@@ -622,5 +635,5 @@ if (typeof module !== "undefined") module.exports = {
     active, pending, statusPollInterval, validSources, validDeployment, channel, packages, scope, scopeLabel, capabilities, firmwareRestart, restartSuggested,
     overviewVisible, indicator, waitingPackages, incompatible, held, quietHold, holdTarget, repoHold, holdCleared, COMPONENTS, component, page, wentBack, personalBuilds, confirmFailed, problem, statusIcon, keptRelease,
     announce, releaseNotes, versionParts, releaseOrder, newerRelease, IDENTITY_ORDER, trialVersions,
-    summary, changedPackages, nothingChanges, noteItems, sizeChange, targetKey, autoPrepare, preparedUpdate, replacement, replacementRequest, PREPARATION_LABELS, preparation, firmwareProgress, elapsed, downloadSize
+    summary, changedPackages, onlySystemFiles, unproven, noteItems, sizeChange, targetKey, autoPrepare, preparedUpdate, replacement, replacementRequest, PREPARATION_LABELS, preparation, firmwareProgress, elapsed, downloadSize
 };

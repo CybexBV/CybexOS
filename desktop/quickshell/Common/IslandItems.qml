@@ -14,7 +14,7 @@ Singleton {
         && Battery.percent <= Settings.modOpts.batt.warnAt
     readonly property bool offline: NetworkStatus.known && !NetworkStatus.online
     readonly property int missed: Notifs.dnd ? 0 : Notifs.missed.length
-    readonly property bool updatesAsk: Updates.showIndicator || Updates.runActive || Updates.ready
+    readonly property bool updatesAsk: Updates.showIndicator || Updates.working || Updates.ready
         || Updates.page === "restart" || Software.flathubBusy && (Software.flathubTask || {}).action === "update"
     // While its card is open a screenshot isn't on the shelf yet.
     readonly property bool newShot: Shelf.fresh !== "" && Shelf.fresh !== Shelf.card

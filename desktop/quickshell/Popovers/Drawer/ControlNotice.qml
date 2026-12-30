@@ -26,12 +26,10 @@ Item {
         && !!(updateService.deployment.firmware || {}).needsShutdown
     // It would show only because something failed: no update, nothing
     // installing or waiting (UpdatesHelpers.overviewVisible without the
-    // error). The Updates service passes a bare request while NixOS packages
-    // are pending, and so does this.
+    // error), from the same deployment the Updates service passes.
     readonly property bool updateErrorOnly: updateService.error !== ""
-        && !UpdatesHelpers.overviewVisible(updateService.hasUpdates,
-            updateService.nixosPending ? { request: updateService.deployment.request }
-                : updateService.deployment, "")
+        && !UpdatesHelpers.overviewVisible(updateService.offered,
+            updateService.overviewDeployment, "")
     // A failure is worth a notice only once it is real (2026-11-24 review):
     // the updater has answered this session and a check ran and failed, and
     // none is running now. Software Update still shows every error in full.
@@ -46,7 +44,7 @@ Item {
         return deployment.availableVersion
             || ((updateService.sources || {}).cybexos || {}).available || "";
     }
-    readonly property bool waiting: updateService.hasUpdates || updateService.ready
+    readonly property bool waiting: updateService.offered || updateService.ready
 
     readonly property bool shown: batteryLow || updateShown
     readonly property bool needsYou: batteryLow || updateService.error !== ""

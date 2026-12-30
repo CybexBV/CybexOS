@@ -102,5 +102,56 @@ class ClosureTests(unittest.TestCase):
             self.compare(apps={'chrome': APPS['chrome'] | {'names': ('chrome',)}})
 
 
+class NixosTests(unittest.TestCase):
+    """A new set of NixOS packages, with nothing in it for this computer."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory(prefix='cybexos-closure-')
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+
+    def build(self, letter, version, revision, **changes):
+        side = Store.__new__(Store)
+        side.root, side.letter, side.count = self.root, letter, 0
+        side.closure = [f'{closure.STORE}/{"0" * 32}-glibc']
+        source = side.add('source', {'nixos/version': revision})
+        manual = side.add('nixos-manual-html', {'index.html': f'manual of {revision}'})
+        release = side.add('nixos-version', f'{version} (Vicuna)')
+        registry = side.add('etc-nix-registry.json', json.dumps({'path': source, 'rev': revision, 'lastModified': int('179854210' + revision[-1])}))
+        help_ = side.add('nixos-help', {'bin/nixos-help': f'open {manual}/index.html {changes.get("file", "")}'.replace('@source@', source)})
+        path = side.add('system-path', {'bin/nixos-help': (help_ + '/bin/nixos-help',), 'bin/ls': (side.closure[0] + '/ls',)})
+        unit = side.add('unit-mandb.service', {'mandb.service': f'ExecStart={path}/bin/ls {changes.get("unit", "")}'})
+        etc = side.add('etc', {'version': (release,), 'registry': (registry,), 'mandb': (unit,)})
+        for name, content in changes.get('extra', ()):
+            side.add(name, content)
+        system = side.add('nixos-system', {'etc': (etc,), 'sw': (path,), 'activate': f'@self@ {etc} {version}'})
+        return side, {'system': system, 'source': source, 'stamps': (version, revision, revision[:7], '179854210' + revision[-1])}
+
+    def compare(self, **changes):
+        for old in self.root.iterdir():
+            __import__('shutil').rmtree(old) if old.is_dir() else old.unlink()
+        old, before = self.build('a', '26.11.1.aaaaaaa', 'a' * 39 + '1')
+        new, after = self.build('b', '26.11.2.bbbbbbb', 'b' * 39 + '2', **changes)
+        after |= changes.get('known', {})
+        closure.only_nixos(lambda *arguments: '\n'.join((old if arguments[2] == before['system'] else new).closure), before, after, store=self.root)
+
+    def test_a_new_version_and_manual_are_no_change(self):
+        self.compare()
+
+    def test_everything_else_is(self):
+        for name, changes in {
+            'a changed service': {'unit': '--other'},
+            'a changed program': {'file': 'x'},
+            "a file of Nixpkgs' own": {'file': '@source@/nixos/lib/run.sh'},
+            'a package nothing names': {'extra': [('new-library-5', {'lib/new.so': 'x'})]},
+            'an unknown source': {'known': {'source': closure.STORE + '/' + '1' * 32 + '-source'}},
+        }.items():
+            with self.subTest(name), self.assertRaises(closure.Unlike):
+                self.compare(**changes)
+
+    def test_the_same_system_is_no_change(self):
+        closure.only_nixos(None, {'system': '/nix/store/x'}, {'system': '/nix/store/x'})
+
+
 if __name__ == '__main__':
     unittest.main()
