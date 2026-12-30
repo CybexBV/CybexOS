@@ -24,6 +24,7 @@ def load(name, path):
 
 
 vm_test = load('vm_test', 'scripts/vm-test')
+vm_test_beast = load('vm_test_beast', 'scripts/vm-test-beast')
 watch = load('watch_full_check', 'scripts/watch-full-check')
 
 
@@ -103,6 +104,126 @@ class ChangedTests(unittest.TestCase):
         self.assertEqual(step['when'], ['nix/tests/**', *covered])
         self.assertEqual(step['run'], 'scripts/vm-test --changed {files}')
         self.assertEqual(step.get('worksOn'), 'beast')
+        self.assertIs(step.get('retry'), False)
+        self.assertIs(steps['control-center'].get('retry'), False)
+
+
+class VmTestOrderingAndRetryTests(unittest.TestCase):
+    def test_vm_test_preserves_longest_order_in_beast_args(self):
+        # nix eval --json returns keys sorted alphabetically; run() must still pass
+        # NAME=DRIVER.drv pairs to vm-test-beast in LONGEST-first order.
+        names = ['hyprland-pointer', 'tiling-motion', 'tiling-motion-2', 'window-motion']
+        expected = ['tiling-motion-2', 'tiling-motion', 'window-motion', 'hyprland-pointer']
+        self.assertEqual(vm_test.ordered(names), expected)
+        eval_result = {n: f'/nix/store/{n}.drv' for n in sorted(names)}
+        with mock.patch.object(vm_test, 'drivers', return_value=eval_result), \
+                mock.patch.object(vm_test.subprocess, 'run') as sub_run, \
+                mock.patch('sys.stdout', new_callable=io.StringIO):
+            sub_run.return_value.returncode = 0
+            self.assertEqual(vm_test.run(names, 3), 0)
+        beast_cmd = sub_run.call_args_list[-1].args[0]
+        pairs = beast_cmd[beast_cmd.index('3') + 1:]
+        self.assertEqual(pairs, [f'{n}=/nix/store/{n}.drv' for n in expected])
+
+    def test_beast_isolates_shell_startup_alone(self):
+        events = []
+
+        def fake_run(number, name, driver):
+            events.append(('start', number, name))
+            # If parallel tests ran concurrently with shell-startup, we'd see them overlap;
+            # fake_run records sequential order and checks shell-startup finishes first.
+            events.append(('end', number, name))
+            return True
+
+        def fake_sub(cmd, **kwargs):
+            res = mock.Mock(returncode=0)
+            if '--query' in cmd:
+                res.stdout = cmd[-1].replace('.drv', '-out') + '\n'
+            return res
+
+        with mock.patch.object(vm_test_beast.os, 'access', return_value=True), \
+                mock.patch.object(vm_test_beast.subprocess, 'run', side_effect=fake_sub), \
+                mock.patch.object(vm_test_beast, 'run', side_effect=fake_run), \
+                mock.patch('sys.stdout', new_callable=io.StringIO):
+            rc = vm_test_beast.main(['3', 'boot=/nix/store/boot.drv',
+                                     'shell-startup=/nix/store/shell-startup.drv',
+                                     'vm=/nix/store/vm.drv'])
+        self.assertEqual(rc, 0)
+        # shell-startup must finish before boot or vm start.
+        end_shell = events.index(('end', 0, 'shell-startup'))
+        start_boot = next(i for i, e in enumerate(events) if e[0] == 'start' and e[2] == 'boot')
+        start_vm = next(i for i, e in enumerate(events) if e[0] == 'start' and e[2] == 'vm')
+        self.assertLess(end_shell, start_boot)
+        self.assertLess(end_shell, start_vm)
+
+    def test_beast_retries_only_failed_vm_once_alone_with_fresh_number(self):
+        calls = []
+        attempts = {'boot': 0, 'vm': 0, 'dictation': 0}
+
+        def fake_run(number, name, driver):
+            attempts[name] += 1
+            calls.append((number, name, attempts[name]))
+            if name == 'vm' and attempts[name] == 1:
+                return False
+            return True
+
+        def fake_sub(cmd, **kwargs):
+            res = mock.Mock(returncode=0)
+            if '--query' in cmd:
+                res.stdout = cmd[-1].replace('.drv', '-out') + '\n'
+            return res
+
+        with mock.patch.object(vm_test_beast.os, 'access', return_value=True), \
+                mock.patch.object(vm_test_beast.subprocess, 'run', side_effect=fake_sub), \
+                mock.patch.object(vm_test_beast, 'run', side_effect=fake_run), \
+                mock.patch('sys.stdout', new_callable=io.StringIO) as out:
+            rc = vm_test_beast.main(['3', 'boot=/nix/store/boot.drv',
+                                     'vm=/nix/store/vm.drv',
+                                     'dictation=/nix/store/dictation.drv'])
+        self.assertEqual(rc, 0)
+        self.assertEqual(attempts, {'boot': 1, 'vm': 2, 'dictation': 1})
+        # Work numbers must all be distinct so retry sockets/dirs never collide.
+        numbers = [number for number, _, _ in calls]
+        self.assertEqual(len(numbers), len(set(numbers)))
+        # Retry must happen after attempt 1 finished for all VMs, and print the retry line.
+        self.assertEqual(calls[-1][1:], ('vm', 2))
+        self.assertIn('vm-test: retrying failed test alone: vm', out.getvalue())
+
+    def test_beast_fails_when_retry_also_fails(self):
+        attempts = {'boot': 0, 'vm': 0}
+
+        def fake_run(number, name, driver):
+            attempts[name] += 1
+            return name != 'vm'
+
+        def fake_sub(cmd, **kwargs):
+            res = mock.Mock(returncode=0)
+            if '--query' in cmd:
+                res.stdout = cmd[-1].replace('.drv', '-out') + '\n'
+            return res
+
+        with mock.patch.object(vm_test_beast.os, 'access', return_value=True), \
+                mock.patch.object(vm_test_beast.subprocess, 'run', side_effect=fake_sub), \
+                mock.patch.object(vm_test_beast, 'run', side_effect=fake_run), \
+                mock.patch('sys.stdout', new_callable=io.StringIO) as out:
+            rc = vm_test_beast.main(['2', 'boot=/nix/store/boot.drv', 'vm=/nix/store/vm.drv'])
+        self.assertEqual(rc, 1)
+        self.assertEqual(attempts, {'boot': 1, 'vm': 2})
+        self.assertIn('vm-test: failed: vm', out.getvalue())
+
+    def test_beast_exit_2_without_retry_on_missing_kvm_or_build_failure(self):
+        with mock.patch.object(vm_test_beast.os, 'access', return_value=False), \
+                mock.patch.object(vm_test_beast, 'run') as run_mock, \
+                mock.patch('sys.stdout', new_callable=io.StringIO):
+            self.assertEqual(vm_test_beast.main(['3', 'boot=/nix/store/boot.drv']), 2)
+        run_mock.assert_not_called()
+
+        with mock.patch.object(vm_test_beast.os, 'access', return_value=True), \
+                mock.patch.object(vm_test_beast.subprocess, 'run', return_value=mock.Mock(returncode=1)), \
+                mock.patch.object(vm_test_beast, 'run') as run_mock, \
+                mock.patch('sys.stdout', new_callable=io.StringIO):
+            self.assertEqual(vm_test_beast.main(['3', 'boot=/nix/store/boot.drv']), 2)
+        run_mock.assert_not_called()
 
 
 def step(name, status, started=None, completed=None):
