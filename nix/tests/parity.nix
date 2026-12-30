@@ -405,6 +405,16 @@ assert installer.boot.initrd.systemd.services.cybexos-ventoy-init.unitConfig.Con
 # A screen that keeps failing asks for the text installer instead of looping.
 assert lib.hasInfix "cybexos-installer-screen-failed"
   installer.systemd.services.cybexos-installer-ui.serviceConfig.ExecStopPost;
+# The Rust/Slint installer screen receives the release version over IPC from
+# cybexos-installerd, so its derivation carries its crate version rather than
+# the top-level VERSION (avoiding an LTO rebuild on release version bumps).
+assert let
+  uiPkg = installer.environment.etc."cybexos/installer-ui".source;
+  releaseVersion = lib.trim (builtins.readFile ../../VERSION);
+  kioskVersion = (builtins.fromTOML (builtins.readFile ../../installer/kiosk/Cargo.toml)).package.version;
+in uiPkg.version == releaseVersion
+  && uiPkg.screen.version == kioskVersion
+  && !(lib.hasInfix "-${releaseVersion}" (toString uiPkg.screen));
 # The menu stays hidden for a second; GRUB marks each start, the system clears
 # the mark, and a start that did not finish opens the menu (boot.py).
 assert installed.bootBrand.menu.timeoutStyle == "hidden" && installed.bootBrand.menu.timeout == 1;
