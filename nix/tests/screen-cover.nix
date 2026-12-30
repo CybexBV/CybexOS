@@ -200,12 +200,12 @@ in pkgs.testers.runNixOSTest {
             ipc("popouts", "open", "control")
             time.sleep(1.5)
             dump(f"control-before-{mode}")
-            # The Dark mode tile: the first of the grid. The pointer comes
+            # The Dark mode tile is first below the workspace layout row. The pointer comes
             # from elsewhere, as a hand would bring it. The notice about
             # updates is off above: it would come at its own moment and
             # push the tiles down.
             move(700, 600, 0.2)
-            click(904, 223)
+            click(904, 293)
             paths = film(f"to-{mode}", 50)
             frames = [light("", path) for path in paths]
             assert wait(lambda: json.loads(ipc("settings", "values"))["themeMode"] == mode, 5), "the tile did not switch"

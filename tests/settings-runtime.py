@@ -73,7 +73,7 @@ class Audit:
              'storage': ('backup', 'storage'), 'recovery': ('backup', 'recovery'), 'backup': ('backup', 'backups'),
              'assistant': ('assistant', 'ask'), 'dictation': ('assistant', 'dictation')}
     KINDS = {'bar': 'ModulesPage', 'shortcuts': 'ShortcutsPage', 'storage': 'StoragePage', 'recovery': 'StoragePage',
-             'about': 'HomePage', 'dictation': 'DictationPage'}
+             'about': 'HomePage', 'dictation': 'DictationPage', 'control': 'DrawerPage'}
 
     def page(self, page):
         target, tab = self.VIEWS.get(page, (page, ''))
