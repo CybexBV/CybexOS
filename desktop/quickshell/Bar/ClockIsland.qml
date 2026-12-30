@@ -160,9 +160,9 @@ Item {
     }
 
     function blend(a, b) { return a + (b - a) * progress; }
-    function page(name, view) {
+    function page(name) {
         peeking = false;
-        Popouts.openPanel(name, "center", undefined, host.outputName, view);
+        Popouts.openPanel(name, "center", undefined, host.outputName);
     }
     function visit(hover) {
         peeking = hover;
@@ -515,7 +515,7 @@ Item {
             glyph: "event"
             label: I18n.tr("Calendar")
             selected: root.host.popoutOpen("calendar")
-            onTriggered: root.page("calendar", "schedule")
+            onTriggered: root.page("calendar")
         }
         Action {
             objectName: "islandWorkspaces"

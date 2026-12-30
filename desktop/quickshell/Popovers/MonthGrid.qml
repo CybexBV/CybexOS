@@ -23,8 +23,7 @@ Grid {
     // Calendar.events, or [] to draw no marks.
     property var events: []
     // Every date is a pointer target at least 32 px tall.
-    property bool compact: false
-    property real cellHeight: Math.max(32, compact ? Theme.px(32) : Theme.scaled(32))
+    property real cellHeight: Math.max(32, Theme.scaled(32))
 
     signal chosen(var date)
 
@@ -53,7 +52,7 @@ Grid {
             text: modelData
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
-            font.family: root.compact ? Theme.fontMenu : Theme.fontMono
+            font.family: Theme.fontMono
             font.pixelSize: Theme.typography.secondary
             font.weight: Theme.weightMedium
             color: Theme.textFaint
@@ -77,7 +76,7 @@ Grid {
 
             width: root.width / 7
             height: root.cellHeight
-            radius: root.compact ? height / 2 : Theme.chipRadius
+            radius: Theme.chipRadius
             color: isToday ? Theme.accent
                 : isSelected ? Theme.selectedFill
                 : dayMouse.containsMouse ? Theme.hoverFillStrong : "transparent"
@@ -96,7 +95,7 @@ Grid {
 
             // Luminous backlit glow + liquid-glass dome sheen on Today's pill.
             Rectangle {
-                visible: !root.compact && day.isToday && Theme.opticalEffects
+                visible: day.isToday && Theme.opticalEffects
                 anchors.fill: parent
                 anchors.margins: -3
                 z: -1
@@ -106,7 +105,7 @@ Grid {
             }
 
             Rectangle {
-                visible: !root.compact && day.isToday && Theme.opticalEffects
+                visible: day.isToday && Theme.opticalEffects
                 anchors.fill: parent
                 radius: parent.radius
                 gradient: Gradient {
@@ -129,7 +128,7 @@ Grid {
                 anchors.verticalCenter: parent.verticalCenter
                 anchors.verticalCenterOffset: day.dots.length > 0 ? -Theme.scaled(2) : 0
                 text: day.cell.getDate()
-                font.family: root.compact ? Theme.fontMenu : Theme.fontMono
+                font.family: Theme.fontMono
                 font.pixelSize: Theme.typography.primary
                 font.weight: day.isToday || day.isSelected
                     ? Theme.weightSemibold : Theme.weightRegular

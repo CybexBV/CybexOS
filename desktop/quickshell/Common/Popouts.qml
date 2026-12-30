@@ -28,10 +28,6 @@ Singleton {
     readonly property bool levelsInView: open && (currentName === "audio"
         || (currentName === "control" && (controlPage === "main" || controlPage === "sound")))
 
-    // What the caller asked to see first: "schedule" is the calendar's whole
-    // schedule. "" leaves it to the panel.
-    property string view: ""
-
     // Emitted once per state change, after every property has settled, so
     // the island hosts never observe a half-updated (name, island) pair.
     signal changed
@@ -68,7 +64,7 @@ Singleton {
         return panel && panel.moduleId ? Settings.moduleColumn(panel.moduleId) : "";
     }
 
-    function openPanel(name, isle, anchor, targetScreenName, first) {
+    function openPanel(name, isle, anchor, targetScreenName) {
         if (name === PanelRegistry.SETTINGS) {
             Settings.showPanel(undefined, targetScreenName);
             return;
@@ -89,7 +85,6 @@ Singleton {
             anchorRect = anchor;
         else if (!open)
             anchorRect = Qt.rect(0, 0, 0, 0);
-        view = first || "";
         currentName = name;
         open = true;
         // Set this last during a handoff: the newly live host then observes a

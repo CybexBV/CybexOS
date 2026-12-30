@@ -271,7 +271,6 @@ LOOK = """
             const panel = host.panelRoot;
             return JSON.stringify({ open: Popouts.open && panel !== null, name: Popouts.currentName,
                 island: !!host.island, pinned: !!host.island && host.island.pinned,
-                compact: panel && panel.compact !== undefined ? panel.compact : null,
                 shown: host.frontSlot < 0 ? "" : host.nameFor(host.frontSlot),
                 phase: Dictation.phase, voice: Island.dictationScreen,
                 settled: !!host.island && host.island.settled, flashing: !!host.island && host.island.flashing,
@@ -800,7 +799,7 @@ def island(session):
     session.click("mediaPlay")
     shown("media", playing=False)
     session.click("islandCalendar")
-    shown("calendar", compact=False)
+    shown("calendar")
     session.click("islandMusic")
     shown("media", playing=False)
     session.click("islandClock")
@@ -809,10 +808,10 @@ def island(session):
     assert not session.look()["open"], "a resting pointer reopened a dismissed clock"
     away()
     over("islandClock")
-    shown("calendar", pinned=False, compact=True)
+    shown("calendar", pinned=False)
     session.screenshot("calendar.png")
     session.click("islandCalendar")
-    shown("calendar", pinned=True, compact=False)
+    shown("calendar", pinned=True)
     away()
     time.sleep(0.4)
     session.screenshot("schedule.png")
@@ -820,14 +819,12 @@ def island(session):
     session.until("closed again", open=False, settled=True)
     away()
     over("islandClock")
-    shown("calendar", pinned=False, compact=True)
+    shown("calendar", pinned=False)
     away()
     session.until("hover ended", open=False, settled=True)
     over("islandClock")
     tap()
     shown("calendar", pinned=True)
-    session.click("islandSchedule")
-    session.until("the full calendar", compact=False)
     session.click("islandAwake")
     session.until("inhibitor confirmed", awakeEffective=True)
     session.click("islandFocus")

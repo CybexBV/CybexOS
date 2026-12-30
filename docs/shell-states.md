@@ -156,16 +156,16 @@ is closed ([pictures](measurements/island-2026-12-29/README.md)).
 When the clock returns, its usual controls are available again.
 
 - Rest the pointer on the clock for 215 ms to see the player while music is
-  playing or the calendar otherwise. That choice lasts for the visit.
-  Pausing a song keeps the player on screen. It is the same player as in the
-  full bar. Choose **Schedule** for the full calendar.
+  playing or the full calendar otherwise. That choice lasts for the visit.
+  Pausing a song keeps the player on screen. They are the same player and
+  calendar as in the full bar.
 - Click the clock to keep the panel open. Click again, press Escape or
   click outside it to close. A hover alone releases after 290 ms away.
   Middle-click the clock to play or pause, scroll to switch workspaces and
   right-click for Settings.
 - The header opens music, the calendar, workspaces and tools, the shelf,
-  notifications and Control Center. The calendar's icon goes straight to the
-  full schedule. Stay awake, Focus and recording have direct controls.
+  notifications and Control Center. Stay awake, Focus and recording have
+  direct controls.
   Active indicators stay beside the clock. An available update gets one
   icon. Hovering an indicator never opens the panel.
 - The original bar still reserves the same space. A centred layer hosts
