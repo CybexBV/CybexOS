@@ -84,12 +84,13 @@ in pkgs.testers.runNixOSTest {
       "d /home/tester/.config 0700 tester users -"
       "d /home/tester/.config/cybexos 0700 tester users -"
       # An explicitly empty theme palette pins the backdrop to the shell's
-      # near-black reference (#1a1917), whatever the default look's palette
+      # near-black reference, whatever the default look's palette
       # is: the light-share thresholds below are calibrated against it (over
       # a lighter backdrop, Hackneyed's outline and shadow register as
       # pointer pixels and sink its share). The pointer plumbing under test
-      # does not depend on the look.
-      ''f /home/tester/.config/cybexos/shell.json 0600 tester users - {"v":31,"themePalette":{}}''
+      # does not depend on the look. Cross the full bar away from its
+      # controls so a hover panel cannot change the sampled cursor.
+      ''f /home/tester/.config/cybexos/shell.json 0600 tester users - {"v":37,"barStyle":"hug","themePalette":{}}''
       # The VM's display has a hardware cursor plane, which screen copies
       # leave out; drawn in software, the pointer is in them.
       "d /home/tester/.config/cybexos/hypr 0700 tester users -"
@@ -235,7 +236,7 @@ in pkgs.testers.runNixOSTest {
         again, as the pointer entering one does, so it passes over the bar
         on the way, as a person's would.
         """
-        move(640, 14)
+        move(380, 14)
         move(600, 380)
         move(640, 400)
         time.sleep(1)
