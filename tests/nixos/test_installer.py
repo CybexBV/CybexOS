@@ -12,6 +12,7 @@ import shutil
 import sys
 import tempfile
 import threading
+import tomllib
 import unittest
 from unittest.mock import Mock, patch
 
@@ -1948,6 +1949,28 @@ class MediaSourceTests(unittest.TestCase):
             installer.run_installation(args, runner)
         self.assertEqual(install.call_args.args[2], 'path:' + DEVELOPMENT_SOURCE)
         self.assertEqual(self.requests, [])
+
+    def test_installer_screen_version_is_decoupled_from_release_version(self):
+        release_version = (ROOT / 'VERSION').read_text().strip()
+        cargo = tomllib.loads((ROOT / 'installer/kiosk/Cargo.toml').read_text())
+        self.assertNotEqual(cargo['package']['version'], release_version)
+        nix = (ROOT / 'nix/packages/installer.nix').read_text()
+        self.assertIn(
+            'screenVersion = (builtins.fromTOML (builtins.readFile (source + "/installer/kiosk/Cargo.toml"))).package.version;',
+            nix,
+        )
+        screen_block = nix.split('screen = rustPlatform.buildRustPackage {', 1)[1].split('\n  };', 1)[0]
+        self.assertIn('version = screenVersion;', screen_block)
+        self.assertNotIn('inherit version;', screen_block)
+        self.assertIn(
+            'cargoLock.lockFileContents = builtins.readFile (source + "/installer/kiosk/Cargo.lock");',
+            screen_block,
+        )
+        self.assertNotIn('cargoLock.lockFile =', screen_block)
+        outer_block = nix.split('in stdenvNoCC.mkDerivation {', 1)[1]
+        self.assertIn('inherit version;', outer_block)
+        for rs in (ROOT / 'installer/kiosk/src').rglob('*.rs'):
+            self.assertNotIn('CARGO_PKG_VERSION', rs.read_text(), str(rs))
 
 
 if __name__ == '__main__':
