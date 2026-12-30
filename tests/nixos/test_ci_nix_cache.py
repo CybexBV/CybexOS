@@ -20,6 +20,10 @@ loader.exec_module(cache)
 BUILT = '/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-cybexos-desktop-1.0.36'
 FETCHED = '/nix/store/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-glibc-2.44'
 DERIVATION = '/nix/store/cccccccccccccccccccccccccccccccc-cybexos-desktop-1.0.36.drv'
+CURRENT_ISO = '/nix/store/dddddddddddddddddddddddddddddddd-cybexos-1.0.101-x86_64-linux.iso'
+PREVIOUS_ISO = '/nix/store/eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee-cybexos-1.0.100-x86_64-linux.iso'
+PREFIXED_PREVIOUS_ISO = '/nix/store/ffffffffffffffffffffffffffffffff-nixos-iso-cybexos-1.0.99-x86_64-linux.iso'
+OTHER_ISO = '/nix/store/11111111111111111111111111111111-custom-live-image.iso'
 
 
 class BuiltPathsTest(unittest.TestCase):
@@ -29,6 +33,48 @@ class BuiltPathsTest(unittest.TestCase):
         self.assertEqual(cache.built_paths(json.dumps(infos)), [BUILT])
         listing = [dict(info, path=path) for path, info in infos.items()]
         self.assertEqual(cache.built_paths(json.dumps(listing)), [BUILT])
+
+
+class CopyUrlAndPartitionTest(unittest.TestCase):
+    def test_copy_urls_use_fast_zstd_1_and_uncompressed_for_isos(self):
+        self.assertEqual(
+            cache.copy_url(Path('/cache/nix')),
+            'file:///cache/nix?compression=zstd&compression-level=1&parallel-compression=true',
+        )
+        self.assertEqual(
+            cache.uncompressed_copy_url(Path('/cache/nix')),
+            'file:///cache/nix?compression=none',
+        )
+
+    def test_partition_separates_regular_current_iso_and_superseded_isos(self):
+        paths = sorted([BUILT, CURRENT_ISO, PREVIOUS_ISO, PREFIXED_PREVIOUS_ISO, OTHER_ISO])
+        regular, isos, skipped = cache.partition_built_paths(paths, current_version='1.0.101')
+        self.assertEqual(regular, [BUILT])
+        self.assertEqual(isos, sorted([CURRENT_ISO, OTHER_ISO]))
+        self.assertEqual(skipped, sorted([PREVIOUS_ISO, PREFIXED_PREVIOUS_ISO]))
+
+    def test_partition_without_current_version_keeps_all_isos_uncompressed(self):
+        paths = sorted([BUILT, CURRENT_ISO, PREVIOUS_ISO, PREFIXED_PREVIOUS_ISO, OTHER_ISO])
+        regular, isos, skipped = cache.partition_built_paths(paths, current_version=None)
+        self.assertEqual(regular, [BUILT])
+        self.assertEqual(isos, sorted([CURRENT_ISO, PREVIOUS_ISO, PREFIXED_PREVIOUS_ISO, OTHER_ISO]))
+        self.assertEqual(skipped, [])
+
+    def test_partition_handles_prerelease_and_v_prefix_versions(self):
+        beta_iso = '/nix/store/22222222222222222222222222222222-cybexos-1.0.0-beta.34-x86_64-linux.iso'
+        regular, isos, skipped = cache.partition_built_paths(
+            [CURRENT_ISO, beta_iso], current_version='v1.0.101'
+        )
+        self.assertEqual(regular, [])
+        self.assertEqual(isos, [CURRENT_ISO])
+        self.assertEqual(skipped, [beta_iso])
+
+    def test_read_current_version_reads_file_or_returns_none_when_missing(self):
+        with tempfile.TemporaryDirectory(prefix='ci-nix-ver-') as tmp:
+            missing = Path(tmp, 'VERSION')
+            self.assertIsNone(cache.read_current_version(missing))
+            missing.write_text('1.0.101\n', encoding='utf-8')
+            self.assertEqual(cache.read_current_version(missing), '1.0.101')
 
 
 class PrepareTest(unittest.TestCase):
@@ -193,24 +239,100 @@ class PrepareTest(unittest.TestCase):
 
 
 class SaveTest(unittest.TestCase):
-    def save(self, results, cache_dir='/shared-cache/nix'):
-        listing = json.dumps({BUILT: {'ultimate': True}, FETCHED: {'ultimate': False}})
+    def save(self, results, cache_dir='/shared-cache/nix', infos=None, current_version=cache._UNSET):
+        if infos is None:
+            infos = {BUILT: {'ultimate': True}, FETCHED: {'ultimate': False}}
+        listing = json.dumps(infos)
+        output = io.StringIO()
+        errors = io.StringIO()
         with mock.patch.object(cache, 'persistent', return_value=True), \
                 mock.patch.object(cache.shutil, 'which', return_value='/bin/nix'), \
                 mock.patch.object(cache, 'percent_used', return_value=10), \
                 mock.patch.object(cache.subprocess, 'run',
                                   side_effect=[mock.Mock(returncode=0, stdout=listing), *results]) as run, \
-                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-            self.assertEqual(cache.save(cache_dir), 0)
+                contextlib.redirect_stdout(output), contextlib.redirect_stderr(errors):
+            self.assertEqual(cache.save(cache_dir, current_version=current_version), 0)
+        self.output = output.getvalue()
+        self.errors = errors.getvalue()
         return run
 
     def test_copies_the_built_paths_to_the_cache_prepare_chose(self):
-        run = self.save([mock.Mock(returncode=0)])
+        run = self.save([mock.Mock(returncode=0)], current_version='1.0.101')
         copy = run.call_args_list[1]
-        self.assertEqual(copy.args[0][-4:], ['copy', '--to',
-                                             'file:///shared-cache/nix?compression=zstd&parallel-compression=true',
-                                             '--stdin'])
+        self.assertEqual(
+            copy.args[0][-4:],
+            ['copy', '--to',
+             'file:///shared-cache/nix?compression=zstd&compression-level=1&parallel-compression=true',
+             '--stdin'],
+        )
         self.assertEqual(copy.kwargs['input'], BUILT + '\n')
+
+    def test_copies_regular_paths_compressed_first_then_current_iso_uncompressed_and_skips_previous_iso(self):
+        infos = {
+            BUILT: {'ultimate': True},
+            CURRENT_ISO: {'ultimate': True},
+            PREVIOUS_ISO: {'ultimate': True},
+            FETCHED: {'ultimate': False},
+        }
+        run = self.save(
+            [mock.Mock(returncode=0), mock.Mock(returncode=0)],
+            cache_dir='/cache/nix',
+            infos=infos,
+            current_version='1.0.101',
+        )
+        # Call 0: nix path-info; Call 1: regular compressed; Call 2: current ISO uncompressed.
+        self.assertEqual(len(run.call_args_list), 3)
+        first_copy = run.call_args_list[1]
+        second_copy = run.call_args_list[2]
+        self.assertEqual(
+            first_copy.args[0][-4:],
+            ['copy', '--to',
+             'file:///cache/nix?compression=zstd&compression-level=1&parallel-compression=true',
+             '--stdin'],
+        )
+        self.assertEqual(first_copy.kwargs['input'], BUILT + '\n')
+        self.assertEqual(
+            second_copy.args[0][-4:],
+            ['copy', '--to', 'file:///cache/nix?compression=none', '--stdin'],
+        )
+        self.assertEqual(second_copy.kwargs['input'], CURRENT_ISO + '\n')
+        self.assertIn('Skipping 1 superseded previous-release ISO path(s)', self.output)
+        self.assertIn('cybexos-1.0.100-x86_64-linux.iso', self.output)
+
+    def test_missing_version_keeps_all_isos_uncompressed_without_dropping_any(self):
+        infos = {
+            BUILT: {'ultimate': True},
+            CURRENT_ISO: {'ultimate': True},
+            PREVIOUS_ISO: {'ultimate': True},
+        }
+        with tempfile.TemporaryDirectory(prefix='ci-nix-nocwdver-') as tmp:
+            old_cwd = os.getcwd()
+            os.chdir(tmp)
+            try:
+                run = self.save(
+                    [mock.Mock(returncode=0), mock.Mock(returncode=0)],
+                    cache_dir='/cache/nix',
+                    infos=infos,
+                )
+            finally:
+                os.chdir(old_cwd)
+        self.assertEqual(len(run.call_args_list), 3)
+        second_copy = run.call_args_list[2]
+        self.assertEqual(
+            second_copy.args[0][-4:],
+            ['copy', '--to', 'file:///cache/nix?compression=none', '--stdin'],
+        )
+        self.assertEqual(
+            second_copy.kwargs['input'],
+            '\n'.join(sorted([CURRENT_ISO, PREVIOUS_ISO])) + '\n',
+        )
+        self.assertNotIn('Skipping', self.output)
+
+    def test_save_only_skipped_previous_iso_performs_no_nix_copy(self):
+        infos = {PREVIOUS_ISO: {'ultimate': True}, FETCHED: {'ultimate': False}}
+        run = self.save([], cache_dir='/cache/nix', infos=infos, current_version='1.0.101')
+        self.assertEqual(len(run.call_args_list), 1)
+        self.assertIn('Skipping 1 superseded previous-release ISO path(s)', self.output)
 
     def test_save_refreshes_mtimes_for_used_cached_entries(self):
         with tempfile.TemporaryDirectory(prefix='ci-nix-save-') as tmp:
@@ -222,13 +344,20 @@ class SaveTest(unittest.TestCase):
             fetched_info.write_text('StorePath: ' + FETCHED + '\nURL: nar/b.nar.zst\n')
             touched = []
             with mock.patch.object(cache, 'sudo', side_effect=lambda *cmd, **_: touched.append(cmd)):
-                self.save([mock.Mock(returncode=0)], str(cache_dir))
+                self.save([mock.Mock(returncode=0)], str(cache_dir), current_version='1.0.101')
             self.assertEqual(len(touched), 1)
             self.assertEqual(touched[0][:2], ('touch', '-c'))
             self.assertEqual(set(touched[0][2:]), {str(built_info), str(fetched_info)})
 
     def test_a_failed_copy_never_fails_the_job(self):
-        self.save([mock.Mock(returncode=1)], '/cache/nix')
+        self.save([mock.Mock(returncode=1)], '/cache/nix', current_version='1.0.101')
+        self.assertIn('Could not keep everything', self.errors)
+
+    def test_main_forwards_current_version_flag_to_save(self):
+        with mock.patch.object(cache, 'save', return_value=0) as save_mock, \
+                mock.patch.dict(os.environ, {'CI_NIX_CACHE': '/cache/nix'}, clear=False):
+            self.assertEqual(cache.main(['save', '--current-version', '1.0.101']), 0)
+        save_mock.assert_called_once_with('/cache/nix', current_version='1.0.101')
 
 
 if __name__ == '__main__':
