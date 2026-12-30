@@ -956,11 +956,12 @@ class Audit:
             self.evaluate('Settings.openWidgetSettings("control")')
             drawer='shell.auditItems().find(item=>/^DrawerPage_/.test(String(item)))'
             self.wait(drawer+' !== undefined')
+            shown=self.evaluate('Settings.shownTiles')
             for tile in self.evaluate(drawer+'.tiles'):
                 control='shell.auditItems().find(item=>item.objectName==='+json.dumps('controlTile-'+tile)+')'
-                for enabled in [tile not in before['controlTiles'],tile in before['controlTiles']]:
+                for enabled in [tile not in shown,tile in shown]:
                     self.evaluate(control+'.toggled('+json.dumps(enabled)+')')
-                    assert (tile in self.saved().get('controlTiles',before['controlTiles']))==enabled, tile
+                    assert (tile in self.saved().get('controlTiles',shown))==enabled, tile
             order=self.evaluate('Settings.controlTiles')
             self.evaluate(drawer+'.beginDrag(1);'+drawer+'.moveDrop(1);'+drawer+'.commitTileDrag()')
             changed=self.evaluate('Settings.controlTiles')

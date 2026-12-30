@@ -79,12 +79,14 @@ not partial patches. Do not set or lower the `v` field manually.
 Check `barStyle` under **Settings → Bar & Control Center → Layout → Style**.
 **Island** (`island`) is the default. A saved `hug`, `floating` or `attached`
 style keeps the full bar. Switching styles preserves the widget layout.
-In Island, find [personal widgets](user-widgets.md) under **Workspaces and tools**.
+In Island, find [personal widgets](user-widgets.md) and tray apps at the foot of
+Control Center.
 
 Hover over the clock to see the player while music is playing or the full
-calendar otherwise. Click to keep it open. The header opens music, calendar,
-workspaces and tools, the shelf, notifications and Control Center. Press
-Escape or click outside to close. Scroll over the clock to switch workspaces,
+calendar otherwise. Click to keep it open. The header shows up to five
+workspaces and opens music, calendar, the shelf, notifications and Control
+Center, which also sets how a workspace arranges its windows. Press Escape or
+click outside to close. Scroll over the clock to switch workspaces,
 middle-click to play or pause, or right-click for Settings.
 
 **Settings → Bar & Control Center → Island** appears only with this style.

@@ -20,6 +20,10 @@ var CONTROL_TILE_IDS = ["dark", "focus", "night", "awake", "screenshot", "record
     "game", "dictate", "colour", "ocr", "shortcuts"];
 var DEFAULT_CONTROL_TILES = ["dark", "focus", "night", "awake", "screenshot", "record",
     "game", "colour"];
+// The island has Focus, Stay awake and recording in its header, so its own
+// first choice leaves them out.
+var ISLAND_CONTROL_TILES = ["dark", "night", "game", "shortcuts", "screenshot", "ocr",
+    "colour", "dictate"];
 
 // How hovering a status glyph treats the Control Center. "open" is the
 // desktop-menu default: a click latches the session, then crossing another
@@ -363,6 +367,11 @@ function normalizeControlTiles(raw) {
     return raw.filter(function(id, index) {
         return CONTROL_TILE_IDS.indexOf(id) !== -1 && raw.indexOf(id) === index;
     });
+}
+
+// The tiles there are: the person's own, or what suits the menubar.
+function shownControlTiles(tiles, chosen, barStyle) {
+    return chosen || barStyle !== "island" ? tiles : ISLAND_CONTROL_TILES;
 }
 
 function normalizeDrawerOverview(raw) {
@@ -1379,6 +1388,8 @@ var exported = {
     BAR_COLOR_PRESETS: BAR_COLOR_PRESETS,
     CONTROL_TILE_IDS: CONTROL_TILE_IDS,
     DEFAULT_CONTROL_TILES: DEFAULT_CONTROL_TILES,
+    ISLAND_CONTROL_TILES: ISLAND_CONTROL_TILES,
+    shownControlTiles: shownControlTiles,
     DRAWER_HOVER_MODES: DRAWER_HOVER_MODES,
     DRAWER_OVERVIEW_KEYS: DRAWER_OVERVIEW_KEYS,
     IDLE_LOCK_MINS: IDLE_LOCK_MINS,

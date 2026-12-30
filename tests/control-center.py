@@ -281,7 +281,7 @@ LOOK = """
                 hitHeight: host.island ? host.island.hitRegion.height : 0,
                 cardBusy: Island.busyCardScreen === host.bar.outputName,
                 page: panel && panel.page !== undefined ? panel.page : "", x: host.targetX, width: host.targetW, height: host.targetH,
-                tiles: Settings.controlTiles, wifi: WifiState.enabled, volume: Audio.volume, muted: Audio.muted,
+                tiles: Settings.shownTiles, wifi: WifiState.enabled, volume: Audio.volume, muted: Audio.muted,
                 brightness: SysInfo.brightness, output: Audio.outputName, profile: PowerProfileState.profile, dnd: Notifs.dnd,
                 night: SysInfo.nightLight, awake: SysInfo.idleInhibitMode, playing: Media.playing, busiest: DrawerViewState.busiest,
                 notes: Notifs.count, toasts: Notifs.toasts.length, dark: Theme.dark, settings: Settings.panelOpen === true,
@@ -296,6 +296,7 @@ LOOK = """
                 workspaces: [1, 2, 3, 4, 5].map(id => ({ id: id, monitor: output }))
             }));
         }
+        // Fifteen places, a window put away on each of these.
         function battery(laptop: bool, percent: real, plugged: bool): void {
             Battery.isLaptop = laptop;
             Battery.percent = percent;
@@ -332,6 +333,7 @@ LOOK = """
         }
         function output(name: string): void { Audio.setDefaultSink(Audio.fakeNodes.find(node => node.description === name)); }
         function update(kind: string): void { Updates.fake(kind); }
+        function record(on: bool): void { Recorder.active = on; }
     }
 """
 
@@ -843,12 +845,6 @@ def island(session):
     for dark in (False, True):
         session.click("tile-dark")
         shown("control", page="main", dark=dark)
-    session.click("islandMore")
-    shown("control", page="tools")
-    session.click("islandWorkspaces")
-    shown("workspaces")
-    away()
-    session.screenshot("tools.png")
     session.press("-k", "Escape")
     session.until("clock with active indicators", open=False, settled=True)
     away()
@@ -1434,13 +1430,14 @@ def widgets(session):
     session.until("island by default", island=True, open=False)
     session.wait(lambda: marker in session.log(), "the personal widget to start at login", timeout=10)
     assert not session.answer("item", "testPersonalWidget")
-    session.open("workspaces")
+    session.open()
     assert session.place("testPersonalWidget")["text"] == "persistent-widget 0"
     session.click("testPersonalWidget")
     session.wait(lambda: session.place("testPersonalWidget")["text"] == "persistent-widget 1", "the widget to count the click")
-    session.open("control")
+    session.click("linkNetworkPage")
+    session.until("a page deeper", page="network")
     session.open("calendar")
-    session.open("workspaces")
+    session.open("control")
     assert session.place("testPersonalWidget")["text"] == "persistent-widget 1"
     session.ask("popouts", "close")
     session.until("the clock to settle", open=False, settled=True)
@@ -1449,9 +1446,123 @@ def widgets(session):
     assert session.place("testPersonalWidget")["text"] == "persistent-widget 1"
     session.ask("control-center", "resetStyle")
     session.until("reset to Island", island=True, open=False)
-    session.open("workspaces")
+    session.open()
     assert session.place("testPersonalWidget")["text"] == "persistent-widget 1"
     assert session.log().count(marker) == 1
+
+
+def desktop(session):
+    """Hyprland's side of the workspaces: the file it keeps for the shell, and the two commands that change it here."""
+    ids = range(1, 16)
+    kept = session.runtime / "cybexos/workspaces.json"
+    kept.parent.mkdir(mode=0o700, exist_ok=True)
+    kept.write_text(json.dumps({
+        "v": 1, "mode": "shared", "capabilities": {"scrolling": True},
+        "monitors": [{"name": "HEADLESS-1", "activeWorkspace": 2, "workspaces": [*ids]}],
+        "workspaces": [{"id": number, "monitor": "HEADLESS-1", "layout": "scrolling" if number == 12 else "dwindle"} for number in ids],
+        "minimized": [{"address": f"a{number}", "workspace": number, "monitor": "HEADLESS-1", "order": number} for number in (2, 12, 15)]}))
+    session.script("hyprctl", f"""import json, pathlib, re, sys
+kept = pathlib.Path({str(kept)!r})
+state = json.loads(kept.read_text())
+if sys.argv[1:2] == ["eval"]:
+    open({str(session.done)!r}, "a").write(sys.argv[2] + "\\n")
+    if there := re.search(r"focus_id\\((\\d+)\\)", sys.argv[2]):
+        state["monitors"][0]["activeWorkspace"] = int(there[1])
+    if way := re.search(r'set_layout\\((\\d+), "(\\w+)"\\)', sys.argv[2]):
+        state["workspaces"][int(way[1]) - 1]["layout"] = way[2]
+    kept.write_text(json.dumps(state))
+print("ok")
+""")
+
+
+def spaces(session):
+    """The open island: the workspaces in its header, and what has its only place in its Control Center."""
+    log = session.base / "app.log"
+    session.start([sys.executable, str(ROOT / "tests/fixtures/tray-app.py"), str(log), "signal", "Signal"], "tray-app.log",
+                  {"DBUS_SESSION_BUS_ADDRESS": session.bus()})
+    said = lambda: log.read_text().splitlines() if log.exists() else []  # noqa: E731
+    session.wait(lambda: "registered" in said(), "the app to be in the tray", timeout=10)
+    at_rest(session)
+    session.ask("control-center", "set", "clock24", "true")
+    assert not session.answer("item", "islandSpaces"), "the closed island keeps to the time"
+    wide = session.pointer.width > 900
+
+    def header(*more):
+        """Everything in the header, from left to right: none on top of another, all of it on the island."""
+        names = ["islandSpaces", "islandMusic", "islandCalendar", *more, "islandShelf", "islandBell", "islandAwake", "islandFocus",
+                 "islandRecord", "islandControl"]
+        if wide:
+            names.insert(names.index("islandShelf"), "islandClock")
+        row = [session.place(name) for name in names]
+        for (left, one), (right, other) in zip(zip(names, row), list(zip(names, row))[1:]):
+            assert one["x"] + one["width"] <= other["x"] + 0.5, (left, one, right, other)
+        state = session.look()
+        middle, half = session.pointer.width / 2, state["hitWidth"] / 2
+        assert middle - half < row[0]["x"] and row[-1]["x"] + row[-1]["width"] < middle + half, (state, row)
+        clock = session.place("islandClock")
+        assert abs(clock["x"] + clock["width"] / 2 - middle) <= 1, clock
+        return state
+
+    # A hover shows them, whichever page comes up, and a click there goes.
+    session.over("islandClock")
+    session.until("the player", open=True, shown="media", pinned=False, settled=True)
+    width = header()["hitWidth"]
+    for number in (1, 2, 3, 12, 15):
+        session.place(f"place-{number}")
+    assert not session.answer("item", "place-4"), "five of them"
+    session.click("place-12")
+    session.ran('require("workspaces").focus_id(12)')
+    assert session.look()["pinned"] is False, "going there keeps nothing open"
+    session.away()
+    session.until("it closes behind the pointer", open=False, settled=True)
+
+    # An update has its place already: nothing moves, and the shelf and the bell are right of the time.
+    session.ask("control-center", "update", "available")
+    session.open()
+    session.until("the Control Center", settled=True)
+    assert header("islandUpdate")["hitWidth"] == width
+    session.away()
+    session.screenshot("center.png")
+    for tile in ("dark", "night", "game", "shortcuts", "screenshot", "ocr", "colour"):
+        session.place(f"tile-{tile}")
+    for tile in ("focus", "awake", "record"):
+        assert not session.answer("item", f"tile-{tile}"), f"{tile} is in the header"
+
+    # How the windows are arranged: three ways side by side, of which it scrolled.
+    for x, way in ((0.84, "floating"), (0.5, "scrolling"), (0.16, "dwindle")):
+        session.click("windowLayout", x=x)
+        session.ran(f'require("workspaces").set_layout(12, "{way}")')
+
+    # The app in the tray, and the menu it has.
+    session.click("tray-signal")
+    session.wait(lambda: "Activate" in said(), "a click to reach the app", timeout=5)
+    session.click("tray-signal", button=0x111)
+    session.until("its menu", shown="traymenu", settled=True)
+    session.place("trayMenu")
+    for index, page in ((3, "notes"), (4, "reminders"), (5, "weather")):
+        session.open()
+        session.click(f"tool{index}")
+        session.until(page, open=True, shown=page, settled=True)
+        header("islandUpdate")
+        # It stepped aside for that page, and is back in the middle the next time.
+        session.open()
+        row = session.place("windowLayout")
+        assert abs(row["x"] + row["width"] / 2 - session.pointer.width / 2) <= 1, (page, row)
+    log.with_suffix(".quit").touch()
+    session.open()
+    session.wait(lambda: not session.answer("item", "controlTray"), "the line to go with the last app", timeout=10)
+
+    # A recording's time pushes the rest aside, not over each other.
+    session.ask("control-center", "record", "true")
+    session.until("room for the time it takes", settled=True)
+    header("islandUpdate")
+    session.screenshot("recording.png")
+    session.ask("control-center", "record", "false")
+
+
+def narrow(session):
+    """The same on a screen too narrow for the header in one row."""
+    spaces(session)
 
 
 def authentication(session):
@@ -1535,7 +1646,7 @@ def authentication(session):
 
 
 # Each in a session of its own, so they run side by side (main).
-PARTS = {part.__name__: part for part in (front, pages, tiles, ending, notes, states, icons, daylight, keys, fraction, island, moments, shelf, lines, cards, widgets, takeovers, authentication)}
+PARTS = {part.__name__: part for part in (front, pages, tiles, ending, notes, states, icons, daylight, keys, fraction, island, moments, shelf, lines, cards, widgets, spaces, narrow, takeovers, authentication)}
 
 
 def main(parts=PARTS, session_type=ControlCenter, script=__file__, about=__doc__):
@@ -1560,6 +1671,8 @@ def main(parts=PARTS, session_type=ControlCenter, script=__file__, about=__doc__
         raise SystemExit(f"{name}: failed: {', '.join(failed)}" if failed else 0)
     if options.part == "fraction":
         options.scale = "1.5"
+    if options.part == "narrow":
+        options.size = "620x1000"
     width, height = map(int, options.size.split("x"))
     with tempfile.TemporaryDirectory(prefix="cxo-", dir="/tmp") as temporary:
         cover = Path(temporary) / "cover.svg"
@@ -1570,6 +1683,8 @@ def main(parts=PARTS, session_type=ControlCenter, script=__file__, about=__doc__
             session.env["QT_PLUGIN_PATH"] = os.environ.get("CYBEXOS_QT_PLUGIN_PATH", "")
         if options.part == "widgets":
             install_widget(session)
+        if options.part in ("spaces", "narrow"):
+            desktop(session)
         if options.part == "takeovers":
             session.script("voxtype", "")
             # Simulated speech at the PipeWire boundary. The actual level
@@ -1595,7 +1710,7 @@ def main(parts=PARTS, session_type=ControlCenter, script=__file__, about=__doc__
                           ("    PolkitAgent {", "    PolkitFixture {\n        panel: root"),
                           ('Qt.binding(() => Updates.deployment.changeKind || "")', '"update"'),
                           ('Quickshell.env("USER") || ""', '"john"'))
-        if session_type is ControlCenter and options.part not in ("island", "moments", "shelf", "lines", "cards", "widgets", "takeovers", "authentication"):
+        if session_type is ControlCenter and options.part not in ("island", "moments", "shelf", "lines", "cards", "widgets", "spaces", "narrow", "takeovers", "authentication"):
             # These parts drive the full bar's icons and their anchored panels.
             session.preferences.write_text(json.dumps({"v": 30, "barStyle": "hug"}) + "\n")
         if options.part == "island":

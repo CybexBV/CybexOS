@@ -12,7 +12,7 @@ import "DrawerFormat.js" as DrawerFormat
 Rectangle {
     id: root
 
-    // [{ value, label }]
+    // [{ value, label, glyph }]; the mark is optional.
     property var model: []
     property var current
     property string accessibleName: ""
@@ -51,11 +51,11 @@ Rectangle {
         required property var modelData
         required property int index
         readonly property bool on: root.current === modelData.value
-        readonly property real natural: words.implicitWidth + Theme.px(16)
+        readonly property real natural: face.implicitWidth + Theme.px(16)
 
         width: root.stacked ? root.width - root.inset * 2
             : (root.width - root.inset * 2 - row.spacing * (root.model.length - 1)) / root.model.length
-        height: Math.max(Theme.px(30), words.implicitHeight + Theme.px(8))
+        height: Math.max(Theme.px(30), face.implicitHeight + Theme.px(8))
         radius: Theme.concentricRadius(root.radius, root.inset)
         color: on ? Theme.accent : mouse.containsMouse ? Theme.chip : "transparent"
         opacity: root.enabled ? 1 : 0.5
@@ -88,15 +88,29 @@ Rectangle {
             border.color: segment.on ? Theme.textOnAccent : Theme.focusRing
         }
 
-        Text {
-            id: words
+        Row {
+            id: face
             anchors.centerIn: parent
-            text: segment.modelData.label
-            font.family: Theme.fontMenu
-            font.pixelSize: Theme.typography.control
-            font.weight: Theme.weightMedium
-            color: segment.on ? Theme.textOnAccent : Theme.textMid
-            Accessible.ignored: true
+            spacing: Theme.px(7)
+
+            Sym {
+                visible: name !== ""
+                anchors.verticalCenter: parent.verticalCenter
+                name: segment.modelData.glyph || ""
+                size: Theme.type(16)
+                color: words.color
+            }
+
+            Text {
+                id: words
+                anchors.verticalCenter: parent.verticalCenter
+                text: segment.modelData.label
+                font.family: Theme.fontMenu
+                font.pixelSize: Theme.typography.control
+                font.weight: Theme.weightMedium
+                color: segment.on ? Theme.textOnAccent : Theme.textMid
+                Accessible.ignored: true
+            }
         }
 
         MouseArea {

@@ -97,6 +97,27 @@ test("hide-empty keeps each display's empty active workspace and occupied guests
     assert.deepEqual(entries.map(row => row.id), [41, 8, 901], "a workspace with minimized windows is occupied too");
 });
 
+test("the island's short strip keeps what is in use, then fills up with empty places", () => {
+    const rows = (...ids) => ids.map(id => ({ id }));
+    const few = (all, used, active, fill = 5, most = 5) =>
+        H.fewEntries(all, id => used.includes(id), active, fill, most).map(row => row.id);
+    const fifteen = rows(...Array.from({ length: 15 }, (_, i) => i + 1));
+    assert.deepEqual(few(fifteen, [2, 12, 15], 12), [1, 2, 3, 12, 15]);
+    assert.deepEqual(few(fifteen, [], 1), [1, 2, 3, 4, 5]);
+    assert.deepEqual(few(fifteen, [2, 12], 9), [1, 2, 3, 9, 12], "the current one is there while it is empty");
+    assert.deepEqual(few(rows(2, 12), [2, 12], 12), [2, 12], "hidden empty places stay hidden");
+    assert.deepEqual(few(fifteen, [7], 7, 3), [1, 2, 7], "no more empty ones than the bar shows");
+    // More in use than fit: those around the current one.
+    const busy = [1, 2, 3, 5, 8, 9, 14];
+    assert.deepEqual(few(fifteen, busy, 1), [1, 2, 3, 5, 8]);
+    assert.deepEqual(few(fifteen, busy, 5), [2, 3, 5, 8, 9]);
+    assert.deepEqual(few(fifteen, busy, 14), [3, 5, 8, 9, 14]);
+    assert.deepEqual(few(fifteen, busy, 14, 5, 3), [8, 9, 14], "a narrow screen has room for three");
+    // A screen's own order, not that of the numbers.
+    assert.deepEqual(few(rows(41, 8, 901), [901], 41), [41, 8, 901]);
+    assert.deepEqual(few(fifteen, busy, -1), [1, 2, 3, 5, 8], "a scratchpad is on top: no current one");
+});
+
 test("connector changes and identical monitor descriptions never create UI identity guesses", () => {
     const value = fixture();
     value.monitors[1].name = "DP-8";
@@ -112,6 +133,13 @@ test("missing snapshots retain shared slots and leave scratchpads out", () => {
     const values = [live(1), live(3), { id: -98, name: "special:scratchpad" }, { id: 7, name: "special:odd" }];
     assert.deepEqual(H.barEntries(null, "DP-1", values, 5, false, 1).map(row => row.id), [1, 2, 3, 4, 5]);
     assert.deepEqual(H.barEntries(null, "DP-1", values.slice(0, 3), 5, true, 2).map(row => row.id), [1, 2, 3]);
+});
+
+test("A workspace whose windows are all minimized keeps its place, though Hyprland drops it", () => {
+    const state = H.parseSnapshot(JSON.stringify({ v: 1, mode: "shared", workspaces: [], monitors: [],
+        minimized: [{ address: "a1", workspace: 7, monitor: "DP-1", order: 1 }] }));
+    assert.deepEqual(H.barEntries(state, "DP-1", [live(1)], 5, false, 1).map(row => row.id), [1, 2, 3, 4, 5, 6, 7]);
+    assert.deepEqual(H.barEntries(state, "DP-1", [live(1)], 5, true, 1).map(row => row.id), [1, 7]);
 });
 
 test("overview uses module IDs and labels without allocating a free ID", () => {

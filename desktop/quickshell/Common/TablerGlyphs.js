@@ -247,6 +247,7 @@ var ALIASES = {
     "update": "history",
     "upload": "upload",
     "videocam": "video",
+    "view_carousel": "carousel-horizontal",
     "view_quilt": "layout",
     "visibility": "eye",
     "visibility_off": "eye-off",
@@ -403,6 +404,9 @@ var GLYPHS = {
     },
     "camera": {
         "outline": "\uea54"
+    },
+    "carousel-horizontal": {
+        "outline": "\uf659"
     },
     "cast": {
         "outline": "\uea56"

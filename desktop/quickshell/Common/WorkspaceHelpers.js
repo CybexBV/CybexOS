@@ -20,7 +20,7 @@ function nativeLayout(value, fallback) {
 }
 
 function layoutIcon(value) {
-    return value === "floating" ? "window" : value === "scrolling" ? "chevron_right"
+    return value === "floating" ? "window" : value === "scrolling" ? "view_carousel"
         : value === "dwindle" ? "view_quilt" : "settings";
 }
 
@@ -161,7 +161,9 @@ function barEntries(snapshot, name, live, minSlots, hideEmpty, activeId) {
                     || (!hideEmpty && (!row.guest && row.localNumber <= Math.max(1, minSlots))));
             });
     }
+    // Hyprland drops a workspace whose windows are all put away.
     var ids = values.filter(numbered).map(function(row) { return row.id; });
+    ids = ids.concat(liveIds.filter(function(id) { return ids.indexOf(id) === -1; }));
     var nativeActive = values.find(function(row) { return row.id === activeId; });
     var regularActive = regularId(activeId) && (!nativeActive || numbered(nativeActive)) ? activeId : 0;
     var count = Math.min(10000, Math.max(Number(minSlots) || 1, regularActive,
@@ -183,6 +185,21 @@ function barEntries(snapshot, name, live, minSlots, hideEmpty, activeId) {
                 label: String(id), monitor: name, layout: "dwindle", guest: false });
     });
     return rows;
+}
+
+// A short strip out of those rows: the places in use and the current one, then
+// the first empty ones up to `fill`, in the order they stand. With more than
+// `most` in use it holds as many as fit around the current one.
+function fewEntries(rows, inUse, activeId, fill, most) {
+    var kept = rows.filter(function(row) { return row.id === activeId || inUse(row.id); });
+    rows.forEach(function(row) {
+        if (kept.length < Math.min(fill, most) && kept.indexOf(row) === -1)
+            kept.push(row);
+    });
+    kept.sort(function(a, b) { return rows.indexOf(a) - rows.indexOf(b); });
+    var at = kept.findIndex(function(row) { return row.id === activeId; });
+    var first = Math.max(0, Math.min(at - Math.floor(most / 2), kept.length - most));
+    return kept.slice(first, first + most);
 }
 
 // Five neighbours in the compositor's order. A long jump keeps both
@@ -226,6 +243,6 @@ var exported = { regularId: regularId, addressKey: addressKey, layout: layout, l
     numbered: numbered,
     commandSucceeded: commandSucceeded,
     parseSnapshot: parseSnapshot, monitor: monitor, workspace: workspace,
-    minimizedWindow: minimizedWindow, minimizedOn: minimizedOn, barEntries: barEntries, journey: journey, decorateOverview: decorateOverview };
+    minimizedWindow: minimizedWindow, minimizedOn: minimizedOn, barEntries: barEntries, occupied: occupied, fewEntries: fewEntries, journey: journey, decorateOverview: decorateOverview };
 if (typeof module !== "undefined" && module.exports)
     module.exports = exported;

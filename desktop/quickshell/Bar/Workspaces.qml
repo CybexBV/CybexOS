@@ -18,6 +18,13 @@ Rectangle {
     id: root
 
     property Bar host: null
+    // At most so many, those in use first; 0 for all of them. The island's
+    // header has room for a few.
+    property int most: 0
+    // The mark of the current one, its glow and what is written on it.
+    property color markInk: Theme.barWsCurrent
+    property color markGlow: Theme.barWsCurrentGlow
+    property color markForeground: Theme.barWsCurrentFg
 
     readonly property bool numbered: Settings.modOpts.ws.style === "numbers"
     readonly property string monitorName: host ? host.outputName : Screens.focused ? Screens.focused.name : ""
@@ -36,9 +43,14 @@ Rectangle {
     // the same. Round-tripping through a string gives the Repeater a new
     // model only when the ids really change; a fresh array every time would
     // recreate every pip (and its hover/tooltip state) on each event.
-    readonly property var entries: WorkspaceHelpers.barEntries(DesktopWorkspaces.snapshot,
-        monitorName, Hyprland.workspaces.values, Settings.modOpts.ws.minSlots,
-        Settings.modOpts.ws.hideEmpty, focusedId)
+    readonly property var entries: {
+        const live = Hyprland.workspaces.values;
+        const all = WorkspaceHelpers.barEntries(DesktopWorkspaces.snapshot, monitorName, live,
+            Settings.modOpts.ws.minSlots, Settings.modOpts.ws.hideEmpty, focusedId);
+        return most <= 0 ? all : WorkspaceHelpers.fewEntries(all,
+            id => DesktopWorkspaces.minimizedOn(id) > 0 || live.some(row => row.id === id && WorkspaceHelpers.occupied(row)),
+            focusedId, Settings.modOpts.ws.minSlots, most);
+    }
     readonly property string visibleIdsKey: JSON.stringify(entries.map(entry => entry.id))
     readonly property var visibleIds: JSON.parse(visibleIdsKey)
     readonly property string structureKey: JSON.stringify([
@@ -51,7 +63,7 @@ Rectangle {
     property bool indicatorReady: false
     property bool snapRequested: true
 
-    implicitWidth: pips.width + 6 + (root.showLayoutChip ? layoutChip.width + 7 : 0)
+    implicitWidth: pips.width + 6
     implicitHeight: Theme.chipHeight
     radius: height / 2
     color: Theme.barChip
@@ -240,7 +252,7 @@ Rectangle {
             width: activeLozenge.width + 6
             height: activeLozenge.height + 4
             radius: height / 2
-            color: Theme.barWsCurrentGlow
+            color: root.markGlow
             opacity: 0.16
             z: 0
         }
@@ -251,7 +263,7 @@ Rectangle {
             width: activeLozenge.width + 3
             height: activeLozenge.height + 2
             radius: height / 2
-            color: Theme.barWsCurrentGlow
+            color: root.markGlow
             opacity: 0.24
             z: 0
         }
@@ -268,7 +280,7 @@ Rectangle {
             width: Math.max(1, rightEdge.value - leftEdge.value)
             height: root.numbered ? Theme.chipInnerHeight : root.dotSize
             radius: height / 2
-            color: Theme.barWsCurrent
+            color: root.markInk
             z: 1
 
             // Crisp top specular gloss inside the active capsule.
@@ -300,6 +312,7 @@ Rectangle {
                 required property int index
                 required property int modelData
                 readonly property int wsId: modelData
+                objectName: "place-" + wsId
                 readonly property var entry: root.entries.find(entry => entry.id === wsId) ?? null
                 readonly property string label: entry ? entry.label : String(wsId)
                 readonly property var ws: Hyprland.workspaces.values.find(
@@ -449,7 +462,7 @@ Rectangle {
                     radius: slot.showNumber ? height / 2 : width / 2
                     color: slot.hollow ? "transparent" : slot.restingTone
                     border.width: slot.hollow ? 1.5 : 0
-                    border.color: slot.focused ? Theme.barWsCurrentFg : Theme.barWsEmpty
+                    border.color: slot.focused ? root.markForeground : Theme.barWsEmpty
                     scale: slot.markScale
 
                     Behavior on color {
@@ -486,7 +499,7 @@ Rectangle {
                     font.weight: slot.focused || slot.urgent
                         ? Theme.weightSemibold : Theme.weightMedium
                     font.features: Theme.tabularNumberFeatures
-                    color: slot.focused ? Theme.barWsCurrentFg
+                    color: slot.focused ? root.markForeground
                         : slot.urgent ? Theme.barRedFg
                         : Theme.barTextLow
                     z: 3
@@ -518,7 +531,7 @@ Rectangle {
                             height: 3
                             radius: 1.5
                             scale: presence
-                            color: slot.focused && root.numbered ? Theme.barWsCurrentFg : Theme.barTextLow
+                            color: slot.focused && root.numbered ? root.markForeground : Theme.barTextLow
 
                             Behavior on presence {
                                 enabled: !Theme.reducedMotion && root.indicatorReady
@@ -558,63 +571,6 @@ Rectangle {
                     x: (slot.width - width) / 2
                 }
             }
-        }
-    }
-
-    readonly property bool showLayoutChip: root.activeWorkspace !== null
-        && DesktopWorkspaces.canSetLayout(root.activeWorkspace)
-
-    Divider {
-        id: layoutRule
-        kind: "rule"
-        visible: root.showLayoutChip
-        x: pips.x + pips.width + 2
-        anchors.verticalCenter: parent.verticalCenter
-    }
-
-    Item {
-        id: layoutChip
-        visible: root.showLayoutChip
-        x: pips.x + pips.width + 7
-        // A full pointer cell, like the workspaces beside it.
-        width: WorkspaceMotion.CELL_WIDTH
-        height: parent.height
-        Accessible.role: Accessible.Button
-        Accessible.name: I18n.tr("Cycle workspace layout") + ": " + DesktopWorkspaces.layoutLabel(root.activeLayout, root.activeWorkspace ? root.activeWorkspace.nativeLayout : "")
-        Accessible.onPressAction: DesktopWorkspaces.cycleLayout(root.focusedId)
-        BarHover {
-            id: layoutState
-            anchors.fill: parent
-            anchors.margins: 2
-            host: root.host
-            target: layoutChip
-            hitArea: layoutMouse
-            radius: height / 2
-            pressed: layoutMouse.pressed
-            tint: Theme.barTextHi
-            pressPoint: Qt.point(layoutMouse.mouseX - 2, layoutMouse.mouseY + layoutMouse.y - 2)
-        }
-        Sym {
-            anchors.centerIn: parent
-            name: DesktopWorkspaces.layoutGlyph(root.activeLayout)
-            size: Theme.iconSmall
-            color: Theme.barTextLow
-        }
-        MouseArea {
-            id: layoutMouse
-            anchors.centerIn: parent
-            width: parent.width
-            height: Math.max(parent.height, Theme.barHeight)
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            onClicked: DesktopWorkspaces.cycleLayout(root.focusedId)
-            onWheel: wheel => root.scrollWorkspaces(wheel)
-        }
-        BarTooltip {
-            check: layoutState.check
-            text: I18n.tr("Cycle workspace layout") + ": " + DesktopWorkspaces.layoutLabel(root.activeLayout, root.activeWorkspace ? root.activeWorkspace.nativeLayout : "")
-            y: root.height + 8
-            x: (parent.width - width) / 2
         }
     }
 

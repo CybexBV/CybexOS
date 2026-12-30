@@ -1,5 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import "../../Bar" as Bar
+import "../../Bar/Modules" as Modules
 import "../../Common"
 import "../../Common/BatteryViewHelpers.js" as BatteryView
 import "ControlHelpers.js" as ControlHelpers
@@ -7,8 +9,10 @@ import ".."
 
 // The Control Center (owner's design, 2026-12-29, docs/shell-states.md): what
 // is playing across the top, the two connections, how loud and how bright it
-// is, the tiles, how the computer is doing, and at the foot the battery, Lock,
-// Settings and power. The rest of a connection, the sound, the battery or the
+// is, how the windows are arranged, the tiles, how the computer is doing, and
+// at the foot the battery, Lock, Settings and power. The island has no other
+// place for a few tools, the apps in the tray and personal widgets, so they are
+// here too. The rest of a connection, the sound, the battery or the
 // session is one page away in the same panel, behind an arrow back.
 //
 // Only this button opens it. Every other status icon on the menubar opens its
@@ -22,6 +26,13 @@ Surface {
     // "main", or the page that is open: "sound", "network", "bluetooth",
     // "power" or "session".
     property string page: "main"
+    // The menubar it opened from.
+    property Bar.Bar bar: null
+    readonly property bool island: Settings.barStyle === "island"
+    // What the full bar has on it, and the island has nowhere else.
+    readonly property bool trayLine: island && bar !== null && bar.trayInUse
+    readonly property bool widgetLines: island && bar !== null
+        && ["left", "center", "right"].some(section => bar.pluginsFor(section).populated)
     property bool closedSinceShown: false
     // An update asked for the session page: what it needs.
     property string sessionWanted: ""
@@ -29,7 +40,7 @@ Surface {
     readonly property bool busiest: DrawerViewState.busiest
 
     readonly property int inset: Theme.px(20)
-    readonly property bool music: Settings.barStyle !== "island" && Settings.drawerOverview.media === true && Media.hasTrack
+    readonly property bool music: !island && Settings.drawerOverview.media === true && Media.hasTrack
 
     padding: 0
     spacing: 0
@@ -364,9 +375,17 @@ Surface {
                             }
 
                             Item {
+                                visible: layoutRow.visible
+                                width: 1
+                                height: Theme.px(6)
+                            }
+
+                            LayoutRow { id: layoutRow }
+
+                            Item {
                                 visible: Settings.drawerOverview.tiles === true && tiles.ids.length > 0
                                 width: 1
-                                height: Theme.px(8)
+                                height: Theme.px(layoutRow.visible ? 13 : 8)
                             }
 
                             TileGrid {
@@ -374,14 +393,13 @@ Surface {
                                 visible: Settings.drawerOverview.tiles === true && ids.length > 0
                             }
 
-                            PanelRow {
-                                visible: Settings.barStyle === "island"
-                                objectName: "islandMore"
-                                glyph: "widgets"
-                                label: I18n.tr("More tools")
-                                endGlyph: "chevron_right"
-                                onPressed: root.show("tools")
+                            Item {
+                                visible: root.island
+                                width: 1
+                                height: Theme.px(8)
                             }
+
+                            ToolGrid { visible: root.island }
 
                             // ---- how the computer is doing ------------------
                             ControlReadings {
@@ -402,7 +420,53 @@ Surface {
                                 visible: Settings.drawerOverview.processes === true && root.busiest
                             }
 
-                            Item { width: 1; height: Theme.px(14) }
+                            // ---- the apps in the tray, personal widgets -----
+                            PanelRule {
+                                visible: root.trayLine || root.widgetLines
+                                gap: Theme.px(8)
+                            }
+
+                            Flickable {
+                                objectName: "controlTray"
+                                visible: root.trayLine
+                                x: -Theme.px(8)
+                                width: parent.width - x
+                                height: Theme.barHeight
+                                contentHeight: height
+                                contentWidth: Math.max(width, trayIcons.implicitWidth)
+                                clip: contentWidth > width
+                                interactive: contentWidth > width
+                                boundsBehavior: Flickable.StopAtBounds
+
+                                Modules.Tray {
+                                    id: trayIcons
+                                    host: root.bar
+                                    folds: false
+                                    isle: "center"
+                                }
+                            }
+
+                            Repeater {
+                                model: ["left", "center", "right"]
+
+                                delegate: Item {
+                                    id: lane
+                                    required property string modelData
+                                    readonly property Bar.UserWidgets widgets: root.bar ? root.bar.pluginsFor(modelData) : null
+                                    width: parent ? parent.width : 0
+                                    height: Theme.barHeight
+                                    visible: root.island && widgets !== null && widgets.populated
+
+                                    Binding {
+                                        target: lane.widgets
+                                        property: "toolsLane"
+                                        value: lane
+                                        when: lane.widgets !== null && root.bar.islandMode
+                                    }
+                                }
+                            }
+
+                            Item { width: 1; height: Theme.px(root.trayLine || root.widgetLines ? 6 : 14) }
                         }
                     }
                 }
@@ -594,12 +658,12 @@ Surface {
                         readonly property var titles: ({
                             sound: I18n.tr("Sound"), network: I18n.tr("Wi-Fi"), bluetooth: I18n.tr("Bluetooth"),
                             power: Battery.isLaptop ? I18n.tr("Battery") : I18n.tr("Power mode"),
-                            session: I18n.tr("Power"), tools: I18n.tr("More tools")
+                            session: I18n.tr("Power")
                         })
                         x: root.inset
                         width: pageFlick.width - 2 * x
                         active: sub.visible && root.visible
-                        sourceComponent: shown === "tools" ? toolsPage : shown === "network" ? networkPage : shown === "bluetooth" ? bluetoothPage
+                        sourceComponent: shown === "network" ? networkPage : shown === "bluetooth" ? bluetoothPage
                             : shown === "power" ? powerPage : shown === "session" ? sessionPage : soundPage
 
                         Binding on shown {
@@ -650,7 +714,6 @@ Surface {
         }
     }
 
-    Component { id: toolsPage; ToolGrid {} }
     Component { id: soundPage; DrawerSound {} }
     Component { id: networkPage; DrawerNetwork {} }
     Component { id: bluetoothPage; DrawerBluetooth {} }

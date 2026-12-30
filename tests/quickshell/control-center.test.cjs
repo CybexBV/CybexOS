@@ -82,6 +82,14 @@ test("the tiles a person can choose are the ones there are", () => {
     for (const id of S.CONTROL_TILE_IDS)
         assert.ok(grid.includes(`case "${id}":`), `${id} does something`);
     assert.equal(S.DEFAULT_CONTROL_TILES.length, 8, "two full rows");
+    // The island's own first choice: nothing its header switches already.
+    assert.equal(S.ISLAND_CONTROL_TILES.length, 8);
+    assert.deepEqual(S.normalizeControlTiles(S.ISLAND_CONTROL_TILES), S.ISLAND_CONTROL_TILES, "all known, each once");
+    for (const id of ["focus", "awake", "record"])
+        assert.ok(!S.ISLAND_CONTROL_TILES.includes(id), id);
+    assert.equal(S.shownControlTiles(S.DEFAULT_CONTROL_TILES, false, "island"), S.ISLAND_CONTROL_TILES);
+    assert.equal(S.shownControlTiles(S.DEFAULT_CONTROL_TILES, false, "hug"), S.DEFAULT_CONTROL_TILES);
+    assert.deepEqual(S.shownControlTiles(["focus"], true, "island"), ["focus"], "a person's own choice stays");
     assert.deepEqual(S.normalizeControlTiles(["night", "night", "nope", 3, "dark"]), ["night", "dark"]);
     assert.deepEqual(S.normalizeControlTiles([]), [], "none at all is a choice");
     assert.deepEqual(S.normalizeControlTiles("dark"), S.DEFAULT_CONTROL_TILES);

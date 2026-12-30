@@ -234,7 +234,8 @@ For the colours alone, choose **Alpine Lake** or **Alpine Aurora** under
 
 Open **Bar & Control Center** and choose the **Control Center** widget. **Tiles**
 says which are on it and in what order: drag one, or press Space and use the
-arrow keys. **Contents** hides whole parts. **Behaviour** says whether pointing
+arrow keys. Until you do, the island leaves out Focus, Stay awake and Record,
+which are in its header. **Contents** hides whole parts. **Behaviour** says whether pointing
 at another menubar icon opens its panel, and how wide the Control Center is.
 
 ## Optical effects
