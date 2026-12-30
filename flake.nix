@@ -238,7 +238,11 @@
           pkgs = import nixpkgs { inherit system; config.allowUnfree = true; };
         };
       });
-      devShells = each (system: let pkgs = nixpkgs.legacyPackages.${system}; in {
+      devShells = each (system: let
+        pkgs = nixpkgs.legacyPackages.${system};
+        qmlImportPath = "${pkgs.qt6.qtdeclarative}/lib/qt-6/qml:${pkgs.qt6.qtmultimedia}/lib/qt-6/qml:${pkgs.qt6.qtwebsockets}/lib/qt-6/qml:${pkgs.qt6.qt5compat}/lib/qt-6/qml:${pkgs.quickshell}/lib/qt-6/qml";
+        qtPluginPath = "${pkgs.qt6.qtsvg}/lib/qt-6/plugins:${pkgs.qt6.qtimageformats}/lib/qt-6/plugins";
+      in {
         default = pkgs.mkShell {
           packages = with pkgs; [ openssl gnupg zstd nixfmt git nodejs quickshell matugen grim wtype wl-clipboard imagemagick ffmpeg qt6.qtdeclarative restic systemd
             qt6.qttools qt6.qtshadertools cmake ninja pkg-config qt6.qtbase sway qemu OVMF dbus util-linux lua5_5 luajit fish jq procps hyprland xorriso mtools squashfsTools xdg-terminal-exec desktop-file-utils hostapd dnsmasq iw
@@ -265,14 +269,26 @@
           GI_TYPELIB_PATH = pkgs.lib.makeSearchPath "lib/girepository-1.0" [ pkgs.networkmanager pkgs.glib ];
           CYBEXOS_DBUS_SESSION_CONFIG = "${pkgs.dbus}/share/dbus-1/session.conf";
           CYBEXOS_SWAY_BINARY = "${pkgs.sway-unwrapped}/bin/sway";
-          CYBEXOS_QML_IMPORT_PATH = "${pkgs.qt6.qtdeclarative}/lib/qt-6/qml:${pkgs.qt6.qtmultimedia}/lib/qt-6/qml:${pkgs.qt6.qtwebsockets}/lib/qt-6/qml:${pkgs.qt6.qt5compat}/lib/qt-6/qml:${pkgs.quickshell}/lib/qt-6/qml";
-          CYBEXOS_QT_PLUGIN_PATH = "${pkgs.qt6.qtsvg}/lib/qt-6/plugins:${pkgs.qt6.qtimageformats}/lib/qt-6/plugins";
+          CYBEXOS_QML_IMPORT_PATH = qmlImportPath;
+          CYBEXOS_QT_PLUGIN_PATH = qtPluginPath;
           # GNOME Online Accounts' provider marks for tests/settings-pages.py,
           # in the hicolor theme as an installed system has it (its index too).
           CYBEXOS_GOA_ICONS = "${pkgs.symlinkJoin { name = "cybexos-goa-icons";
             paths = [ "${pkgs.hicolor-icon-theme}/share/icons" "${pkgs.gnome-online-accounts}/share/icons" ]; }}";
           QT_QPA_PLATFORM = "offscreen";
           QT_QUICK_BACKEND = "software";
+        };
+        lint = pkgs.mkShellNoCC {
+          packages = with pkgs; [ ruff shellcheck actionlint deadnix git python3 ];
+        };
+        qml-lint = pkgs.mkShell {
+          packages = with pkgs; [
+            qt6.qtdeclarative qt6.qttools qt6.qtshadertools qt6.qtbase quickshell
+            cmake ninja pkg-config python3 git
+          ];
+          CYBEXOS_QML_IMPORT_PATH = qmlImportPath;
+          CYBEXOS_QT_PLUGIN_PATH = qtPluginPath;
+          QT_QPA_PLATFORM = "offscreen";
         };
       });
       templates.default = { path = ./templates/machine; description = "Machine-owned Cybex OS configuration"; };
