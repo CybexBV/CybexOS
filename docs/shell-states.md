@@ -194,10 +194,10 @@ under **Settings → Bar & Control Center → Island**
 - **Reminders** stay until **Done** or a **Snooze**, also through Focus, quiet
   hours and a restart: the helper keeps the record until then
   (`quickshell-reminder`, `Common/Reminders.qml`).
-- **Volume and brightness** roll through the clock's own line while their keys
-  are pressed (`Bar/IslandLine.qml`). Nothing gets taller, so a message or an
-  open page stays where it is. The wheel over the clock then sets that level.
-  During dictation the level appears in its own display.
+- **Volume and brightness** show a continuous bar and a percentage in place
+  of the clock when you press their keys (`Bar/IslandLine.qml`). A message or
+  an open page stays where it is. You can scroll over the clock to adjust the
+  level. During dictation the level appears in its own display.
 - **Devices** take the same line for 2.6 seconds: headphones that connect, a
   different sound output and a charger that goes in
   (`Common/IslandEvents.qml`). What was there at login is no news.
@@ -377,7 +377,9 @@ holds it to these:
   Control Center, 9 in the sound's own panel. A narrow row makes the squares
   smaller, never fewer.
 
-Every other level is a thin line with a round knob that stands clear of it
+The [island](measurements/island-polish-2026-12-30/README.md) shows a
+continuous bar with a percentage.
+Other sliders use a thin line with a round knob that stands clear of it
 (`LineSlider`, and `HSlider` in Settings). The bar that answers the keys
 (`OsdWindow.qml`) sits 32 px clear of the screen's edge, the menubar or the
 dock, whichever is there, and stays away while a panel on screen carries the
