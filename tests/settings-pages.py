@@ -748,6 +748,8 @@ def main():
             assert previous[4] == 'island', previous
             ipc('settings-test', 'alpine', 'lake', 'true')
             wait(lambda: appearance() == ['theme-alpine-lake.jpg', *previous[1:]], 'wallpaper alone')
+            wait(lambda: look()['picture'].endswith('/theme-alpine-lake.jpg'), 'Island wallpaper preview')
+            screenshot('05-island-lake.png')
             ipc('settings-test', 'undoTheme')
             wait(lambda: appearance() == previous, 'undo wallpaper')
             ipc('settings-test', 'alpine', 'aurora', 'false')

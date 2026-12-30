@@ -257,6 +257,8 @@ IPC = '''
                     shell.updateItem("updateTrialBefore").text] : null,
                 activity: activity ? activity.text : null, elapsed: elapsed ? elapsed.text : null,
                 progress: progress ? progress.Accessible.description : null,
+                islandStatus: (shell.updateItem("islandClock") || {}).activity,
+                footer: !!shell.updateItem("updateFooter"),
                 buildLog: !!shell.updateItem("updateBuildLog"),
                 components: shell.updateCount(content, "updateComponent"),
                 firmwareDevices: shell.updateCount(content, "updateFirmwareDevice"),
@@ -405,7 +407,7 @@ def main():
                 mouse.button(True); mouse.button(False)
                 session.wait(lambda:session.state().get('window') and session.state().get('page')=='available'
                     and session.state().get('primary'), f'Software Update from {style}')
-                assert session.state()['tab']=='updates', session.state()
+                assert session.state()['tab']=='updates' and session.state()['footer'], session.state()
                 assert session.state()['primary']['label']=='Prepare update', session.state()
                 assert not session.state()['popout'], 'the indicator opens a window, not a panel'
                 assert not session.calls() and not session.units(), (session.calls(), session.units())
@@ -583,6 +585,7 @@ def main():
 
             # Real QML presents concurrent compilation truthfully and retains
             # progress/log access after closing and reopening the window.
+            session.patch_settings(barStyle='island', islandInfo=True)
             telemetry = {'schema':1, 'active':True, 'step':'building',
                 'downloads':{'doneBytes':25000000,'expectedBytes':100000000,'active':1,'totalKnown':True},
                 'builds':{'done':3,'expected':9,'active':1}, 'components':['window-manager']}
@@ -593,12 +596,20 @@ def main():
             assert session.state()['progress']=='In progress' and session.state()['buildLog'], session.state()
             session.call('updates','close')
             session.wait(lambda:not session.state().get('window'),'preparing app closed')
+            session.wait(lambda:session.state().get('islandStatus')=='Compiling window manager',
+                         'the Island keeps the current phase when the app closes')
+            shot('island-update-closed.png')
             session.call('updates','open')
             session.wait(lambda:session.state().get('activity')=='Compiling window manager','preparing app reopened')
             telemetry['builds']['active'] = 0
             telemetry['components'] = []
             session.status(state='building',transaction='a'*32,elapsedSeconds=300,progress=telemetry)
             session.wait(lambda:session.state().get('progress')=='25%','measured download progress')
+            session.wait(lambda:session.state().get('islandStatus')=='Downloading · 25%', 'measured Island download')
+            session.patch_settings(islandInfo=False)
+            session.wait(lambda:session.state().get('islandStatus')=='', 'hide the phase with live information off')
+            session.patch_settings(islandInfo=True)
+            session.wait(lambda:session.state().get('islandStatus')=='Downloading · 25%', 'restore the live phase')
             shot('software-update-progress.png')
             session.status(state='idle')
             session.wait(lambda:session.state().get('page')=='available','preparation fixture reset')
@@ -651,6 +662,7 @@ def main():
             session.trigger('updateSheetAccept')
             session.trigger('updateSheetAccept')
             session.wait(lambda:session.state().get('page')=='restart','reviewed installation')
+            session.wait(lambda:session.state().get('islandStatus')=='Restart required', 'restart in the Island')
             assert sum(call[0]=='apply' for call in session.calls())==1, session.calls()
             assert session.calls()[-1]==['apply','a'*32,'b'*64], session.calls()
             assert session.state()['primary']['label']=='Restart now', session.state()
@@ -984,12 +996,14 @@ def main():
             session.wait(lambda:session.state().get('page')=='installing' and session.state().get('firmwareRequests')==1
                 and session.state().get('progress')=='42%', 'firmware progress and instructions inside the app')
             assert session.icon()==('settings','accent'), session.state()
+            session.wait(lambda:session.state().get('islandStatus')=='Installing… 42%', 'measured firmware in the Island')
             session.start_shell('qs-firmware.log')
             session.wait(lambda:session.state().get('window') and session.state().get('firmwareRequests')==1,
                 'firmware instructions survive shell restart')
             session.status(state='done',firmware={**firmware,'state':'done','needsReboot':True, 'needsShutdown':True})
             session.wait(lambda:session.state().get('page')=='restart' and session.state().get('primary',{}).get('label')=='Shut down now',
                 'firmware full shutdown requirement')
+            session.wait(lambda:session.state().get('islandStatus')=='Shutdown required', 'shutdown in the Island')
             assert not session.state()['indicator'], session.state()
             assert session.icon()==('power','warn') and session.state()['primary']['amber'], session.state()
 

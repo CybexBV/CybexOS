@@ -10,6 +10,7 @@ Rectangle {
 
     property string text: ""
     property string glyph: ""
+    property string trailing: ""
     property bool primary: false
     property bool onPicture: false
     property bool quiet: false
@@ -21,7 +22,8 @@ Rectangle {
     readonly property bool attention: primary && (tone === "warn" || tone === "error")
     // Amber copy already contrasts with the panel, so ink of the panel's
     // own lightness reads on an amber fill.
-    readonly property color ink: onPicture && !attention ? (primary ? "#161618" : "#f3f2ec")
+    readonly property color ink: Island.styled && primary && !attention ? Island.onAccent
+        : onPicture && !attention ? (primary ? "#161618" : "#f3f2ec")
         : quiet && !primary ? Theme.textMid
         : !primary ? Theme.textHi
         : attention ? (Theme.dark ? "#1c1c12" : "#ffffff")
@@ -29,11 +31,12 @@ Rectangle {
 
     implicitWidth: content.implicitWidth + Theme.scaled(quiet ? 24 : 32)
     implicitHeight: Theme.scaled(38)
-    radius: Theme.chipRadius + 3
-    color: primary ? (attention ? Theme.amber : onPicture ? "#f3f2ec" : Theme.accent) : onPicture ? "#24000000" : quiet ? "transparent" : Theme.hoverFill
+    radius: Island.styled ? height / 2 : Theme.chipRadius + 3
+    color: primary ? (attention ? Theme.amber : Island.styled ? Island.appAccent : onPicture ? "#f3f2ec" : Theme.accent)
+        : onPicture ? (Island.styled ? "transparent" : "#24000000") : quiet ? "transparent" : Theme.hoverFill
     // The keyboard ring; on an accent or amber fill an accent ring would
     // vanish, so a primary takes textHi.
-    border.width: Theme.focusWidth(activeFocus) || (onPicture && !primary ? 1 : 0)
+    border.width: Theme.focusWidth(activeFocus) || (onPicture && !primary && !Island.styled ? 1 : 0)
     border.color: onPicture && !primary && !Theme.focusWidth(activeFocus) ? "#45ffffff" : primary ? Theme.textHi : Theme.focusRing
     opacity: enabled ? 1 : 0.45
     scale: mouse.pressed && enabled && !Theme.reducedMotion ? 0.96 : 1.0
@@ -54,7 +57,7 @@ Rectangle {
     }
 
     Rectangle {
-        visible: root.primary && root.enabled && Theme.opticalEffects
+        visible: !Island.styled && root.primary && root.enabled && Theme.opticalEffects
         anchors.fill: parent
         anchors.margins: -3
         z: -1
@@ -63,7 +66,7 @@ Rectangle {
     }
 
     Rectangle {
-        visible: Theme.opticalEffects && root.enabled && !root.quiet
+        visible: !Island.styled && Theme.opticalEffects && root.enabled && !root.quiet
         anchors.fill: parent
         radius: parent.radius
         gradient: Gradient {
@@ -118,6 +121,13 @@ Rectangle {
             font.family: Theme.fontMenu
             font.pixelSize: Theme.typography.control
             font.weight: root.quiet && !root.primary ? Theme.weightMedium : Theme.weightSemibold
+        }
+        Sym {
+            visible: root.trailing !== ""
+            anchors.verticalCenter: parent.verticalCenter
+            name: root.trailing
+            size: Theme.iconMedium
+            color: root.ink
         }
     }
 

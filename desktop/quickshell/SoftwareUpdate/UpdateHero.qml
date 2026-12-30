@@ -14,7 +14,7 @@ Item {
     property bool review: false
     default property alias content: body.data
 
-    implicitHeight: Math.max(Theme.scaled(178), body.implicitHeight + Theme.scaled(38))
+    implicitHeight: Math.max(Theme.scaled(Island.styled ? 190 : 178), body.implicitHeight + Theme.scaled(38))
 
     // Rounded clipping needs a GPU scene graph. Use the same square
     // fallback as Software's media frames on a software renderer.
@@ -25,7 +25,7 @@ Item {
     Component {
         id: rounded
         ClippingRectangle {
-            radius: Theme.chipRadius + 6
+            radius: Island.styled ? Theme.scaled(18) : Theme.chipRadius + 6
             color: "#131824"
             Landscape { anchors.fill: parent }
         }
@@ -63,7 +63,7 @@ Item {
 
     Column {
         id: body
-        x: Theme.scaled(26)
+        x: Theme.scaled(parent.width < Theme.scaled(480) ? 16 : 26)
         anchors.verticalCenter: parent.verticalCenter
         width: Math.min(parent.width - 2 * x, Math.max(parent.width * 0.36, Theme.scaled(root.review ? 355 : 470)))
         spacing: Theme.scaled(8)

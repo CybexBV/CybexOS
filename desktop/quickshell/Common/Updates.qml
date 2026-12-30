@@ -40,6 +40,7 @@ Singleton {
     property string checkError: ""
     property bool checkQueued: false
     property bool checkQueuedExplicit: false
+    property bool explicitCheck: false
     property string requestError: ""
     property string statusError: ""
     property var checkedAt: null
@@ -131,6 +132,26 @@ Singleton {
             ? I18n.tr("Restart to finish installing the update.")
             : I18n.tr("Restart when ready to finish this update.")) : ""
     readonly property string runPhaseLabel: deployment.phase || ""
+    // The closed Island follows the same deployment as the Updates page.
+    // Only downloads with a known total and firmware have a percentage.
+    readonly property string islandStatus: {
+        if (page === "preparing") {
+            const work = Helpers.preparation(deployment);
+            return work.fraction >= 0 ? I18n.format("Downloading · %1%", [Math.round(work.fraction * 100)])
+                : I18n.tr(work.label);
+        }
+        if (page === "installing") {
+            const fraction = Helpers.firmwareProgress(deployment);
+            return fraction >= 0 ? I18n.tr("Installing…") + " " + Math.round(fraction * 100) + "%"
+                : I18n.tr("Installing…");
+        }
+        if (page === "restart")
+            return (deployment.firmware || {}).needsShutdown ? I18n.tr("Shutdown required") : I18n.tr("Restart required");
+        if (runActive)
+            return I18n.tr("Updating");
+        // Scheduled discovery leaves the date alone.
+        return busy && (explicitCheck || checkQueuedExplicit) ? I18n.tr("Checking for updates…") : "";
+    }
     readonly property var automatic: deployment.automatic || ({prepare: false, apps: false, confirm: false})
     readonly property bool choosingAutomatic: chooser.busy
     // The Cybex OS release channel this machine follows ("stable" or
@@ -241,6 +262,7 @@ Singleton {
             return;
         }
         checkError = "";
+        explicitCheck = explicit === true;
         checker.run(["cybex", "update", "check", "--json"].concat(explicit === true ? [] : ["--cached"]));
     }
     function drainQueuedCheck() {

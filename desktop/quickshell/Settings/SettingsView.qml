@@ -13,8 +13,9 @@ PopoutPanel {
     availableWidth: 960
     availableHeight: 700
     readonly property bool compactNav: availableWidth < Theme.scaled(740, Theme.typeScale)
+    readonly property bool unified: Island.styled && !compactNav
     readonly property int headerHeight: Theme.scaled(compactNav ? 40 : 50)
-    readonly property int stripHeight: compactNav ? Theme.scaled(44) : 0
+    readonly property int stripHeight: compactNav ? Theme.scaled(44) : unified ? Theme.scaled(60) : 0
     readonly property int paneLeft: compactNav ? 0 : navWidth + 1
     readonly property var shortcuts: [
         { id: "appearance", label: I18n.tr("Style") },
@@ -446,14 +447,10 @@ PopoutPanel {
         readonly property string navPageId: modelData.id
 
         width: navColumn.width
-        height: Math.max(Theme.panelRowHeight, Theme.scaled(31, Theme.typeScale))
-        radius: Theme.chipRadius
-        // Where you are, apart from where the pointer or the keyboard is
-        // (2026-11, docs/shell-states.md): the current page takes the calm
-        // accent tint, a 3 px edge on its leading side and an accented
-        // label. Page icons keep their own colours. Hover stays the neutral layer below and
-        // keyboard focus only the ring, so neither can read as the selection.
-        color: current ? Theme.selectedFill : "transparent"
+        height: Math.max(Theme.panelRowHeight, Theme.scaled(root.unified ? 34 : 31, Theme.typeScale))
+        radius: root.unified ? Theme.scaled(12) : Theme.chipRadius
+        // Selection tints the whole row. Keyboard focus has its own ring.
+        color: current ? Island.appTint : "transparent"
         border.width: Theme.focusWidth(activeFocus)
         border.color: Theme.focusRing
         activeFocusOnTab: navItem.current
@@ -508,7 +505,7 @@ PopoutPanel {
         }
 
         Rectangle {
-            visible: navItem.current && Theme.glassActive
+            visible: !root.unified && navItem.current && Theme.glassActive
             anchors.fill: parent
             radius: parent.radius
             gradient: Gradient {
@@ -518,7 +515,7 @@ PopoutPanel {
         }
 
         Rectangle {
-            visible: navItem.current
+            visible: !root.unified && navItem.current
             anchors.left: parent.left
             anchors.verticalCenter: parent.verticalCenter
             width: Theme.selectedEdgeWidth
@@ -533,6 +530,8 @@ PopoutPanel {
             anchors.leftMargin: Theme.scaled(8)
             anchors.verticalCenter: parent.verticalCenter
             pageId: navItem.modelData.id
+            outlineOnly: root.unified
+            outlineInk: navItem.current ? Island.appInk : Theme.textMid
             glyph: navItem.modelData.glyph
         }
 
@@ -547,7 +546,7 @@ PopoutPanel {
             font.family: Theme.fontMenu
             font.pixelSize: Theme.typography.navigation
             font.weight: navItem.current ? Theme.weightSemibold : Theme.weightMedium
-            color: navItem.current ? Theme.accentText : Theme.textHi
+            color: navItem.current ? Island.appInk : root.unified ? Theme.textMid : Theme.textHi
             elide: Text.ElideRight
         }
 
@@ -621,32 +620,40 @@ PopoutPanel {
         }
     }
 
+    component CloseAction: SettingsAction {
+        compact: true
+        text: I18n.tr("Close")
+        glyph: "close"
+        onTriggered: Settings.closePanel()
+    }
+
     // ---- rail ------------------------------------------------------------
     Item {
         id: rail
-        width: root.compactNav ? parent.width : root.navWidth
+        width: root.compactNav || root.unified ? parent.width : root.navWidth
         height: root.compactNav ? root.stripHeight : parent.height
 
         Rectangle {
             anchors.fill: parent
+            visible: !Island.styled
             color: Theme.glassActive ? Theme.surfaceStrong : Theme.popBg
         }
         MouseArea {
             width: parent.width
-            height: root.headerHeight
+            height: root.unified ? root.stripHeight : root.headerHeight
             cursorShape: Qt.SizeAllCursor
             onPressed: root.moveRequested()
         }
         Row {
             id: brand
             x: root.gutter
-            height: root.compactNav ? root.stripHeight : root.headerHeight
+            height: root.compactNav || root.unified ? root.stripHeight : root.headerHeight
             spacing: Theme.iconTextSpacing
             Rectangle {
                 anchors.verticalCenter: parent.verticalCenter
                 width: Theme.scaled(24, Theme.typeScale)
                 height: width
-                color: Theme.darkBackground
+                color: root.unified && Theme.dark ? "transparent" : Theme.darkBackground
                 radius: Theme.scaled(7)
                 BrandIcon {
                     anchors.centerIn: parent
@@ -666,17 +673,26 @@ PopoutPanel {
             }
         }
 
+        CloseAction {
+            visible: root.unified
+            anchors.right: parent.right
+            anchors.rightMargin: root.gutter
+            anchors.verticalCenter: brand.verticalCenter
+        }
+
         Rectangle {
             id: searchBox
             readonly property int ringWidth: Theme.focusWidth(activeFocus)
             objectName: "settingsSearch"
-            x: root.compactNav ? parent.width - width - root.gutter : root.gutter * 0.75
-            y: root.compactNav ? (root.stripHeight - height) / 2 : root.headerHeight
-            width: root.compactNav ? Math.max(0, Math.min(Theme.scaled(270, Theme.typeScale),
+            x: root.unified ? (parent.width - width) / 2
+                : root.compactNav ? parent.width - width - root.gutter : root.gutter * 0.75
+            y: root.compactNav || root.unified ? (root.stripHeight - height) / 2 : root.headerHeight
+            width: root.unified ? Math.min(parent.width * 0.36, Theme.scaled(310, Theme.typeScale))
+                : root.compactNav ? Math.max(0, Math.min(Theme.scaled(270, Theme.typeScale),
                 parent.width - brand.x - brand.width - root.gutter * 2)) : root.navWidth - root.gutter * 1.5
             height: Math.max(Theme.settingsControlHeight, Theme.scaled(29, Theme.typeScale))
-            radius: Theme.chipRadius
-            color: searchMouse.containsMouse ? Theme.chipHover : Theme.menuBg
+            radius: Island.styled ? Theme.scaled(12) : Theme.chipRadius
+            color: searchMouse.containsMouse ? Theme.chipHover : Island.styled ? Theme.chip : Theme.menuBg
             border.width: ringWidth > 0 ? ringWidth : Theme.cardEdgeWidth
             border.color: ringWidth > 0 ? Theme.focusRing : Theme.cardEdge
             activeFocusOnTab: true
@@ -760,12 +776,12 @@ PopoutPanel {
 
         Flickable {
             id: navFlick
+            interactive: contentHeight > height
             visible: !root.compactNav
-            y: searchBox.y + searchBox.height + Theme.scaled(8)
-            width: parent.width
+            y: root.unified ? root.stripHeight + Theme.scaled(10) : searchBox.y + searchBox.height + Theme.scaled(8)
+            width: root.navWidth
             height: Math.max(0, parent.height - y)
             contentHeight: navColumn.height + root.gutter
-            interactive: contentHeight > height
             boundsBehavior: Flickable.StopAtBounds
             clip: true
 
@@ -814,7 +830,7 @@ PopoutPanel {
             anchors.fill: navFlick
             target: navFlick
             visible: navFlick.visible && overflow
-            edgeColor: Theme.glassActive ? Theme.surfaceStrong : Theme.popBg
+            edgeColor: root.unified ? Island.appSurface : Theme.glassActive ? Theme.surfaceStrong : Theme.popBg
             thumbColor: Theme.textLow
             fadeSize: Theme.scaled(14)
         }
@@ -823,15 +839,15 @@ PopoutPanel {
     Rectangle {
         visible: !root.compactNav
         x: root.navWidth
+        y: root.stripHeight
         width: 1
-        height: parent.height
+        height: parent.height - y
         color: Theme.hairlineSoft
     }
 
-    // Crisp macOS-style studio canvas behind the right-hand Settings pane so
-    // dense forms and descriptions stay completely readable over any window
-    // while the left sidebar carries the frosted glass depth.
+    // The Island uses one continuous sheet behind the rail and page.
     Rectangle {
+        visible: !Island.styled
         x: root.paneLeft
         y: root.stripHeight
         width: parent.width - x
@@ -1107,8 +1123,8 @@ PopoutPanel {
             textFormat: Text.PlainText
             elide: Text.ElideRight
             font.family: Theme.fontMenu
-            font.pixelSize: Theme.typography.heading
-            font.weight: Theme.weightSemibold
+            font.pixelSize: root.unified ? Theme.typography.display : Theme.typography.heading
+            font.weight: root.unified ? Theme.weightBold : Theme.weightSemibold
             color: Theme.textHi
         }
 
@@ -1198,19 +1214,16 @@ PopoutPanel {
                 onReviewRequested: root.openChanges()
             }
 
-            SettingsAction {
+            CloseAction {
+                visible: !root.unified
                 anchors.verticalCenter: parent.verticalCenter
-                compact: true
-                text: I18n.tr("Close")
-                glyph: "close"
-                onTriggered: Settings.closePanel()
             }
         }
     }
 
     Rectangle {
-        x: root.paneLeft
-        y: root.stripHeight + root.headerHeight
+        x: root.unified ? 0 : root.paneLeft
+        y: root.unified ? root.stripHeight : root.stripHeight + root.headerHeight
         width: parent.width - x
         height: 1
         color: Theme.hairlineSoft

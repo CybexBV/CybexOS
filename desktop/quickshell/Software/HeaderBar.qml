@@ -12,9 +12,9 @@ Rectangle {
     readonly property bool backShown: Software.canGoBack || Updates.whatsNew !== null
     readonly property alias field: input
     readonly property var tabs: [
-        { id: "explore", label: I18n.tr("Explore") },
-        { id: "installed", label: I18n.tr("Installed") },
-        { id: "updates", label: I18n.tr("Updates") }
+        { id: "explore", glyph: "layout-grid", label: I18n.tr("Explore") },
+        { id: "installed", glyph: "stack-2", label: I18n.tr("Installed") },
+        { id: "updates", glyph: "circle-arrow-up", label: I18n.tr("Updates") }
     ]
 
     // When the search's minimum width, the tabs and the buttons no longer fit
@@ -22,7 +22,10 @@ Rectangle {
     // / or Ctrl+F opens the field over the tabs; Escape or leaving the field
     // folds it again. The query stays, and with it the results.
     readonly property real searchMinimum: Theme.scaled(180)
-    readonly property bool searchFolded: back.x + back.width + Theme.scaled(10)
+    // A folded field leaves the middle free for the tabs. On a
+    // narrow tile the search stays beside Back to balance the right side.
+    readonly property bool roomy: Island.styled && width >= Theme.scaled(780, Theme.typeScale)
+    readonly property bool searchFolded: Island.styled || back.x + back.width + Theme.scaled(10)
         + searchMinimum + Theme.scaled(12) > tabTrack.x
     property bool searchOpen: false
     onUpdatingChanged: if (updating) searchOpen = false
@@ -52,8 +55,8 @@ Rectangle {
         }
     }
 
-    implicitHeight: Theme.scaled(58)
-    color: Theme.surfaceStrong
+    implicitHeight: Theme.scaled(roomy ? 60 : 58)
+    color: Island.styled ? "transparent" : Theme.surfaceStrong
 
     Rectangle {
         anchors.bottom: parent.bottom
@@ -91,24 +94,39 @@ Rectangle {
         onTriggered: Updates.whatsNew ? Updates.closeWhatsNew() : Software.back()
     }
 
+    Text {
+        anchors.left: back.right
+        anchors.leftMargin: Theme.scaled(6)
+        anchors.verticalCenter: parent.verticalCenter
+        visible: root.roomy && !root.searchCovering && !root.backShown
+        width: Math.max(0, tabTrack.x - x - Theme.controlSpacing)
+        text: I18n.tr("Software")
+        elide: Text.ElideRight
+        color: Theme.textHi
+        font.family: Theme.fontMenu
+        font.pixelSize: Theme.typography.title
+        font.weight: Theme.weightBold
+    }
+
     Rectangle {
         id: search
         objectName: "softwareSearchBox"
-        anchors.left: back.right
-        anchors.leftMargin: Theme.scaled(10)
+        readonly property real startX: back.x + back.width + Theme.scaled(10)
+        readonly property real endX: (history.visible ? history.x : refresh.x) - Theme.scaled(6)
+        x: root.roomy && !root.fieldShown ? endX - width : startX
         anchors.verticalCenter: parent.verticalCenter
         // Over the tabs it reaches the refresh button.
         width: !root.searchFolded
             ? Math.min(Theme.scaled(290), Math.max(root.searchMinimum, (root.width - tabTrack.width) / 2 - Theme.scaled(70)))
-            : root.searchOpen ? (history.visible ? history.x : refresh.x) - Theme.scaled(10) - x : Theme.scaled(36)
+            : root.searchOpen ? Math.max(0, endX - startX) : Theme.scaled(36)
         height: Theme.scaled(34)
         z: root.searchCovering ? 1 : 0
-        radius: Theme.chipRadius + 1
-        color: Theme.chip
+        radius: Island.styled ? Theme.scaled(12) : Theme.chipRadius + 1
+        color: Island.styled && !root.fieldShown ? "transparent" : Theme.chip
         // The field shows focus after a click too (a text field keeps its
         // ring, docs/shell-states.md); the folded button shows the keyboard
         // ring only.
-        border.width: input.activeFocus ? Theme.focusRingWidth : Theme.focusWidth(activeFocus) || 1
+        border.width: input.activeFocus ? Theme.focusRingWidth : Theme.focusWidth(activeFocus) || (Island.styled && !root.fieldShown ? 0 : 1)
         border.color: input.activeFocus || Theme.focusWidth(activeFocus) > 0 ? Theme.focusRing : Theme.hairlineSoft
         activeFocusOnTab: !root.fieldShown
         Accessible.role: root.fieldShown ? Accessible.Grouping : Accessible.Button
@@ -123,7 +141,7 @@ Rectangle {
         }
 
         Behavior on width {
-            enabled: root.searchFolded && !Theme.reducedMotion
+            enabled: root.searchFolded && !root.roomy && !Theme.reducedMotion
             NumberAnimation {
                 duration: Theme.chipFadeDuration
                 easing.type: Easing.OutCubic
@@ -236,8 +254,8 @@ Rectangle {
         width: tabRow.implicitWidth + Theme.scaled(6)
         height: Theme.scaled(36)
         radius: Theme.chipRadius + 2
-        color: Theme.chip
-        border.width: 1
+        color: Island.styled ? "transparent" : Theme.chip
+        border.width: Island.styled ? 0 : 1
         border.color: Theme.hairlineSoft
         Accessible.role: Accessible.PageTabList
 
@@ -255,13 +273,19 @@ Rectangle {
                     readonly property bool selected: Software.tab === modelData.id
                     readonly property bool dot: modelData.id === "updates" && Software.updatesPending
                     objectName: "softwareTab-" + modelData.id
-                    width: label.implicitWidth + (dot ? Theme.scaled(13) : 0) + Theme.scaled(30)
-                    height: Theme.scaled(30)
+                    readonly property real padding: Theme.scaled(root.roomy || !Island.styled ? 30 : 14) + (dot ? Theme.scaled(13) : 0)
+                    readonly property real symbol: root.roomy ? Theme.iconMedium + Theme.scaled(7) : 0
+                    // Leave room for the actions on both sides at any text scale.
+                    readonly property real available: 2 * (root.roomy ? search.endX - Theme.scaled(42)
+                        : search.endX) - root.width - Theme.scaled(10)
+                    readonly property real wanted: label.implicitWidth + padding + symbol
+                    width: Island.styled ? Math.min(wanted, Math.max(Theme.scaled(36), available / 3)) : wanted
+                    height: Theme.scaled(Island.styled ? 34 : 30)
                     // Concentric with the track it sits 3 px inside.
-                    radius: Theme.concentricRadius(tabTrack.radius, (tabTrack.height - height) / 2)
-                    color: selected ? Theme.segmentSelected : tabMouse.containsMouse ? Theme.hoverFill : "transparent"
+                    radius: Island.styled ? Theme.scaled(13) : Theme.concentricRadius(tabTrack.radius, (tabTrack.height - height) / 2)
+                    color: selected ? (Island.styled ? Island.appTint : Theme.segmentSelected) : tabMouse.containsMouse ? Theme.hoverFill : "transparent"
                     // The keyboard ring replaces the selected segment's edge.
-                    border.width: Theme.focusWidth(tab.activeFocus) || (selected ? 1 : 0)
+                    border.width: Theme.focusWidth(tab.activeFocus) || (selected && !Island.styled ? 1 : 0)
                     border.color: Theme.focusWidth(tab.activeFocus) > 0 ? Theme.focusRing : Theme.stroke
                     activeFocusOnTab: selected
                     Accessible.role: Accessible.PageTab
@@ -287,11 +311,20 @@ Rectangle {
                     Row {
                         anchors.centerIn: parent
                         spacing: Theme.scaled(7)
+                        Sym {
+                            anchors.verticalCenter: parent.verticalCenter
+                            visible: root.roomy
+                            name: tab.modelData.glyph
+                            size: Theme.iconMedium
+                            color: label.color
+                        }
                         Text {
                             id: label
+                            width: Math.min(implicitWidth, Math.max(0, tab.width - tab.padding - tab.symbol))
+                            elide: Text.ElideRight
                             anchors.verticalCenter: parent.verticalCenter
                             text: tab.modelData.label
-                            color: tab.selected ? Theme.textHi : Theme.textMid
+                            color: tab.selected ? (Island.styled ? Island.appInk : Theme.textHi) : Theme.textMid
                             font.family: Theme.fontMenu
                             font.pixelSize: Theme.typography.navigation
                             font.weight: tab.selected ? Theme.weightSemibold : Theme.weightMedium
@@ -304,7 +337,7 @@ Rectangle {
                             width: Theme.scaled(6)
                             height: width
                             radius: width / 2
-                            color: Theme.accent
+                            color: Island.appAccent
                         }
                     }
                     MouseArea {
@@ -340,15 +373,25 @@ Rectangle {
         anchors.verticalCenter: parent.verticalCenter
         width: Theme.scaled(34)
         height: Theme.scaled(34)
-        quiet: true
+        quiet: !Island.styled
+        flat: Island.styled
         busy: !root.updating && Software.loading
-        glyph: root.updating ? "settings" : "refresh"
+        glyph: root.updating ? (Island.styled ? "adjustments-horizontal" : "settings") : "refresh"
         enabled: root.updating || !Software.loading
         accessibleName: root.updating ? I18n.tr("Update settings") : I18n.tr("Refresh")
         onTriggered: {
             if (root.updating) Updates.sheet = "settings";
             else Software.refresh();
         }
+    }
+
+    Rectangle {
+        visible: Island.styled
+        width: 1
+        height: Theme.iconMedium
+        anchors.verticalCenter: parent.verticalCenter
+        x: refresh.x + refresh.width + Theme.scaled(4)
+        color: Theme.hairline
     }
 
     // Closing never interrupts a change in flight; the worker owns it.

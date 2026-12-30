@@ -103,7 +103,7 @@ Column {
         width: parent.width
         height: hero.height + (summary.visible ? summary.height : 0)
         color: Theme.cardFill
-        radius: Theme.chipRadius + 6
+        radius: Island.styled ? Theme.scaled(18) : Theme.chipRadius + 6
         border.color: Theme.hairlineSoft
 
         UpdateHero {
@@ -159,6 +159,7 @@ Column {
                 spacing: Theme.scaled(10)
                 UpdateButton {
                     objectName: "updatePrimary"
+                    glyph: Island.styled ? "download" : ""
                     primary: true
                     onPicture: true
                     enabled: root.service.actions.apply && !root.service.requestPending && Updates.sheet === ""
@@ -168,6 +169,7 @@ Column {
                 }
                 UpdateButton {
                     objectName: "updateNotes"
+                    trailing: Island.styled ? "chevron-right" : ""
                     onPicture: true
                     visible: !!root.deployment.notes
                     text: I18n.tr("What's new")
@@ -191,12 +193,21 @@ Column {
             onTriggered: Updates.sheet = "technical"
         }
 
-        Row {
+        Rectangle {
+            visible: Island.styled && root.apps.length > 0 && root.systemShown
+            width: summary.stacked ? parent.width - Theme.scaled(32) : 1
+            height: summary.stacked ? 1 : summary.height / 2
+            anchors.centerIn: summary
+            color: Theme.hairline
+        }
+        Grid {
             id: summary
             anchors.top: hero.bottom
             width: parent.width
             visible: root.apps.length > 0 || root.systemShown
-            readonly property real itemWidth: width / (root.apps.length && root.systemShown ? 2 : 1)
+            readonly property bool stacked: width < Theme.scaled(560, Theme.typeScale)
+            columns: !stacked && root.apps.length && root.systemShown ? 2 : 1
+            readonly property real itemWidth: width / columns
             ReviewLink {
                 objectName: "updateApps"
                 visible: root.apps.length > 0

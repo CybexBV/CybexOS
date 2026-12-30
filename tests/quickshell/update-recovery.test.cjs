@@ -542,3 +542,15 @@ test("machine-managed app updates select the apps scope and track their own targ
         "app updates produce their own background-preparation target"
     );
 });
+
+test("only measured firmware progress reaches the Island and Software", () => {
+    const deployment = { state: "firmware", firmware: { percent: 0 } };
+    for (const percent of [0, 25, 100, -1, 101, Infinity, NaN, "70", null, undefined]) {
+        deployment.firmware.percent = percent;
+        assert.equal(H.firmwareProgress(deployment), [0, 25, 100].includes(percent) ? percent / 100 : -1);
+    }
+    assert.equal(H.firmwareProgress({ state: "activating", firmware: { percent: 95 } }), -1);
+    assert.equal(H.firmwareProgress({ state: "firmware" }), -1);
+    assert.match(read("SoftwareUpdate/UpdateView.qml"), /Helpers\.firmwareProgress\(root\.deployment\)/);
+    assert.match(read("Common/Updates.qml"), /Helpers\.firmwareProgress\(deployment\)/);
+});

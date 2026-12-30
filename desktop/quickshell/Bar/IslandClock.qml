@@ -16,6 +16,7 @@ Item {
         target: root
         hovered: mouse.containsMouse
     }
+    property string activity: ""
     required property bool expanded
     required property bool pinned
     property bool blocked: false
@@ -152,11 +153,11 @@ Item {
             x: time.x + time.width + root.dateGap
             anchors.verticalCenter: parent.verticalCenter
             width: Math.max(0, face.width - x - time.x)
-            text: Settings.modOpts.clock.showDate ? I18n.formatDate(root.now, Settings.modOpts.clock.dateFormat) : ""
+            text: root.activity || (Settings.modOpts.clock.showDate ? I18n.formatDate(root.now, Settings.modOpts.clock.dateFormat) : "")
             font.family: Theme.fontMenu
             font.pixelSize: Theme.typography.secondary
             font.weight: Theme.weightMedium
-            color: Theme.barTextMid
+            color: root.activity ? Island.barInk : Theme.barTextMid
             elide: Text.ElideRight
         }
     }

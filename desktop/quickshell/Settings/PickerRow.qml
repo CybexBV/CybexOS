@@ -55,7 +55,7 @@ SettingsRow {
             + Math.max(Theme.settingsControlHeight, pills.implicitHeight)
             + Theme.settingsContentSpacing : (root.lineHeight - height) / 2
         x: root.narrow ? root.markInset : pills.x - root.captionGap - width
-        width: root.narrow ? Math.max(0, root.contentRight - x) : root.captionWidth
+        width: root.narrow ? Math.max(0, root.contentRight - root.markInset) : root.captionWidth
         horizontalAlignment: root.narrow ? Text.AlignLeft : Text.AlignRight
         wrapMode: root.narrow ? Text.Wrap : Text.NoWrap
         maximumLineCount: root.narrow ? 2 : 1

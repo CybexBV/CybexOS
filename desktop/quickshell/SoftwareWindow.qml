@@ -67,7 +67,7 @@ AppWindow {
     IslandSheet {
         id: sheet
         host: window
-        surface: Theme.appSurface
+        surface: Island.styled ? Island.appSurface : Theme.appSurface
 
         // Built in the background after the shell's first frame, so the first
         // open shows the window at once instead of compiling Software then. The

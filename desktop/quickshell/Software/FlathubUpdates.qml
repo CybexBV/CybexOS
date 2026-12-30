@@ -64,6 +64,7 @@ Column {
             visible: retry || root.rows.length > 1 || root.updating
             enabled: root.idle
             quiet: true
+            islandAction: Island.styled
             busy: root.updating
             text: root.updating ? I18n.tr("Updating…") : retry ? I18n.tr("Check")
                 : I18n.format("Update all %1", [root.rows.length])
@@ -75,7 +76,8 @@ Column {
         width: parent.width
         height: items.implicitHeight
         radius: Theme.chipRadius + 6
-        color: Theme.cardFill
+        color: Island.styled ? "transparent" : Theme.cardFill
+        border.width: Island.styled ? 0 : 1
         border.color: Theme.hairlineSoft
         Column {
             id: items
@@ -89,41 +91,43 @@ Column {
                     readonly property string name: modelData.name || modelData.id
                     objectName: "softwareFlathubUpdateRow"
                     width: items.width
-                    height: Theme.scaled(62)
+                    readonly property bool stacked: width < Theme.scaled(480, Theme.typeScale)
+                    height: Math.max(Theme.scaled(62), title.implicitHeight + versions.height + Theme.scaled(16))
                     Rectangle {
                         visible: change.index > 0
-                        x: Theme.scaled(18)
-                        width: parent.width - 2 * x
+                        x: Island.styled ? title.x : Theme.scaled(18)
+                        width: parent.width - x - icon.x
                         height: 1
                         color: Theme.hairlineSoft
                     }
                     AppIcon {
                         id: icon
-                        x: Theme.scaled(18)
+                        x: Island.styled ? 0 : Theme.scaled(18)
                         anchors.verticalCenter: parent.verticalCenter
+                        app: Software.apps.find(item => item.appstream === change.modelData.id) || null
                         icon: change.modelData.icon || ""
                         name: change.name
                         size: Theme.scaled(36)
                     }
                     Text {
+                        id: title
                         anchors.left: icon.right
                         anchors.leftMargin: Theme.scaled(14)
-                        anchors.right: versions.left
+                        anchors.right: change.stacked ? update.left : versions.left
                         anchors.rightMargin: Theme.scaled(8)
-                        anchors.verticalCenter: parent.verticalCenter
+                        y: (parent.height - height - (change.stacked ? versions.height : 0)) / 2
                         text: change.name
                         color: Theme.textHi
                         font.family: Theme.fontMenu
                         font.pixelSize: Theme.typography.primary
-                        font.weight: Theme.weightBold
+                        font.weight: Theme.weightMedium
                         elide: Text.ElideRight
                         textFormat: Text.PlainText
                     }
                     Row {
                         id: versions
-                        anchors.right: update.left
-                        anchors.rightMargin: Theme.scaled(24)
-                        anchors.verticalCenter: parent.verticalCenter
+                        x: change.stacked ? title.x : update.x - width - Theme.scaled(24)
+                        y: change.stacked ? title.y + title.height : (parent.height - height) / 2
                         spacing: Theme.scaled(9)
                         component Version: Text {
                             width: Math.min(implicitWidth, change.width * 0.16)
@@ -147,12 +151,13 @@ Column {
                         id: update
                         objectName: "softwareFlathubUpdate"
                         anchors.right: parent.right
-                        anchors.rightMargin: Theme.scaled(18)
+                        anchors.rightMargin: Island.styled ? 0 : Theme.scaled(18)
                         anchors.verticalCenter: parent.verticalCenter
                         enabled: root.idle
                         text: I18n.tr("Update")
                         accessibleName: I18n.format("Update %1", [change.name])
                         quiet: true
+                        islandAction: Island.styled
                         onTriggered: Software.updateFlathub([change.modelData.id])
                     }
                 }

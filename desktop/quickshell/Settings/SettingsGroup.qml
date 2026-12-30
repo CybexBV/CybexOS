@@ -8,6 +8,7 @@ Item {
 
     default property alias content: contentColumn.data
     property string title: ""
+    property bool flat: false
     // "admin": changing a row asks for an administrator; "restart": it also
     // builds a system change that applies after a restart. Said on the
     // heading before anything is touched, not discovered after an edit.
@@ -33,13 +34,14 @@ Item {
 
     Rectangle {
         id: surface
+        visible: !root.flat
         y: root.headingHeight + root.headingGap
         width: root.width
         height: contentColumn.implicitHeight + root.padY * 2
-        radius: Theme.scaled(12)
-        color: Theme.dark ? Theme.popBg : Theme.menuBg
+        radius: Theme.scaled(Island.styled ? 16 : 12)
+        color: Island.styled ? Theme.cardFill : Theme.dark ? Theme.popBg : Theme.menuBg
         border.color: Settings.highContrast ? Theme.textMid : Theme.hairlineSoft
-        border.width: 1
+        border.width: Island.styled ? 0 : 1
     }
 
     Column {

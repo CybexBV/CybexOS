@@ -14,6 +14,8 @@ Rectangle {
     property string glyph: ""
     property bool primary: false
     property bool quiet: false
+    property bool flat: false
+    property bool islandAction: false
     property bool queued: false
     property bool big: false
     property bool busy: false
@@ -25,7 +27,7 @@ Rectangle {
 
     readonly property bool custom: foreground.a > 0
     readonly property bool solid: solidFill.a > 0
-    readonly property color ink: solid ? solidInk : primary ? Theme.textOnAccent
+    readonly property color ink: islandAction ? Island.appInk : solid ? solidInk : primary ? Theme.textOnAccent
         : custom ? foreground : queued ? Theme.accentText : Theme.textHi
     // The pointer target reaches 32 px even where the button is drawn smaller.
     readonly property real hitPad: Math.max(0, (Theme.scaled(32) - height) / 2)
@@ -36,12 +38,12 @@ Rectangle {
 
     implicitWidth: content.implicitWidth + Theme.scaled(big ? 36 : 24)
     implicitHeight: Theme.scaled(big ? 38 : 30)
-    radius: Theme.chipRadius + (big ? 2 : 0)
-    color: solid ? solidFill : primary ? Theme.accent
+    radius: islandAction ? height / 2 : Theme.chipRadius + (big ? 2 : 0)
+    color: flat ? "transparent" : islandAction ? Island.appTint : solid ? solidFill : primary ? Theme.accent
         : custom ? Qt.rgba(foreground.r, foreground.g, foreground.b, quiet ? 0 : 0.14)
         : queued ? Theme.accentAlpha(0.16)
         : quiet ? "transparent" : Theme.hoverFill
-    border.width: ring > 0 ? ring : (queued || quiet || (primary && custom)) ? 1 : 0
+    border.width: ring > 0 ? ring : (islandAction || flat) ? 0 : (queued || quiet || (primary && custom)) ? 1 : 0
     border.color: ring > 0 ? (solid ? solidInk : primary ? Theme.textHi : Theme.focusRing)
         : custom ? Qt.rgba(foreground.r, foreground.g, foreground.b, 0.35)
         : queued ? Theme.accentAlpha(0.5) : Theme.stroke
@@ -73,7 +75,7 @@ Rectangle {
     }
 
     Rectangle {
-        visible: Theme.opticalEffects && root.enabled && !root.quiet && !root.solid
+        visible: Theme.opticalEffects && root.enabled && !root.quiet && !root.solid && !root.flat && !root.islandAction
         anchors.fill: parent
         radius: parent.radius
         gradient: Gradient {

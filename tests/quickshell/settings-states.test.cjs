@@ -14,10 +14,13 @@ function read(relative) {
 
 test("the shared switch draws off, on, focus and disabled apart", () => {
     const toggle = read("Common/Toggle.qml");
-    assert.match(toggle, /color: root\.checked \? \(root\.enabled \? Theme\.accent : Theme\.textDisabled\)\s+: Theme\.switchOffTrack/);
+    assert.match(toggle, /property color checkedTrack: Theme\.accent\s+property color checkedKnob: Theme\.accentFg/);
+    const row = read("Settings/SwitchRow.qml");
+    assert.match(row, /checkedTrack: Island\.appAccent\s+checkedKnob: Island\.onAccent/);
+    assert.match(toggle, /color: root\.checked \? \(root\.enabled \? root\.checkedTrack : Theme\.textDisabled\)\s+: Theme\.switchOffTrack/);
     assert.match(toggle, /border\.width: root\.checked \? 0 : 1\s+border\.color: root\.enabled \? Theme\.switchOffBorder : Theme\.textDisabled/,
         "an off track carries its own 1 px boundary");
-    assert.match(toggle, /color: root\.checked \? \(root\.enabled \? Theme\.accentFg : Theme\.background\)\s+: root\.enabled \? Theme\.switchOffKnob : Theme\.textDisabled/);
+    assert.match(toggle, /color: root\.checked \? \(root\.enabled \? root\.checkedKnob : Theme\.background\)\s+: root\.enabled \? Theme\.switchOffKnob : Theme\.textDisabled/);
     assert.doesNotMatch(toggle, /Qt\.rgba\(1, 1, 1, 0\.12\)/, "the off track comes from the pack's tokens");
     // Focus is a ring of its own, never the track's border or a tint on it.
     assert.match(toggle, /border\.width: Theme\.focusWidth\(root\.activeFocus\)\s+border\.color: Theme\.focusRing/);
@@ -77,7 +80,11 @@ test("settings actions come in three tiers with a 32 px target", () => {
 
 test("the sidebar separates selection from keyboard focus and the narrow view names every page", () => {
     const view = read("Settings/SettingsView.qml");
-    assert.match(view, /component NavItem: Rectangle \{[\s\S]*?color: current \? Theme\.selectedFill : "transparent"/);
+    assert.match(view, /component NavItem: Rectangle \{[\s\S]*?color: current \? Island\.appTint : "transparent"/);
+    const island = read("Common/Island.qml");
+    assert.match(island, /appTint: styled \? Qt\.alpha\(appInk, 0\.15\) : Theme\.selectedFill/);
+    assert.match(island, /styled: active && !Settings\.highContrast/);
+    assert.match(view, /outlineInk: navItem\.current \? Island\.appInk : Theme\.textMid/);
     assert.doesNotMatch(view.slice(view.indexOf("component NavItem"), view.indexOf("component NavGroup")),
         /focused: navItem\.activeFocus/, "keyboard focus on the rail is the ring alone");
     // Compact navigation offers every page by name, and a labelled button
