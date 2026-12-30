@@ -60,6 +60,14 @@
           installedSource = productSource;
         });
       };
+      # Non-boot QEMU VM tests never touch NVIDIA hardware; dropping the ~1.3 GB
+      # NVIDIA GSP firmware from their initrd shrinks each initrd from ~1.46 GB
+      # to ~100 MB. boot.nix, initrd-firmware.nix, parity.nix, lifecycle.nix,
+      # product, xps-system, system and installer keep real hardware defaults.
+      vmCheckModule = { lib, ... }: {
+        imports = [ checkModule ];
+        cybexos.hardware.earlyNouveau = lib.mkDefault false;
+      };
     in {
       nixosModules = { default = module; cybexos = module; installer = ./nix/modules/installer.nix; };
       packages = each (system: let pkgs = import nixpkgs { inherit system; config.allowUnfree = true; }; in rec {
@@ -127,7 +135,7 @@
         };
         # The account's own copies in a real login: nix-ld, the user timer, rollback and root.
         agent-tools = import ./nix/tests/agent-tools.nix {
-          module = checkModule;
+          module = vmCheckModule;
           pkgs = import nixpkgs { inherit system; config.allowUnfree = true; };
         };
         system = machine.config.system.build.toplevel;
@@ -173,22 +181,22 @@
           candidate = self.checks.${system}.system;
         };
         boot = import ./nix/tests/boot.nix { inherit pkgs; module = checkModule; };
-        firmware = import ./nix/tests/firmware.nix { inherit pkgs; module = checkModule; };
-        hyprland-pointer = import ./nix/tests/hyprland-pointer.nix { inherit pkgs; module = checkModule; };
+        firmware = import ./nix/tests/firmware.nix { inherit pkgs; module = vmCheckModule; };
+        hyprland-pointer = import ./nix/tests/hyprland-pointer.nix { inherit pkgs; module = vmCheckModule; };
         # The boot splash's hand-over when SDDM asks for a password, and logins not waiting for the network.
-        splash-handoff = import ./nix/tests/splash-handoff.nix { inherit pkgs; module = checkModule; };
+        splash-handoff = import ./nix/tests/splash-handoff.nix { inherit pkgs; module = vmCheckModule; };
         # Shell first frame and power-profiles-daemon must never wait for network-online.target.
-        shell-startup = import ./nix/tests/shell-startup.nix { inherit pkgs; module = checkModule; };
+        shell-startup = import ./nix/tests/shell-startup.nix { inherit pkgs; module = vmCheckModule; };
         # Print, Shift+Print and Alt+Print through Omasnap in a real Hyprland session.
-        screenshots = import ./nix/tests/screenshots.nix { inherit pkgs; module = checkModule; };
+        screenshots = import ./nix/tests/screenshots.nix { inherit pkgs; module = vmCheckModule; };
         # The screen dimming, going black and melting between dark and light, and coming back each time.
-        screen-cover = import ./nix/tests/screen-cover.nix { inherit pkgs; module = checkModule; };
+        screen-cover = import ./nix/tests/screen-cover.nix { inherit pkgs; module = vmCheckModule; };
         # Windows that turn back, fly out of an icon and into the dock, and rise when they are dragged.
-        window-motion = import ./nix/tests/window-motion.nix { inherit pkgs; module = checkModule; };
+        window-motion = import ./nix/tests/window-motion.nix { inherit pkgs; module = vmCheckModule; };
         # Focus, carried tiles and gaps between tiles, tiles that push each other or come along, and group tabs.
         # Two halves, side by side: one that misses on a busy host runs again without the other.
-        tiling-motion = import ./nix/tests/tiling-motion.nix { inherit pkgs; module = checkModule; half = 1; };
-        tiling-motion-2 = import ./nix/tests/tiling-motion.nix { inherit pkgs; module = checkModule; half = 2; };
+        tiling-motion = import ./nix/tests/tiling-motion.nix { inherit pkgs; module = vmCheckModule; half = 1; };
+        tiling-motion-2 = import ./nix/tests/tiling-motion.nix { inherit pkgs; module = vmCheckModule; half = 2; };
         # Omasnap's, Omawrite's and Folio's own headless suites, which machines skip when they build them.
         omasnap = (pkgs.callPackage ./nix/packages/omasnap.nix {}).tests.smoke;
         omawrite = (pkgs.callPackage ./nix/packages/omawrite.nix {}).tests.suite;
@@ -197,44 +205,44 @@
         # skip when they build it too.
         voxtype = machine.config.cybexos.dictationPackage.overrideAttrs { doCheck = true; };
         # Installing apps leaves the shell and the assistant running; their own changes still reach them.
-        session-restarts = import ./nix/tests/session-restarts.nix { inherit pkgs; module = checkModule; };
-        desktop-sessions = import ./nix/tests/desktop-sessions.nix { inherit pkgs; module = checkModule; };
+        session-restarts = import ./nix/tests/session-restarts.nix { inherit pkgs; module = vmCheckModule; };
+        desktop-sessions = import ./nix/tests/desktop-sessions.nix { inherit pkgs; module = vmCheckModule; };
         # Settings -> Security -> Sudo without password: Polkit, the helper and real sudo.
-        passwordless-sudo = import ./nix/tests/passwordless-sudo.nix { inherit pkgs; module = checkModule; };
+        passwordless-sudo = import ./nix/tests/passwordless-sudo.nix { inherit pkgs; module = vmCheckModule; };
         # Update history, build logs and the update steps that install nothing
         # without a password in the administrator's session.
-        update-records = import ./nix/tests/update-records.nix { inherit pkgs; module = checkModule; };
-        dictation = import ./nix/tests/dictation.nix { inherit pkgs; module = checkModule; };
+        update-records = import ./nix/tests/update-records.nix { inherit pkgs; module = vmCheckModule; };
+        dictation = import ./nix/tests/dictation.nix { inherit pkgs; module = vmCheckModule; };
         installer-power = import ./nix/tests/installer-power.nix { inherit pkgs; };
         # USB disks with one serial number, swapped while the installer prepares one.
         installer-disk = import ./nix/tests/installer-disk.nix { inherit pkgs; };
         lid-guard = import ./nix/tests/lid-guard.nix { inherit pkgs; };
         # Settings -> Appearance -> Pointer: a download, Hyprland and the next login.
-        pointer = import ./nix/tests/pointer.nix { inherit pkgs; module = checkModule; };
+        pointer = import ./nix/tests/pointer.nix { inherit pkgs; module = vmCheckModule; };
         # The disk unlock screen, the lock screen and fastfetch in kitty.
         plymouth-unlock = import ./nix/tests/plymouth-unlock.nix { inherit pkgs; inherit (self.packages.${system}) plymouth; };
-        lock-terminal = import ./nix/tests/lock-terminal.nix { inherit pkgs; module = checkModule; };
+        lock-terminal = import ./nix/tests/lock-terminal.nix { inherit pkgs; module = vmCheckModule; };
         # The login screen's theme in SDDM's own greeter, in every state it shows.
         login-screen = import ./nix/tests/login-screen.nix { inherit pkgs; theme = self.packages.${system}.sddm-theme; };
         # Every Settings page and preference, and Omarchy plugin packages, in the installed desktop.
         # Two halves of the pages, side by side: whole, it took eight minutes, twice as long as any other test.
-        settings-audit = import ./nix/tests/settings-audit.nix { inherit pkgs; module = checkModule; source = self; part = 1; };
-        settings-audit-2 = import ./nix/tests/settings-audit.nix { inherit pkgs; module = checkModule; source = self; part = 2; };
+        settings-audit = import ./nix/tests/settings-audit.nix { inherit pkgs; module = vmCheckModule; source = self; part = 1; };
+        settings-audit-2 = import ./nix/tests/settings-audit.nix { inherit pkgs; module = vmCheckModule; source = self; part = 2; };
         # Spotify on a 2x display: the product wrapper selects native Wayland
         # without session hints; compare sharpness and pointer with explicit X11.
         wayland-scale = import ./nix/tests/wayland-scale.nix {
-          module = checkModule;
+          module = vmCheckModule;
           pkgs = import nixpkgs { inherit system; config.allowUnfree = true; };
         };
         # 1Password with Google Chrome (the proprietary application choice) and
         # Brave Origin (from Software); the vendor-updates workflow runs it for Brave.
         browser-1password = import ./nix/tests/browser-1password.nix {
-          module = checkModule;
+          module = vmCheckModule;
           pkgs = import nixpkgs { inherit system; config.allowUnfree = true; };
         };
         # Ardia (from Software) as the default browser, with the same 1Password.
         browser-ardia = import ./nix/tests/browser-ardia.nix {
-          module = checkModule;
+          module = vmCheckModule;
           pkgs = import nixpkgs { inherit system; config.allowUnfree = true; };
         };
       });
