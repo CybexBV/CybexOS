@@ -49,6 +49,41 @@ Item {
     readonly property bool focusOn: Notifs.dnd
     readonly property bool updating: Updates.showIndicator || Updates.runActive || Updates.ready
 
+    // Qt can read both local covers and web artwork. Sample only while a
+    // player or track needs it, then let go of the image. No per-frame work.
+    Canvas {
+        width: 8
+        height: 8
+        opacity: 0
+        readonly property string wanted: available && (root.changingTrack || root.host.popoutOpen("media"))
+            && Island.coverUrl !== Island.sampledUrl ? Island.coverUrl : ""
+        property string pending: ""
+        onWantedChanged: {
+            if (pending)
+                unloadImage(pending);
+            pending = wanted;
+            if (pending)
+                loadImage(pending);
+        }
+        onImageLoaded: requestPaint()
+        onPaint: {
+            if (!pending || !isImageLoaded(pending))
+                return;
+            const ctx = getContext("2d");
+            ctx.clearRect(0, 0, width, height);
+            ctx.drawImage(pending, 0, 0, width, height);
+            const pixels = ctx.getImageData(0, 0, width, height).data;
+            const rgb = Helpers.coverTone(pixels);
+            if (rgb) {
+                const tone = Qt.rgba(rgb[0] / 255, rgb[1] / 255, rgb[2] / 255, 1);
+                Island.sample = Qt.hsla(Math.max(0, tone.hslHue), tone.hslSaturation, 0.48, 1);
+            } else {
+                Island.sample = "transparent";
+            }
+            Island.sampledUrl = pending;
+        }
+    }
+
     // ---- beside the clock -------------------------------------------------
     // Everything that is on shows its mark. With live information on, the two
     // that matter most say how it stands as well, and a third mark on one side
@@ -308,6 +343,9 @@ Item {
             height: root.drawnHeight
             bottomEdge: root.bottomEdge
             header: root.lineBottom
+            wash: root.host.popoutOpen("media") && Island.coverColor.a > 0
+                ? Qt.alpha(Island.coverColor, Media.playing ? 0.34 : 0.19) : "transparent"
+            Behavior on wash { ColorAnimation { duration: Theme.surfaceDuration } }
             corner: Theme.px(16) + Theme.px(9) * Math.max(root.progress, Math.min(1, (traySpring.value + caption.value) / Theme.px(40)))
         }
 
@@ -364,6 +402,20 @@ Item {
             onSettings: {
                 Popouts.close();
                 Settings.togglePanel(undefined, root.host.outputName);
+            }
+        }
+
+        Repeater {
+            model: [-1, 1]
+            delegate: Rectangle {
+                required property int modelData
+                visible: (modelData < 0 ? root.plan.left : root.plan.right) > 0 && !clock.lineOn
+                opacity: (1 - root.progress) * clock.opacity
+                x: root.centre + modelData * root.side
+                y: clock.y + (clock.height - height) / 2
+                width: 1
+                height: Theme.px(13)
+                color: Theme.barStroke
             }
         }
 
@@ -445,9 +497,14 @@ Item {
             // Which of the narrow header's ten columns it is in.
             readonly property real column: slot < 0 ? slot + 1.5 : slot > 3 ? slot - 1.5 : slot + 0.5
             readonly property real pitch: root.stacked ? Math.min(root.step, (root.limit - root.pad) / 10) : root.step
+            // Keep the controls in two groups at the page edges. Leave
+            // room beside the clock for updates and an active recording.
+            readonly property real edge: root.panelWidth / 2 - root.pad - pitch / 2
             readonly property real end: slot === 0 ? resting : root.stacked ? column * pitch
-                : Math.sign(slot) * (root.side + (Math.abs(slot) - 0.5) * pitch)
-                    + (timerSlot ? pitch / 2 - Theme.px(4) : 0)
+                : slot < 0 ? -edge + (6 + slot) * pitch
+                : slot === 6 ? edge
+                : edge - (4 - slot) * pitch - Theme.px(16)
+                    - (Recorder.active ? (timerSlot ? pitch / 2 : pitch) : 0)
             readonly property real insetY: root.blend(0, root.stacked ? root.lineHeight : 0)
             readonly property real reveal: Math.max(0, Math.min(1, (root.progress - 0.45) / 0.55))
             // A newly active indicator waits for the growing wing to
@@ -459,7 +516,7 @@ Item {
             Spring { id: rest; to: action.resting; live: action.persist && root.host.animationsReady }
             x: root.centre + root.blend(rest.value, end) - width / 2
             y: root.bottomEdge ? root.height - insetY - height : insetY
-            width: root.blend(persist ? kept.width : pitch, timerSlot && !root.stacked ? root.recordWidth
+            width: root.blend(persist ? kept.width : pitch, timerSlot && Recorder.active && !root.stacked ? root.recordWidth
                 : slot === 0 ? kept.width : pitch)
             height: root.blend(root.restHeight, root.stacked ? root.step : root.lineHeight)
             bottomEdge: root.bottomEdge
@@ -475,6 +532,7 @@ Item {
             objectName: "islandMusic"
             slot: -6
             glyph: "music_note"
+            selectionInk: Island.trackInk
             art: Media.hasTrack ? cover : null
             label: I18n.tr("Music")
             selected: root.host.popoutOpen("media")
@@ -552,6 +610,8 @@ Item {
             key: "bell"
             glyph: Notifs.missed.length > 0 ? "notifications_active" : "notifications"
             note: String(root.missed)
+            tone: root.missed > 0 ? Island.barInk : "transparent"
+            noteColor: Island.barInk
             dot: root.open && Notifs.missed.length > 0
             on: root.missed > 0
             label: root.missed > 0 ? I18n.format("Notifications · %1 unread", [root.missed]) : I18n.tr("Notifications")
@@ -640,7 +700,7 @@ Item {
             height: root.step / 2
             color: Theme.hairline
             // Halfway between what it does and where the rest is set.
-            x: root.centre + root.side + 4.5 * root.step - Theme.px(4)
+            x: root.centre + root.panelWidth / 2 - root.pad - root.step - Theme.px(8)
             y: clock.y + (clock.height - height) / 2
         }
         Action {

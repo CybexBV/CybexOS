@@ -22,9 +22,9 @@ Item {
     readonly property string status: done && !DictationFeedback.doneNote ? I18n.tr("Dictation complete")
         : DictationFeedback.status(original && pointer.over)
     readonly property bool lower: caption !== "" || action !== ""
-    readonly property real extra: lower ? Math.max(Theme.px(28), subline.implicitHeight + Theme.px(8)) : 0
+    readonly property real extra: lower ? Math.max(Theme.px(34), subline.implicitHeight + Theme.px(8)) : 0
     readonly property real gap: Theme.px(10)
-    readonly property color ink: Theme.barLightForeground ? "#90cdff" : "#1d5e94"
+    readonly property color ink: Island.barInk
     readonly property color tone: DictationFeedback.problem ? Theme.barRedText : warning ? Theme.barAmber
         : done || DictationFeedback.phase === "copied" ? (Theme.barLightForeground ? "#85e7b0" : "#087044") : ink
     readonly property bool clickable: listening || original || action !== ""
@@ -64,16 +64,11 @@ Item {
                 height: width
                 anchors.verticalCenter: parent.verticalCenter
 
-                AssistantOrb {
-                    anchors.fill: parent
-                    mode: AssistantOrb.Listening
-                    visible: Theme.opticalEffects
-                }
                 Sym {
                     anchors.centerIn: parent
                     name: "mic"
-                    size: Theme.type(16)
-                    color: Theme.opticalEffects ? "white" : root.tone
+                    size: Theme.type(20)
+                    color: root.tone
                 }
             }
 
@@ -100,7 +95,7 @@ Item {
                 width: Math.max(1, root.width - Theme.px(76) - elapsed.width - 3 * root.gap
                     - (target.visible ? target.width + root.gap : 0))
                 height: Math.min(Theme.px(24), root.lineHeight - Theme.px(6))
-                readonly property int count: Math.max(1, Math.floor(width / Theme.px(4)))
+                readonly property int count: Math.max(1, Math.floor(width / Theme.px(5)))
                 property var samples: []
                 property int seconds: 0
 
@@ -128,9 +123,7 @@ Item {
                         width: Theme.px(2.6)
                         height: width + (wave.height - width) * (Theme.reducedMotion ? 0.43 : strength)
                         radius: width / 2
-                        color: Theme.barLightForeground
-                            ? Qt.rgba(0.42 + 0.43 * fraction, 0.86 - 0.26 * fraction, 1, 1)
-                            : Qt.rgba(0.1 + 0.34 * fraction, 0.39 - 0.2 * fraction, 0.65, 1)
+                        color: root.tone
                         opacity: Theme.reducedMotion && fraction > DictationFeedback.level ? 0.32 : 1
                     }
                 }
@@ -150,13 +143,13 @@ Item {
 
             Rectangle {
                 anchors.verticalCenter: parent.verticalCenter
-                width: Theme.px(21)
+                width: Theme.px(24)
                 height: width
                 radius: width / 2
                 color: pointer.over ? Theme.barRed : Theme.barRedBg
                 Rectangle {
                     anchors.centerIn: parent
-                    width: Theme.px(8)
+                    width: Theme.px(9)
                     height: width
                     radius: Theme.px(2)
                     color: pointer.over ? Theme.barRedFg : Theme.barRedText

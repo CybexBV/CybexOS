@@ -236,7 +236,24 @@ function queued(lines, line) {
         .map(function (entry) { return entry.item; });
 }
 
+// Read the most colourful opaque pixel from the little RGBA cover sample.
+// Ignore transparent padding and keep a neutral cover neutral.
+function coverTone(pixels) {
+    var best = null, strongest = -1;
+    for (var i = 0; i + 3 < pixels.length; i += 4) {
+        if (pixels[i + 3] < 128)
+            continue;
+        var r = pixels[i], g = pixels[i + 1], b = pixels[i + 2];
+        var chroma = Math.max(r, g, b) - Math.min(r, g, b);
+        if (chroma > strongest) {
+            strongest = chroma;
+            best = [r, g, b];
+        }
+    }
+    return best;
+}
+
 if (typeof module !== "undefined" && module.exports)
     module.exports = { MOMENTS: MOMENTS, LEAST_SHOWN: LEAST_SHOWN, moment: moment, rank: rank, stays: stays,
         lasts: lasts, winner: winner, rest: rest, shape: shape, nextNotice: nextNotice, beside: beside, pile: pile,
-        group: group, playsSound: playsSound, soundLine: soundLine, queued: queued };
+        group: group, playsSound: playsSound, soundLine: soundLine, queued: queued, coverTone: coverTone };

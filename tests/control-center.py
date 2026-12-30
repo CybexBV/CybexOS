@@ -1131,9 +1131,12 @@ def lines(session):
     session.ask("control-center", "level", "0.6", "false")
     session.ask("control-center", "press", "volume")
     session.place("islandLevel")
-    # Nothing gets taller. The clock makes room for twenty blocks.
+    # Nothing gets taller. The clock makes room for the rail and percentage.
     session.until("the volume in the clock's line", key=True, depth=rest, settled=True)
     assert session.place("islandClock")["width"] > clock
+    assert session.place("levelReading")["text"] == "60%"
+    assert session.place("islandRail")["width"] > session.place("islandRail")["height"] * 10
+    assert not session.answer("item", "osdBlocks")
     session.screenshot("level.png")
     # The wheel over it goes on with the level, and changes no workspace.
     session.over("islandClock")

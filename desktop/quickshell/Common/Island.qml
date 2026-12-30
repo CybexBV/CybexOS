@@ -1,6 +1,7 @@
 pragma Singleton
 import QtQuick
 import Quickshell
+import "SettingsHelpers.js" as SettingsHelpers
 
 // What the clock's island (Bar/ClockIsland.qml) takes over from windows of
 // their own: messages, the volume and the brightness; and what it says that
@@ -11,6 +12,33 @@ Singleton {
     id: root
 
     readonly property bool active: Settings.barStyle === "island"
+
+    // Use the workspace blue throughout the island. A custom bar can be
+    // light while the page is dark, so resolve the two inks independently.
+    function blue(background: color): color {
+        return SettingsHelpers.ensureContrast(SettingsHelpers.foregroundFor(background.toString()) === "#ffffff"
+            ? "#9bccff" : "#14568a", background.toString(), 4.5);
+    }
+    readonly property color barInk: Settings.highContrast ? Theme.barAccent : blue(Theme.barBg)
+    readonly property color ink: Settings.highContrast ? Theme.accentText : blue(Theme.popoutBg)
+    readonly property color inkForeground: SettingsHelpers.foregroundFor(ink.toString())
+
+    // The track line and full player share the most recent cover sample.
+    readonly property string coverUrl: active && Media.player && !Settings.highContrast
+        ? Media.player.trackArtUrl || "" : ""
+    property string sampledUrl: ""
+    property color sample: "transparent"
+    readonly property color coverColor: coverUrl !== "" && coverUrl === sampledUrl ? sample : "transparent"
+
+    function musicInk(background: color): color {
+        if (!coverColor.a)
+            return blue(background);
+        const light = SettingsHelpers.foregroundFor(background.toString()) === "#ffffff";
+        return SettingsHelpers.ensureContrast(Qt.hsla(coverColor.hslHue, coverColor.hslSaturation,
+            light ? 0.8 : 0.28, 1).toString(), background.toString(), 4.5);
+    }
+    readonly property color trackInk: Settings.highContrast ? barInk : musicInk(Theme.barBg)
+    readonly property color playerInk: Settings.highContrast ? ink : musicInk(Theme.popoutBg)
 
     function inView(screenName) {
         return active && Screens.byName(screenName) !== null

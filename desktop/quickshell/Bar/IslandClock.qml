@@ -38,7 +38,8 @@ Item {
     signal settings()
     signal visit(string panel)
 
-    implicitWidth: time.implicitWidth + (dateLabel.text ? Theme.px(10) + dateLabel.implicitWidth : 0) + Theme.px(18)
+    readonly property real dateGap: Theme.px(21)
+    implicitWidth: time.width + (dateLabel.text ? dateGap + dateLabel.implicitWidth : 0) + Theme.px(18)
     activeFocusOnTab: true
     Accessible.role: Accessible.Button
     Accessible.name: time.text + " " + dateLabel.text
@@ -110,8 +111,17 @@ Item {
         visible: opacity > 0
         transform: Translate { y: -line.shown * line.travel }
 
+        // Fonts without tabular digits must not move the clock or its
+        // neighbours as the minute changes.
+        TextMetrics {
+            id: timeSlot
+            font: time.font
+            text: (root.seconds ? "00:00:00" : "00:00") + (Settings.clock24 ? "" : " PM")
+        }
         RollingText {
             id: time
+            width: Math.ceil(timeSlot.advanceWidth)
+            horizontalAlignment: Text.AlignHCenter
             x: Theme.px(9)
             anchors.verticalCenter: parent.verticalCenter
             way: 1
@@ -120,22 +130,32 @@ Item {
             text: Qt.formatDateTime(root.now, root.seconds
                 ? (Settings.clock24 ? "HH:mm:ss" : "h:mm:ss AP") : Settings.timeFormat)
             font.family: Theme.fontMenu
-            font.pixelSize: Theme.typography.bar
-            font.weight: Theme.weightSemibold
+            font.pixelSize: Theme.type(15)
+            font.weight: Theme.weightBold
             font.features: Theme.tabularNumberFeatures
             color: Theme.barTextHi
         }
 
+        Rectangle {
+            visible: dateLabel.width > 0 && dateLabel.text !== ""
+            anchors.verticalCenter: parent.verticalCenter
+            x: time.x + time.width + (root.dateGap - width) / 2
+            width: Theme.px(3)
+            height: width
+            radius: width / 2
+            color: Theme.barTextDim
+        }
+
         Text {
             id: dateLabel
-            x: time.x + time.width + Theme.px(10)
+            x: time.x + time.width + root.dateGap
             anchors.verticalCenter: parent.verticalCenter
             width: Math.max(0, face.width - x - time.x)
             text: Settings.modOpts.clock.showDate ? I18n.formatDate(root.now, Settings.modOpts.clock.dateFormat) : ""
             font.family: Theme.fontMenu
             font.pixelSize: Theme.typography.secondary
             font.weight: Theme.weightMedium
-            color: Theme.barTextDim
+            color: Theme.barTextMid
             elide: Text.ElideRight
         }
     }
