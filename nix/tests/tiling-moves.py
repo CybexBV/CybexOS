@@ -4,7 +4,15 @@ fresh()
 # Where things are drawn, all of them at one moment, every 4 ms: positions are
 # compared with each other and never with the clock.
 lua('''
-mv = { rows = {}, timers = {} }
+mv = { rows = {}, timers = {}, listeners = {}, turns = {} }
+function mv.clear()
+  for _, timer in ipairs(mv.timers) do pcall(function() timer:set_enabled(false) end) end
+  mv.timers = {}
+  for _, once in pairs(mv.listeners) do pcall(function() once:remove() end) end
+  mv.listeners = {}
+  mv.rows = {}
+  mv.turns = {}
+end
 function mv.sample(name, ms, classes)
   local rows = {}
   mv.rows[name] = nil
@@ -28,12 +36,15 @@ function mv.sample(name, ms, classes)
   mv.timers[#mv.timers + 1] = hl.timer(function() timer:set_enabled(false); mv.rows[name] = table.concat(rows, "\\n") end, { type = "oneshot", timeout = ms })
 end
 function mv.opening(class, name, ms, classes)
+  if mv.listeners[class] then pcall(function() mv.listeners[class]:remove() end); mv.listeners[class] = nil end
   local once
   once = hl.on("window.open", function(window)
     if window.class ~= class then return end
     once:remove()
+    mv.listeners[class] = nil
     mv.sample(name, ms, classes)
   end)
+  mv.listeners[class] = once
 end
 ''')
 
@@ -128,7 +139,7 @@ def gaps(rows, name, other, axis, tile="leaving"):
     i, size = axis, axis + 2
     return [row[tile][i] - row[other][i] - row[other][size] for row in rows if tile in row and other in row]
 
-with step("a new tile pushes its neighbour, and is pushed out again"):
+def step_moves_push():
     start("wm-first")
     time.sleep(0.8)
     alone, empty = box("wm-first"), dump("moves-one")
@@ -187,7 +198,21 @@ with step("a new tile pushes its neighbour, and is pushed out again"):
     assert ask("hl.plugin.hyprbars.moves()") == "0"
     machine.log(f"pushes: {results}")
 
-with step("a tile closed halfway in goes back out, and one goes on beside its workspace"):
+
+filmed_step("a new tile pushes its neighbour, and is pushed out again", step_moves_push, reset=fresh)
+
+
+def reset_moves_halfway():
+    lua('package.loaded.tile_moves = nil; require("tile_moves")')
+    fresh()
+    start("wm-first")
+    time.sleep(0.8)
+
+
+def step_moves_halfway():
+    if not client("wm-first"):
+        start("wm-first")
+        time.sleep(0.8)
     aside()
     start("wm-second")
     time.sleep(0.8)
@@ -203,6 +228,7 @@ with step("a tile closed halfway in goes back out, and one goes on beside its wo
     lua('require("workspaces").focus_id(1); mv.sample("slides", 900, { "leaving", "wm-second" }); wm.later(50, function() require("workspaces").focus_id(2) end); hl.dispatch(hl.dsp.window.close({ window = wm.window("wm-first") }))')
     film("moves-slides", 40, 0.018)
     rows = [row for row in tracks("slides") if "leaving" in row]
+    assert rows, "no leaving sample captured while workspace slid away"
     results["slides"] = [rows[0]["leaving"][0], rows[-1]["leaving"][0]]
     assert ask("hl.plugin.hyprbars.moves()") == "0"
     # It gets its real size at once, and only once: as without the push.
@@ -211,21 +237,40 @@ with step("a tile closed halfway in goes back out, and one goes on beside its wo
     told = {}
     lua('require("workspaces").focus_id(1)')
     time.sleep(0.4)
-    for how in ("pushed", "plain"):
-        if how == "plain":
-            lua("for _, subscription in ipairs(__cybexos_tile_moves.subscriptions) do subscription:remove() end")
-        start(f"{kitty} --class wm-sizes /tmp/sizes.sh /tmp/{how}", "wm-sizes")
-        time.sleep(0.9)
-        told[how] = machine.succeed(f"cat /tmp/{how}").split("\n")
-        close("wm-sizes")
-        assert wait(lambda: client("wm-sizes") is None, 10)
-        time.sleep(0.4)
-    results["sizes"] = told
-    assert told["pushed"] == told["plain"], told
-    lua('package.loaded.tile_moves = nil; require("tile_moves")')
+    try:
+        for how in ("pushed", "plain"):
+            if how == "plain":
+                lua("for _, subscription in ipairs(__cybexos_tile_moves.subscriptions) do subscription:remove() end")
+            machine.succeed(f"rm -f /tmp/{how}")
+            start(f"{kitty} --class wm-sizes /tmp/sizes.sh /tmp/{how}", "wm-sizes")
+            time.sleep(0.9)
+            told[how] = machine.succeed(f"cat /tmp/{how}").split("\n")
+            close("wm-sizes")
+            assert wait(lambda: client("wm-sizes") is None, 10)
+            time.sleep(0.4)
+        results["sizes"] = told
+        assert told["pushed"] == told["plain"], told
+    finally:
+        lua('package.loaded.tile_moves = nil; require("tile_moves")')
+
+
+filmed_step("a tile closed halfway in goes back out, and one goes on beside its workspace", step_moves_halfway, reset=reset_moves_halfway)
 fresh()
 
-with step("a window is taken along and stays in view"):
+
+def take(name, film_name, number, *others):
+    begin = drawn(name)
+    lua(f'mv.sample("{film_name}", 800, {{ "{name}", {", ".join(json.dumps(o) for o in others)} }})')
+    filmed(film_name, "meta_l", "shift", number)
+    rows = tracks(film_name)
+    # On a busy host the lift settles later than the film ends.
+    wait(lambda: list(drawn(name)) == box(name), 4)
+    return begin, rows, drawn(name)
+
+
+def setup_moves_take():
+    lua("cybexos_reduced_motion(false)")
+    fresh()
     aside()
     lua('require("workspaces").focus_id(2); require("workspaces").set_layout(2, "dwindle")')
     start("wm-flown")
@@ -235,34 +280,35 @@ with step("a window is taken along and stays in view"):
         time.sleep(0.3)
     time.sleep(0.4)
 
-    def take(name, film_name, number, *others):
-        begin = drawn(name)
-        lua(f'mv.sample("{film_name}", 800, {{ "{name}", {", ".join(json.dumps(o) for o in others)} }})')
-        filmed(film_name, "meta_l", "shift", number)
-        rows = tracks(film_name)
-        # On a busy host the lift settles later than the film ends.
-        wait(lambda: list(drawn(name)) == box(name), 4)
-        return begin, rows, drawn(name)
 
-    before, rows, after = take("wm-third", "take", "2", "wm-first", "wm-flown")
-    results["take"] = {"from": before, "to": after, "places": len({r["wm-third"][3] for r in rows}), "other": [rows[0]["wm-flown"][0], rows[-1]["wm-flown"][0]]}
-    machine.log(f"take: {results['take']} {client('wm-third')}")
-    assert client("wm-third")["workspace"]["id"] == 2 and hypr("activeworkspace")["id"] == 2 and hypr("activewindow")["class"] == "wm-third"
-    straight(rows, "wm-third", before, after)
-    assert list(after) == box("wm-third") and ask("hl.plugin.hyprbars.moves()") == "0", (after, box("wm-third"))
-    # The same places as without all this.
-    lua('cybexos_reduced_motion(true); require("workspaces").move(nil, 1)')
-    time.sleep(0.4)
-    home = boxes("wm-first", "wm-second", "wm-third")
-    lua('require("workspaces").move(nil, 2)')
-    time.sleep(0.4)
-    assert box("wm-third") == list(after) and hypr("activeworkspace")["id"] == 2
-    lua('cybexos_reduced_motion(false)')
-    before, rows, after = take("wm-third", "take-back", "1")
-    straight(rows, "wm-third", before, after)
-    assert boxes("wm-first", "wm-second", "wm-third") == home
+def step_moves_take():
+    try:
+        setup_moves_take()
+        before, rows, after = take("wm-third", "take", "2", "wm-first", "wm-flown")
+        results["take"] = {"from": before, "to": after, "places": len({r["wm-third"][3] for r in rows}), "other": [rows[0]["wm-flown"][0], rows[-1]["wm-flown"][0]]}
+        machine.log(f"take: {results['take']} {client('wm-third')}")
+        assert client("wm-third")["workspace"]["id"] == 2 and hypr("activeworkspace")["id"] == 2 and hypr("activewindow")["class"] == "wm-third"
+        straight(rows, "wm-third", before, after)
+        assert list(after) == box("wm-third") and ask("hl.plugin.hyprbars.moves()") == "0", (after, box("wm-third"))
+        # The same places as without all this.
+        lua('cybexos_reduced_motion(true); require("workspaces").move(nil, 1)')
+        time.sleep(0.4)
+        home = boxes("wm-first", "wm-second", "wm-third")
+        lua('require("workspaces").move(nil, 2)')
+        time.sleep(0.4)
+        assert box("wm-third") == list(after) and hypr("activeworkspace")["id"] == 2
+        lua('cybexos_reduced_motion(false)')
+        before, rows, after = take("wm-third", "take-back", "1")
+        straight(rows, "wm-third", before, after)
+        assert boxes("wm-first", "wm-second", "wm-third") == home
+    finally:
+        lua("cybexos_reduced_motion(false)")
 
-with step("turned back halfway, on to a third, or left behind"):
+
+filmed_step("a window is taken along and stays in view", step_moves_take)
+
+
+def step_moves_turns():
     for name, action in (("back", 'require("workspaces").move(nil, 1)'), ("on", 'require("workspaces").move(nil, 3)'),
                          ("left", 'require("workspaces").focus_id(1)')):
         lua('hl.dispatch(hl.dsp.focus({ window = wm.window("wm-third") }))')
@@ -284,7 +330,11 @@ with step("turned back halfway, on to a third, or left behind"):
         time.sleep(0.6)
     machine.log(f"turns: {results}")
 
-with step("floating windows stay where they are, groups go whole, and one can be sent"):
+
+filmed_step("turned back halfway, on to a third, or left behind", step_moves_turns, reset=setup_moves_take)
+
+
+def step_moves_float_group():
     lua('hl.dispatch(hl.dsp.focus({ window = wm.window("wm-third") })); require("workspaces").toggle_floating(); wm.place("wm-third", 300, 200, 500, 300)')
     time.sleep(0.6)
     before, rows, after = take("wm-third", "take-floating", "2")
@@ -308,70 +358,85 @@ with step("floating windows stay where they are, groups go whole, and one can be
     combo("meta_l", "shift", "alt", "1")
     assert wait(lambda: client(sent)["workspace"]["id"] == 1, 3) and hypr("activeworkspace")["id"] == 2, (sent, hypr("clients"))
     machine.log(f"takes: {results}")
+
+
+filmed_step("floating windows stay where they are, groups go whole, and one can be sent", step_moves_float_group, reset=setup_moves_take)
 fresh()
 
-with step("two tiles trade places"):
-    aside()
-    for name in ("wm-first", "wm-second", "wm-third"):
-        start(name)
-        time.sleep(0.3)
-    time.sleep(0.4)
-    # Of two beside it Hyprland takes the one used last, as Super+arrow does.
-    lua('hl.dispatch(hl.dsp.focus({ window = wm.window("wm-second") }))')
-    lua('hl.dispatch(hl.dsp.focus({ window = wm.window("wm-first") }))')
-    places = boxes("wm-first", "wm-second", "wm-third")
-    for way, other in (("right", "wm-second"), ("down", "wm-third"), ("left", "wm-second")):
-        a, b = box("wm-first"), box(other)
-        lua(f'mv.sample("swap-{way}", 1200, {{ "wm-first", "{other}" }}); wm.sample("swap-lift-{way}", 1200, {{ window = wm.window("wm-first") }})')
-        filmed(f"swap-{way}", "meta_l", "shift", way)
-        rows, lifts = tracks(f"swap-{way}"), samples(f"swap-lift-{way}")
-        results[f"swap-{way}"] = {"lift": max(r["lift"] for r in lifts), "places": len({tuple(r["wm-first"]) for r in rows})}
-        assert box("wm-first") == b and box(other) == a and near(rows[-1]["wm-first"][:4], b) and near(rows[-1][other][:4], a), (a, b, rows[-1])
-        assert max(r["lift"] for r in lifts) == 3 and lifts[-1]["lift"] == 0, results
-        assert hypr("activewindow")["class"] == "wm-first"
-    assert boxes("wm-first") == {"wm-first": places["wm-first"]}
-    # Nothing further that way.
-    before = boxes("wm-first", "wm-second", "wm-third")
-    combo("meta_l", "shift", "left")
-    combo("meta_l", "shift", "up")
-    time.sleep(0.6)
-    assert boxes("wm-first", "wm-second", "wm-third") == before and hypr("configerrors") in ([], [""]), hypr("configerrors")
-    # Floating ones stay out of it.
-    lua('require("workspaces").toggle_floating()')
-    time.sleep(0.7)
-    before = boxes("wm-first", "wm-second", "wm-third")
-    combo("meta_l", "shift", "right")
-    time.sleep(0.6)
-    assert boxes("wm-first", "wm-second", "wm-third") == before
-    lua('require("workspaces").toggle_floating()')
-    time.sleep(0.7)
-    # A group trades places whole.
-    lua('hl.dispatch(hl.dsp.focus({ window = wm.window("wm-second") })); hl.dispatch(hl.dsp.group.toggle())')
-    time.sleep(0.3)
-    lua('hl.dispatch(hl.dsp.focus({ window = wm.window("wm-first") })); for _, way in ipairs({"left","right","up","down"}) do hl.dispatch(hl.dsp.window.move({ into_group = way })) end')
-    time.sleep(0.8)
-    machine.log(f"group: {[(c['class'], len(c['grouped']), c['at'], c['size']) for c in hypr('clients')]}")
-    group, single = box("wm-first"), box("wm-third")
-    lua(f'hl.dispatch(hl.dsp.focus({{ window = wm.window("{next(c["class"] for c in hypr("clients") if c["grouped"] and not c["hidden"])}") }}))')
-    lua(f'require("tile_moves").swap("{"up" if group[1] > single[1] else "down" if group[1] < single[1] - 60 else "left" if group[0] > single[0] else "right"}")')
-    time.sleep(0.9)
-    machine.log(f"group: {[(c['class'], len(c['grouped']), c['at'], c['size']) for c in hypr('clients')]}")
-    assert len(client("wm-first")["grouped"]) == 2 and box("wm-first") == box("wm-second") and box("wm-first") != group and box("wm-third") != single, hypr("clients")
-    # With Reduce motion the key does the same at once.
-    lua('hl.dispatch(hl.dsp.group.toggle()); cybexos_reduced_motion(true)')
-    time.sleep(0.6)
-    name = hypr("activewindow")["class"]
-    before = boxes("wm-first", "wm-second", "wm-third")
-    for way in ("left", "right", "up", "down"):
-        if box(name) == before[name]:
-            combo("meta_l", "shift", way)
-    assert sorted(boxes("wm-first", "wm-second", "wm-third").values()) == sorted(before.values()) and box(name) != before[name], before
-    assert ask("hl.plugin.hyprbars.moves()") == "0"
+
+def reset_moves_swap():
     lua("cybexos_reduced_motion(false)")
-    machine.log(f"swaps: {results}")
+    fresh()
+
+
+def step_moves_swap():
+    try:
+        aside()
+        for name in ("wm-first", "wm-second", "wm-third"):
+            start(name)
+            time.sleep(0.3)
+        time.sleep(0.4)
+        # Of two beside it Hyprland takes the one used last, as Super+arrow does.
+        lua('hl.dispatch(hl.dsp.focus({ window = wm.window("wm-second") }))')
+        lua('hl.dispatch(hl.dsp.focus({ window = wm.window("wm-first") }))')
+        places = boxes("wm-first", "wm-second", "wm-third")
+        for way, other in (("right", "wm-second"), ("down", "wm-third"), ("left", "wm-second")):
+            a, b = box("wm-first"), box(other)
+            lua(f'mv.sample("swap-{way}", 1200, {{ "wm-first", "{other}" }}); wm.sample("swap-lift-{way}", 1200, {{ window = wm.window("wm-first") }})')
+            filmed(f"swap-{way}", "meta_l", "shift", way)
+            rows, lifts = tracks(f"swap-{way}"), samples(f"swap-lift-{way}")
+            results[f"swap-{way}"] = {"lift": max(r["lift"] for r in lifts), "places": len({tuple(r["wm-first"]) for r in rows})}
+            assert box("wm-first") == b and box(other) == a and near(rows[-1]["wm-first"][:4], b) and near(rows[-1][other][:4], a), (a, b, rows[-1])
+            assert max(r["lift"] for r in lifts) == 3 and lifts[-1]["lift"] == 0, results
+            assert hypr("activewindow")["class"] == "wm-first"
+        assert boxes("wm-first") == {"wm-first": places["wm-first"]}
+        # Nothing further that way.
+        before = boxes("wm-first", "wm-second", "wm-third")
+        combo("meta_l", "shift", "left")
+        combo("meta_l", "shift", "up")
+        time.sleep(0.6)
+        assert boxes("wm-first", "wm-second", "wm-third") == before and hypr("configerrors") in ([], [""]), hypr("configerrors")
+        # Floating ones stay out of it.
+        lua('require("workspaces").toggle_floating()')
+        time.sleep(0.7)
+        before = boxes("wm-first", "wm-second", "wm-third")
+        combo("meta_l", "shift", "right")
+        time.sleep(0.6)
+        assert boxes("wm-first", "wm-second", "wm-third") == before
+        lua('require("workspaces").toggle_floating()')
+        time.sleep(0.7)
+        # A group trades places whole.
+        lua('hl.dispatch(hl.dsp.focus({ window = wm.window("wm-second") })); hl.dispatch(hl.dsp.group.toggle())')
+        time.sleep(0.3)
+        lua('hl.dispatch(hl.dsp.focus({ window = wm.window("wm-first") })); for _, way in ipairs({"left","right","up","down"}) do hl.dispatch(hl.dsp.window.move({ into_group = way })) end')
+        time.sleep(0.8)
+        machine.log(f"group: {[(c['class'], len(c['grouped']), c['at'], c['size']) for c in hypr('clients')]}")
+        group, single = box("wm-first"), box("wm-third")
+        lua(f'hl.dispatch(hl.dsp.focus({{ window = wm.window("{next(c["class"] for c in hypr("clients") if c["grouped"] and not c["hidden"])}") }}))')
+        lua(f'require("tile_moves").swap("{"up" if group[1] > single[1] else "down" if group[1] < single[1] - 60 else "left" if group[0] > single[0] else "right"}")')
+        time.sleep(0.9)
+        machine.log(f"group: {[(c['class'], len(c['grouped']), c['at'], c['size']) for c in hypr('clients')]}")
+        assert len(client("wm-first")["grouped"]) == 2 and box("wm-first") == box("wm-second") and box("wm-first") != group and box("wm-third") != single, hypr("clients")
+        # With Reduce motion the key does the same at once.
+        lua('hl.dispatch(hl.dsp.group.toggle()); cybexos_reduced_motion(true)')
+        time.sleep(0.6)
+        name = hypr("activewindow")["class"]
+        before = boxes("wm-first", "wm-second", "wm-third")
+        for way in ("left", "right", "up", "down"):
+            if box(name) == before[name]:
+                combo("meta_l", "shift", way)
+        assert sorted(boxes("wm-first", "wm-second", "wm-third").values()) == sorted(before.values()) and box(name) != before[name], before
+        assert ask("hl.plugin.hyprbars.moves()") == "0"
+        machine.log(f"swaps: {results}")
+    finally:
+        lua("cybexos_reduced_motion(false)")
+
+
+filmed_step("two tiles trade places", step_moves_swap, reset=reset_moves_swap)
 fresh()
 
-with step("columns in Scrolling come and go as on a strip"):
+
+def step_moves_strip():
     aside()
     lua('require("workspaces").set_layout(1, "scrolling")')
     for name in ("wm-first", "wm-second"):
@@ -401,6 +466,9 @@ with step("columns in Scrolling come and go as on a strip"):
     results["strip-close"] = {"gap": [round(min(apart), 2), round(max(apart), 2)]}
     assert max(apart) - min(apart) < 5.6 and box("wm-second") == laid["wm-third"], results
     machine.log(f"strip: {results}")
+
+
+filmed_step("columns in Scrolling come and go as on a strip", step_moves_strip, reset=fresh)
 fresh()
 
 with step("they survive what comes between"):
@@ -409,7 +477,6 @@ with step("they survive what comes between"):
 
     def again():
         user(f"hyprctl -i 0 plugin load {PLUGIN}")
-        time.sleep(1)
         load(layout="dwindle")
 
     def tiles(*names):
@@ -451,24 +518,26 @@ with step("they survive what comes between"):
     alive("closing while it is taken along")
     tiles("wm-first", "wm-second", "wm-third")
     lua(f'require("tile_moves").swap("left"); require("workspaces").move(nil, 2); {CLOSE % "wm-first"}')
-    user("hyprctl -i 0 reload")
-    time.sleep(1.2)
-    load(layout="dwindle")
+    reload(layout="dwindle")
     alive("a reload in the middle")
     # On a turned display with another scale.
-    lua(f'hl.monitor({{ output = "{output}", mode = "preferred", position = "0x0", scale = 1.25, transform = 1 }})')
-    time.sleep(1.2)
-    tiles("wm-first", "wm-second")
-    lua(ON_OPEN % (500, CLOSE % "wm-flown"))
-    launch("wm-flown")
-    film("moves-turned", 90, 0.018)
-    lua('hl.dispatch(hl.dsp.focus({ window = wm.window("wm-second") })); require("workspaces").move(nil, 2)')
-    film("moves-turned-take", 26, 0.018)
-    alive("a turned display")
-    lua(f'hl.monitor({{ output = "{output}", mode = "preferred", position = "0x0", scale = 1, transform = 0 }})')
-    time.sleep(1.2)
-    lua("cybexos_reduced_motion(true)")
-    lua(CLOSE % "wm-second")
-    assert ask("hl.plugin.hyprbars.moves()") == "0"
-    lua("cybexos_reduced_motion(false)")
+    try:
+        lua(f'hl.monitor({{ output = "{output}", mode = "preferred", position = "0x0", scale = 1.25, transform = 1 }})')
+        time.sleep(1.2)
+        tiles("wm-first", "wm-second")
+        lua(ON_OPEN % (500, CLOSE % "wm-flown"))
+        launch("wm-flown")
+        film("moves-turned", 90, 0.018)
+        lua('hl.dispatch(hl.dsp.focus({ window = wm.window("wm-second") })); require("workspaces").move(nil, 2)')
+        film("moves-turned-take", 26, 0.018)
+        alive("a turned display")
+    finally:
+        lua(f'hl.monitor({{ output = "{output}", mode = "preferred", position = "0x0", scale = 1, transform = 0 }})')
+        time.sleep(1.2)
+    try:
+        lua("cybexos_reduced_motion(true)")
+        lua(CLOSE % "wm-second")
+        assert ask("hl.plugin.hyprbars.moves()") == "0"
+    finally:
+        lua("cybexos_reduced_motion(false)")
 fresh()

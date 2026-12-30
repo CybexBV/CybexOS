@@ -169,8 +169,19 @@ def three(layout="dwindle", names=TILES):
     return still()
 
 
-with step("Super and an arrow: the frame glides to the next tile"):
-    places = three()
+marks_places: dict[str, list[float]] = {}
+
+
+def reset_marks_dwindle():
+    global marks_places
+    fresh()
+    marks_places = three()
+
+
+def step_marks_glide():
+    global marks_places
+    marks_places = three()
+    places = marks_places
     machine.log(f"tiles: {places}")
     focus("wm-first")
     time.sleep(0.4)
@@ -216,7 +227,12 @@ with step("Super and an arrow: the frame glides to the next tile"):
     machine.log(f"glide-back: {results['glide-back']}")
     assert leap < 25 and far(frames[-1][1], begin) < 0.6, results["glide-back"]
 
-with step("at the last tile a nudge, and nothing jumps"):
+
+filmed_step("Super and an arrow: the frame glides to the next tile", step_marks_glide, reset=fresh)
+
+
+def step_marks_nudge():
+    places = marks_places or three()
     lowest = max(TILES, key=lambda name: places[name][1])
     focus(lowest)
     time.sleep(0.4)
@@ -239,39 +255,50 @@ with step("at the last tile a nudge, and nothing jumps"):
         assert state()["active"] == lowest, way
     alive("nudges")
 
-with step("only those keys, and never round a window in full screen"):
-    gone("frame")
-    lua('hl.dispatch(hl.dsp.focus({ direction = "left" }))')
-    assert state()["frame"] is None
-    left, top, wide, high = places["wm-second"]
-    move(left + wide // 2, top + high // 2)
-    button(True)
-    button(False)
-    assert state()["frame"] is None
-    focus("wm-first")
-    # Another workspace: it doesn't stay behind over that one.
-    lua('require("tile_marks").focus("right"); require("workspaces").focus_id(2)')
-    gone("frame", 1)
-    lua('require("workspaces").focus_id(1)')
-    time.sleep(0.6)
-    focus("wm-first")
-    lua('hl.dispatch(hl.dsp.window.fullscreen({ mode = "fullscreen", action = "set" }))')
-    time.sleep(0.3)
-    combo("meta_l", "right")
-    assert state()["frame"] is None
-    lua('hl.dispatch(hl.dsp.window.fullscreen({ mode = "fullscreen", action = "unset" }))')
-    time.sleep(0.3)
-    # In the Floating layout as well.
-    lua('require("workspaces").set_layout(1, "floating"); wm.place("wm-first", 60, 130, 420, 300); wm.place("wm-second", 700, 130, 420, 300); wm.place("wm-third", 700, 480, 420, 240)')
-    focus("wm-first")
-    rest()
-    combo("meta_l", "right")
-    now = state()
-    assert now["active"] != "wm-first" and now["frame"], now
-    dump("marks-floating")
-    lua('require("workspaces").set_layout(1, "dwindle")')
 
-with step("in the Scrolling layout it goes to where the window will be"):
+filmed_step("at the last tile a nudge, and nothing jumps", step_marks_nudge, reset=reset_marks_dwindle)
+
+
+def step_marks_only_keys():
+    places = marks_places or three()
+    try:
+        gone("frame")
+        lua('hl.dispatch(hl.dsp.focus({ direction = "left" }))')
+        assert state()["frame"] is None
+        left, top, wide, high = places["wm-second"]
+        move(left + wide // 2, top + high // 2)
+        button(True)
+        button(False)
+        assert state()["frame"] is None
+        focus("wm-first")
+        # Another workspace: it doesn't stay behind over that one.
+        lua('require("tile_marks").focus("right"); require("workspaces").focus_id(2)')
+        gone("frame", 1)
+        lua('require("workspaces").focus_id(1)')
+        time.sleep(0.6)
+        focus("wm-first")
+        lua('hl.dispatch(hl.dsp.window.fullscreen({ mode = "fullscreen", action = "set" }))')
+        time.sleep(0.3)
+        combo("meta_l", "right")
+        assert state()["frame"] is None
+        lua('hl.dispatch(hl.dsp.window.fullscreen({ mode = "fullscreen", action = "unset" }))')
+        time.sleep(0.3)
+        # In the Floating layout as well.
+        lua('require("workspaces").set_layout(1, "floating"); wm.place("wm-first", 60, 130, 420, 300); wm.place("wm-second", 700, 130, 420, 300); wm.place("wm-third", 700, 480, 420, 240)')
+        focus("wm-first")
+        rest()
+        combo("meta_l", "right")
+        now = state()
+        assert now["active"] != "wm-first" and now["frame"], now
+        dump("marks-floating")
+    finally:
+        lua('require("workspaces").focus_id(1); require("workspaces").set_layout(1, "dwindle")')
+
+
+filmed_step("only those keys, and never round a window in full screen", step_marks_only_keys, reset=reset_marks_dwindle)
+
+
+def step_marks_scrolling():
     places = three("scrolling")
     order = sorted(TILES, key=lambda name: places[name][0])
     focus(order[2])
@@ -282,6 +309,9 @@ with step("in the Scrolling layout it goes to where the window will be"):
     now = rest()
     end = around(now["windows"][now["active"]][0], 2)
     assert now["active"] == order[0] and far(frames[-1], end) < 0.6, (frames[-1], end)
+
+
+filmed_step("in the Scrolling layout it goes to where the window will be", step_marks_scrolling, reset=lambda: fresh("scrolling"))
 
 
 # ---- the spot of a carried tile ------------------------------------------------
@@ -335,17 +365,40 @@ def spring(stiffness, damping):
 
 # Only where things end counts in the next two steps: no waiting for the way there.
 spring(8000, 170)
-for layout in ("dwindle", "scrolling"):
-    with step(f"a carried tile lands on its spot: {layout}"):
-        places = three(layout)
-        for number, (x, y) in enumerate(GRID):
-            seen = [name for name in TILES if 0 < places[name][0] + places[name][2] / 2 < 1280]
-            places = places_of(lands(layout, seen[number % len(seen)], x, y))
-        exact(layout)
 
-with step("over a floating window and a group, two tiles, and one alone"):
+
+def run_marks_lands(layout):
+    landed.pop(layout, None)
+    places = three(layout)
+    for number, (x, y) in enumerate(GRID):
+        seen = [name for name in TILES if 0 < places[name][0] + places[name][2] / 2 < 1280]
+        places = places_of(lands(layout, seen[number % len(seen)], x, y))
+    exact(layout)
+
+
+def reset_marks_lands(layout):
+    landed.pop(layout, None)
+    fresh(layout)
+
+
+for layout in ("dwindle", "scrolling"):
+    filmed_step(
+        f"a carried tile lands on its spot: {layout}",
+        lambda layout=layout: run_marks_lands(layout),
+        reset=lambda layout=layout: reset_marks_lands(layout),
+    )
+
+
+def reset_marks_few():
+    for layout in ("dwindle", "scrolling"):
+        landed.pop(f"few-{layout}", None)
+    fresh()
+
+
+def step_marks_few():
     for layout in ("dwindle", "scrolling"):
         where = f"few-{layout}"
+        landed.pop(where, None)
         three(layout)
         lua('hl.dispatch(hl.dsp.window.float({ action = "on", window = wm.window("wm-third") })); wm.place("wm-third", 500, 250, 300, 260)')
         rest()
@@ -385,8 +438,13 @@ with step("over a floating window and a group, two tiles, and one alone"):
         lands(where, "wm-first", 30, 400)
         exact(where)
 
+
+filmed_step("over a floating window and a group, two tiles, and one alone", step_marks_few, reset=reset_marks_few)
+
 spring(320, 32)
-with step("the spot glides from place to place"):
+
+
+def step_marks_spot_glide():
     places = three()
     x, y, w, h = map(int, places["wm-first"])
     pick("wm-third", x + w // 4, y + h // 4)
@@ -397,6 +455,9 @@ with step("the spot glides from place to place"):
     drop()
     film("spot-release", 14)
     gone("spot")
+
+
+filmed_step("the spot glides from place to place", step_marks_spot_glide, reset=fresh)
 
 
 # ---- the handle in a gap ---------------------------------------------------------
@@ -424,7 +485,7 @@ def moved(before, after, name, x=0, y=0, w=0, h=0):
     return all(abs(b + d - a) <= (1 if d else 0) for b, a, d in zip(before[name], after[name], (x, y, w, h)))
 
 
-with step("the gap can be pulled: Tiled"):
+def step_marks_gap_tiled():
     places = three()
     upper, lower = sorted(TILES[1:], key=lambda name: places[name][1])
     x = between(places["wm-first"], places[upper], 0)
@@ -455,7 +516,11 @@ with step("the gap can be pulled: Tiled"):
     move(100, 300, 0)
     film("handle-out", 10)
 
-with step("the gap can be pulled: Scrolling, between columns and in one"):
+
+filmed_step("the gap can be pulled: Tiled", step_marks_gap_tiled, reset=fresh)
+
+
+def step_marks_gap_scrolling():
     places = three("scrolling")
     a, b = [name for name in sorted(TILES, key=lambda name: places[name][0]) if 0 <= places[name][0] < 1240][:2]
     third = (set(TILES) - {a, b}).pop()
@@ -474,7 +539,17 @@ with step("the gap can be pulled: Scrolling, between columns and in one"):
     now = pull("gap-column", int(places[a][0]) + 100, between(places[a], places[b], 1), 0, 77)
     assert moved(places, now, a, h=77) and moved(places, now, b, y=77, h=-77) and moved(places, now, third), (places, now)
 
-with step("no handle where there is something else to do"):
+
+filmed_step("the gap can be pulled: Scrolling, between columns and in one", step_marks_gap_scrolling, reset=lambda: fresh("scrolling"))
+
+
+def reset_marks_no_handle():
+    combo("esc")
+    time.sleep(0.4)
+    fresh()
+
+
+def step_marks_no_handle():
     places = three()
     x = between(places["wm-first"], places["wm-second"], 0)
     # The edges of the screen, and the bar.
@@ -504,55 +579,78 @@ with step("no handle where there is something else to do"):
     x = between(places["wm-first"], places["wm-second"], 0)
     # The launcher.
     combo("meta_l", "spc")
-    assert wait(lambda: ask('#hl.get_layers({ namespace = "qs-launcher" }) > 0') == "true", 5)
-    time.sleep(0.4)
-    move(x, 401, 0.05)
-    move(x, 400, 0.05)
-    assert state()["handle"] is None
-    combo("esc")
-    time.sleep(0.4)
+    try:
+        assert wait(lambda: ask('#hl.get_layers({ namespace = "qs-launcher" }) > 0') == "true", 5)
+        time.sleep(0.4)
+        move(x, 401, 0.05)
+        move(x, 400, 0.05)
+        assert state()["handle"] is None
+    finally:
+        combo("esc")
+        time.sleep(0.4)
 
-with step("with Reduce motion only the handle, and it is there at once"):
-    places = three()
-    lua("cybexos_reduced_motion(true)")
-    focus("wm-first")
-    for _ in range(3):
-        combo("meta_l", "right")
-        now = state()
-        assert now["active"] != "wm-first" and now["frame"] is None, now
-    pick("wm-third", 300, 300)
-    assert state()["spot"] is None
-    drop()
-    places = three()
-    x = between(places["wm-first"], places["wm-second"], 0)
-    now = pull("gap-still", x, 300, 70, 0)
-    assert moved(places, now, "wm-first", w=70), (places, now)
-    move(300, 200, 0.02)
-    assert state()["handle"] is None
+
+filmed_step("no handle where there is something else to do", step_marks_no_handle, reset=reset_marks_no_handle)
+
+
+def reset_marks_reduced():
     lua("cybexos_reduced_motion(false)")
+    fresh()
 
-with step("on a scaled and on a turned display"):
+
+def step_marks_reduced():
+    try:
+        places = three()
+        lua("cybexos_reduced_motion(true)")
+        focus("wm-first")
+        for _ in range(3):
+            combo("meta_l", "right")
+            now = state()
+            assert now["active"] != "wm-first" and now["frame"] is None, now
+        pick("wm-third", 300, 300)
+        assert state()["spot"] is None
+        drop()
+        places = three()
+        x = between(places["wm-first"], places["wm-second"], 0)
+        now = pull("gap-still", x, 300, 70, 0)
+        assert moved(places, now, "wm-first", w=70), (places, now)
+        move(300, 200, 0.02)
+        assert state()["handle"] is None
+    finally:
+        lua("cybexos_reduced_motion(false)")
+
+
+filmed_step("with Reduce motion only the handle, and it is there at once", step_marks_reduced, reset=reset_marks_reduced)
+
+
+def step_marks_display():
     lua("cybexos_reduced_motion(false)")
     three()
-    for name, scale, transform in (("scaled", 1.25, 0), ("turned", 1, 1)):
-        lua(f'hl.monitor({{ output = "{output}", mode = "preferred", position = "0x0", scale = {scale}, transform = {transform} }})')
+    try:
+        for name, scale, transform in (("scaled", 1.25, 0), ("turned", 1, 1)):
+            lua(f'hl.monitor({{ output = "{output}", mode = "preferred", position = "0x0", scale = {scale}, transform = {transform} }})')
+            time.sleep(1.2)
+            lua(MARKS)
+            focus("wm-first")
+            time.sleep(0.5)
+            before = dump(f"{name}-before")
+            lua('wm.later(100, function() require("tile_marks").focus("right"); require("tile_marks").focus("down") end)')
+            film(f"{name}-glide", 14)
+            gone("frame")
+            focus("wm-first")
+            time.sleep(0.4)
+            # On the turned display the bar is at the left.
+            results[f"{name}-marks"] = differs(before, dump(f"{name}-after"), left=96 if name == "turned" else 0)
+            assert results[f"{name}-marks"] < NOISE, results[f"{name}-marks"]
+    finally:
+        lua(f'hl.monitor({{ output = "{output}", mode = "preferred", position = "0x0", scale = 1, transform = 0 }})')
         time.sleep(1.2)
-        lua(MARKS)
-        focus("wm-first")
-        time.sleep(0.5)
-        before = dump(f"{name}-before")
-        lua('wm.later(100, function() require("tile_marks").focus("right"); require("tile_marks").focus("down") end)')
-        film(f"{name}-glide", 14)
-        gone("frame")
-        focus("wm-first")
-        time.sleep(0.4)
-        # On the turned display the bar is at the left.
-        results[f"{name}-marks"] = differs(before, dump(f"{name}-after"), left=96 if name == "turned" else 0)
-        assert results[f"{name}-marks"] < NOISE, results[f"{name}-marks"]
-    lua(f'hl.monitor({{ output = "{output}", mode = "preferred", position = "0x0", scale = 1, transform = 0 }})')
-    time.sleep(1.2)
 
-with step("a second screen: the frame shows there, and the spot is where the pointer is"):
+
+filmed_step("on a scaled and on a turned display", step_marks_display, reset=fresh)
+
+
+def step_marks_second_screen():
     user("hyprctl -i 0 output create headless beside")
     try:
         lua('hl.monitor({ output = "beside", mode = "1000x800@60", position = "1280x0", scale = 1 })')
@@ -588,8 +686,12 @@ with step("a second screen: the frame shows there, and the spot is where the poi
         # That screen goes, with the frame on it.
         lua('require("tile_marks").nudge("left")')
     finally:
+        lua("hl.config({ binds = { drag_center_window = true } })")
         user("hyprctl -i 0 output remove beside")
     alive("a screen that goes with the frame on it")
+
+
+filmed_step("a second screen: the frame shows there, and the spot is where the pointer is", step_marks_second_screen, reset=fresh)
 
 with step("windows close, and the plugin goes, in the middle of each"):
     for window in TILES:
@@ -625,7 +727,6 @@ with step("windows close, and the plugin goes, in the middle of each"):
 
     def back():
         user(f"hyprctl -i 0 plugin load {PLUGIN}")
-        time.sleep(0.8)
         load(layout="dwindle")
         return three()
 
@@ -652,8 +753,7 @@ with step("windows close, and the plugin goes, in the middle of each"):
     drop()
     alive("unloading with a tile in the hand")
     x = grab_gap(back())
-    user("hyprctl -i 0 reload")
-    time.sleep(1)
+    reload_hyprland()
     move(x + 90, 300, 0.05)
     button(False)
     alive("a reload while a gap is pulled")
@@ -664,6 +764,5 @@ with step("windows close, and the plugin goes, in the middle of each"):
     button(False)
     alive("unloading while a gap is pulled")
     user(f"hyprctl -i 0 plugin load {PLUGIN}")
-    time.sleep(0.8)
     load(layout="dwindle")
 fresh()
