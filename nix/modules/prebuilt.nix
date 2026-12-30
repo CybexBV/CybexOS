@@ -9,18 +9,35 @@
 # uncached Nixpkgs package below it. Only `cybexos.updates.expectedBuilds`
 # (other than vendor downloads) is built with whatever it needs
 # (cybexosDeclaredBuilds).
-{ config, lib, pkgs, ... }:
+{ config, options, lib, pkgs, ... }:
 let
   cfg = config.cybexos;
   kernel = config.boot.kernelPackages.kernel;
   # Compare against this machine's selected Nixpkgs source without personal
   # overlays. Extending the external-module set (kernel-packages.nix) leaves
   # this identity intact; kernel patches/config overrides do not.
-  stockKernel = (import pkgs.path {
-    inherit (pkgs.stdenv.hostPlatform) system;
-    config = { };
-    overlays = [ ];
-  }).linuxPackages_latest.kernel;
+  # When NixOS constructed `pkgs` directly from `pkgs.path` with no overlays,
+  # no platform customization or cross-compilation, and only unfree allow-list
+  # settings (which never change the GPL kernel), `pkgs.linuxPackages_latest.kernel`
+  # is already the unmodified stock kernel and avoids a second Nixpkgs import.
+  stockPkgsFastPath =
+    !options.nixpkgs.pkgs.isDefined
+    && (lib.modules.mergeAttrDefinitionsWithPrio options._module.args).pkgs.highestPrio
+       == lib.modules.defaultOverridePriority
+    && config.nixpkgs.overlays == [ ]
+    && (pkgs.overlays or null) == [ ]
+    && builtins.removeAttrs config.nixpkgs.config [ "allowUnfree" "allowUnfreePredicate" ] == { }
+    && (config.nixpkgs.crossSystem or null) == null
+    && lib.systems.equals pkgs.stdenv.hostPlatform (lib.systems.elaborate pkgs.stdenv.hostPlatform.system)
+    && lib.systems.equals pkgs.stdenv.buildPlatform pkgs.stdenv.hostPlatform;
+  stockKernel =
+    if cfg.updates.stockKernel != null then cfg.updates.stockKernel
+    else if stockPkgsFastPath then pkgs.linuxPackages_latest.kernel
+    else (import pkgs.path {
+      inherit (pkgs.stdenv.hostPlatform) system;
+      config = { };
+      overlays = [ ];
+    }).linuxPackages_latest.kernel;
   source = toString ../.. + "/";
   unfree = package: !(lib.all (license: license.free or true) (lib.toList (package.meta.license or [])));
   ours = package: lib.hasPrefix source (package.meta.position or "")
@@ -48,6 +65,16 @@ let
     (map (package: builtins.unsafeDiscardStringContext package.drvPath)
       (builtins.filter (package: package.drvPath != kernel.drvPath) packages));
 in {
+  options.cybexos.updates.stockKernel = lib.mkOption {
+    type = lib.types.nullOr lib.types.package;
+    default = null;
+    internal = true;
+    description = ''
+      Pre-evaluated unmodified stock linuxPackages_latest kernel package from
+      an un-overlaid Nixpkgs evaluation, for test and check harnesses to avoid
+      re-importing Nixpkgs on every system evaluation.
+    '';
+  };
   options.cybexos.updates.ownBuilds = lib.mkOption {
     type = lib.types.listOf lib.types.package;
     default = [ ];

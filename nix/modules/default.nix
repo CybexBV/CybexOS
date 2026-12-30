@@ -211,7 +211,7 @@ in {
       { assertion = lib.versionAtLeast config.programs.hyprland.package.version "0.56.2"; message = "The Cybex OS Lua desktop needs Hyprland >=0.56.2 from the machine's Nixpkgs."; }
       { assertion = lib.versionAtLeast pkgs.hypridle.version "0.1.8"; message = "Cybex OS idle locking needs hypridle >=0.1.8 from the machine's Nixpkgs."; }
     ];
-    nixpkgs.config = mkIf (cfg.features.proprietary && options.nixpkgs.config.type.name != "unique") { allowUnfree = mkDefault true; };
+    nixpkgs.config = mkIf (cfg.features.proprietary && !options.nixpkgs.pkgs.isDefined && options.nixpkgs.config.type.name != "unique") { allowUnfree = mkDefault true; };
     # Every glibc locale: NixOS prebuilds only this archive (pkgs.glibcLocales,
     # about 220 MB); any selected subset compiles glibc's locales locally. A
     # language chosen at installation or in Settings then only rewrites /etc.
