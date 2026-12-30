@@ -559,8 +559,11 @@ Item {
                 snapClosed(geometryFor(loader.item));
                 contentAnimations = false;
                 loader.opacity = 1;
+                loader.slideOffset = 0;
                 contentAnimations = true;
             }
+            // It stepped aside for the panel that was open since.
+            loader.slideOffset = 0;
             retargetFront();
             if (loader.opacity < 0.99) {
                 revealTimer.slot = frontSlot;
