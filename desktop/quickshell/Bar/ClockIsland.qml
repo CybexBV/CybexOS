@@ -46,7 +46,10 @@ Item {
     readonly property real recordWidth: 2 * step - Theme.px(8)
     readonly property bool awake: SysInfo.idleInhibitEffective
     readonly property bool focusOn: Notifs.dnd
+    readonly property bool restartNeeded: Updates.page === "restart"
     readonly property bool updating: Updates.showIndicator || Updates.runActive || Updates.ready
+        || root.restartNeeded || updatingApps
+    readonly property bool updatingApps: Software.flathubBusy && (Software.flathubTask || {}).action === "update"
 
     // Qt can read both local covers and web artwork. Sample only while a
     // player or track needs it, then let go of the image. No per-frame work.
@@ -406,6 +409,8 @@ Item {
 
         IslandClock {
             id: clock
+            activity: !root.info || root.open ? "" : Updates.islandStatus
+                || (root.updatingApps ? I18n.tr("Updating your Flathub apps…") : "")
             objectName: "islandClock"
             host: root.host
             width: clockSpring.value
@@ -646,8 +651,11 @@ Item {
             slot: -1
             key: "update"
             offered: root.updating
-            glyph: "deployed_code_update"
-            label: Updates.runActive ? I18n.tr("System update running · Click to view")
+            glyph: root.restartNeeded ? "refresh" : "deployed_code_update"
+            tone: Island.barInk
+            label: root.restartNeeded ? Updates.islandStatus
+                : root.updatingApps ? I18n.tr("Updating your Flathub apps…")
+                : Updates.runActive ? I18n.tr("System update running · Click to view")
                 : Updates.ready ? I18n.tr("Update ready to install · Open Software")
                 : I18n.tr("System updates available · Open Software")
             onTriggered: {
