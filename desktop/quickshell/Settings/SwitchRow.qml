@@ -28,6 +28,8 @@ SettingsRow {
         // The row disables itself while unavailable; the switch then fades
         // on its own and the reason under it stays at full contrast.
         metrics: Theme.switchRow
+        checkedTrack: Island.appAccent
+        checkedKnob: Island.onAccent
         checked: root.checked
         accessibleName: root.accessibleName
         onToggled: value => {

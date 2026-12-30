@@ -7,8 +7,8 @@ import "../Common"
 // In settings the options sit on one shared track, so a set of choices reads
 // as a single control rather than as loose words beside a label (2026-09
 // redesign); the taken option is raised out of the track. Popovers that only
-// want the loose pills pass `segmented: false`. Either way the accent stays
-// off the selection: it belongs to the small state marks.
+// want the loose pills pass `segmented: false`. The Island tints just
+// the selected segment, like its header tabs.
 Item {
     id: root
 
@@ -24,13 +24,16 @@ Item {
     // The track's inset around the options, and the track's corner: the
     // options inside take the concentric corner (Theme.concentricRadius).
     readonly property int inset: segmented ? Theme.scaled(2) : 0
-    readonly property int trackRadius: Theme.chipRadius + inset
+    readonly property int trackRadius: Island.styled ? pillHeight / 2 + inset : Theme.chipRadius + inset
+    function glyphWidth(option) {
+        return Island.styled && option.glyph ? Theme.iconSmall + Theme.scaled(5) : 0;
+    }
     // The width the options want on one line, track included — what a row
     // uses to right-align the control without stretching it.
     readonly property real naturalWidth: {
         let total = 0;
         for (const item of model)
-            total += Math.ceil(metrics.advanceWidth(item.label)) + 1 + padH * 2;
+            total += Math.ceil(metrics.advanceWidth(item.label)) + 1 + padH * 2 + glyphWidth(item);
         return total + Math.max(0, model.length - 1) * spacing + inset * 2;
     }
 
@@ -73,19 +76,21 @@ Item {
 
                 readonly property bool ringShown: Theme.focusWidth(activeFocus) > 0
 
-                width: Math.min(flow.width, pillText.implicitWidth + root.padH * 2)
+                readonly property int glyphSpace: root.glyphWidth(modelData)
+                width: Math.min(flow.width, pillText.implicitWidth + root.padH * 2 + glyphSpace)
                 height: root.pillHeight
                 radius: root.segmented ? Theme.concentricRadius(root.trackRadius, root.inset) : Theme.chipRadius
                 color: !pill.selected ? "transparent"
+                    : Island.styled && root.segmented ? Island.appTint
                     : root.segmented ? Theme.segmentSelected : Theme.chipHover
                 // Keyboard focus is the shared ring, shown for the keyboard
                 // only; the raised segment keeps its hairline otherwise.
-                border.width: ringShown ? Theme.focusRingWidth : pill.selected && root.segmented ? 1 : 0
+                border.width: ringShown ? Theme.focusRingWidth : pill.selected && root.segmented && !Island.styled ? 1 : 0
                 border.color: ringShown ? Theme.focusRing : Theme.hairline
                 activeFocusOnTab: pill.selected || (!root.anySelected && index === 0)
 
                 Rectangle {
-                    visible: pill.selected && root.segmented && Theme.glassActive
+                    visible: pill.selected && root.segmented && !Island.styled && Theme.glassActive
                     anchors.fill: parent
                     radius: parent.radius
                     gradient: Gradient {
@@ -139,17 +144,28 @@ Item {
                     pressPoint: Qt.point(pillMouse.mouseX, pillMouse.mouseY)
                 }
 
+                Loader {
+                    active: pill.glyphSpace > 0
+                    anchors.verticalCenter: parent.verticalCenter
+                    x: root.padH
+                    sourceComponent: Sym {
+                        name: pill.modelData.glyph
+                        size: Theme.iconSmall
+                        color: pillText.color
+                    }
+                }
                 Text {
                     id: pillText
-                    anchors.centerIn: parent
-                    width: Math.max(0, parent.width - root.padH * 2)
+                    anchors.verticalCenter: parent.verticalCenter
+                    x: root.padH + pill.glyphSpace
+                    width: Math.max(0, parent.width - root.padH * 2 - pill.glyphSpace)
                     horizontalAlignment: Text.AlignHCenter
                     elide: Text.ElideRight
                     text: I18n.tr(pill.modelData.label)
                     font.family: root.mono ? Theme.fontMono : Theme.fontMenu
                     font.pixelSize: Theme.typography.control
                     font.weight: pill.selected && root.segmented ? Theme.weightSemibold : Theme.weightMedium
-                    color: pill.selected ? Theme.textHi : Theme.textLow
+                    color: pill.selected ? (Island.styled && root.segmented ? Island.appInk : Theme.textHi) : Theme.textLow
                 }
 
                 MouseArea {

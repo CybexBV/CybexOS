@@ -26,6 +26,8 @@ Item {
 
     property var metrics: Theme.switchPopover
     property bool checked: false
+    property color checkedTrack: Theme.accent
+    property color checkedKnob: Theme.accentFg
     property string accessibleName: I18n.tr("Toggle")
     signal toggled(bool value)
 
@@ -77,7 +79,7 @@ Item {
         width: root.trackWidth
         height: root.trackHeight
         radius: height / 2
-        color: root.checked ? (root.enabled ? Theme.accent : Theme.textDisabled)
+        color: root.checked ? (root.enabled ? root.checkedTrack : Theme.textDisabled)
             : Theme.switchOffTrack
         border.width: root.checked ? 0 : 1
         border.color: root.enabled ? Theme.switchOffBorder : Theme.textDisabled
@@ -88,7 +90,7 @@ Item {
             radius: parent.radius
             hovered: toggleMouse.containsMouse
             pressed: toggleMouse.pressed
-            tint: root.checked ? Theme.accentFg : Theme.textHi
+            tint: root.checked ? root.checkedKnob : Theme.textHi
             pressPoint: Qt.point(toggleMouse.mouseX + toggleMouse.x - track.x,
                 toggleMouse.mouseY + toggleMouse.y - track.y)
         }
@@ -107,7 +109,7 @@ Item {
         width: toggleMouse.pressed ? pressedSize : restingSize
         height: width
         radius: height / 2
-        color: root.checked ? (root.enabled ? Theme.accentFg : Theme.background)
+        color: root.checked ? (root.enabled ? root.checkedKnob : Theme.background)
             : root.enabled ? Theme.switchOffKnob : Theme.textDisabled
 
         Behavior on x {

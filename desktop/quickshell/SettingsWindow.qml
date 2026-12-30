@@ -62,7 +62,7 @@ AppWindow {
     IslandSheet {
         id: sheet
         host: window
-        surface: Theme.panelSurface
+        surface: Island.styled ? Island.appSurface : Theme.panelSurface
 
         // Load the Settings UI by URL after the first frame paints so login
         // startup stays lean while the first Super+, opens without compile lag.

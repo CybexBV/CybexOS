@@ -30,6 +30,18 @@ Singleton {
     readonly property color ink: Settings.highContrast ? Theme.accentText : blue(Theme.popoutBg)
     readonly property color inkForeground: SettingsHelpers.foregroundFor(ink.toString())
 
+    // A window can have a different ground from the bar. Keep an explicit
+    // accent or wallpaper palette, and resolve the Island blue on the app
+    // ground for the default black-and-white theme.
+    readonly property bool styled: active && !Settings.highContrast
+    readonly property bool useBlue: styled && !Theme.paletteActive && Settings.accent === Settings.defaults.accent
+    readonly property color appInk: useBlue ? blue(Theme.copyReferenceBg) : Theme.accentText
+    readonly property color appAccent: useBlue ? appInk : Theme.accent
+    readonly property color onAccent: useBlue ? SettingsHelpers.foregroundFor(appAccent.toString()) : Theme.accentFg
+    readonly property color appTint: styled ? Qt.alpha(appInk, 0.15) : Theme.selectedFill
+    readonly property color appSurface: Theme.glassActive
+        ? Qt.alpha(Theme.background, Theme.dark ? 0.89 : 0.92) : Theme.background
+
     // The track line and full player share the most recent cover sample.
     readonly property string coverUrl: active && Media.player && !Settings.highContrast
         ? Media.player.trackArtUrl || "" : ""

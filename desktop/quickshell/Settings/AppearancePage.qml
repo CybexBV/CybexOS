@@ -250,6 +250,7 @@ SettingsPage {
 
         SettingsGroup {
             id: quick
+            flat: Island.styled
             width: parent.width
             visible: page.detail === ""
             rowSpacing: accentRow.narrow ? Theme.scaled(6) : 0
@@ -308,13 +309,14 @@ SettingsPage {
                     width: parent.width - x
                     anchors.verticalCenter: parent.verticalCenter
                     label: I18n.tr("Mode")
+                    leadingGlyph: Island.styled && !narrow ? "moon" : ""
                     settingKey: "themeMode"
                     offerUndo: true
                     divider: false
                     model: [
-                        { value: "light", label: I18n.tr("Light") },
-                        { value: "dark", label: I18n.tr("Dark") },
-                        { value: "auto", label: I18n.tr("Auto") }
+                        { value: "light", label: I18n.tr("Light"), glyph: "sun" },
+                        { value: "dark", label: I18n.tr("Dark"), glyph: "moon" },
+                        { value: "auto", label: I18n.tr("Auto"), glyph: "sunset" }
                     ]
                     hint: Settings.themeMode === "auto" ? I18n.tr("Follows the system colour scheme") : ""
                 }
@@ -327,6 +329,7 @@ SettingsPage {
                     + (page.swatches.length - 1) * swatchFlow.spacing
                 width: parent.width
                 label: I18n.tr("Accent colour")
+                leadingGlyph: Island.styled && !narrow ? "palette" : ""
                 settingKey: "accent"
                 resetLabel: "Accent"
                 resetKeys: ["paletteMode", "accent"]
@@ -449,6 +452,27 @@ SettingsPage {
                     }
                 }
             }
+            SwitchRow {
+                width: parent.width
+                label: I18n.tr("Glass effect")
+                settingKey: "glassEnabled"
+                leadingGlyph: "droplet-half-2"
+                offerUndo: true
+                description: Settings.glassApplyError
+                    ? I18n.tr("Panels changed, but the compositor blur could not be updated") : ""
+                hintTone: Settings.glassApplyError ? "error" : "info"
+                disabledReason: Settings.highContrast ? I18n.tr("Off while High contrast is on") : ""
+            }
+            SwitchRow {
+                width: parent.width
+                label: I18n.tr("Reduce motion")
+                settingKey: "reducedMotion"
+                leadingGlyph: "wave-sine"
+                offerUndo: true
+                description: !checked && Theme.reducedMotion
+                    ? (Activity.powerSaver ? I18n.tr("Power saver is reducing motion")
+                        : I18n.tr("Motion is reduced for this session")) : ""
+            }
         }
 
         Grid {
@@ -463,6 +487,13 @@ SettingsPage {
                 width: destinations.groupWidth
                 padY: Theme.scaled(3)
                 rowSpacing: 0
+                AppearanceLink {
+                    width: parent.width
+                    glyph: "layout-dashboard"
+                    label: I18n.tr("Bar & Control Center")
+                    destination: "bar"
+                    onActivated: Settings.selectPage("bar")
+                }
                 AppearanceLink {
                     width: parent.width
                     glyph: "photo"
@@ -482,34 +513,6 @@ SettingsPage {
                     destination: "themes"
                     glyph: "palette"
                     value: page.themeState.label
-                }
-                SwitchRow {
-                    width: parent.width
-                    label: I18n.tr("Glass effect")
-                    settingKey: "glassEnabled"
-                    offerUndo: true
-                    markInset: Theme.scaled(8) + Theme.iconMedium + Theme.controlSpacing
-                    Common.Sym {
-                        x: Theme.scaled(8)
-                        y: (parent.lineHeight - height) / 2
-                        name: "droplet-half-2"
-                        size: Theme.iconMedium
-                        color: Theme.icon
-                    }
-                    narrowHeight: Math.max(Theme.inlineActionHeight, Theme.panelRowHeight + Theme.scaled(10))
-                    narrowLabelY: (lineHeight - labelTextHeight) / 2
-                    labelColor: Theme.textHi
-                    Rectangle {
-                        visible: parent.narrow
-                        x: Theme.scaled(8)
-                        width: Math.max(0, parent.width - x * 2)
-                        height: 1
-                        color: Theme.hairlineSoft
-                    }
-                    description: Settings.glassApplyError
-                        ? I18n.tr("Panels changed, but the compositor blur could not be updated") : ""
-                    hintTone: Settings.glassApplyError ? "error" : "info"
-                    disabledReason: Settings.highContrast ? I18n.tr("Off while High contrast is on") : ""
                 }
             }
             SettingsGroup {

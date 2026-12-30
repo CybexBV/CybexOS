@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import "../Common"
 
@@ -83,7 +84,18 @@ Item {
     signal resetRequested()
 
     readonly property bool narrow: width < Theme.settingsNarrowWidth
-    property int markInset: Theme.settingsMarkInset
+    property string leadingGlyph: ""
+    property int markInset: Theme.settingsMarkInset + (leadingGlyph !== "" ? Theme.iconMedium + Theme.controlSpacing : 0)
+    Loader {
+        active: root.leadingGlyph !== ""
+        x: Theme.settingsMarkInset
+        y: (root.lineHeight - height) / 2
+        sourceComponent: Sym {
+            name: root.leadingGlyph
+            size: Theme.iconMedium
+            color: Theme.icon
+        }
+    }
     // Where a row's control starts: the mark gutter plus the label column.
     readonly property int labelWidth: markInset
         + (Theme.settingsLabelWidth >= root.minimumLabelWidth

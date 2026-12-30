@@ -4,6 +4,7 @@ import Quickshell.Widgets
 import Quickshell.Hyprland
 import "../Common"
 import "../Common/Typography.js" as Typography
+import "../Common/WallpaperNames.js" as WallpaperNames
 import "../Common/WidgetCatalog.js" as WidgetCatalog
 import "../Common/WidgetEditor.js" as Editor
 import "../Common/DockHelpers.js" as DockHelpers
@@ -56,8 +57,27 @@ PreviewFrame {
         entries: preview.live && visible ? Editor.catalog(Settings.mods, UserPlugins.widgets, WidgetCatalog.WIDGETS) : []
     }
 
+    // With the clock on the Island, let the landscape fill the rest.
+    SettingsAction {
+        objectName: "desktopPreviewWallpaperLink"
+        visible: Island.styled
+        x: Theme.scaled(14)
+        y: preview.height - height - Theme.scaled(14) - preview.desktopBottom
+        text: Settings.wall === "" ? I18n.tr("Cybex OS default")
+            : Settings.wall === "theme-alpine-lake.jpg" ? I18n.tr("Alpine lake")
+            : Settings.wall === "theme-alpine-aurora.jpg" ? I18n.tr("Aurora") : WallpaperNames.label(Settings.wall)
+        compact: text.length > 26
+        glyph: "photo"
+        labelInk: "white"
+        color: "#b00b0d12"
+        radius: height / 2
+        Accessible.name: I18n.tr("Wallpaper")
+        onTriggered: Settings.selectPage("wallpaper")
+    }
+
     // A soft scrim keeps the clock readable over a bright wallpaper.
     Rectangle {
+        visible: !Island.styled
         anchors.fill: parent
         anchors.topMargin: preview.desktopTop
         anchors.bottomMargin: preview.desktopBottom
@@ -69,6 +89,7 @@ PreviewFrame {
     }
 
     Column {
+        visible: !Island.styled
         x: Math.round(parent.width * 0.065)
         y: preview.desktopTop + Math.max(0, (parent.height - preview.barDepth - height) * 0.27)
         width: parent.width * 0.50
@@ -121,7 +142,7 @@ PreviewFrame {
         x: parent.width - width - parent.width * 0.03
         y: preview.barAtTop ? preview.desktopTop + 10 * preview.unit
             : parent.height - preview.desktopBottom - height - 10 * preview.unit
-        visible: height < parent.height - preview.barDepth
+        visible: !Island.styled && height < parent.height - preview.barDepth
         radius: Math.min(Theme.panelRadius * preview.unit, height / 3)
         color: Theme.glassActive ? Qt.rgba(Theme.popBg.r, Theme.popBg.g, Theme.popBg.b, 0.86) : Theme.popBg
         border.width: Settings.highContrast ? 2 : 1

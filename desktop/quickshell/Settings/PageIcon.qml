@@ -7,6 +7,8 @@ Rectangle {
     id: tile
     required property string pageId
     required property string glyph
+    property bool outlineOnly: false
+    property color outlineInk: Theme.textMid
     readonly property color ink: ({
         home: "#627389", appearance: "#7846d9", wallpaper: "#0c876e",
         bar: "#3764cb", workspaces: "#7851bd", notifications: "#d33953",
@@ -19,16 +21,19 @@ Rectangle {
     implicitWidth: Theme.scaled(20, Theme.typeScale)
     implicitHeight: width
     radius: Math.round(width * 0.28)
-    gradient: Gradient {
+    color: "transparent"
+    gradient: outlineOnly ? null : tileGradient
+    Gradient {
+        id: tileGradient
         GradientStop { position: 0; color: Settings.highContrast ? Theme.textHi : Qt.lighter(tile.ink, 1.16) }
         GradientStop { position: 1; color: Settings.highContrast ? Theme.textHi : tile.ink }
     }
-    border.width: 1
+    border.width: outlineOnly ? 0 : 1
     border.color: Theme.hairlineSoft
     Sym {
         anchors.centerIn: parent
-        size: Math.round(tile.width * 0.72)
+        size: tile.outlineOnly ? tile.width : Math.round(tile.width * 0.72)
         name: tile.glyph
-        color: Settings.highContrast ? Theme.background : "white"
+        color: tile.outlineOnly ? tile.outlineInk : Settings.highContrast ? Theme.background : "white"
     }
 }
