@@ -10,8 +10,8 @@ The pages live in `desktop/quickshell/Settings/` and the page list in
 The sidebar starts with search and **Home**. Each page has a label and a
 coloured icon, also used in search results. The three groups are
 
-- **Personalize** — Appearance, Wallpaper, Bar & Control Center, Workspaces &
-  dock, Notifications and Plugins.
+- **Personalize** — Appearance, Wallpaper, Bar & island, Control Center,
+  Workspaces & dock, Notifications and Plugins.
 - **Devices** — Displays, Sound, Network, Touchpad, Keyboard and Power.
 - **System** — Security, Online accounts, Assistant, Applications, Region &
   language and Backup & storage.
@@ -134,12 +134,28 @@ pointer download's Nix error, a keybindings parser error) waits behind a
 
 The default [Island](shell-states.md#island) shows the clock and date.
 Hover to see music or the calendar. A saved style takes precedence until
-you reset **Style** in **Bar & Control Center → Layout**.
+you reset **Style** in **Bar & island → Layout**.
 
-With the Island style, the **Island** group on the same page says what the
-island shows besides the time: live information, notifications, volume and
-brightness, Spotify track changes, devices that connect, and new screenshots.
-To show dictated words under the voice meter, turn on **Live text** under
+**Bar & island** starts with the style, and the rest of the page follows it
+([pictures](measurements/island-items-2026-12-30/README.md)). With Island,
+**Beside the clock** lists what the closed island can show. Each item has its
+own choice:
+
+- **Always** keeps it there. The clock, the date and the weather start this
+  way; the weather needs a location first.
+- **When needed** brings it up by itself, such as a low battery, unread
+  notifications or a lost connection. The row says what it waits for.
+- **When open** leaves it to the island's header and Control Center.
+
+Drag an item, or press Space and use the arrow keys, to change its place.
+Past the clock it moves to the other side. The button at the end of a row
+opens that item's options. Without the clock and the date a small mark stays,
+so there is always something to point at. A recording, dictation, the camera
+and the microphone always show.
+
+**For a moment** says what may take the island for a few seconds:
+notifications, volume and brightness, Spotify track changes, devices that
+connect, and new screenshots. To show dictated words under the voice meter, turn on **Live text** under
 **Assistant → Dictation**.
 
 The Bar page's **Hug** style joins the bar to the screen edge with two
@@ -147,6 +163,10 @@ inverted corners in the bar's colour. The two corners on the opposite edge
 are rounded too, in black and at the same size (`Bar/ScreenCorners.qml`), so
 the desktop reads as one rounded screen. They hide while the bar auto-hides,
 and sit on the bar's layer, so a fullscreen window covers both.
+
+The other styles have the **Left**, **Center** and **Right** lanes with their
+widgets instead. The island's list and the lanes are kept apart: changing one
+leaves the other alone.
 
 The Bar page holds the built-in widgets. Model Usage, GitHub, T3 Code,
 Hermes Agent, Fusebox and Remote Server left it on 2026-11-24: they are Cybex
@@ -232,11 +252,12 @@ For the colours alone, choose **Alpine Lake** or **Alpine Aurora** under
 
 ## Control Center
 
-Open **Bar & Control Center** and choose the **Control Center** widget. **Tiles**
+**Settings → Control Center** is a page of its own. **Tiles**
 says which are on it and in what order: drag one, or press Space and use the
 arrow keys. Until you do, the island leaves out Focus, Stay awake and Record,
-which are in its header. **Contents** hides whole parts. **Behaviour** says whether pointing
-at another menubar icon opens its panel, and how wide the Control Center is.
+which are in its header. **Contents** hides whole parts. With the island, **Widgets from plugins** switches
+those on and off; the full bar has them in its lanes. **Behaviour** says how wide the Control Center is
+and, for the full bar, whether pointing at another icon opens its panel.
 
 ## Optical effects
 

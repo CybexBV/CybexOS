@@ -982,6 +982,7 @@ PopoutPanel {
                 case "home": return homePage;
                 case "wallpaper": return wallpaperPage;
                 case "bar": return barPage;
+                case "control": return controlPage;
                 case "workspaces": return workspacesPage;
                 case "notifications": return notificationsPage;
                 case "plugins": return pluginsPage;
@@ -1054,6 +1055,7 @@ PopoutPanel {
                 }
             }
         }
+        Component { id: controlPage; DrawerPage {} }
         Component { id: workspacesPage; WorkspacesPage {} }
         Component { id: notificationsPage; NotificationsPage {} }
         Component { id: assistantPage; AssistantPage {} }

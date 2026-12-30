@@ -14,6 +14,9 @@ SettingsPage {
     property bool hasDetail: false
     // The editor supplies the heading and scroll container when embedded.
     property bool inlineMode: false
+    // The Island draws some of these itself: how an icon folds, which quick
+    // actions come out beside the clock and the date have no say there.
+    property bool island: false
     signal backRequested()
 
     readonly property var indicatorMeta: {
@@ -259,6 +262,7 @@ SettingsPage {
 
             SettingsGroup {
                 width: parent.width
+                visible: !view.island
                 title: I18n.tr("Behaviour")
 
                 PickerRow {
@@ -278,6 +282,7 @@ SettingsPage {
 
             SettingsGroup {
                 width: parent.width
+                visible: !view.island
                 title: I18n.tr("Actions")
 
                 SettingsHint {
@@ -788,6 +793,7 @@ SettingsPage {
 
             SwitchRow {
                 width: parent.width
+                visible: !view.island
                 label: I18n.tr("Date")
                 description: I18n.tr("Show the date next to the time")
                 checked: view.opts.showDate
@@ -874,6 +880,7 @@ SettingsPage {
             spacing: Theme.settingsRowSpacing
 
             WeatherLocationPicker {
+                property string searchAnchor: "weather-location"
                 width: parent.width
             }
 
@@ -964,9 +971,15 @@ SettingsPage {
 
     Component {
         id: controlOptions
-        DrawerPage {
-            height: contentHeight
-            embedded: true
+        // The Control Center has a page of its own.
+        ResponsiveActionRow {
+            width: parent ? parent.width : 0
+            description: I18n.tr("Its tiles, contents and button icon are on a page of their own")
+            SettingsAction {
+                text: I18n.tr("Control Center settings")
+                glyph: "tune"
+                onTriggered: Settings.selectPage("control")
+            }
         }
     }
 

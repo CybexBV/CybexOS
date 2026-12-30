@@ -32,7 +32,7 @@ The machine's configuration declares its channel
 (`cybexos.updates.channel`; the installer writes the medium's, stable for a
 final ISO). An administrator can choose the other one at runtime with
 `cybex update channel stable|beta` or **Get beta releases** in Settings →
-Bar & Control Center → Updates; Software itself offers no channel
+Bar & island → Updates; Software itself offers no channel
 choice. The choice is kept in
 `/var/lib/cybexos/update-channel.json`, so it needs no rebuild and survives a
 generation rollback; choosing the declared channel again removes it.

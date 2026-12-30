@@ -490,7 +490,7 @@ SettingsPage {
                 AppearanceLink {
                     width: parent.width
                     glyph: "layout-dashboard"
-                    label: I18n.tr("Bar & Control Center")
+                    label: I18n.tr("Bar & island")
                     destination: "bar"
                     onActivated: Settings.selectPage("bar")
                 }

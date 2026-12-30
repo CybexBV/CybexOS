@@ -30,6 +30,13 @@ Surface {
         }
         add(Media.hasTrack && Media.playing, "music_note", Media.player ? Media.player.trackTitle : "",
             Media.player ? Media.player.trackArtist : "", () => root.page("media"));
+        add(IslandItems.offline, "wifi_off", I18n.tr("No internet connection"), "", () => root.page("wifi"));
+        add(IslandItems.batteryLow, IslandItems.glyphs.batt, I18n.tr("Battery"), IslandItems.level + "%", () => root.page("battery"));
+        add(IslandItems.missed > 0, "notifications_active", I18n.tr("Notifications"), String(IslandItems.missed),
+            () => root.page("notifications"));
+        add(IslandItems.telling.shelf, "inbox", I18n.tr("Shelf"), IslandItems.notes.shelf, () => root.page("shelf"));
+        add(IslandItems.telling.bt, "bluetooth", I18n.tr("Bluetooth connected"), "", () => root.page("bluetooth"));
+        add(Audio.muted, "volume_off", I18n.tr("Volume"), "", () => Audio.toggleMuted(), I18n.tr("Unmute"));
         add(SysInfo.idleInhibitEffective, "coffee", I18n.tr("Stay awake"), SysInfo.idleInhibitStatus,
             () => SysInfo.toggleIdleInhibited(), I18n.tr("Turn off"));
         add(Notifs.dnd, "notifications_off", I18n.tr("Focus"), Notifs.dndStatus, () => Notifs.toggleDefaultDnd(), I18n.tr("Turn off"));

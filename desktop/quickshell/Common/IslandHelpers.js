@@ -52,11 +52,27 @@ function winner(items) {
     return best;
 }
 
+// Which side of the clock each item is on and how far from it, from the
+// person's own list (Settings.islandItems): { side, order } by id. Orders are
+// ten apart, for an item that stands for several marks.
+function sides(items) {
+    var places = {};
+    var clock = items.findIndex(function (item) { return item.id === "clock"; });
+    items.forEach(function (item, index) {
+        if (item.id !== "clock" && item.id !== "date")
+            places[item.id] = { side: index < clock ? -1 : 1, order: Math.abs(index - clock) * 10 };
+    });
+    return places;
+}
+
 // Where everything beside the clock goes while the island is closed.
 //
-// `items`: [{ key, side, order, priority, text, small }]: -1 is left of the
-// clock and 1 right of it, `order` counts from the clock out, `text` is the
-// width of its words (0 for none) and `small` a number of a digit or two.
+// `items`: [{ key, side, order, priority, text, small, keep }]: -1 is left of
+// the clock and 1 right of it, `order` counts from the clock out, `text` is
+// the width of its words (0 for none) and `small` a number of a digit or two.
+// `keep` is a mark the person wants there always: it has its words, never
+// folds to make place for a passing one and doesn't count towards `most`.
+// Only a screen too narrow for all of it can take it away.
 // `options`: { step, gap, room, texts, most }: the width of one mark, the room
 // between it and its words, the room on each side of the clock, how many may
 // have words, and how many marks a side holds before the least important ones
@@ -65,18 +81,20 @@ function winner(items) {
 // Gives { left, right, places, folded }: the width of each side, for each
 // shown item { side, offset, width, text }, and what was folded on each side.
 function rest(items, options) {
-    var speaking = byPriority(items.filter(function (item) { return item.text > 0 && !item.small; }))
+    var speaking = byPriority(items.filter(function (item) { return item.text > 0 && !item.small && !item.keep; }))
         .slice(0, options.texts).map(function (item) { return item.key; });
     var plan = { left: 0, right: 0, places: {}, folded: { left: [], right: [] } };
     [-1, 1].forEach(function (side) {
         var name = side < 0 ? "left" : "right";
         var row = items.filter(function (item) { return item.side === side; });
         var worded = row.filter(function (item) {
-            return item.text > 0 && (item.small || speaking.indexOf(item.key) !== -1);
+            return item.text > 0 && (item.small || item.keep || speaking.indexOf(item.key) !== -1);
         }).map(function (item) { return item.key; });
         var shown = row, folded = [];
-        if (row.length > options.most) {
-            shown = byPriority(row).slice(0, options.most - 1);
+        var passing = row.filter(function (item) { return !item.keep; });
+        if (passing.length > options.most) {
+            shown = row.filter(function (item) { return item.keep; })
+                .concat(byPriority(passing).slice(0, options.most - 1));
             folded = row.filter(function (item) { return shown.indexOf(item) === -1; });
         }
 
@@ -254,5 +272,5 @@ function coverTone(pixels) {
 
 if (typeof module !== "undefined" && module.exports)
     module.exports = { MOMENTS: MOMENTS, LEAST_SHOWN: LEAST_SHOWN, moment: moment, rank: rank, stays: stays,
-        lasts: lasts, winner: winner, rest: rest, shape: shape, nextNotice: nextNotice, beside: beside, pile: pile,
+        lasts: lasts, winner: winner, sides: sides, rest: rest, shape: shape, nextNotice: nextNotice, beside: beside, pile: pile,
         group: group, playsSound: playsSound, soundLine: soundLine, queued: queued, coverTone: coverTone };

@@ -37,6 +37,7 @@ OsdLevel OsdLevel.qml
 singleton Island Island.qml
 singleton IslandDrop IslandDrop.qml
 singleton IslandEvents IslandEvents.qml
+singleton IslandItems IslandItems.qml
 singleton Privacy Privacy.qml
 singleton TrayMenu TrayMenu.qml
 singleton Weather Weather.qml

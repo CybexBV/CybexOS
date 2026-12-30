@@ -1,11 +1,13 @@
 import QtQuick
 import "../Common"
 
-// The bar's own layout, background and behavior, beneath the widget editor
-// on the Bar page.
+// The bar's own layout, background and behaviour on the Bar page. Style comes
+// first, because it decides what the rest means; what the bar shows, which
+// the page puts here as this column's content, comes right after it.
 Column {
     id: page
 
+    default property alias shows: middle.data
     readonly property bool floating: Settings.barStyle === "floating"
     // Named heights. Default is the shipped value, so a fresh bar reads as a
     // choice rather than as an unnamed number.
@@ -63,16 +65,6 @@ Column {
         width: parent.width
         title: I18n.tr("Layout")
 
-        PickerRow {
-            width: parent.width
-            label: I18n.tr("Position")
-            settingKey: "position"
-            model: [
-                { value: "top", label: I18n.tr("Top") },
-                { value: "bottom", label: I18n.tr("Bottom") }
-            ]
-        }
-
         // Gap and radius only mean something to a floating bar, so they
         // appear under Style for Floating instead of sitting there disabled.
         // Their values are kept while hidden; resetting Style restores them
@@ -117,6 +109,16 @@ Column {
                     min: 0; max: 30; step: 1; unit: "px"
                 }
             }
+        }
+
+        PickerRow {
+            width: parent.width
+            label: I18n.tr("Position")
+            settingKey: "position"
+            model: [
+                { value: "top", label: I18n.tr("Top") },
+                { value: "bottom", label: I18n.tr("Bottom") }
+            ]
         }
 
         // Presets for the common heights and Custom for the rest. The picker
@@ -165,19 +167,19 @@ Column {
         }
     }
 
-    // What the clock's island does beside telling the time. Kept while another
-    // style is chosen, like the floating bar's gap.
+    Column {
+        id: middle
+        width: parent.width
+        spacing: Theme.settingsGroupSpacing
+    }
+
+    // What takes the island for a moment. Kept while another style is chosen,
+    // like the floating bar's gap.
     SettingsGroup {
         width: parent.width
         visible: page.island
-        title: I18n.tr("Island")
+        title: I18n.tr("For a moment")
 
-        SwitchRow {
-            width: parent.width
-            label: I18n.tr("Live information")
-            settingKey: "islandInfo"
-            description: I18n.tr("Shows updates, reminders and a low battery beside the clock, and who uses the camera or microphone")
-        }
         SwitchRow {
             width: parent.width
             label: I18n.tr("Show notifications in the island")

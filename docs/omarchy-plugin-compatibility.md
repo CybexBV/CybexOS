@@ -79,7 +79,7 @@ cybex plugin list
 
 Upstream schema 1 defines no settings format, so Cybex OS reads an optional
 `barWidget.schema` array, the convention used by packages such as
-`digitalpals.model-usage` (a [Cybex OS plugin](#cybex-os-plugins)). The widget's settings dialog (Settings → Bar & Control Center →
+`digitalpals.model-usage` (a [Cybex OS plugin](#cybex-os-plugins)). The widget's settings dialog (Settings → Bar & island →
 the widget) draws each entry as an ordinary settings row, with its `label`,
 `description`, a changed-value mark, and a reset to its default:
 

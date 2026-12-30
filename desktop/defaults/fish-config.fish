@@ -60,7 +60,7 @@ if status is-interactive
             end
     end
 
-    # The Control Center button's icon (Settings -> Bar & Control Center ->
+    # The Control Center button's icon (Settings ->
     # Control Center -> Button icon). The shell writes it to one line of
     # prompt-icon; "os", or no file, keeps the operating system's icon above.
     # Read with builtins before every prompt, so a change shows at the next

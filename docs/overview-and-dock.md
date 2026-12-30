@@ -172,7 +172,7 @@ and **Memory** choose the ranking. Processor is each process's share of the
 whole machine since the previous reading, on the same scale as the number above
 it. The list is read every two seconds only while it is on screen, by one
 short-lived helper (`desktop/quickshell/scripts/processes`) that uses shell
-builtins only. Hide it with the readings under the Control Center widget's
+builtins only. Hide it with the readings under Settings → Control Center's
 **Contents** settings (**Readings**).
 
 The × on a row ends one of your own processes after a confirmation. It shows

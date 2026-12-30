@@ -1,8 +1,10 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
+import "../Bar" as Bar
 import "../Common"
 import "../Common/BarGeometry.js" as BarGeometry
+import "../Common/WidgetCatalog.js" as WidgetCatalog
 import "../Common/WidgetEditor.js" as Editor
 
 // The bar in miniature, pinned over the Bar page (2026-09 redesign): a strip
@@ -25,6 +27,8 @@ Item {
     property string draggingKey: ""
     // Off while the preview shows a preset rather than the bar as it is.
     property bool interactive: true
+    // The widget whose options an island item opens (IslandItemsGroup.options).
+    property var optionsOf: ({})
     signal widgetActivated(string key)
 
     // A true-to-scale bar would be a sliver at this width. The bar's own
@@ -53,7 +57,8 @@ Item {
         }) * ratio) + Math.round(Theme.controlSpacing * ratio)
     readonly property string timeText: Qt.formatDateTime(clock.date,
         Settings.timeFormat)
-    readonly property string dateText: Settings.modOpts.clock.showDate
+    readonly property bool island: Settings.barStyle === "island"
+    readonly property string dateText: (island ? Settings.islandChoices.date !== "open" : Settings.modOpts.clock.showDate)
         ? I18n.formatDate(clock.date, Settings.modOpts.clock.dateFormat) : ""
 
     implicitHeight: Theme.scaled(96)
@@ -122,25 +127,61 @@ Item {
             // Auto-hide: the bar is away until the pointer reaches the edge.
             opacity: Settings.autoHide ? 0.55 : 1
 
-            readonly property bool island: Settings.barStyle === "island"
+            readonly property bool island: root.island
+            // The island as it is now, with the clock in the middle of the
+            // screen however much lies on either side of it.
             IslandOutline {
+                id: outline
                 visible: slab.island
-                anchors.horizontalCenter: parent.horizontalCenter
+                readonly property real pad: root.barHeight / 2
+                readonly property real middle: previewClock.width / 2
+                readonly property real wingLeft: middle + pad + (leftMarks.width > 0 ? leftMarks.width + root.markGap : 0)
+                readonly property real wingRight: middle + pad + (rightMarks.width > 0 ? rightMarks.width + root.markGap : 0)
+                x: Math.round(parent.width / 2 - wingLeft)
                 height: root.barHeight
-                width: Math.min(parent.width, previewClock.implicitWidth + root.barHeight)
+                width: wingLeft + wingRight
                 corner: height * 0.44
                 shoulder: height * 0.33
                 bottomEdge: !root.atTop
 
-                Text {
+                Item {
                     id: previewClock
-                    anchors.centerIn: parent
-                    text: root.timeText + (root.dateText ? "  " + root.dateText : "")
-                    color: Theme.barTextHi
-                    font.family: Theme.fontMenu
-                    font.pixelSize: Theme.typography.metadata
-                    font.weight: Theme.weightSemibold
-                    font.features: Theme.tabularNumberFeatures
+                    x: outline.wingLeft - width / 2
+                    width: words.text !== "" ? words.implicitWidth : root.iconSize
+                    height: parent.height
+                    Text {
+                        id: words
+                        anchors.centerIn: parent
+                        text: [Settings.islandChoices.clock !== "open" ? root.timeText : "", root.dateText].filter(Boolean).join("  ")
+                        color: Theme.barTextHi
+                        font.family: Theme.fontMenu
+                        font.pixelSize: Theme.typography.metadata
+                        font.weight: Theme.weightSemibold
+                        font.features: Theme.tabularNumberFeatures
+                    }
+                    Bar.ControlIconGlyph {
+                        visible: words.text === ""
+                        anchors.centerIn: parent
+                        width: root.iconSize
+                        height: width
+                    }
+                    PreviewTarget { widget: "clock"; name: I18n.tr("Clock") }
+                }
+                Row {
+                    id: leftMarks
+                    anchors.right: previewClock.left
+                    anchors.rightMargin: root.markGap
+                    height: parent.height
+                    spacing: root.markGap
+                    Repeater { model: root.marksOn(-1); delegate: PreviewMark {} }
+                }
+                Row {
+                    id: rightMarks
+                    anchors.left: previewClock.right
+                    anchors.leftMargin: root.markGap
+                    height: parent.height
+                    spacing: root.markGap
+                    Repeater { model: root.marksOn(1); delegate: PreviewMark {} }
                 }
             }
 
@@ -214,6 +255,67 @@ Item {
                     }
                 }
             }
+        }
+    }
+
+    readonly property real markGap: Math.round(Theme.controlSpacing * ratio)
+    // The items beside the clock on one side, as they stand now. A string
+    // compares by value, so a level going up doesn't build them again.
+    readonly property int clockAt: Settings.islandItems.findIndex(item => item.id === "clock")
+    readonly property string markIds: island ? JSON.stringify(Settings.islandItems
+        .map((item, index) => ({ id: item.id, side: index < clockAt ? -1 : 1 }))
+        .filter(item => item.id !== "clock" && item.id !== "date" && IslandItems.shown(item.id))) : "[]"
+    function marksOn(side) {
+        return JSON.parse(markIds).filter(item => item.side === side).map(item => item.id);
+    }
+
+    component PreviewTarget: MouseArea {
+        id: target
+        required property string widget
+        required property string name
+        anchors.fill: parent
+        enabled: root.interactive && root.optionsOf[widget] !== undefined
+        hoverEnabled: true
+        cursorShape: Qt.PointingHandCursor
+        onClicked: root.widgetActivated(root.optionsOf[widget])
+        SettingsTooltip {
+            visible: target.containsMouse
+            text: target.name
+        }
+    }
+    component PreviewMark: Item {
+        id: markRow
+        required property string modelData
+        readonly property color tone: IslandItems.tones[modelData] ?? "transparent"
+        objectName: "previewMark-" + modelData
+        width: look.width
+        height: parent ? parent.height : 0
+        Accessible.ignored: true
+
+        Row {
+            id: look
+            height: parent.height
+            spacing: Math.round(Theme.scaled(3) * root.ratio)
+            Sym {
+                anchors.verticalCenter: parent.verticalCenter
+                name: IslandItems.glyphs[markRow.modelData]
+                size: root.iconSize
+                color: markRow.tone.a > 0 ? markRow.tone : Theme.barIcon
+            }
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                visible: text !== ""
+                text: IslandItems.notes[markRow.modelData] ?? ""
+                color: Theme.barTextMid
+                font.family: Theme.fontMenu
+                font.pixelSize: Theme.typography.metadata
+                font.weight: Theme.weightSemibold
+                font.features: Theme.tabularNumberFeatures
+            }
+        }
+        PreviewTarget {
+            widget: markRow.modelData
+            name: I18n.tr(WidgetCatalog.islandItem(markRow.modelData).name)
         }
     }
 

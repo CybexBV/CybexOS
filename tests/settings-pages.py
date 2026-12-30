@@ -323,6 +323,14 @@ TEST_IPC = '''
             const group = shell.findNamed(shell.settingsRoot(), "controlIconGroup");
             shell.findNamed(shell.findNamed(group, "controlIconPicker"), "controlIconResult").pick();
         }
+        // What stays beside the island's clock, and one item's choice pressed.
+        function beside(): string { return JSON.stringify(Settings.islandItems.map(item => item.id + ":" + item.show)); }
+        function resetBeside(): void { Settings.resetKeys(["islandItems"], "Beside the clock"); }
+        function chooseBeside(id: string, label: string): bool {
+            const choice = shell.visibleControl(shell.findNamed(shell.settingsView(), "islandShow-" + id), label);
+            if (choice) choice.Accessible.pressAction();
+            return !!choice;
+        }
         function popout(): string {
             return JSON.stringify({ open: Popouts.open, name: Popouts.currentName, island: Popouts.island });
         }
@@ -564,12 +572,62 @@ def main():
             desktops(0)
 
             # Every page and tab loads; the tabbed pages keep their tab.
-            for page, tab in (('appearance', None), ('wallpaper', None), ('bar', None), ('workspaces', None),
+            for page, tab in (('appearance', None), ('wallpaper', None), ('bar', None), ('control', None), ('workspaces', None),
                               ('notifications', None), ('plugins', None), ('displays', None), ('sound', None),
                               ('network', None), ('touchpad', None), ('keyboard', 'layouts'), ('power', None),
                               ('security', None), ('accounts', None), ('assistant', 'ask'), ('applications', None),
                               ('region', None), ('backup', 'backups')):
                 show(page, tab)
+
+            # The Bar page with the island: each item has its own choice, and
+            # the keyboard moves one past the clock, which stays the middle.
+            def beside():
+                return json.loads(ipc('settings-test', 'beside'))
+            def index(name):
+                return next(at for at, item in enumerate(beside()) if item.startswith(name + ':'))
+            ipc('settings-test', 'setValue', 'barStyle', json.dumps('island'))
+            show('bar')
+            usual = beside()
+            time.sleep(1)
+            screenshot('19-bar-island.png')
+            assert ipc('settings-test', 'chooseBeside', 'batt', 'Always') == 'true'
+            wait(lambda: 'batt:always' in beside(), 'the battery stays')
+            assert ipc('settings-test', 'chooseBeside', 'clock', 'When needed') == 'false', 'the clock is there or not'
+            assert ipc('settings-test', 'chooseBeside', 'clock', 'When open') == 'true'
+            wait(lambda: 'clock:open' in beside(), 'the clock goes')
+            ipc('settings-test', 'scrollTo', 'islandItem-weather')
+            keys('-k', 'space', '-k', 'Up')
+            screenshot('20-bar-island-moving.png')
+            keys('-k', 'space')
+            wait(lambda: index('weather') == index('clock') - 1, 'the weather is left of the clock')
+            assert index('date') == index('clock') + 1, beside()
+            ipc('settings-test', 'scrollTo', 'islandItem-weather')
+            keys('-k', 'space', '-k', 'Down', '-k', 'Escape')
+            assert index('weather') == index('clock') - 1, 'Escape leaves it where it was'
+            screenshot('21-bar-island-changed.png')
+            ipc('settings-test', 'scrollTo', 'islandShow-modes')
+            subprocess.run(['swaymsg', '[title="Cybex OS Settings"]', 'resize', 'set', '640', '720'],
+                           env=env, check=True, capture_output=True)
+            ipc('settings-test', 'scrollTo', 'islandItem-date')
+            screenshot('22-bar-island-narrow.png')
+            subprocess.run(['swaymsg', '[title="Cybex OS Settings"]', 'resize', 'set', '1120', '816'],
+                           env=env, check=True, capture_output=True)
+            show('control')
+            time.sleep(1)
+            screenshot('23-control-center-island.png')
+            # Another style keeps its own lanes, and the island its own list.
+            kept = beside()
+            ipc('settings-test', 'setValue', 'barStyle', json.dumps('hug'))
+            show('bar')
+            time.sleep(1)
+            screenshot('24-bar-full.png')
+            assert beside() == kept, 'the full bar leaves the island its choices'
+            show('control')
+            time.sleep(1)
+            screenshot('25-control-center-full.png')
+            ipc('settings-test', 'setValue', 'barStyle', json.dumps('island'))
+            ipc('settings-test', 'resetBeside')
+            wait(lambda: beside() == usual, 'the usual list again')
 
             # The page whose name the pointer rests on is made out of sight,
             # and is the very one that comes when it is clicked. Until it is

@@ -53,6 +53,7 @@ SettingsSubsection SettingsSubsection.qml
 SettingsField SettingsField.qml
 WidgetPill WidgetPill.qml
 PluginWidgetSettings PluginWidgetSettings.qml
+PluginWidgetsGroup PluginWidgetsGroup.qml
 PluginAppearance PluginAppearance.qml
 HomePage HomePage.qml
 SettingsTabs SettingsTabs.qml
@@ -96,6 +97,7 @@ StreamRow StreamRow.qml
 DraftFieldRow DraftFieldRow.qml
 BarPreview BarPreview.qml
 BarWidgetIcon BarWidgetIcon.qml
+IslandItemsGroup IslandItemsGroup.qml
 IdleTimeline IdleTimeline.qml
 ValueRow ValueRow.qml
 AttentionRow AttentionRow.qml

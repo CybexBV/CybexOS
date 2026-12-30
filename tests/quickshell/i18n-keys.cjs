@@ -105,6 +105,12 @@ function dataKeys() {
     // Bar widget names: the overflow menu and the drag proxy (Bar.qml).
     for (const widget of Object.values(load("WidgetCatalog.js").WIDGETS))
         add(widget.name);
+    // Beside the island's clock (IslandItemsGroup.qml).
+    for (const item of load("SettingsHelpers.js").ISLAND_ITEMS) {
+        const { name, needed } = load("WidgetCatalog.js").islandItem(item.id);
+        add(name);
+        add(needed);
+    }
     // Compact ages and countdowns, formatted whole by the views that show them
     // (NotesPopover.qml, ReminderPopover.qml).
     for (const template of load("NotesHelpers.js").RELATIVE_TIME_FORMATS)

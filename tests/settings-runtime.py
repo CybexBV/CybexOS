@@ -950,10 +950,9 @@ class Audit:
         return {'trials':results,'watchdogRollback':True,'physicalVRR':'not measurable on virtio-vga'}
 
     def control_center(self):
-        self.page('bar')
         before=self.evaluate('Settings.snapshot()')
         try:
-            self.evaluate('Settings.openWidgetSettings("control")')
+            self.page('control')
             drawer='shell.auditItems().find(item=>/^DrawerPage_/.test(String(item)))'
             self.wait(drawer+' !== undefined')
             shown=self.evaluate('Settings.shownTiles')
@@ -969,13 +968,12 @@ class Audit:
             self.evaluate(drawer+'.beginDrag(1);'+drawer+'.moveDrop(-1);'+drawer+'.cancelTileDrag()')
             assert self.evaluate('Settings.controlTiles')==changed
             for row in self.evaluate('shell.auditRows()'):
-                if row.get('module')!='control' or not row.get('control') or not row['visible'] or row['reason']:continue
+                if not row.get('control') or not row['visible'] or row['reason']:continue
                 if row['control'].startswith('Toggle_'):
                     for value in [not row['value'],row['value']]:self.edit(value,label=row['label'])
                 elif row['control'].startswith('HSlider_'):
                     for value in [row['min'],row['max'],row['value']]:self.edit(value,label=row['label'])
                 self.saved()
-            self.evaluate('shell.auditItems().find(item=>/^ModulesPage_/.test(String(item))).closeSubPage()')
             return {'allTileToggles':True,'reorderCommitCancel':True,'contentsHoverWidth':True}
         finally:
             self.evaluate('Settings.applyValues('+json.dumps(before)+',"Audit restore","")')

@@ -6,7 +6,7 @@ import "../Common"
 import "../Common/ControlIconHelpers.js" as ControlIconHelpers
 import "../Bar" as BarUi
 
-// Settings -> Bar & Control Center -> Control Center -> Button icon: the
+// Settings -> Control Center -> Button icon: the
 // Control Center button's icon on the bar, which the fish prompt shows too
 // (Common/ControlIconHelpers.js). Three choices: the Cybex OS mark, the
 // operating system's logo, or any Nerd Font icon, searched by name in the
@@ -30,7 +30,8 @@ SettingsGroup {
         ? ControlIconHelpers.search(catalogue, query, 72) : []
 
     readonly property int tileGap: Theme.scaled(10)
-    readonly property real tileWidth: (width - tileGap * 2) / 3
+    readonly property real rowWidth: Math.max(0, width - inset * 2)
+    readonly property real tileWidth: (rowWidth - tileGap * 2) / 3
     readonly property int swatch: Theme.scaled(44)
     readonly property int tileRadius: Theme.chipRadius + 3
     // A focus ring sits inside a chosen tile's 2 px border, so both show.
@@ -60,7 +61,9 @@ SettingsGroup {
 
     SettingsHint {
         width: parent.width
-        text: I18n.tr("Shown on the bar and in the terminal prompt.")
+        text: Settings.barStyle === "island"
+            ? I18n.tr("Shown in the terminal prompt, and in the island when its clock is off.")
+            : I18n.tr("Shown on the bar and in the terminal prompt.")
     }
 
     // ---- the three choices ------------------------------------------------
@@ -334,7 +337,7 @@ SettingsGroup {
             // the icon segment, then the folder, in the theme's own colours.
             Rectangle {
                 id: terminal
-                width: Math.max(Theme.scaled(220), root.width - barPreview.width - root.tileGap)
+                width: Math.max(Theme.scaled(220), root.rowWidth - barPreview.width - root.tileGap)
                 height: promptLines.height + Theme.scaled(24)
                 radius: Theme.chipRadius + 1
                 color: "#0c0b10"
