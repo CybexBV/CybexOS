@@ -77,8 +77,9 @@ not partial patches. Do not set or lower the `v` field manually.
 ## Dynamic Island
 
 Check `barStyle` under **Settings → Bar & island → Layout → Style**.
-**Island** (`island`) is the default. A saved `hug`, `floating` or `attached`
-style keeps the full bar. Switching styles preserves the widget layout.
+**Island** (`island`) is the default. A `hug`, `floating` or `attached` style
+saved with `v` 37 or newer keeps the full bar; an older file's style is ignored,
+so the update moves everyone to the Island once. Switching styles preserves the widget layout.
 In Island, find [personal widgets](user-widgets.md) and tray apps at the foot of
 Control Center.
 

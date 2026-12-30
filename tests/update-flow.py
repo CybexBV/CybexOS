@@ -400,7 +400,7 @@ def main():
                 if style == 'hug':
                     session.trigger('softwareClose')
                     session.wait(lambda: not session.state().get('window'), 'closed before changing style')
-                    session.patch_settings(barStyle=style)
+                    session.patch_settings(v=37, barStyle=style)
                 # A bar that was just put in place still slides in: a click goes to where the icon has come to rest.
                 seen = []
 

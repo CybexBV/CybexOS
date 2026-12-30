@@ -17,7 +17,7 @@ test("the Control Center's tiles round-trip, and its old layouts are dropped", (
 
 test("defaults carry the design values", () => {
     const d = H.defaults();
-    assert.equal(H.VERSION, 36);
+    assert.equal(H.VERSION, 37);
     // The Control Center button ends the right column, with the Cybex OS
     // mark, which the fish prompt shows too.
     assert.equal(d.mods.right.at(-1).id, "control");
@@ -474,7 +474,7 @@ test("merge falls back on invalid enums, colors and names", () => {
         "the retired single-monitor setting must be ignored");
 });
 
-test("the clock island is the default and saved bar styles survive an update", () => {
+test("the clock island is the default for a new desktop", () => {
     for (const raw of [{}, { v: 30, clock24: false }, { v: H.VERSION }]) {
         const settings = H.merge(raw);
         assert.equal(settings.barStyle, "island");
@@ -483,28 +483,29 @@ test("the clock island is the default and saved bar styles survive an update", (
         assert.ok(!("barStyle" in saved), "an inherited style stays unset");
     }
     assert.equal(H.merge({ islandTracks: false }).islandTracks, false);
-    for (const barStyle of ["hug", "floating", "attached", "island"]) {
-        const raw = { v: 36, barStyle };
-        const settings = H.merge(raw);
-        assert.equal(settings.barStyle, barStyle);
-        const saved = JSON.parse(H.serializeDocument(settings, raw, H.overrideKeys(raw)));
-        assert.equal(saved.barStyle, barStyle);
-    }
 });
 
-test("schema-5 bar modes migrate without losing customized geometry", () => {
-    assert.equal(H.merge({
-        v: 5, floating: true, barHeight: 46, barRadius: 23, gap: 10
-    }).barStyle, "floating", "an explicit old floating mode remains floating");
-    assert.equal(H.merge({
-        v: 5, floating: true, barHeight: 44, barRadius: 23, gap: 10
-    }).barStyle, "floating", "a customized height remains floating");
-    assert.equal(H.merge({
-        v: 5, floating: true, barHeight: 46, barRadius: 18, gap: 10
-    }).barStyle, "floating", "a customized radius remains floating");
-    assert.equal(H.merge({
-        v: 5, floating: false, barHeight: 46, barRadius: 23, gap: 10
-    }).barStyle, "attached");
+test("an update puts a desktop with another bar style on the island, once", () => {
+    for (const barStyle of ["hug", "floating", "attached", "island"])
+        for (const v of [undefined, 6, 30, 36]) {
+            const raw = { v, barStyle, gap: 12, barRadius: 9, clock24: false };
+            const settings = H.merge(raw);
+            assert.equal(settings.barStyle, "island", `${barStyle} from ${v}`);
+            // The next save, for whatever reason, leaves the old style out and
+            // keeps everything else.
+            const saved = JSON.parse(H.serializeDocument(settings, raw, H.overrideKeys(raw)));
+            assert.deepEqual(saved, { v: H.VERSION, gap: 12, barRadius: 9, clock24: false });
+            assert.equal(H.merge(saved).barStyle, "island");
+            // Choosing it again is a choice, which every later start keeps.
+            const again = JSON.parse(H.serializeDocument({ ...settings, barStyle }, raw,
+                H.overrideKeys(raw).concat("barStyle")));
+            assert.equal(H.merge(again).barStyle, barStyle);
+            assert.ok(H.overrideKeys(again).includes("barStyle"));
+            assert.equal(JSON.parse(H.serializeDocument(H.merge(again), again, H.overrideKeys(again))).barStyle, barStyle);
+        }
+    // Before styles had names.
+    for (const floating of [true, false])
+        assert.equal(H.merge({ v: 5, floating, barHeight: 46, barRadius: 23, gap: 10 }).barStyle, "island");
 });
 
 test("schema-5 colors select wallpaper or fixed mode and remain stored", () => {
@@ -666,7 +667,7 @@ test("schema-4 appearance choices survive later schema upgrades", () => {
     // The bar was never chosen, so it is today's default preset, which
     // follows the theme mode: the soft grey in light mode.
     assert.equal(previous.barColorMode, H.defaults().barColorMode);
-    assert.equal(previous.barStyle, "floating");
+    assert.equal(previous.barStyle, "island");
     assert.equal(previous.paletteMode, "fixed");
     assert.equal(H.resolveBarColor(previous.barColorMode, previous.themeMode,
         previous.barCustomHue, previous.barCustomSaturation,
@@ -1288,7 +1289,7 @@ test("schema 36 retires the connected-service widgets without breaking old files
     const retired = ["modelusage", "fusebox", "gh", "t3", "hermes", "remote"];
     const raw = {
         v: 35,
-        barStyle: "floating",
+        clock24: false,
         mods: {
             left: [{ id: "ws", on: true }, { id: "t3", on: true, detail: "compact" }],
             center: [{ id: "clock", on: true }, { id: "remote", on: true }],
@@ -1314,11 +1315,11 @@ test("schema 36 retires the connected-service widgets without breaking old files
     assert.deepEqual([...ids].sort(), [...H.MODULE_IDS].sort());
     assert.equal(merged.mods.right.find(m => m.id === "vol").on, false);
     assert.equal(merged.modOpts.vol.step, 3);
-    assert.equal(merged.barStyle, "floating");
+    assert.equal(merged.clock24, false);
 
     const keys = H.overrideKeys(raw);
     const saved = JSON.parse(H.serializeDocument(merged, raw, keys));
-    assert.equal(saved.v, 36);
+    assert.equal(saved.v, H.VERSION);
     const layout = JSON.stringify(saved.mods || {});
     for (const id of retired) {
         assert.ok(!layout.includes(`"${id}"`), `${id} was written back to the layout`);
@@ -1330,7 +1331,7 @@ test("schema 36 retires the connected-service widgets without breaking old files
     const sparse = { v: 35, modOpts: { hermes: { showLabel: false }, usage: { x: 1 } },
         mods: { right: [{ id: "gh", on: true }] } };
     assert.deepEqual(JSON.parse(H.serializeDocument(H.merge(sparse), sparse, H.overrideKeys(sparse))),
-        { v: 36, modOpts: { hermes: { showLabel: false } } });
+        { v: H.VERSION, modOpts: { hermes: { showLabel: false } } });
     // A newer schema's unknown widget is still carried along.
     const future = { v: 35, mods: { right: [{ id: "future", on: true }, { id: "vol", on: false }] } };
     const kept = JSON.parse(H.serializeDocument(H.merge(future), future, H.overrideKeys(future)));

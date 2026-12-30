@@ -69,7 +69,7 @@ test("the screenshot command opens Omasnap in the mode its shortcut names", t =>
     for (const [args, expected] of cases) {
         const f = fixture(t);
         f.recorder("omasnap");
-        f.settings('{"barStyle":"floating"}');
+        f.settings('{"v":37,"barStyle":"floating"}');
         const result = f.run(path.join(root, "assets/scripts/screenshot"), args);
         assert.equal(result.status, 0, result.stderr);
         assert.deepEqual(f.calls(), [["omasnap", ...expected]], `screenshot ${args.join(" ")}`);
@@ -88,7 +88,10 @@ test("the island is the preview where it is the menu bar", t => {
         ['{"barStyle":"island"}', ["fullscreen"], ["fullscreen", ...both]],
         ['{"barStyle":"island"}', ["region", "--editor", "overlay"], ["smart", "--editor", "overlay"]],
         ['{"barStyle":"island","islandShots":false}', ["region"], ["smart"]],
-        ['{"barStyle":"floating"}', ["region"], ["smart"]],
+        ['{"v":37,"barStyle":"floating"}', ["region"], ["smart"]],
+        // Saved before the island replaced every style, and not saved since.
+        ['{"v":36,"barStyle":"floating"}', ["region"], ["smart", ...both]],
+        ['{"v":36,"barStyle":"floating","islandShots":false}', ["region"], ["smart"]],
         ["not json", ["region"], ["smart"]]
     ];
     for (const [settings, args, expected] of cases) {

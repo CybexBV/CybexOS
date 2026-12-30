@@ -29,7 +29,7 @@ let
   '';
   fullBar = pkgs.writeShellScript "cybexos-screenshots-full-bar" ''
     file=$HOME/.config/cybexos/shell.json
-    ${pkgs.jq}/bin/jq '.barStyle = "hug"' "$file" > "$file.new" && mv "$file.new" "$file"
+    ${pkgs.jq}/bin/jq '.v = 37 | .barStyle = "hug"' "$file" > "$file.new" && mv "$file.new" "$file"
   '';
 in pkgs.testers.runNixOSTest {
   name = "cybexos-screenshots";

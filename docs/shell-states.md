@@ -130,7 +130,9 @@ Text on the accent is the theme's own background where that reads at 4.5:1
 
 ### Island
 
-Island is the default when you have no saved bar style. The clock and date
+Island is the default. An update from settings version 36 or older also puts
+desktops with another style on the island, once (owner's decision,
+2026-12-30); a style you choose after that stays. The clock and date
 stay at the centre of each screen. Change or reset the style under
 **Settings → Bar & island → Layout → Style**. Switching styles keeps
 your widget layout.
