@@ -14,6 +14,7 @@ AppWindow {
     // It is seen through while it falls, whatever it opens with.
     surfaceFormat.opaque: false
     fromIsland: true
+    centred: true
     // The window opens on the focused output; size it for that one.
     readonly property var output: Screens.focused
     implicitWidth: Math.min(Theme.scaled(1100, Theme.contentScale),

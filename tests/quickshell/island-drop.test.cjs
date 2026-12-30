@@ -20,7 +20,7 @@ const PLACES = {
     "a small screen": Drops.placeOf(80, 54, 1120, 730, 800, false),
     "off to one side": Drops.placeOf(164, 287, 1120, 817, 1440, false),
     "a narrow window": Drops.placeOf(1040, 400, 480, 400, 1440, false),
-    // Software is a tile, close to the bar.
+    // A floating window can be tiled after it opens.
     "a tile on its own": Drops.placeOf(385, 49, 1790, 1380, 1440, false),
     "a tile on the left": Drops.placeOf(11, 49, 1263, 1380, 1440, false),
     "a tile below on the right": Drops.placeOf(1286, 745, 1263, 684, 1440, false)
@@ -290,15 +290,15 @@ drop.landed(SOFTWARE); print(played); drop.landed(SOFTWARE); print(played)`), ["
 
 test("Settings and Software ask for the drop, by the titles Hyprland knows", () => {
     const module = fs.readFileSync(path.join(hypr, "island_drop.lua"), "utf8");
-    for (const [name, centred] of [["SettingsWindow.qml", true], ["SoftwareWindow.qml", false]]) {
+    for (const name of ["SettingsWindow.qml", "SoftwareWindow.qml"]) {
         const source = read(name);
         assert.match(source, /fromIsland: true/);
         // Only what looknfeel.lua centres may fall before it is there.
         const title = source.match(/title: "([^"]+)"/)[1];
         const rule = fs.readFileSync(path.join(hypr, "looknfeel.lua"), "utf8")
             .includes(`title = [[^${title}$]] }, float = true, center = true`);
-        assert.equal(/centred: true/.test(source), centred, name);
-        assert.equal(rule, centred, name);
+        assert.match(source, /centred: true/, name);
+        assert.ok(rule, name);
         assert.ok(module.includes(`["${title}"] = `), title);
         // Seen through while it falls, and cut off with all that is in it.
         assert.match(source, /color: sheet\.ink[^]*surfaceFormat\.opaque: false[^]*IslandSheet \{\s*id: sheet\s*host: window/);
@@ -309,7 +309,7 @@ test("Settings and Software ask for the drop, by the titles Hyprland knows", () 
 function decisions(over) {
     const source = read("Common/IslandDrop.qml");
     const calls = [];
-    const item = name => ({ name, title: name, open: true, mapped: false, visible: false, centred: false,
+    const item = name => ({ name, title: name, open: true, mapped: false, visible: false, centred: true,
         openScreen: { name: "DP-1", width: 2560, height: 1440 }, screen: { name: "DP-1" },
         implicitWidth: 1100, implicitHeight: 740, remap() { calls.push("remap " + name); } });
     const context = { window: null, state: null, stage: "", output: "", place: null, sway: 0, bottom: false, turn: 0,
@@ -324,13 +324,14 @@ function decisions(over) {
     vm.createContext(context);
     for (const name of ["out", "back", "bring", "came", "stop", "clear"])
         vm.runInContext(source.match(new RegExp("^    function " + name + "\\([^]*?^    }", "m"))[0], context);
-    return { context, calls, software: item("Software"), settings: Object.assign(item("Settings"), { centred: true }) };
+    return { context, calls, software: item("Software"), settings: item("Settings"),
+        tile: Object.assign(item("Tile"), { centred: false }) };
 }
 
 test("a tile falls once Hyprland says where it came, a centred window at once", () => {
-    const { context, calls, software, settings } = decisions();
-    assert.equal(context.out(software), true);
-    assert.deepEqual([context.stage, calls.join()], ["mapping", "begin Software"]);
+    const { context, calls, tile, settings } = decisions();
+    assert.equal(context.out(tile), true);
+    assert.deepEqual([context.stage, calls.join()], ["mapping", "begin Tile"]);
     context.came("DP-1 11 49 1263 1380");
     assert.deepEqual([context.stage, context.place.near, context.place.half, context.state.mapped], ["asking", 49, 631.5, true]);
     context.clear();
@@ -342,18 +343,18 @@ test("a tile falls once Hyprland says where it came, a centred window at once", 
 
 test("a tile that came out of sight, or is closed before it falls, is a plain window", () => {
     for (const text of ["", "HDMI-A-1 0 0 10 10"]) {
-        const { context, calls, software } = decisions();
-        context.out(software);
-        software.mapped = software.visible = true;
+        const { context, calls, tile } = decisions();
+        context.out(tile);
+        tile.mapped = tile.visible = true;
         context.came(text);
-        assert.deepEqual([context.stage, context.window, calls.join()], ["", null, "begin Software,landed Software"]);
+        assert.deepEqual([context.stage, context.window, calls.join()], ["", null, "begin Tile,landed Tile"]);
     }
-    const { context, calls, software } = decisions();
-    context.out(software);
-    software.open = false;
-    software.visible = true;
-    assert.equal(context.back(software), true);
-    assert.deepEqual([context.stage, software.visible, calls.join()], ["", false, "begin Software,landed Software"]);
+    const { context, calls, tile } = decisions();
+    context.out(tile);
+    tile.open = false;
+    tile.visible = true;
+    assert.equal(context.back(tile), true);
+    assert.deepEqual([context.stage, tile.visible, calls.join()], ["", false, "begin Tile,landed Tile"]);
 });
 
 test("one window at a time: one that closes makes way, one that opens goes on", () => {
@@ -366,8 +367,8 @@ test("one window at a time: one that closes makes way, one that opens goes on", 
     Object.assign(settings, { open: false, visible: true, mapped: true });
     calls.length = 0;
     assert.equal(context.out(software), true);
-    assert.deepEqual([settings.visible, context.window, context.stage], [false, software, "mapping"]);
-    assert.deepEqual(calls, ["landed Settings", "begin Software"]);
+    assert.deepEqual([settings.visible, context.window, context.stage], [false, software, "asking"]);
+    assert.deepEqual(calls, ["landed Settings", "fall out", "begin Software"]);
     // Software is on its way out: Settings closes as any window.
     settings.visible = true;
     assert.equal(context.back(settings), false);
@@ -378,7 +379,9 @@ test("opened again while the island still rocks, it falls anew", () => {
     const { context, calls, software } = decisions();
     Object.assign(context, { window: software, stage: "resting", state: { way: "in", sway: 3, pace: 40 } });
     assert.equal(context.out(software), true);
-    assert.deepEqual([context.stage, context.sway, calls.join()], ["mapping", 3, "begin Software"]);
+    assert.deepEqual([context.stage, context.sway, calls.join()], ["asking", 3, "fall out,begin Software"]);
+    assert.equal(context.place.near, 368);
+    assert.equal(context.place.half, software.implicitWidth / 2);
 });
 
 test("what lies over Software's page goes with the window, not before it", () => {

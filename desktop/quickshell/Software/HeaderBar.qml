@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import Quickshell
 import "../Common"
 import "../Settings" as SettingsUi
 
@@ -23,7 +24,7 @@ Rectangle {
     // folds it again. The query stays, and with it the results.
     readonly property real searchMinimum: Theme.scaled(180)
     // A folded field leaves the middle free for the tabs. On a
-    // narrow tile the search stays beside Back to balance the right side.
+    // narrow window the search stays beside Back to balance the right side.
     readonly property bool roomy: Island.styled && width >= Theme.scaled(780, Theme.typeScale)
     readonly property bool searchFolded: Island.styled || back.x + back.width + Theme.scaled(10)
         + searchMinimum + Theme.scaled(12) > tabTrack.x
@@ -57,6 +58,13 @@ Rectangle {
 
     implicitHeight: Theme.scaled(roomy ? 60 : 58)
     color: Island.styled ? "transparent" : Theme.surfaceStrong
+
+    // Behind the controls so tabs, search and buttons keep their presses.
+    MouseArea {
+        anchors.fill: parent
+        cursorShape: Qt.SizeAllCursor
+        onPressed: (root.QsWindow.window as FloatingWindow).startSystemMove()
+    }
 
     Rectangle {
         anchors.bottom: parent.bottom
