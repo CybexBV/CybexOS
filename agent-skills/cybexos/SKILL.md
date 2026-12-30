@@ -1,6 +1,6 @@
 ---
 name: cybexos
-description: Customize or maintain a Cybex OS Hyprland/Quickshell desktop on NixOS, including personal packages, services, VPNs, widgets, settings, staged updates and recovery. Use only on Cybex OS installations.
+description: Customize or maintain a Cybex OS Hyprland/Quickshell desktop on NixOS, including the Dynamic Island, widgets, settings, personal packages, services, VPNs, staged updates and recovery. Use only on Cybex OS installations.
 ---
 
 # Cybex OS
@@ -27,6 +27,8 @@ Choose the owner before editing:
 - Desktop preferences: `~/.config/cybexos/shell.json`, `displays.json` and
   `hypr/user.lua`. Preferences apply without rebuilding the operating system.
   Read [Quickshell settings](references/quickshell-settings.md) before edits.
+  For the [Dynamic Island](references/quickshell-settings.md#dynamic-island),
+  check the saved bar style before diagnosing missing controls or widgets.
 - Plugins: personal code, preferences, placement and data are separate from
   the vendor runtime. Read [User widgets](references/user-widgets.md), use the
   API 1 contract and `cybex plugin` for native or Omarchy plugins. Personal QML
@@ -89,9 +91,8 @@ built yet, it falls back to the release alone (`stage cybexos`); never remove
 modules or widgets to make a build pass. Keep `system.stateVersion` unchanged.
 Read [Commands and recovery](references/commands.md) when applying or recovering.
 
-The desktop assistant is Ask Cybex. When you are answering in Ask Cybex, or
-the person asks about it (it isn't answering, where its history is kept, its
-settings), read [Ask Cybex, the assistant](references/assistant.md).
+Read [Ask Cybex, the assistant](references/assistant.md) when answering in
+Ask Cybex or helping with the assistant, its Island indicator or dictation.
 
 All live Quickshell tests must source the installed
 `/run/current-system/sw/share/cybexos/lib/quickshell-live` and run `qs_live_begin`

@@ -1,7 +1,7 @@
 # Quickshell settings
 
-Use this guide only for values persisted in
-`~/.config/cybexos/shell.json`. Personal widget packages and their
+This guide covers `~/.config/cybexos/shell.json` and how its settings
+affect the desktop. Personal widget packages and their
 separate preferences use [the user widget API](user-widgets.md).
 
 ## Inspect the active schema
@@ -73,6 +73,46 @@ locale (Settings → Region & language, or `cybex region set --locale`).
 Always consult the active `merge()` and option validators for exact accepted
 values. Arrays such as `mods` and `controlTiles` are complete ordered structures,
 not partial patches. Do not set or lower the `v` field manually.
+
+## Dynamic Island
+
+Check `barStyle` under **Settings → Bar & Control Center → Layout → Style**.
+**Island** (`island`) is the default. A saved `hug`, `floating` or `attached`
+style keeps the full bar. Switching styles preserves the widget layout.
+In Island, find [personal widgets](user-widgets.md) under **Workspaces and tools**.
+
+Hover over the clock to see the player while music is playing or the full
+calendar otherwise. Click to keep it open. The header opens music, calendar,
+workspaces and tools, the shelf, notifications and Control Center. Press
+Escape or click outside to close. Scroll over the clock to switch workspaces,
+middle-click to play or pause, or right-click for Settings.
+
+**Settings → Bar & Control Center → Island** appears only with this style.
+Its six switches default to on. Change only the requested switch.
+
+| Key | What it shows |
+| --- | --- |
+| `islandInfo` | Live details beside the clock, including unread counts, low battery and camera or microphone use. |
+| `islandNotices` | Notifications in the Island. Turn it off for corner banners. |
+| `islandLevels` | Volume and brightness meters. Turn it off for a separate panel. |
+| `islandTracks` | The title and artist when Spotify changes tracks. |
+| `islandEvents` | Headphones connecting, sound output changes and a charger being plugged in. |
+| `islandShots` | A preview of each new screenshot and today's last six on the shelf. |
+
+### When something seems missing
+
+- The closed Island shows one action at a time in place of the clock and
+  icons. Changing volume or switching workspaces pauses a message. It
+  returns with its remaining time. An inline reply or drag keeps the card
+  in place. Critical alerts and reminders wait for a response.
+- Ordinary notifications leave an open page in place. Check notification
+  history, Focus and quiet hours if a banner never appeared. Turning off
+  `islandNotices` changes where banners appear and leaves notifications enabled.
+- Volume and brightness use the clock's space on an open page. During
+  [dictation](assistant.md#the-dynamic-island-and-dictation), an inline reply
+  or a fullscreen app covering the Island, expect a separate meter.
+- Open the `+N` count for more indicators. Software Update shows only an
+  icon even when ready to install. Hover for status or click to open it.
 
 ## When you are the assistant
 

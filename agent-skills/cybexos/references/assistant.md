@@ -1,11 +1,25 @@
 # Ask Cybex, the assistant
 
-Ask Cybex is the Cybex OS assistant: a compact panel at the bottom centre of
-the display, opened with `Super+I`, the orb beside notifications in the menubar or **Ask
-Cybex** in the launcher. The work is done by the coding agent the person already
-uses, Claude Code or Codex; Cybex OS never holds their credentials. The full
-description is installed with the running release at
+Tap `Super+I` or choose **Ask Cybex** in the launcher to open the assistant
+at the bottom centre of the display. Hold `Super+I` to speak a question
+and release to send it. Ask Cybex uses the person's own Claude Code or Codex
+account. Cybex OS never holds their credentials. The full guide is at
 `/run/current-system/sw/share/cybexos/source/docs/assistant.md`.
+
+## The Dynamic Island and dictation
+
+With the panel closed, the [Island](quickshell-settings.md#dynamic-island)
+shows Ask Cybex while it works, needs an answer or has a reply or routine
+to review. Click the indicator to return to the conversation. It can fold
+into `+N` and disappears when idle. On the full bar, look for the orb beside
+notifications.
+
+To dictate into the focused window, press `Alt+Space`. The Island on the
+focused screen replaces the clock with a voice meter and timer. If a page
+is open, a fullscreen app covers the Island or another bar style is active,
+a floating orb takes its place. Click the meter or orb, or press the shortcut
+again, to finish. **Settings → Assistant → Dictation → Live text** shows
+the latest words as you speak.
 
 ## The service
 
