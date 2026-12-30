@@ -86,7 +86,13 @@ Singleton {
     property int gap: defaults.gap
     property bool autoHide: defaults.autoHide
     property bool exclusive: defaults.exclusive
-    property bool islandInfo: defaults.islandInfo
+    property var islandItems: defaults.islandItems
+    readonly property var islandChoices: {
+        const out = {};
+        for (const item of islandItems)
+            out[item.id] = item.show;
+        return out;
+    }
     property bool islandNotices: defaults.islandNotices
     property bool islandLevels: defaults.islandLevels
     property bool islandShots: defaults.islandShots
@@ -231,8 +237,10 @@ Singleton {
             description: I18n.tr("Theme, text and size, colours, pointer and panels") },
         { id: "wallpaper", group: "Personalize", label: I18n.tr("Wallpaper"), glyph: "image",
             description: I18n.tr("Desktop image and automatic rotation") },
-        { id: "bar", group: "Personalize", label: I18n.tr("Bar & Control Center"), glyph: "space_dashboard",
-            description: I18n.tr("Widgets, Control Center, placement and behaviour") },
+        { id: "bar", group: "Personalize", label: I18n.tr("Bar & island"), glyph: "space_dashboard",
+            description: I18n.tr("Style, what it shows, placement and behaviour") },
+        { id: "control", group: "Personalize", label: I18n.tr("Control Center"), glyph: "tune",
+            description: I18n.tr("Tiles, contents, widgets from plugins and its button") },
         { id: "workspaces", group: "Personalize", label: I18n.tr("Workspaces & dock"), glyph: "view_quilt",
             description: I18n.tr("Per-display workspaces, layouts, floating windows and the dock") },
         { id: "notifications", group: "Personalize", label: I18n.tr("Notifications"), glyph: "notifications",
@@ -284,7 +292,7 @@ Singleton {
     // pages that merged open their tab (legacyTabs), and About became Home.
     // A key that names a row lands on the page that now holds it (keyPages).
     readonly property var legacyPages: ({
-        modules: "bar", widgets: "bar", system: "power", drawer: "bar",
+        modules: "bar", widgets: "bar", system: "power", drawer: "control",
         shortcuts: "keyboard", storage: "backup", about: "home", dictation: "assistant"
     })
     readonly property var legacyTabs: ({ shortcuts: "shortcuts", storage: "storage", dictation: "dictation" })
@@ -387,12 +395,12 @@ Singleton {
         // page, which also owns the bar's background color. The dock has
         // its own place on Workspaces & dock.
         bar: ["position", "barStyle", "gap", "barHeight", "barRadius", "autoHide",
-            "exclusive", "islandInfo", "islandNotices", "islandLevels", "islandShots", "islandEvents", "islandTracks", "barColorMode", "barCustomHue", "barCustomSaturation",
+            "exclusive", "islandItems", "islandNotices", "islandLevels", "islandShots", "islandEvents", "islandTracks", "barColorMode", "barCustomHue", "barCustomSaturation",
             "barCustomLightness", "mods", "modOpts"],
         // The dock moved to Workspaces & dock with its switches (2026-10).
         workspaces: ["dock", "dockAutoHide", "dockPinned"],
         plugins: [],
-        drawer: ["controlTiles", "drawerOverview", "drawerHover", "drawerWidth",
+        control: ["controlTiles", "drawerOverview", "drawerHover", "drawerWidth",
             "controlIcon", "controlIconPrompt"],
         notifications: ["notifDnd", "notifDndUntilMs", "notifQuiet", "notifQuietStart", "notifQuietEnd",
             "notifDuration", "notifPosition", "notifDensity", "notifIcons",
@@ -433,9 +441,7 @@ Singleton {
     // assistant's guide) opens that one.
     function showPanel(targetPage, targetScreenName, key, targetTab) {
         const resolved = resolvePage(targetPage, key);
-        if (targetPage === "drawer")
-            openWidgetSettings("control");
-        else if (resolved !== "") {
+        if (resolved !== "") {
             const tab = targetTab && tabsOf(resolved).some(entry => entry.id === targetTab)
                 ? targetTab : resolveTab(targetPage, key);
             if (tab !== "")
@@ -587,7 +593,12 @@ Singleton {
         pageHistory = [];
     }
 
+    // The Control Center is a page of its own.
     function openWidgetSettings(id) {
+        if (id === "control") {
+            selectPage("control");
+            return;
+        }
         widgetRequest = id;
         page = "bar";
     }
@@ -708,6 +719,14 @@ Singleton {
         set("controlTiles", next);
     }
 
+    // Beside the island's clock: whether an item stays, and where it goes.
+    function showIslandItem(id, show) {
+        set("islandItems", SettingsHelpers.showIslandItem(islandItems, id, show));
+    }
+    function moveIslandItem(id, to) {
+        set("islandItems", SettingsHelpers.moveIslandItem(islandItems, id, to));
+    }
+
     function setDrawerOverviewKey(key, on) {
         clearUndo();
         markExplicit("drawerOverview");
@@ -824,7 +843,7 @@ Singleton {
     // layout with it.
     function resetModule(id, label) {
         if (id === "control") {
-            resetKeys(sectionKeys.drawer, label || "Control Center");
+            resetKeys(sectionKeys.control, label || "Control Center");
             return;
         }
         migrationPending = false;
@@ -851,7 +870,7 @@ Singleton {
 
     function moduleDirty(id) {
         if (id === "control")
-            return sectionKeys.drawer.some(key => JSON.stringify(root[key]) !== JSON.stringify(defaults[key]));
+            return sectionKeys.control.some(key => JSON.stringify(root[key]) !== JSON.stringify(defaults[key]));
         const entry = ["left", "center", "right"]
             .map(col => mods[col].find(m => m.id === id)).find(m => m !== undefined);
         return (entry !== undefined && entry.detail !== "auto")
@@ -859,7 +878,7 @@ Singleton {
     }
 
     function resetSection(section, label) {
-        const labels = { drawer: "Control Center", displays: "Night light" };
+        const labels = { displays: "Night light" };
         resetKeys(sectionKeys[section] || [],
             label || labels[section] || pageInfo(section).label);
     }

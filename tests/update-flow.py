@@ -593,7 +593,7 @@ def main():
 
             # Real QML presents concurrent compilation truthfully and retains
             # progress/log access after closing and reopening the window.
-            session.patch_settings(barStyle='island', islandInfo=True)
+            session.patch_settings(barStyle='island', islandItems=[{'id':'updates','show':'needed'}])
             telemetry = {'schema':1, 'active':True, 'step':'building',
                 'downloads':{'doneBytes':25000000,'expectedBytes':100000000,'active':1,'totalKnown':True},
                 'builds':{'done':3,'expected':9,'active':1}, 'components':['window-manager']}
@@ -614,9 +614,9 @@ def main():
             session.status(state='building',transaction='a'*32,elapsedSeconds=300,progress=telemetry)
             session.wait(lambda:session.state().get('progress')=='25%','measured download progress')
             session.wait(lambda:session.state().get('islandStatus')=='Downloading · 25%', 'measured Island download')
-            session.patch_settings(islandInfo=False)
-            session.wait(lambda:session.state().get('islandStatus')=='', 'hide the phase with live information off')
-            session.patch_settings(islandInfo=True)
+            session.patch_settings(islandItems=[{'id':'updates','show':'open'}])
+            session.wait(lambda:session.state().get('islandStatus')=='', 'hide the phase when updates stay in the open island')
+            session.patch_settings(islandItems=[{'id':'updates','show':'needed'}])
             session.wait(lambda:session.state().get('islandStatus')=='Downloading · 25%', 'restore the live phase')
             shot('software-update-progress.png')
             session.status(state='idle')

@@ -20,9 +20,12 @@ Singleton {
     readonly property bool locationSet: Number(Settings.modOpts.weather.lat) !== 0
         || Number(Settings.modOpts.weather.lon) !== 0
 
-    // The menubar widget needs a current sky all the time; an open Day
-    // sheet holds a claim for as long as it shows one. Nothing else polls.
+    // Weather beside the island's clock or on the full bar needs a current
+    // sky all the time; an open Day sheet holds a claim for as long as it
+    // shows one. Nothing else polls.
     readonly property bool widgetOn: {
+        if (Settings.barStyle === "island")
+            return Settings.islandChoices.weather === "always";
         const mods = Settings.mods;
         for (const col of ["left", "center", "right"]) {
             const hit = mods[col].find(m => m.id === "weather");

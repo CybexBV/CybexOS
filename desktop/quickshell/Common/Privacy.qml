@@ -13,7 +13,7 @@ import "AudioHelpers.js" as AudioHelpers
 Singleton {
     id: root
 
-    readonly property bool wanted: Island.active && Settings.islandInfo
+    readonly property bool wanted: Island.active
 
     // A link's state is only known once it is bound, and binding answers at
     // once; as in Media.qml, what is bound follows a turn later.

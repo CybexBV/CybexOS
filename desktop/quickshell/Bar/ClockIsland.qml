@@ -30,10 +30,12 @@ Item {
     readonly property real pad: Theme.px(10)
     readonly property real step: Math.max(32, Theme.px(36))
     // The clock's own width, which an open page is laid out around.
-    readonly property real clockRoom: Math.min(clock.implicitWidth, width * 0.53)
+    readonly property real clockRoom: Math.min(clock.fullWidth, width * 0.53)
+    // Closed it can be without its time or date (Settings.islandItems).
+    readonly property real restRoom: Math.min(clock.restWidth, clockRoom)
     // The meter and device lines include their own padding. They keep the
     // clock's gestures, and its original width only over an open page.
-    readonly property real clockWidth: !open && clock.lineOn ? Math.min(clock.lineWidth, limit) : clockRoom
+    readonly property real clockWidth: !open && clock.lineOn ? Math.min(clock.lineWidth, limit) : open ? clockRoom : restRoom
     readonly property real restHeight: Theme.barHeight
     readonly property real lineHeight: Math.max(restHeight, Theme.px(48))
     readonly property real limit: Math.max(1, width - 2 * Theme.px(16))
@@ -59,13 +61,12 @@ Item {
     readonly property real panelHeight: headerHeight + (ready ? pageHeight : 0)
     readonly property real progress: unfold.value
     readonly property real centre: width / 2
-    readonly property real side: clockRoom / 2
+    readonly property real side: restRoom / 2
     readonly property real recordWidth: 2 * step - Theme.px(8)
     readonly property bool awake: SysInfo.idleInhibitEffective
     readonly property bool focusOn: Notifs.dnd
     readonly property bool restartNeeded: Updates.page === "restart"
-    readonly property bool updating: Updates.showIndicator || Updates.runActive || Updates.ready
-        || root.restartNeeded || updatingApps
+    readonly property bool updating: IslandItems.updatesAsk
     readonly property bool updatingApps: Software.flathubBusy && (Software.flathubTask || {}).action === "update"
 
     // Qt can read both local covers and web artwork. Sample only while a
@@ -104,25 +105,23 @@ Item {
     }
 
     // ---- beside the clock -------------------------------------------------
-    // Everything that is on shows its mark. With live information on, the two
-    // that matter most say how it stands as well, and a third mark on one side
+    // What the person wants there always, with its words, and what comes up by
+    // itself while there is something to tell: Settings.islandItems says which
+    // and where, IslandItems how each one looks. Of what comes up, the two that
+    // matter most say how it stands as well, and a third mark on one side
     // folds the least important ones into "+2" (IslandHelpers.rest).
-    readonly property bool info: Settings.islandInfo
     readonly property var activities: host.liveActivity.activities
     function told(prefix) {
         return activities.find(item => item.kind.startsWith(prefix)) ?? null;
     }
     function words(prefix) {
         const item = told(prefix);
-        return info && item ? item.label : "";
+        return item ? item.label : "";
     }
 
-    readonly property int missed: info && !focusOn ? Notifs.missed.length : 0
-    readonly property bool lowBattery: info && Battery.isLaptop && !Battery.pluggedIn && Battery.percent > 0
-        && Battery.percent <= Settings.modOpts.batt.warnAt
-    readonly property string batteryNote: Math.round(Battery.percent) + "%"
+    readonly property int missed: IslandItems.missed
     readonly property string recordNote: Settings.modOpts.indicators.recordingShowElapsed ? Recorder.elapsedLabel : ""
-    readonly property string awakeNote: info && SysInfo.idleInhibited && SysInfo.idleInhibitRemainingSecs > 0
+    readonly property string awakeNote: SysInfo.idleInhibited && SysInfo.idleInhibitRemainingSecs > 0
         ? I18n.format("%1 min", [Math.max(1, Math.ceil(SysInfo.idleInhibitRemainingSecs / 60))]) : ""
     readonly property string reminderNote: Reminders.close ? I18n.format("%1 min", [Reminders.minutesLeft]) : ""
     // Their lengths, so that a second going by lays nothing out again.
@@ -136,34 +135,49 @@ Item {
         font.features: Theme.tabularNumberFeatures
     }
     readonly property real noteLimit: Theme.px(120)
+    readonly property var sides: Helpers.sides(Settings.islandItems)
     readonly property var marks: {
         const list = [];
-        const add = (on, key, side, order, priority, text, small) => {
+        const add = (on, key, side, order, priority, text, more) => {
             if (on)
-                list.push({ key: key, side: side, order: order, priority: priority, small: small === true,
-                    text: text ? Math.min(noteLimit, Math.ceil(metrics.advanceWidth(Helpers.shape(text)))) : 0 });
+                list.push(Object.assign({ key: key, side: side, order: order, priority: priority,
+                    text: text ? Math.min(noteLimit, Math.ceil(metrics.advanceWidth(Helpers.shape(text)))) : 0 }, more));
+        };
+        // One from the person's list. What asks for attention still goes
+        // before one that is only there to be seen.
+        const item = (id, key, priority, text, more) => {
+            const keep = IslandItems.stays(id);
+            add(IslandItems.shown(id), key, sides[id].side, sides[id].order, keep ? Math.max(79, priority) : priority, text,
+                Object.assign({ keep: keep }, more));
         };
         void metrics.height;
         const assistant = told("assistant");
-        const update = told("update");
-        add(updating, "update", -1, 1, update ? 65 : 30, "");
-        add(missed > 0, "bell", -1, 2, 55, String(missed), true);
-        add(told("dictation") !== null, "voice", -1, 4, 90, words("dictation"));
-        add(assistant !== null, "assistant", -1, 5, !assistant ? 0 : assistant.kind === "assistant-wait" ? 95
+        const count = { small: true };
+        item("media", "media", 15, "");
+        item("reminders", "reminder", 70, reminderNote);
+        item("assistant", "assistant", !assistant ? 0 : assistant.kind === "assistant-wait" ? 95
             : assistant.kind === "assistant-ready" ? 63 : 50, words("assistant"));
-        // Far off it only waits; its last hour is worth a place here.
-        add(Reminders.close, "reminder", -1, 6, 70, info ? reminderNote : "");
-        // While its card is open a screenshot isn't on the shelf yet.
-        const shot = Shelf.fresh !== "" && Shelf.fresh !== Shelf.card;
-        add(info && (shot || Shelf.placed > 0), "shelf", -1, 3, shot ? 57 : 45, shot ? "" : String(Shelf.placed), true);
-        add(awake, "awake", 1, 1, 35, awakeNote);
-        add(focusOn, "focus", 1, 2, 40, "");
-        add(Recorder.active, "record", 1, 3, 100, recordShape);
-        add(lowBattery, "battery", 1, 4, 85, batteryNote);
-        add(info && Privacy.watching, "camera", 1, 5, 81, "");
-        add(info && Privacy.listening, "listening", 1, 6, 80, "");
-        add(SysInfo.nightLightEffective, "night", 1, 7, 10, "");
-        add(GameMode.active, "game", 1, 8, 20, "");
+        item("shelf", "shelf", IslandItems.newShot ? 57 : 45, IslandItems.notes.shelf, count);
+        item("notifications", "bell", 55, IslandItems.notes.notifications, count);
+        item("updates", "update", told("update") ? 65 : 30, "");
+        item("weather", "weather", 0, IslandItems.notes.weather);
+        item("vol", "volume", 60, IslandItems.notes.vol, count);
+        item("wifi", "network", 75, "");
+        item("bt", "bluetooth", 12, "");
+        item("batt", "battery", IslandItems.batteryLow ? 85 : 0, IslandItems.notes.batt);
+        // Four switches share one place in the list.
+        const modes = IslandItems.may("modes") ? sides.modes : null;
+        if (modes) {
+            add(awake, "awake", modes.side, modes.order, 35, awakeNote);
+            add(focusOn, "focus", modes.side, modes.order + 1, 40, "");
+            add(SysInfo.nightLightEffective, "night", modes.side, modes.order + 2, 10, "");
+            add(GameMode.active, "game", modes.side, modes.order + 3, 20, "");
+        }
+        // Who listens, looks or records always shows, at the far ends.
+        add(told("dictation") !== null, "voice", -1, 1000, 90, words("dictation"));
+        add(Recorder.active, "record", 1, 1000, 100, recordShape);
+        add(Privacy.watching, "camera", 1, 1001, 81, "");
+        add(Privacy.listening, "listening", 1, 1002, 80, "");
         return list;
     }
     readonly property var plan: Helpers.rest(marks, { step: step, gap: Theme.px(5),
@@ -432,7 +446,7 @@ Item {
 
         IslandClock {
             id: clock
-            activity: !root.info || root.open ? "" : Updates.islandStatus
+            activity: !IslandItems.may("updates") || root.open ? "" : Updates.islandStatus
                 || (root.updatingApps ? I18n.tr("Updating your Flathub apps…") : "")
             objectName: "islandClock"
             host: root.host
@@ -620,6 +634,7 @@ Item {
         Action {
             objectName: "islandMusic"
             slot: -3
+            key: "media"
             glyph: "music_note"
             selectionInk: Island.trackInk
             art: Media.hasTrack ? cover : null
@@ -678,9 +693,9 @@ Item {
             slot: 1
             key: "shelf"
             glyph: "inbox"
-            readonly property bool pictured: Shelf.fresh !== "" && Shelf.fresh !== Shelf.card
+            readonly property bool pictured: IslandItems.newShot
             art: pictured && !root.open ? shot : null
-            note: pictured ? "" : String(Shelf.placed)
+            note: IslandItems.notes.shelf
             dot: root.open && Shelf.count > 0
             label: pictured ? I18n.tr("New screenshot on the shelf") : I18n.tr("Shelf")
             selected: root.host.popoutOpen("shelf")
@@ -707,8 +722,8 @@ Item {
             slot: 2
             key: "bell"
             glyph: Notifs.missed.length > 0 ? "notifications_active" : "notifications"
-            note: String(root.missed)
-            tone: root.missed > 0 ? Island.barInk : "transparent"
+            note: IslandItems.notes.notifications
+            tone: IslandItems.tones.notifications
             noteColor: Island.barInk
             dot: root.open && Notifs.missed.length > 0
             on: root.missed > 0
@@ -811,20 +826,67 @@ Item {
             key: "reminder"
             glyph: "alarm"
             ring: Reminders.left
-            note: root.info ? root.reminderNote : ""
+            note: root.reminderNote
             label: Reminders.tooltip
             onTriggered: root.page("reminders")
+        }
+        Action {
+            objectName: "islandWeather"
+            slot: 0
+            key: "weather"
+            glyph: IslandItems.glyphs.weather
+            tone: IslandItems.tones.weather
+            note: IslandItems.notes.weather
+            label: Weather.offline ? I18n.tr("Weather · offline")
+                : [Weather.condition, Weather.place].filter(Boolean).join(" · ")
+            onTriggered: root.page("weather")
+        }
+        Action {
+            objectName: "islandVolume"
+            slot: 0
+            key: "volume"
+            glyph: IslandItems.glyphs.vol
+            note: IslandItems.notes.vol
+            label: Audio.muted ? I18n.format("Volume %1% · muted · wheel to adjust", [Audio.volume])
+                : I18n.format("Volume %1% · wheel to adjust", [Audio.volume])
+            onTriggered: button => {
+                if (button !== Qt.MiddleButton)
+                    root.page("audio");
+                else if (Settings.modOpts.vol.middleClick === "mute")
+                    Audio.toggleMuted();
+            }
+            onTurned: steps => Audio.stepVolume(Math.sign(steps) * Settings.modOpts.vol.step / 100)
+        }
+        Action {
+            objectName: "islandNetwork"
+            slot: 0
+            key: "network"
+            glyph: IslandItems.glyphs.wifi
+            tone: IslandItems.tones.wifi
+            label: IslandItems.offline ? I18n.tr("No internet connection")
+                : EthernetState.connected ? I18n.tr("Wired network")
+                : WifiState.connected ? I18n.format("Wi-Fi %1", [WifiState.name]) : I18n.tr("Network")
+            onTriggered: root.page("wifi")
+        }
+        Action {
+            objectName: "islandBluetooth"
+            slot: 0
+            key: "bluetooth"
+            glyph: IslandItems.glyphs.bt
+            tone: IslandItems.tones.bt
+            label: BluetoothState.connected ? I18n.tr("Bluetooth connected") : I18n.tr("Bluetooth")
+            onTriggered: root.page("bluetooth")
         }
         Action {
             objectName: "islandBattery"
             slot: 0
             key: "battery"
-            glyph: "battery_1_bar"
-            readonly property color warning: Battery.percent <= Settings.modOpts.batt.critAt ? Theme.barRedText : Theme.barAmber
-            tone: warning
-            noteColor: warning
-            note: root.batteryNote
-            label: I18n.format("Battery at %1 · plug in the charger", [root.batteryNote])
+            glyph: IslandItems.glyphs.batt
+            tone: IslandItems.tones.batt
+            noteColor: IslandItems.batteryLow ? IslandItems.batteryTone : Theme.barTextMid
+            note: IslandItems.notes.batt
+            label: IslandItems.batteryLow ? I18n.format("Battery at %1 · plug in the charger", [IslandItems.level + "%"])
+                : I18n.format("Battery %1% · %2", [IslandItems.level, Battery.statusText])
             onTriggered: root.page("battery")
         }
         Action {
