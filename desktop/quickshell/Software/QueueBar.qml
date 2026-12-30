@@ -33,7 +33,7 @@ Rectangle {
     readonly property var progress: Software.preparation
     readonly property string blocked: Software.blockReason
     // A failure in plain words: the worker's own message stays behind
-    // Details (Software Update), never the headline (2026-11-24 review).
+    // Details (Updates tab), never the headline (2026-11-24 review).
     readonly property string failureKind: Helpers.failureKind(Software.failure)
     readonly property bool confirming: phase === "ready"
     readonly property bool busy: ["checking", "authorizing", "preparing", "installing"].includes(phase)
@@ -108,7 +108,7 @@ Rectangle {
                 : failureKind === "space" ? I18n.tr("There isn't enough free disk space. Free some up and try again. Nothing on your computer was changed.")
                 : failureKind === "cancelled" ? I18n.tr("Authorisation was cancelled. Nothing on your computer was changed.")
                 // A request refused before the worker took it never reaches
-                // Software Update's details, so its reason stays here.
+                // the Updates tab, so its reason stays here.
                 : !Software.owned && Software.failure !== "" ? Software.failure
                 : I18n.tr("Nothing on your computer was changed. Details shows what went wrong.");
         }
@@ -117,7 +117,7 @@ Rectangle {
         if (blocked === "busy")
             return I18n.tr("Another system change is being prepared. Install these when it's done.");
         if (blocked === "pending")
-            return I18n.tr("A prepared system change is waiting in Software Update. Install or discard it first.");
+            return I18n.tr("A prepared system change is waiting in Updates. Install or discard it first.");
         if (blocked === "unavailable")
             return I18n.tr("Apps can be installed once Cybex OS is installed on this computer.");
         if (Software.flowError !== "")
@@ -142,7 +142,9 @@ Rectangle {
         || (phase === "ready" && Updates.requestFailure !== "")
 
     objectName: "softwareQueueBar"
-    visible: rows.length > 0 || phase !== "idle" || Software.flowError !== ""
+    // Updates already presents the worker's request. Keep queued changes
+    // intact, without a second install button over the review.
+    visible: Software.view !== "updates" && (rows.length > 0 || phase !== "idle" || Software.flowError !== "")
     implicitHeight: Math.max(Theme.scaled(68), copy.implicitHeight + Theme.scaled(22))
     color: Theme.surfaceStrong
     Accessible.role: Accessible.StatusBar
@@ -271,7 +273,7 @@ Rectangle {
             }
             // Indeterminate: a short sweep, only while open and moving is
             // allowed. A loop's period, not a transition, so no motion token
-            // applies; Software Update's sweep matches it, and it stops under
+            // applies; the Updates tab's sweep matches it, and it stops under
             // reduced motion rather than spinning at zero.
             NumberAnimation {
                 id: sweep
@@ -306,8 +308,8 @@ Rectangle {
             visible: ["preparing", "installing", "failed"].includes(root.phase)
                 || (root.phase === "idle" && ["busy", "pending", "restart"].includes(root.blocked))
             quiet: true
-            text: root.phase === "idle" ? I18n.tr("Software Update…") : I18n.tr("Details")
-            onTriggered: Software.openSoftwareUpdate()
+            text: root.phase === "idle" ? I18n.tr("Open Updates…") : I18n.tr("Details")
+            onTriggered: Updates.show()
         }
         SoftwareButton {
             objectName: "softwareQueueCancel"

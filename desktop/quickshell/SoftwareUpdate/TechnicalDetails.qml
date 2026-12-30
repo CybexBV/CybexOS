@@ -149,7 +149,7 @@ Rectangle {
                 primary: true
                 text: I18n.tr("Prepare again with these sources")
                 enabled: !root.service.runActive
-                onTriggered: root.service.restage()
+                onTriggered: { Updates.closeSheet(); root.service.restage(); }
             }
             UpdateButton {
                 objectName: "updateFullList"
@@ -169,7 +169,7 @@ Rectangle {
                 objectName: "updateDiscard"
                 visible: root.service.actions.discard
                 text: I18n.tr("Discard prepared update")
-                onTriggered: root.service.discard()
+                onTriggered: Updates.sheet = "discard"
             }
         }
 

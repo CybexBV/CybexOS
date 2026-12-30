@@ -553,12 +553,12 @@ Singleton {
         return defaultAction(entry) !== null;
     }
 
-    // Cybex OS's own updater posts as "Software Update" (Common/Updates.qml).
+    // Cybex OS's own updater posts as "Software" (Common/Updates.qml).
     // Its next step — "Restart now", "What's New" — is the one action in the
     // notification list that takes the accent. A sender can borrow the name,
     // but the button only ever invokes that sender's own action.
     function updateNotice(entry) {
-        return !!entry && !entry.webOrigin && entry.appName === "Software Update";
+        return !!entry && !entry.webOrigin && entry.appName === "Software";
     }
 
     function primaryAction(entry) {

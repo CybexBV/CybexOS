@@ -30,7 +30,6 @@ ShellRoot {
     SettingsWindow {}
     IslandDropWindow {}
     SoftwareWindow {}
-    SoftwareUpdateWindow {}
 
     IpcHandler {
         target: "software"
@@ -519,12 +518,12 @@ ShellRoot {
 
     // The launcher's "Check for updates", `cybexos-software-update` and
     // scripts. `check` refreshes every source (a run in progress is left
-    // alone); `open` shows Software Update, which refreshes stale discovery.
+    // alone); `open` opens Software’s Updates tab, which refreshes stale discovery.
     IpcHandler {
         target: "updates"
 
         function check(): void {
-            Updates.check(true);
+            Software.checkUpdates();
         }
 
         function open(): void {

@@ -217,7 +217,7 @@ test("only a staged update's next step takes the accent", () => {
     const c = service();
     const restart = { identifier: "default", text: "Restart now", invoke() {} };
     const later = { identifier: "later", text: "Later", invoke() {} };
-    const update = { appName: "Software Update", live: true, webOrigin: "", actions: [restart, later] };
+    const update = { appName: "Software", live: true, webOrigin: "", actions: [restart, later] };
     assert.equal(c.primaryAction(update), restart);
     assert.equal(c.primaryAction({ ...update, actions: [{ identifier: "default", text: "" }, later] }), later,
         "an unlabelled default cannot be a button; the update's first action leads");
@@ -233,7 +233,7 @@ test("an update's next step is never shown twice", () => {
     const c = service();
     const whatsNew = { identifier: "default", text: "What\u2019s New", invoke() {} };
     const named = { identifier: "whats-new", text: "What\u2019s New", invoke() {} };
-    const update = { appName: "Software Update", live: true, webOrigin: "", actions: [whatsNew, named] };
+    const update = { appName: "Software", live: true, webOrigin: "", actions: [whatsNew, named] };
     const plan = H.actionPlan(c.secondaryActions(update), c.primaryAction(update));
     assert.deepEqual(plan.buttons, [whatsNew]);
     assert.ok(plan.more.every(action => action.text !== whatsNew.text));

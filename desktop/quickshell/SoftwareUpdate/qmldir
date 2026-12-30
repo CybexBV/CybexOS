@@ -1,5 +1,4 @@
-# The Software Update app: one review surface for system updates, opened from
-# the menubar indicator, Control Center and the launcher.
+# The system review and sheets inside Software → Updates.
 AppTile AppTile.qml
 ChangeRow ChangeRow.qml
 ComponentChanges ComponentChanges.qml
@@ -11,3 +10,10 @@ UpdateButton UpdateButton.qml
 UpdateView UpdateView.qml
 VersionPair VersionPair.qml
 WhatsNewPage WhatsNewPage.qml
+UpdateHero UpdateHero.qml
+FirmwareReview FirmwareReview.qml
+ReviewContents ReviewContents.qml
+ReviewLink ReviewLink.qml
+UpdateSettings UpdateSettings.qml
+UpdateSheet UpdateSheet.qml
+UpdateRecords UpdateRecords.qml

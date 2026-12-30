@@ -1,12 +1,9 @@
 import QtQuick
-import QtQuick.Controls as Controls
 import "../Common"
 import "../Common/Format.js" as Format
 
-// A centred status: an icon for how things stand, what is happening, and
-// what to do next. The page's buttons, facts and choices follow as its own
-// content; its primary button carries the tone.
-Flickable {
+// Keep the next step with the worker's status, above its details.
+Column {
     id: root
 
     // The status glyph (UpdatesHelpers.statusIcon) and the page's tone
@@ -21,80 +18,21 @@ Flickable {
     property string progressLabel: ""
     default property alias content: extra.data
 
-    contentWidth: width
-    contentHeight: Math.max(height, column.implicitHeight + Theme.scaled(64))
-    clip: true
-    boundsBehavior: Flickable.StopAtBounds
-    flickableDirection: Flickable.VerticalFlick
-    Controls.ScrollBar.vertical: Controls.ScrollBar {}
-
-    Column {
-        id: column
-        // The shared Software Update column: centred, at most 560 px. It
-        // sits a little above the middle (42 %), where the eye expects a
-        // short page to rest, rather than floating mid-window (2026-11-24
-        // review).
-        width: Math.min(root.width - Theme.scaled(56), Theme.scaled(560))
-        x: Math.round((root.width - width) / 2)
-        y: Math.max(Theme.scaled(32), Math.round((root.contentHeight - implicitHeight) * 0.42))
-        spacing: Theme.scaled(10)
-
-        // Decorative: the heading says it. Still, in every state: the
-        // progress bar below is what moves while work runs.
-        Rectangle {
-            id: statusIcon
-            objectName: "updateStatusIcon"
-            readonly property string glyph: root.glyph
-            readonly property string tone: root.tone
-            anchors.horizontalCenter: parent.horizontalCenter
-            width: Theme.scaled(64)
-            height: width
-            radius: width / 2
-            color: statusIcon.tone === "ok" ? Theme.okBg
-                : statusIcon.tone === "warn" ? Theme.amberBg
-                : statusIcon.tone === "error" ? Theme.redBg
-                : statusIcon.tone === "accent" ? Theme.accentBgSoft
-                : Theme.chip
-            Accessible.ignored: true
-
-            Sym {
-                anchors.centerIn: parent
-                name: statusIcon.glyph
-                size: Theme.scaled(30)
-                color: statusIcon.tone === "ok" ? Theme.ok
-                    : statusIcon.tone === "warn" ? Theme.amber
-                    : statusIcon.tone === "error" ? Theme.redText
-                    : statusIcon.tone === "accent" ? Theme.accentText
-                    : Theme.textMid
-            }
-        }
-
-        Item {
-            width: 1
-            height: Theme.scaled(4)
-        }
-
-        Text {
-            objectName: "updateTitle"
-            width: parent.width
-            text: root.title
-            color: Theme.textHi
-            horizontalAlignment: Text.AlignHCenter
-            font.family: Theme.fontMenu
-            font.pixelSize: Theme.typography.heading
-            font.weight: Theme.weightSemibold
-            wrapMode: Text.Wrap
-            textFormat: Text.PlainText
-            Accessible.role: Accessible.Heading
-            Accessible.name: text
-        }
-
+    property alias actions: decisions.data
+    objectName: Updates.page === "current" ? "softwareUpToDate" : "updateStatus"
+    spacing: Theme.scaled(12)
+    UpdateHero {
+        id: banner
+        width: root.width
+        title: root.title
+        glyph: root.glyph
+        tone: root.tone
+        label: I18n.tr("System update")
         Text {
             width: parent.width
             visible: text !== ""
             text: root.body
-            color: Theme.textMid
-            horizontalAlignment: Text.AlignHCenter
+            color: "#e1e3ec"
             font.family: Theme.fontMenu
             font.pixelSize: Theme.typography.primary
             lineHeight: 1.15
@@ -110,7 +48,7 @@ Flickable {
             width: Math.min(parent.width, Theme.scaled(380))
             height: Theme.scaled(6)
             radius: height / 2
-            color: Theme.chip
+            color: "#40ffffff"
             clip: true
             Accessible.role: Accessible.ProgressBar
             Accessible.name: root.progressLabel
@@ -120,7 +58,7 @@ Flickable {
                 width: track.width * Format.clamp01(root.progress)
                 height: track.height
                 radius: height / 2
-                color: Theme.accent
+                color: "#f3f2ec"
             }
             Rectangle {
                 id: sweep
@@ -128,7 +66,7 @@ Flickable {
                 width: track.width * 0.32
                 height: track.height
                 radius: height / 2
-                color: Theme.accent
+                color: "#f3f2ec"
                 x: Theme.reducedMotion ? (track.width - width) / 2 : 0
                 // A loop's period, not a transition, so no motion token
                 // applies; it matches Software's queue bar sweep and stops
@@ -143,12 +81,15 @@ Flickable {
                 }
             }
         }
-
-        Column {
-            id: extra
+        Flow {
+            id: decisions
             width: parent.width
-            topPadding: Theme.scaled(12)
-            spacing: Theme.scaled(14)
+            spacing: Theme.scaled(8)
         }
+    }
+    Column {
+        id: extra
+        width: root.width
+        spacing: Theme.scaled(12)
     }
 }

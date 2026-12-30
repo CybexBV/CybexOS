@@ -6,12 +6,24 @@ import "UpdatesHelpers.js" as Helpers
 
 // Discovery, request outcomes and the reviewed deployment have separate lifetimes.
 // Only the systemd worker owns an update; closing this client never interrupts it.
-// The Software Update app (SoftwareUpdateWindow) is its one review surface.
+// Software owns the tab. Poll and restore it only while that tab is in view.
 Singleton {
     id: root
 
     property bool appOpen: false
-    signal present()
+    property string sheet: ""
+    property string logTransaction: ""
+    // A replacement may be prepared in the background while someone is
+    // reviewing. Never carry a decision across versions, states or tokens.
+    readonly property string reviewIdentity: [deployment.state, deployment.transaction, deployment.reviewToken,
+        (deployment.firmware || {}).needsShutdown, restartSuggested].join("/")
+    onReviewIdentityChanged: {
+        if (sheet && !["settings", "history", "log"].includes(sheet)) closeSheet();
+    }
+    function closeSheet() {
+        sheet = "";
+        logTransaction = "";
+    }
     // The app's window belongs to this shell, and activating or restoring a
     // generation restarts the shell when NixOS restarts its changed user
     // unit. A marker keyed to the compositor session reopens the app in the
@@ -177,30 +189,42 @@ Singleton {
         : "Your system is up to date"
 
     function show() {
-        if (appOpen) present();
-        else appOpen = true;
-        componentsFile.reload();
-        opened();
+        closeSheet();
+        closeWhatsNew();
+        const alreadyOpen = appOpen;
+        Software.showUpdates();
+        if (alreadyOpen) opened();
     }
-    function close() { appOpen = false; whatsNew = null; }
+    function close() { if (appOpen) Software.close(); }
     // The kept release's notes and important changes, in the app. Once its
     // record is gone the app opens on whatever it shows now.
     function showWhatsNew() {
-        if (kept) whatsNew = kept;
+        const release = kept;
         show();
+        if (release) whatsNew = release;
     }
     function closeWhatsNew() { whatsNew = null; }
-    onAppOpenChanged: rememberOpen()
+    onAppOpenChanged: {
+        rememberOpen();
+        if (appOpen) {
+            componentsFile.reload();
+            opened();
+        } else {
+            closeSheet();
+            closeWhatsNew();
+        }
+    }
     function rememberOpen() {
         if (reopenLoaded) reopenFile.setText(appOpen ? Startup.sessionKey + "\n" : "");
     }
     function restoreOpen(text) {
         if (reopenLoaded) return;
         reopenLoaded = true;
-        if (text.trim() === Startup.sessionKey && !appOpen) show();
+        if (text.trim() === Startup.sessionKey && !appOpen) Qt.callLater(root.show);
         else rememberOpen();
     }
     function opened() {
+        Software.checkFlathubUpdates(false);
         refreshStatus();
         if (!checkedAt || Date.now() - checkedAt.getTime() > 60000) check();
     }
@@ -286,11 +310,16 @@ Singleton {
     function discard() { if (actions.discard) request(["discard", deployment.transaction]); }
     function rollback() { if (actions.rollback) request(["rollback", deployment.transaction]); }
     function confirm() { if (actions.confirm) request(["confirm"]); }
-    function openLog() {
-        if (deployment.transaction) AppEnvironment.run(["cybexos-apps", "terminal", "--hold", "--", "cybex", "update", "log", deployment.transaction]);
+    function openLog(transaction) {
+        const id = transaction || deployment.transaction;
+        if (!/^[0-9a-f]{32}$/.test(id || "")) return;
+        if (!appOpen) show();
+        logTransaction = id;
+        sheet = "log";
     }
     function openRecoveryPoints() {
-        AppEnvironment.run(["cybexos-apps", "terminal", "--hold", "--", "cybex", "update", "history"]);
+        if (!appOpen) show();
+        sheet = "history";
     }
     // Machine policies, so changing one asks for administrator authorization.
     // Only `tools` (Claude Code and Codex) is this account's own choice.
@@ -336,7 +365,7 @@ Singleton {
         if (!["awaiting-login", "activating"].includes(previous) || value.state !== "done") return;
         // A new Cybex OS release is announced with its What's New instead.
         if (announcedLoaded && Helpers.announce(Helpers.keptRelease(value), announced)) return;
-        Quickshell.execDetached(["notify-send", "--app-name=Software Update", "--icon=cybexos",
+        Quickshell.execDetached(["notify-send", "--app-name=Software", "--icon=cybexos",
             value.changeKind === "update" ? I18n.tr("Update complete") : I18n.tr("System change complete"),
             (value.firmware || {}).error
                 ? I18n.tr("The system update passed its checks. Some device firmware still needs attention.")
@@ -354,7 +383,7 @@ Singleton {
         stateDirectory.running = true;
         if (appOpen) return;
         announcement.running = false;
-        announcement.command = ["notify-send", "--app-name=Software Update", "--icon=cybexos",
+        announcement.command = ["notify-send", "--app-name=Software", "--icon=cybexos",
             "--action=default=" + I18n.tr("What's New"), "--action=whats-new=" + I18n.tr("What's New"),
             I18n.format("Cybex OS %1 is ready", [release.version]),
             (deployment.firmware || {}).error ? I18n.tr("See what's new. Some device firmware still needs attention.")

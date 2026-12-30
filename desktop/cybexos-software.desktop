@@ -5,4 +5,4 @@ Exec=cybexos-software
 Icon=cybexos
 Type=Application
 Categories=System;PackageManager;
-Keywords=install;remove;packages;applications;apps;store;
+Keywords=install;remove;packages;applications;apps;store;updates;upgrade;firmware;

@@ -116,15 +116,17 @@ test("calendar, weather, and notifications each have one widget and one view", (
     assert.doesNotMatch(read("Popovers/qmldir"), /NotifCenterPopover/);
 });
 
-test("Updates opens the Software Update window, not a panel", () => {
-    assert.equal(R.byName("updates"), null, "the review has one surface: the Software Update window");
+test("Updates opens the Updates tab in Software", () => {
+    assert.equal(R.byName("updates"), null, "the review has one surface: the Software window");
     assert.ok(R.PANEL_LESS_MODULES.includes("updates"));
     assert.equal(R.drawerTab("updates"), "");
     const widget = read("Bar/Modules/Updates.qml");
     assert.doesNotMatch(widget, /panelName:/);
     assert.match(widget, /onClicked:\s*Updates\.show\(\)/);
     assert.equal(fs.existsSync(path.join(shellDir, "Popovers/UpdatesPopover.qml")), false);
-    assert.match(read("shell.qml"), /SoftwareUpdateWindow \{\}/);
+    assert.doesNotMatch(read("shell.qml"), /SoftwareUpdateWindow/);
+    assert.equal(read("shell.qml").match(/SoftwareWindow \{\}/g).length, 1);
+    assert.match(read("Common/Updates.qml"), /Software\.showUpdates\(\)/);
 });
 
 test("the four status widgets each open their own page, under themselves", () => {

@@ -2,14 +2,11 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import "../Common"
 import "../Common/UpdatesHelpers.js" as Helpers
-import "../Popovers" as Popovers
-import "../Settings" as SettingsUi
 
-// The Software Update app's content: the prepared-update review, one
-// centred status with the next step, or what's new in a kept release.
+// The system section of Software's Updates tab follows the worker state.
 // Technical wording stays behind "Show details"; the updater's own messages
 // are never the headline.
-Item {
+Column {
     id: root
 
     property var service: Updates
@@ -31,7 +28,6 @@ Item {
         && vendor.state === "available"
     // Up to date on a release the person kept, with its What's New.
     readonly property var kept: page === "current" ? service.kept : null
-    readonly property bool whatsNew: service.whatsNew !== null
     // While a restarted update waits to be kept: the version running now and
     // the one "Go back" returns to (UpdatesHelpers.trialVersions).
     readonly property var trial: page === "confirm" ? Helpers.trialVersions(deployment) : null
@@ -101,7 +97,7 @@ Item {
             return { tone: "ok", busy: false,
                 title: appsRolledBack ? I18n.tr("App update paused")
                     : kept ? I18n.format("You're on Cybex OS %1", [kept.version]) : I18n.tr("Your system is up to date"),
-                body: (appsRolledBack ? I18n.tr("The previous versions were restored. Cybex OS will check for newer versions automatically.") + "\n"
+                body: ((appsRolledBack ? I18n.tr("The previous versions were restored. Cybex OS will check for newer versions automatically.") + "\n"
                     : deployment.state === "done" && deployment.changeKind === "update"
                     ? I18n.tr("The last update was installed and passed its checks.") + "\n" : "")
                     + (service.restartSuggested ? I18n.tr("Restart when convenient so open apps use the new version.") + "\n" : "")
@@ -110,8 +106,7 @@ Item {
                     // update exists, what it waits for and what happens next.
                     + (service.nixosPending ? (service.automatic.prepare
                         ? I18n.tr("A newer update is waiting for NixOS to finish building its packages. It's prepared for you once they're ready; you don't need to do anything.")
-                        : I18n.tr("A newer update is waiting for NixOS to finish building its packages. Check again later to prepare it once they're ready.")) + "\n" : "")
-                    + checked() };
+                        : I18n.tr("A newer update is waiting for NixOS to finish building its packages. Check again later to prepare it once they're ready.")) : "")).trim() };
         case "available":
             return { tone: "accent", busy: false, title: I18n.tr("Updates are available"),
                 body: availableBody() };
@@ -227,85 +222,16 @@ Item {
     // finer, so the view claims nothing finer.
     readonly property int installStep: ["activating", "firmware"].includes(deployment.state) ? 1 : 0
 
-    // ---- header ----------------------------------------------------------
-    // The window's name and one small Close, drawn as Settings draws its
-    // header (2026-11-24 review); What's New adds Back on the left. Close
-    // does what Escape does and never interrupts an update: the worker owns
-    // that. No page repeats it as a "Close" button.
-    Item {
-        id: header
-        width: parent.width
-        height: Theme.scaled(44)
-        z: 2
-
-        SettingsUi.SettingsAction {
-            id: backAction
-            objectName: "updateBack"
-            visible: root.whatsNew
-            x: Theme.panelPadding / 2
-            anchors.verticalCenter: parent.verticalCenter
-            compact: true
-            glyph: "arrow_back"
-            text: I18n.tr("Back")
-            Accessible.name: I18n.tr("Back to the update status")
-            onTriggered: root.service.closeWhatsNew()
-        }
-
-        Text {
-            objectName: "updateWindowTitle"
-            anchors.left: backAction.visible ? backAction.right : parent.left
-            anchors.leftMargin: backAction.visible ? Theme.scaled(6) : Theme.panelPadding / 2 + Theme.scaled(8)
-            anchors.right: closeAction.left
-            anchors.rightMargin: Theme.scaled(10)
-            anchors.verticalCenter: parent.verticalCenter
-            text: I18n.tr("Software Update")
-            font.family: Theme.fontMenu
-            font.pixelSize: Theme.typography.title
-            font.weight: Theme.weightSemibold
-            color: Theme.textHi
-            elide: Text.ElideRight
-            textFormat: Text.PlainText
-        }
-
-        SettingsUi.SettingsAction {
-            id: closeAction
-            objectName: "updateClose"
-            anchors.right: parent.right
-            anchors.rightMargin: Theme.panelPadding / 2
-            anchors.verticalCenter: parent.verticalCenter
-            compact: true
-            glyph: "close"
-            text: I18n.tr("Close")
-            onTriggered: root.service.close()
-        }
-
-        Rectangle {
-            anchors.bottom: parent.bottom
-            width: parent.width
-            height: 1
-            color: Theme.hairlineSoft
-        }
-    }
-
     ReadyPage {
-        anchors.fill: parent
-        anchors.topMargin: header.height
-        visible: root.page === "ready" && !root.whatsNew
+        width: root.width
+        visible: root.page === "ready"
         service: root.service
-    }
-
-    WhatsNewPage {
-        anchors.fill: parent
-        anchors.topMargin: header.height
-        visible: root.whatsNew
-        release: root.service.whatsNew || ({ version: "", notes: "", components: [] })
     }
 
     StatusPage {
         id: status
-        anchors.fill: parent
-        anchors.topMargin: header.height
-        visible: root.page !== "ready" && !root.whatsNew
+        width: root.width
+        visible: root.page !== "ready"
         glyph: root.statusGlyph
         tone: root.current.tone
         busy: root.current.busy
@@ -710,50 +636,53 @@ Item {
             }
         }
 
-        Row {
-            id: actions
-            anchors.horizontalCenter: parent.horizontalCenter
-            spacing: Theme.scaled(10)
-
+        actions: [
             UpdateButton {
+                onPicture: true
                 visible: root.page === "available" && root.bothAvailable && root.service.separateSources
                 text: root.chooseSources ? I18n.tr("Hide sources") : I18n.tr("Choose sources")
                 onTriggered: root.chooseSources = !root.chooseSources
-            }
+            },
             UpdateButton {
+                onPicture: true
                 visible: ["problem", "waiting", "held"].includes(root.page) || (root.page === "confirm" && root.service.error !== "")
                 text: root.problemDetails ? I18n.tr("Hide details") : I18n.tr("Show details")
                 onTriggered: root.problemDetails = !root.problemDetails
-            }
+            },
             UpdateButton {
+                onPicture: true
                 objectName: "updateDismiss"
                 visible: root.page === "problem" && root.service.actions.discard && root.problem !== "rolled-back"
                 text: root.problem === "stale" ? I18n.tr("Discard") : I18n.tr("Dismiss")
                 onTriggered: root.service.discard()
-            }
+            },
             // The build log, for those who want it; the header's Close
             // already leaves preparation running.
             UpdateButton {
+                onPicture: true
                 objectName: "updateBuildLog"
                 visible: root.page === "preparing" && !!root.deployment.transaction
                 text: I18n.tr("Details")
                 Accessible.name: I18n.tr("Open the build log")
                 onTriggered: root.service.openLog()
-            }
+            },
             UpdateButton {
+                onPicture: true
                 visible: root.page === "restart"
                 text: I18n.tr("Later")
                 onTriggered: root.service.close()
-            }
+            },
             UpdateButton {
+                onPicture: true
                 visible: root.page === "confirm"
                 text: I18n.tr("Go back to the previous version")
                 enabled: root.service.actions.rollback && !root.service.requestPending
-                onTriggered: root.service.rollback()
-            }
+                onTriggered: Updates.sheet = "rollback"
+            },
             UpdateButton {
-                objectName: "updateCheck"
-                visible: ["current", "held"].includes(root.page) || (root.page === "problem" && root.problem === "check")
+                onPicture: true
+                objectName: "updateRetry"
+                visible: root.page === "held" || (root.page === "problem" && root.problem === "check")
                 primary: root.page === "problem"
                 tone: root.current.tone
                 text: root.page === "problem" ? I18n.tr("Try again") : I18n.tr("Check again")
@@ -762,8 +691,9 @@ Item {
                     if (root.page === "held") root.service.retryHold();
                     else { root.service.refreshStatus(); root.service.check(true); }
                 }
-            }
+            },
             UpdateButton {
+                onPicture: true
                 objectName: "updatePrimary"
                 visible: ["available", "waiting", "restart", "confirm"].includes(root.page)
                     || (root.page === "problem" && ["failed", "interrupted", "stale", "rolled-back", "recovery-failed", "status"].includes(root.problem))
@@ -788,20 +718,20 @@ Item {
                     : I18n.tr("Try again")
                 onTriggered: {
                     if (root.page === "restart") {
-                        if (root.firmware.needsShutdown) Session.shutdown();
-                        else Session.reboot();
+                        Updates.sheet = root.firmware.needsShutdown ? "shutdown" : "restart";
                     }
                     else if (root.page === "confirm") root.service.confirm();
                     else if (root.problem === "rolled-back") root.service.discard();
-                    else if (root.problem === "recovery-failed") root.service.rollback();
+                    else if (root.problem === "recovery-failed") Updates.sheet = "rollback";
                     else if (root.problem === "status") root.service.refreshStatus();
                     else if (root.service.wentBack) root.service.allowAgain();
                     else root.service.prepare();
                 }
-            }
+            },
             // Something went wrong: Ask Cybex can explain it, with what
-            // Software Update knows attached (docs/assistant.md).
+            // Software knows attached (docs/assistant.md).
             UpdateButton {
+                onPicture: true
                 objectName: "updateAskCybex"
                 visible: root.page === "problem" && Assistant.canAsk
                 glyph: "assistant"
@@ -811,16 +741,18 @@ Item {
                     root.service.close();
                     Assistant.askAboutUpdate();
                 }
-            }
+            },
             // Suggested after an update that needed no restart; never the
             // primary, since nothing waits for it.
             UpdateButton {
+                onPicture: true
                 objectName: "updateRestartSuggested"
                 visible: root.page === "current" && root.service.restartSuggested
                 text: I18n.tr("Restart now")
-                onTriggered: Session.reboot()
-            }
+                onTriggered: Updates.sheet = "restart"
+            },
             UpdateButton {
+                onPicture: true
                 objectName: "updatePrimary"
                 visible: root.kept !== null
                 primary: true
@@ -828,7 +760,7 @@ Item {
                 text: I18n.tr("What's new")
                 onTriggered: root.service.showWhatsNew()
             }
-        }
+        ]
 
         Text {
             objectName: "updateRequestError"
@@ -904,94 +836,5 @@ Item {
             }
         }
 
-        // Machine policies, which ask for administrator authorization, and this
-        // account's own choice for its coding tools.
-        component AutomaticRow: Rectangle {
-            id: row
-            required property string policy
-            required property string label
-            required property string description
-            required property string toggleName
-            visible: root.page === "current"
-            anchors.horizontalCenter: parent.horizontalCenter
-            width: Math.min(parent.width, Theme.scaled(480))
-            height: automaticCopy.implicitHeight + Theme.scaled(24)
-            radius: Theme.chipRadius + 3
-            color: Theme.cardFill
-            border.width: 1
-            border.color: Theme.hairlineSoft
-            Column {
-                id: automaticCopy
-                x: Theme.scaled(14)
-                anchors.verticalCenter: parent.verticalCenter
-                width: parent.width - automaticToggle.width - Theme.scaled(40)
-                spacing: Theme.scaled(2)
-                Text {
-                    width: parent.width
-                    text: row.label
-                    color: Theme.textHi
-                    font.family: Theme.fontMenu
-                    font.pixelSize: Theme.typography.primary
-                    font.weight: Theme.weightSemibold
-                    wrapMode: Text.Wrap
-                }
-                Text {
-                    width: parent.width
-                    text: row.description
-                    color: Theme.textDim
-                    font.family: Theme.fontMenu
-                    font.pixelSize: Theme.typography.secondary
-                    wrapMode: Text.Wrap
-                }
-            }
-            Toggle {
-                id: automaticToggle
-                objectName: row.toggleName
-                anchors.right: parent.right
-                anchors.rightMargin: Theme.scaled(14)
-                anchors.verticalCenter: parent.verticalCenter
-                checked: root.service.automatic[row.policy] === true
-                enabled: !root.service.choosingAutomatic && root.service.statusLoaded
-                    && (row.policy !== "apps" || root.service.automatic.prepare === true)
-                accessibleName: row.label
-                onToggled: value => root.service.setAutomatic(row.policy, value)
-            }
-        }
-
-        AutomaticRow {
-            policy: "prepare"
-            toggleName: "updateAutomatic"
-            label: I18n.tr("Prepare updates automatically")
-            description: I18n.tr("Downloads and checks updates while plugged in and on an unmetered network.")
-        }
-
-        AutomaticRow {
-            visible: root.page === "current" && !OsBase.arch
-            policy: "apps"
-            toggleName: "updateAutomaticApps"
-            label: I18n.tr("Install app updates automatically")
-            description: root.service.automatic.prepare
-                ? I18n.tr("Installs verified updates of apps such as Google Chrome and 1Password when nothing else changes and no restart is needed.")
-                : I18n.tr("Turn on automatic downloads first.")
-        }
-
-        // This account's own choice (cybex update tools).
-        AutomaticRow {
-            visible: root.page === "current" && root.service.automatic.tools !== undefined
-            policy: "tools"
-            toggleName: "updateAutomaticTools"
-            label: I18n.tr("Update Claude Code and Codex automatically")
-            description: I18n.tr("Keeps both current for your account within hours, without a password or a restart.")
-        }
-
-        Row {
-            visible: root.page === "current"
-            anchors.horizontalCenter: parent.horizontalCenter
-            spacing: Theme.scaled(16)
-            Popovers.LinkText {
-                text: I18n.tr("Update history")
-                onClicked: root.service.openRecoveryPoints()
-            }
-        }
     }
 }

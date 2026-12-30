@@ -6,7 +6,8 @@ const { load, shellDir } = require("./shell.cjs");
 const H = load("UpdatesHelpers.js");
 
 test("Software Update reviews devices and displays fwupd requests without a terminal action", () => {
-    const review = fs.readFileSync(path.join(shellDir, "SoftwareUpdate/ReadyPage.qml"), "utf8");
+    const review = ["ReadyPage", "FirmwareReview", "ReviewContents"]
+        .map(page => fs.readFileSync(path.join(shellDir, "SoftwareUpdate", page + ".qml"), "utf8")).join("\n");
     assert.match(review, /updateFirmwareDevice/);
     assert.match(review, /Firmware changes cannot be undone/);
     assert.match(review, /columns:\s*width >= Theme\.scaled\(460\) \? 2 : 1/,

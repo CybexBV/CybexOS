@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import "../Common"
+import "../SoftwareUpdate" as UpdateUi
 
 // The Software app's content. Tabs stay alive underneath pages, so going back
 // returns to where Explore or Installed was scrolled. Escape goes back, then
@@ -15,16 +16,23 @@ FocusScope {
     function focusInitial() { header.field.forceActiveFocus(); }
 
     Keys.onPressed: event => {
+        if (Updates.sheet !== "") {
+            if (event.key === Qt.Key_Escape) Updates.closeSheet();
+            event.accepted = true;
+            return;
+        }
         if (event.key === Qt.Key_Escape) {
             if (Software.picker !== "")
                 Software.closePicker();
             else if (Software.viewer)
                 Software.closeViewer();
+            else if (Updates.whatsNew) Updates.closeWhatsNew();
             else if (!Software.back())
                 Software.close();
             event.accepted = true;
         } else if (event.key === Qt.Key_Left && (event.modifiers & Qt.AltModifier)) {
-            Software.back();
+            if (Updates.whatsNew) Updates.closeWhatsNew();
+            else Software.back();
             event.accepted = true;
         } else if (Software.picker === "" && ((event.key === Qt.Key_F && (event.modifiers & Qt.ControlModifier)) || event.key === Qt.Key_Slash)) {
             header.focusSearch("");
@@ -38,6 +46,7 @@ FocusScope {
 
     HeaderBar {
         id: header
+        enabled: Updates.sheet === ""
         width: parent.width
         z: 2
     }
@@ -54,6 +63,7 @@ FocusScope {
 
     Item {
         id: content
+        enabled: Updates.sheet === ""
         anchors.top: header.bottom
         anchors.bottom: bar.visible ? bar.top : parent.bottom
         width: parent.width
@@ -147,7 +157,7 @@ FocusScope {
         // (Software.previewed); what is installed waits for the real one.
         Rectangle {
             anchors.fill: parent
-            visible: !Software.loaded && (!Software.previewed || Software.loadError !== "" || root.view === "installed")
+            visible: root.view !== "updates" && !Software.loaded && (!Software.previewed || Software.loadError !== "" || root.view === "installed")
             color: Theme.panelSurface
             Column {
                 anchors.centerIn: parent
@@ -209,9 +219,18 @@ FocusScope {
 
     QueueBar {
         id: bar
+        enabled: Updates.sheet === ""
         anchors.bottom: parent.bottom
         width: parent.width
         z: 2
+    }
+
+    Loader {
+        anchors.fill: parent
+        z: 7
+        active: Updates.appOpen && Updates.sheet !== ""
+        focus: active
+        sourceComponent: UpdateUi.UpdateSheet {}
     }
 
     ScreenshotViewer {

@@ -39,6 +39,12 @@ Singleton {
             open = true;
         refresh();
     }
+    function showUpdates() {
+        viewer = null;
+        picker = "";
+        selectTab("updates");
+        show();
+    }
     function close() {
         open = false;
         viewer = null;
@@ -51,7 +57,7 @@ Singleton {
         pages = [];
         query = "";
         if (name === "updates")
-            checkFlathubUpdates(false);
+            Updates.closeWhatsNew();
     }
     function search(text) {
         query = String(text || "").slice(0, 200);
@@ -776,8 +782,12 @@ Singleton {
             if (task && task.id === root.lastFlathubTask && !Helpers.flathubRunning(task)) {
                 root.lastFlathubTask = "";
                 const ids = Helpers.list(task.ids);
-                if (task.action === "update" && task.state === "done")
-                    root.flathubUpdates = ids.length === 0 ? [] : root.flathubUpdates.filter(row => !ids.includes(row.id));
+                if (task.action === "update" && task.state === "done") {
+                    const changed = root.flathubUpdates.filter(row => !ids.length || ids.includes(row.id));
+                    if (changed.length)
+                        root.flathubHistory = [{ date: new Date(), apps: changed }].concat(root.flathubHistory).slice(0, 20);
+                    root.flathubUpdates = root.flathubUpdates.filter(row => !changed.includes(row));
+                }
             }
         }
     }
@@ -916,13 +926,14 @@ Singleton {
 
     // Updates for this account's Flathub apps, checked when the Updates tab
     // opens (at most every ten minutes) or on request.
+    property var flathubHistory: []
     property var flathubUpdates: []
     property string flathubUpdatesError: ""
     property var flathubCheckedAt: null
     readonly property bool flathubChecking: flathubUpdater.busy
     readonly property bool flathubMine: flathubInstalled.some(row => row.installation === "user")
     function checkFlathubUpdates(force) {
-        if (!flathubOn || !flathubMine || flathubUpdater.busy)
+        if (!flathubShown || flathubBusy || flathubUpdater.busy)
             return;
         if (!force && flathubCheckedAt && Date.now() - flathubCheckedAt.getTime() < 600000)
             return;
@@ -940,7 +951,17 @@ Singleton {
 
     // ---- updates -----------------------------------------------------------
     readonly property var updates: Helpers.appUpdates(Updates.deployment, catalogue)
-    function openSoftwareUpdate() { Updates.show(); }
+    // Checking never replaces a prepared deployment. A failed Flathub
+    // request is reported alongside the system state, not in place of it.
+    function checkUpdates() {
+        Updates.refreshStatus();
+        Updates.check(true);
+        checkFlathubUpdates(true);
+    }
+    readonly property bool flathubShown: flathubOn && flathubMine
+    onFlathubShownChanged: if (flathubShown && open && view === "updates") checkFlathubUpdates(false)
+    readonly property bool updatesPending: Updates.overviewVisible
+        || (flathubShown && (flathubUpdates.length > 0 || flathubUpdateError !== "" || flathubUpdatesError !== ""))
 
     // ---- default apps --------------------------------------------------------
     // The everyday jobs (catalogue.roles) and the apps that do them. An app
