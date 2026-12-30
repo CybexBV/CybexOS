@@ -91,6 +91,7 @@ Item {
     RectangularShadow {
         readonly property color glowColor: root.fillColor
         visible: root.backlit && root.fillWidth > 0 && root.GraphicsInfo.api !== GraphicsInfo.Software
+            && !Theme.softwareRenderer
         x: 0
         y: 0
         width: Math.max(0, root.fillWidth)
@@ -104,6 +105,7 @@ Item {
     RectangularShadow {
         readonly property color tipColor: Qt.lighter(root.fillColor, 1.32)
         visible: root.backlit && root.activeIndex >= 0 && root.GraphicsInfo.api !== GraphicsInfo.Software
+            && !Theme.softwareRenderer
         x: Math.max(0, Math.min(root.width - root.blockWidth,
             root.activeCenterX - root.blockWidth * 0.5))
         y: 0

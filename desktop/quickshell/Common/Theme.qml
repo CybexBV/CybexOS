@@ -28,6 +28,28 @@ Singleton {
     readonly property bool reducedMotion:
         Settings.reducedMotion || Activity.powerSaver
         || ["1", "true", "yes", "on"].includes(reducedMotionValue)
+    // Mesa software GL (llvmpipe, softpipe, swr) reports GraphicsInfo.OpenGL
+    // over EGL, so checking GraphicsInfo.Software alone misses KVM VMs and
+    // fallback framebuffers. cybexos-runtime exports CYBEXOS_SOFTWARE_GL=1
+    // when no hardware 3D DRM render node exists; CYBEXOS_SOFTWARE_GL=0
+    // overrides detection.
+    readonly property string softwareGlValue:
+        (Quickshell.env("CYBEXOS_SOFTWARE_GL") || "").trim().toLowerCase()
+    readonly property string libglSoftwareValue:
+        (Quickshell.env("LIBGL_ALWAYS_SOFTWARE") || "").trim().toLowerCase()
+    readonly property string galliumDriverValue:
+        (Quickshell.env("GALLIUM_DRIVER") || "").trim().toLowerCase()
+    readonly property string qtQuickBackendValue:
+        (Quickshell.env("QT_QUICK_BACKEND") || "").trim().toLowerCase()
+    readonly property string wlrRendererValue:
+        (Quickshell.env("WLR_RENDERER") || "").trim().toLowerCase()
+    readonly property bool softwareRenderer:
+        ["0", "false", "no", "off"].includes(softwareGlValue) ? false
+        : ["1", "true", "yes", "on"].includes(softwareGlValue)
+        || ["1", "true", "yes", "on"].includes(libglSoftwareValue)
+        || ["llvmpipe", "softpipe", "swr"].includes(galliumDriverValue)
+        || qtQuickBackendValue === "software"
+        || wlrRendererValue === "pixman"
     readonly property var metrics: ShellMetrics.calculate(Settings)
     readonly property real typeScale: metrics.fontScale
     readonly property real contentScale: metrics.spacingScale

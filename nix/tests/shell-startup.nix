@@ -151,6 +151,15 @@ in pkgs.testers.runNixOSTest {
     # image job runs alongside, vs >15 s when blocked on network-online).
     assert load_seconds <= 6.0, f"Quickshell took {load_seconds:.3f} s from Launching config to Configuration Loaded"
 
+    # ---- software GL detection in KVM virtio-vga VM ----------------------
+    qs_pid = user("systemctl --user show -p MainPID --value quickshell.service").strip()
+    assert qs_pid.isdigit() and int(qs_pid) > 0, f"unexpected quickshell MainPID: {qs_pid!r}"
+    qs_env = machine.succeed(f"tr '\\0' '\\n' < /proc/{qs_pid}/environ")
+    assert "CYBEXOS_SOFTWARE_GL=1" in qs_env.splitlines(), (
+        "cybexos-runtime did not export CYBEXOS_SOFTWARE_GL=1 in KVM virtio-vga VM; "
+        f"/sys/class/drm={machine.succeed('ls -la /sys/class/drm')}"
+    )
+
     # ---- unit ordering and early power-profiles-daemon -------------------
     ppd_after = show("power-profiles-daemon.service", "After").split()
     forbidden = {"multi-user.target", "display-manager.target", "network-online.target"}
