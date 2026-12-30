@@ -1,4 +1,4 @@
-// Settings drips out of the clock's island and goes back into it: the drop's
+// Settings and Software drip out of the clock's island and go back into it: the drop's
 // path (IslandDropHelpers.js) and what Hyprland leaves out meanwhile
 // (island_drop.lua). docs/shell-states.md, Island, describes it.
 const test = require("node:test");
@@ -6,6 +6,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
+const vm = require("node:vm");
 const { shellDir, load } = require("./shell.cjs");
 const { luaBinary } = require("./keybindings-support.cjs");
 
@@ -18,7 +19,11 @@ const PLACES = {
     "a large screen": Drops.placeOf(720, 331, 1120, 817, 1440, false),
     "a small screen": Drops.placeOf(80, 54, 1120, 730, 800, false),
     "off to one side": Drops.placeOf(164, 287, 1120, 817, 1440, false),
-    "a narrow window": Drops.placeOf(1040, 400, 480, 400, 1440, false)
+    "a narrow window": Drops.placeOf(1040, 400, 480, 400, 1440, false),
+    // Software is a tile, close to the bar.
+    "a tile on its own": Drops.placeOf(385, 49, 1790, 1380, 1440, false),
+    "a tile on the left": Drops.placeOf(11, 49, 1263, 1380, 1440, false),
+    "a tile below on the right": Drops.placeOf(1286, 745, 1263, 684, 1440, false)
 };
 const FRAME = 1 / 60;
 
@@ -177,13 +182,18 @@ function lua(body) {
     assert.ok(binary, "Lua is required: run these tests through nix develop");
     const result = spawnSync(binary, ["-"], { encoding: "utf8", input: `
 package.path = ${JSON.stringify(hypr)} .. "/?.lua;" .. package.path
-rules, timers, sent, animated, active = {}, {}, {}, true, nil
+rules, timers, sent, listeners, animated, active = {}, {}, {}, {}, true, nil
+SETTINGS, SOFTWARE = "Cybex OS Settings", "Cybex OS Software"
 local function switch(entry) entry.set_enabled = function(self, on) self.on = on end; return entry end
-settings = { mapped = true, initial_title = "Cybex OS Settings", at = { x = 2640, y = 331 }, size = { x = 1120, y = 817 },
+settings = { mapped = true, initial_title = SETTINGS, at = { x = 2640, y = 331 }, size = { x = 1120, y = 817 },
   fullscreen = 0, hidden = false, visible = true, workspace = { active = true }, monitor = { name = "DP-1", x = 1920, y = 0 } }
+software = { mapped = true, initial_title = SOFTWARE, at = { x = 11, y = 49 }, size = { x = 1263, y = 1380 },
+  fullscreen = 0, hidden = false, visible = true, workspace = { active = true }, monitor = { name = "eDP-1", x = 0, y = 0 } }
 other = { mapped = true, initial_title = "Cybex OS Settings - Firefox" }
-windows = { other, settings }
+windows = { other, settings, software }
 hl = { get_config = function() return animated end, get_windows = function() return windows end, get_active_window = function() return active end,
+  on = function(event, call) local entry = { event = event, call = call, remove = function(self) self.gone = true end }
+    listeners[#listeners + 1] = entry; return entry end,
   window_rule = function(rule) rule.on = true; rules[#rules + 1] = switch(rule); return rule end,
   timer = function(call, spec) local timer = switch({ call = call, spec = spec, on = true }); timers[#timers + 1] = timer; return timer end,
   dispatch = function(what) sent[#sent + 1] = what end,
@@ -194,62 +204,184 @@ ${body}` });
     return result.stdout.trim().split("\n");
 }
 
-test("the window is bare from begin() until landed(), with one rule for good", () => {
+test("a window is bare from begin() until landed(), with one rule for good", () => {
+    // Its border turns clear and keeps its width: a tile would change size.
     assert.deepEqual(lua(`
-print(drop.bare(settings), drop.begin(), drop.bare(settings), drop.bare(other), rules[1].on)
-print(rules[1].no_anim, rules[1].no_shadow, rules[1].no_blur, rules[1].border_size, rules[1].match.initial_title)
-print(drop.landed(), drop.bare(settings), rules[1].on, timers[1].on)
-print(drop.begin(), #rules, rules[1].on)`), [
-        "false\tready\ttrue\tfalse\ttrue",
-        "true\ttrue\ttrue\t0\t^Cybex OS Settings$",
+print(drop.bare(settings), drop.begin(SETTINGS), drop.bare(settings), drop.bare(software), drop.bare(other), rules[1].on)
+print(rules[1].no_anim, rules[1].no_shadow, rules[1].no_blur, rules[1].border_color, rules[1].border_size, rules[1].match.initial_title)
+print(drop.landed(SETTINGS), drop.bare(settings), rules[1].on, timers[1].on)
+print(drop.begin(SETTINGS), #rules, rules[1].on)`), [
+        "false\tready\ttrue\tfalse\tfalse\ttrue",
+        "true\ttrue\ttrue\trgba(00000000)\tnil\t^Cybex OS Settings$",
         "ready\tfalse\tfalse\tfalse",
         "ready\t1\ttrue"
     ]);
 });
 
+test("each window has a rule of its own, and one at a time is bare", () => {
+    assert.deepEqual(lua(`
+print(drop.begin(SOFTWARE), drop.bare(software), drop.bare(settings))
+drop.landed(SETTINGS); print(drop.bare(software), rules[1].on)
+print(drop.begin(SETTINGS), drop.bare(software), drop.bare(settings), rules[1].on, rules[2].on, rules[2].match.initial_title, rules[1].name ~= rules[2].name)
+print("<" .. drop.begin("Firefox") .. ">", #rules, drop.bare(settings))`), [
+        "ready\ttrue\tfalse",
+        "true\ttrue",
+        "ready\tfalse\ttrue\tfalse\ttrue\t^Cybex OS Settings$\ttrue",
+        "<>\t2\ttrue"
+    ]);
+});
+
 test("a shell that stops halfway leaves no bare window", () => {
     assert.deepEqual(lua(`
-drop.begin(); timers[1].call()
-print(timers[1].spec.type, timers[1].spec.timeout, drop.bare(settings), rules[1].on)
-drop.begin(); package.loaded["island_drop"] = nil; require("island_drop"); print(timers[2].on)`),
-    ["oneshot\t4000\tfalse\tfalse", "false"]);
+drop.begin(SOFTWARE); timers[1].call()
+print(timers[1].spec.type, timers[1].spec.timeout, drop.bare(software), rules[1].on)
+drop.begin(SOFTWARE); package.loaded["island_drop"] = nil; require("island_drop"); print(timers[2].on, listeners[1].gone, listeners[2].gone)`),
+    ["oneshot\t4000\tfalse\tfalse", "false\ttrue\tnil"]);
 });
 
 test("where animations are off it opens as any other window", () => {
-    assert.deepEqual(lua(`animated = false; print("<" .. drop.begin() .. ">", #rules, #timers)`), ["<>\t0\t0"]);
+    assert.deepEqual(lua(`animated = false; print("<" .. drop.begin(SETTINGS) .. ">", #rules, #timers)`), ["<>\t0\t0"]);
 });
 
 test("a place is said from its screen's corner, and only for a window in sight", () => {
     assert.deepEqual(lua(`
-print(drop.place())
+print(drop.place(SETTINGS)); print(drop.place(SOFTWARE))
 for _, change in ipairs({ { "fullscreen", 1 }, { "hidden", true }, { "visible", false }, { "mapped", false }, { "workspace", { active = false } } }) do
-  local was = settings[change[1]]; settings[change[1]] = change[2]; print(change[1] .. "<" .. drop.place() .. ">"); settings[change[1]] = was
+  local was = settings[change[1]]; settings[change[1]] = change[2]; print(change[1] .. "<" .. drop.place(SETTINGS) .. ">"); settings[change[1]] = was
 end
-windows = { other }; print("<" .. drop.place() .. ">")`),
-    ["DP-1 720 331 1120 817", "fullscreen<>", "hidden<>", "visible<>", "mapped<>", "workspace<>", "<>"]);
+windows = { other }; print("<" .. drop.place(SETTINGS) .. ">")`),
+    ["DP-1 720 331 1120 817", "eDP-1 11 49 1263 1380", "fullscreen<>", "hidden<>", "visible<>", "mapped<>", "workspace<>", "<>"]);
 });
 
-test("closing the window in use leaves Settings to the shell, once that has shown it can", () => {
+test("the shell hears where a bare window came as it opens, and of no other", () => {
+    // Before its first frame Hyprland doesn't call it visible.
+    assert.deepEqual(lua(`
+local open = listeners[1].call; print(listeners[1].event)
+open(software); print(#sent)
+drop.begin(SOFTWARE); open(other); open(settings); software.visible = false; open(software); print(table.concat(sent, ","))
+software.workspace = { active = false }; open(software); print(sent[2])`),
+    ["window.open", "0", "event cybexos-place Cybex OS Software|eDP-1 11 49 1263 1380", "event cybexos-place Cybex OS Software|"]);
+    // workspaces.lua floats it where that is the workspace's layout, first.
+    const order = fs.readFileSync(path.join(hypr, "hyprland.lua"), "utf8");
+    assert.ok(order.indexOf('"workspaces"') > 0 && order.indexOf('"workspaces"') < order.indexOf('"island_drop"'));
+});
+
+test("closing the window in use leaves it to the shell, once that has shown it can", () => {
     assert.deepEqual(lua(`
 active = settings; drop.close()
-drop.begin(); drop.landed(); drop.close()
+drop.begin(SETTINGS); drop.landed(SETTINGS); drop.close()
+active = software; drop.close(); drop.begin(SOFTWARE); drop.landed(SOFTWARE); drop.close()
 active = other; drop.close(); active = nil; drop.close()
-print(table.concat(sent, ","))`), ["close,event cybexos-settings-close,close,close"]);
+windows = { software }; drop.landed(SETTINGS); active = settings; drop.close()
+print(table.concat(sent, ","))`),
+    ["close,event cybexos-close Cybex OS Settings,close,event cybexos-close Cybex OS Software,close,close,close"]);
 });
 
 test("the light of a new window plays as it lands, not under the shape", () => {
     assert.deepEqual(lua(`
 local played = 0
 package.loaded["window_light"] = { opened = function(entry) if not drop.bare(entry) then played = played + 1 end end }
-drop.begin(); package.loaded["window_light"].opened(settings); print(played)
-drop.landed(); print(played); drop.landed(); print(played)`), ["0", "1", "1"]);
+drop.begin(SOFTWARE); package.loaded["window_light"].opened(software); print(played)
+drop.landed(SOFTWARE); print(played); drop.landed(SOFTWARE); print(played)`), ["0", "1", "1"]);
     assert.match(fs.readFileSync(path.join(hypr, "window_light.lua"), "utf8"), /drop\.bare\(window\)/);
 });
 
 // ---- how it hangs together -----------------------------------------------------------
 
-test("Settings asks for the drop, and its layer never goes once it was used", () => {
-    assert.match(read("SettingsWindow.qml"), /fromIsland: true/);
+test("Settings and Software ask for the drop, by the titles Hyprland knows", () => {
+    const module = fs.readFileSync(path.join(hypr, "island_drop.lua"), "utf8");
+    for (const [name, centred] of [["SettingsWindow.qml", true], ["SoftwareWindow.qml", false]]) {
+        const source = read(name);
+        assert.match(source, /fromIsland: true/);
+        // Only what looknfeel.lua centres may fall before it is there.
+        const title = source.match(/title: "([^"]+)"/)[1];
+        const rule = fs.readFileSync(path.join(hypr, "looknfeel.lua"), "utf8")
+            .includes(`title = [[^${title}$]] }, float = true, center = true`);
+        assert.equal(/centred: true/.test(source), centred, name);
+        assert.equal(rule, centred, name);
+        assert.ok(module.includes(`["${title}"] = `), title);
+        // Seen through while it falls, and cut off with all that is in it.
+        assert.match(source, /color: sheet\.ink[^]*surfaceFormat\.opaque: false[^]*IslandSheet \{\s*id: sheet\s*host: window/);
+    }
+});
+
+// The singleton's own decisions, without the drawing.
+function decisions(over) {
+    const source = read("Common/IslandDrop.qml");
+    const calls = [];
+    const item = name => ({ name, title: name, open: true, mapped: false, visible: false, centred: false,
+        openScreen: { name: "DP-1", width: 2560, height: 1440 }, screen: { name: "DP-1" },
+        implicitWidth: 1100, implicitHeight: 740, remap() { calls.push("remap " + name); } });
+    const context = { window: null, state: null, stage: "", output: "", place: null, sway: 0, bottom: false, turn: 0,
+        shown: false, picture: null, onScreen: null, shapes: [], shapeSent: null, leave: { stop() {} },
+        Theme: { barHeight: 36 }, Drops, Quickshell: { screens: [{ name: "DP-1", width: 2560, height: 1440 }] },
+        Screens: { byName: name => ({ name, width: 2560, height: 1440 }) }, watchdog: { restart() {}, stop() {} },
+        seen: name => name === "DP-1" ? {} : null, nothingDrawn() {},
+        ask(call) { calls.push(call + " " + context.window.name); }, tell(call) { calls.push(call + " " + context.window.name); },
+        begin(way) { context.state = { way, mapped: way === "in", sway: 0, pace: 0 }; context.stage = "asking"; calls.push("fall " + way); } };
+    context.root = context;
+    Object.assign(context, over);
+    vm.createContext(context);
+    for (const name of ["out", "back", "bring", "came", "stop", "clear"])
+        vm.runInContext(source.match(new RegExp("^    function " + name + "\\([^]*?^    }", "m"))[0], context);
+    return { context, calls, software: item("Software"), settings: Object.assign(item("Settings"), { centred: true }) };
+}
+
+test("a tile falls once Hyprland says where it came, a centred window at once", () => {
+    const { context, calls, software, settings } = decisions();
+    assert.equal(context.out(software), true);
+    assert.deepEqual([context.stage, calls.join()], ["mapping", "begin Software"]);
+    context.came("DP-1 11 49 1263 1380");
+    assert.deepEqual([context.stage, context.place.near, context.place.half, context.state.mapped], ["asking", 49, 631.5, true]);
+    context.clear();
+    calls.length = 0;
+    context.out(settings);
+    assert.deepEqual(calls, ["fall out", "begin Settings"]);
+    assert.equal(context.state.mapped, false);
+});
+
+test("a tile that came out of sight, or is closed before it falls, is a plain window", () => {
+    for (const text of ["", "HDMI-A-1 0 0 10 10"]) {
+        const { context, calls, software } = decisions();
+        context.out(software);
+        software.mapped = software.visible = true;
+        context.came(text);
+        assert.deepEqual([context.stage, context.window, calls.join()], ["", null, "begin Software,landed Software"]);
+    }
+    const { context, calls, software } = decisions();
+    context.out(software);
+    software.open = false;
+    software.visible = true;
+    assert.equal(context.back(software), true);
+    assert.deepEqual([context.stage, software.visible, calls.join()], ["", false, "begin Software,landed Software"]);
+});
+
+test("one window at a time: one that closes makes way, one that opens goes on", () => {
+    const { context, calls, software, settings } = decisions();
+    context.out(settings);
+    assert.equal(context.out(software), false, "Settings is still falling");
+    assert.equal(context.window, settings);
+    // Settings on its way back.
+    context.state.way = "in";
+    Object.assign(settings, { open: false, visible: true, mapped: true });
+    calls.length = 0;
+    assert.equal(context.out(software), true);
+    assert.deepEqual([settings.visible, context.window, context.stage], [false, software, "mapping"]);
+    assert.deepEqual(calls, ["landed Settings", "begin Software"]);
+    // Software is on its way out: Settings closes as any window.
+    settings.visible = true;
+    assert.equal(context.back(settings), false);
+    assert.equal(context.window, software);
+});
+
+test("opened again while the island still rocks, it falls anew", () => {
+    const { context, calls, software } = decisions();
+    Object.assign(context, { window: software, stage: "resting", state: { way: "in", sway: 3, pace: 40 } });
+    assert.equal(context.out(software), true);
+    assert.deepEqual([context.stage, context.sway, calls.join()], ["mapping", 3, "begin Software"]);
+});
+
+test("the drop's layer never goes once it was used, and it waits for an island", () => {
     assert.match(read("shell.qml"), /IslandDropWindow \{\}/);
     // No island in sight, reduced motion, game mode or a software renderer: it
     // opens as any other window.

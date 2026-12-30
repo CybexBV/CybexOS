@@ -24,6 +24,7 @@ WindowSwitcherWindow WindowSwitcherWindow.qml
 CaptureStudioWindow CaptureStudioWindow.qml
 DockWindow DockWindow.qml
 IslandDropWindow IslandDropWindow.qml
+IslandSheet IslandSheet.qml
 WebcamOverlay WebcamOverlay.qml
 SoftwareWindow SoftwareWindow.qml
 AssistantWindow AssistantWindow.qml
