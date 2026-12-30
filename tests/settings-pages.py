@@ -361,7 +361,8 @@ def main():
         runtime, home = Path(runtime_directory), base / 'home'
         (runtime / 'cybexos').mkdir()
         (home / '.config/cybexos/hypr').mkdir(parents=True)
-        (home / '.config/cybexos/shell.json').write_text(json.dumps({'v': 31, 'wall': ''}))
+        # An older desktop with another bar style: the island replaces it.
+        (home / '.config/cybexos/shell.json').write_text(json.dumps({'v': 31, 'wall': '', 'barStyle': 'attached'}))
         (home / 'doctor.json').write_text(json.dumps(DOCTOR))
         (home / 'maintenance.json').write_text(json.dumps(MAINTENANCE))
         shell = base / 'runtime/quickshell'
@@ -585,7 +586,7 @@ def main():
                 return json.loads(ipc('settings-test', 'beside'))
             def index(name):
                 return next(at for at, item in enumerate(beside()) if item.startswith(name + ':'))
-            ipc('settings-test', 'setValue', 'barStyle', json.dumps('island'))
+            assert json.loads(ipc('settings', 'values'))['barStyle'] == 'island', 'the style from before the island'
             show('bar')
             usual = beside()
             time.sleep(1)
@@ -1047,7 +1048,7 @@ def main():
             def saved_icon():
                 saved = json.loads((home / '.config/cybexos/shell.json').read_text())
                 return saved['v'], saved.get('controlIcon', 'cybex'), saved.get('controlIconPrompt', True)
-            wait(lambda: saved_icon() == (36, 'cybex', True), 'the choice saved in schema 36')
+            wait(lambda: saved_icon() == (37, 'cybex', True), 'the choice saved in schema 37')
 
             # The narrow window: icon rail, compact chip.
             subprocess.run(['swaymsg', '[title="Cybex OS Settings"]', 'resize', 'set', '640', '620'],

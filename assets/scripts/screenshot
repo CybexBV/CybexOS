@@ -18,11 +18,12 @@ mode=${1:-region}
 (($# == 0)) || shift
 # Whether the island shows it is in shell.json, which only holds what someone
 # chose: without an answer there it is the menu bar and it does
-# (Common/SettingsHelpers.js). Options of one's own say what has to happen.
+# (Common/SettingsHelpers.js). A style saved before settings version 37 no longer
+# counts: the island replaced it. Options of one's own say what has to happen.
 settings=$HOME/.config/cybexos/shell.json
 output=()
 if (($# == 0)) && { [[ ! -e $settings ]] ||
-    jq -e '(.barStyle // "island") == "island" and .islandShots != false' "$settings" >/dev/null 2>&1; }; then
+    jq -e '((.v // 0) < 37 or (.barStyle // "island") == "island") and .islandShots != false' "$settings" >/dev/null 2>&1; }; then
   output=(--copy --save)
 fi
 case $mode in

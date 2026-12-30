@@ -9,7 +9,7 @@
 // Colour/palette math lives in SettingsColorHelpers.js, dictation rules in
 // SettingsDictationHelpers.js, and document/clock utilities in SettingsDocumentHelpers.js.
 
-var VERSION = 36;
+var VERSION = 37;
 
 var BAR_STYLES = ["hug", "floating", "attached", "island"];
 var PALETTE_MODES = ["wallpaper", "fixed"];
@@ -1153,14 +1153,18 @@ function staleModsLeftover(raw) {
 // Structural migration keeps the old mode and every explicit value. A
 // legacy file with geometry/color fields but no mode retains its old mode;
 // a sparse file with neither follows today's default.
+// Schema 37 puts every desktop on the island once (owner's decision,
+// 2026-12-30): a style saved before it is not read and leaves the file with
+// the next save. A style chosen since is the person's own and stays. The
+// geometry of the old style is kept, for who goes back to it.
+var ISLAND_SCHEMA = 37;
+
+function beforeIsland(parsed) {
+    return typeof parsed.v !== "number" || parsed.v < ISLAND_SCHEMA;
+}
+
 function migrateBarStyle(parsed, defaultsValue) {
-    if (typeof parsed.v === "number" && parsed.v >= 6)
-        return enumIn(parsed.barStyle, BAR_STYLES, defaultsValue);
-    if (parsed.floating === false)
-        return "attached";
-    return parsed.floating === true || ["barHeight", "barRadius", "gap"].some(function(key) {
-        return Object.prototype.hasOwnProperty.call(parsed, key);
-    }) ? "floating" : defaultsValue;
+    return beforeIsland(parsed) ? defaultsValue : enumIn(parsed.barStyle, BAR_STYLES, defaultsValue);
 }
 
 function migratePaletteMode(parsed, defaultsValue) {
@@ -1366,6 +1370,8 @@ function overrideKeys(raw) {
     var known = defaults();
     var keys = Object.keys(raw || {}).filter(function(key) {
         if (key === "mods" && staleModsLeftover(raw))
+            return false;
+        if (key === "barStyle" && beforeIsland(raw))
             return false;
         return Object.prototype.hasOwnProperty.call(known, key)
             && JSON.stringify(unknownFields(raw[key], schemaFor(key, known))) !== JSON.stringify(raw[key]);

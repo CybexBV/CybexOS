@@ -57,7 +57,7 @@ in pkgs.testers.runNixOSTest {
       "d /home/tester/Pictures/Wallpapers 0755 tester users -"
       "L /home/tester/Pictures/Wallpapers/lake.jpg - - - - ${../../desktop/quickshell/assets/alpine/lake.jpg}"
       # The filmed clicks below use the full bar's right-aligned panels.
-      ''f /home/tester/.config/cybexos/shell.json 0600 tester users - {"v":30,"barStyle":"hug","dock":true,"idleScreenOffMins":0,"drawerOverview":{"updates":false}}''
+      ''f /home/tester/.config/cybexos/shell.json 0600 tester users - {"v":37,"barStyle":"hug","dock":true,"idleScreenOffMins":0,"drawerOverview":{"updates":false}}''
     ];
     virtualisation = {
       memorySize = 8192;

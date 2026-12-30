@@ -1826,7 +1826,7 @@ def main(parts=PARTS, session_type=ControlCenter, script=__file__, about=__doc__
                           ('Quickshell.env("USER") || ""', '"john"'))
         if session_type is ControlCenter and options.part not in ("island", "beside", "moments", "shelf", "lines", "cards", "widgets", "spaces", "narrow", "takeovers", "authentication"):
             # These parts drive the full bar's icons and their anchored panels.
-            session.preferences.write_text(json.dumps({"v": 30, "barStyle": "hug"}) + "\n")
+            session.preferences.write_text(json.dumps({"v": 37, "barStyle": "hug"}) + "\n")
         if options.part == "island":
             # Use local events in place of GNOME Online Accounts in the private home.
             session.patch(session.shell / "Common/Calendar.qml", ("        fetchProc.running = true;", """
