@@ -400,7 +400,7 @@ test("the drop's layer never goes once it was used, and it waits for an island",
     assert.match(read("Common/IslandDrop.qml"),
         /if \(!item \|\| Theme\.reducedMotion \|\| GameMode\.active \|\| !item\.drawable [^]*?!Island\.inView\(name\) \|\| Island\.authenticating\(name\)\)\s*return null;/);
     assert.match(read("Bar/ClockIsland.qml"),
-        /drawable: GraphicsInfo\.api !== GraphicsInfo\.Software && GraphicsInfo\.api !== GraphicsInfo\.Unknown/);
+        /drawable: GraphicsInfo\.api !== GraphicsInfo\.Software\s*&& GraphicsInfo\.api !== GraphicsInfo\.Unknown\s*&& !Theme\.softwareRenderer/);
     // Hyprland hands the keyboard to what is under the pointer when a layer goes.
     assert.match(read("IslandDropWindow.qml"), /visible: IslandDrop\.used\n/);
     assert.equal([...read("Common/IslandDrop.qml").matchAll(/\bused = /g)].length, 1);

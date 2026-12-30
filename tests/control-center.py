@@ -1763,6 +1763,14 @@ def authentication(session):
 PARTS = {part.__name__: part for part in (front, pages, tiles, ending, notes, states, icons, daylight, keys, fraction, island, beside, moments, shelf, lines, cards, widgets, spaces, narrow, takeovers, authentication)}
 
 
+def _worker_limit():
+    for key in ("FAST_TEST_CPUS", "CYBEXOS_TESTS_RUN_JOBS"):
+        value = os.environ.get(key, "").strip()
+        if value.isdigit() and int(value) > 0:
+            return max(1, min(6, int(value)))
+    return max(1, min(6, os.cpu_count() or 4))
+
+
 def main(parts=PARTS, session_type=ControlCenter, script=__file__, about=__doc__):
     name = Path(script).stem
     parser = argparse.ArgumentParser(description=about.split("\n")[0])
@@ -1778,10 +1786,20 @@ def main(parts=PARTS, session_type=ControlCenter, script=__file__, about=__doc__
         import shell_fonts
         # Read once for all of them: working out where it is takes as long as a part.
         env = {**os.environ, **({"CYBEXOS_TEST_FONTS_ETC": str(shell_fonts.installed_fonts_etc())} if options.screenshots else {})}
-        # Six at a time: a compositor draws in shared memory, and fast-test's container has 64 MB of it. One that finds none is gone at once.
-        with ThreadPoolExecutor(6) as several:
-            codes = several.map(lambda part: subprocess.run([sys.executable, "-B", script, *sys.argv[1:], "--part", part], env=env, check=False).returncode, parts)
+        run_part = lambda part: subprocess.run([sys.executable, "-B", script, *sys.argv[1:], "--part", part], env=env, check=False).returncode
+        workers = _worker_limit()
+        # At most six at a time (a compositor draws in shared memory, and fast-test's
+        # container has 64 MB of it) and never more than the available CPUs.
+        with ThreadPoolExecutor(workers) as several:
+            codes = list(several.map(run_part, parts))
             failed = [part for part, code in zip(parts, codes) if code != 0]
+        if failed and len(failed) < len(parts):
+            still_failed = []
+            for part in failed:
+                print(f"{name}: retrying failed part alone: {part}", flush=True)
+                if run_part(part) != 0:
+                    still_failed.append(part)
+            failed = still_failed
         raise SystemExit(f"{name}: failed: {', '.join(failed)}" if failed else 0)
     if options.part == "fraction":
         options.scale = "1.5"

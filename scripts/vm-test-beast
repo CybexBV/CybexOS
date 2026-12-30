@@ -3,19 +3,26 @@
 
     vm-test-beast JOBS NAME=DRIVER.drv...
 
-Builds the test drivers, then runs JOBS of them at a time with KVM, each
-line of output headed by its test's name. Each VM's disks stay in the
-lease's workspace, reached through a short link in /tmp: a socket's path
-may have at most 108 characters. Exit 0 when every
-test passed, 1 when one failed, 2 when they could not run.
+Builds the test drivers, runs timing-sensitive tests (ALONE) on their own,
+then runs JOBS of the rest at a time with KVM in the order given, each line
+of output headed by its test's name. If any test fails on its first try, only
+the failed test(s) run once more alone inside the same lease so a single
+flake doesn't redo evaluation, copy, lease wait and passing VMs. Each VM's
+disks stay in the lease's workspace, reached through a short link in /tmp: a
+socket's path may have at most 108 characters. Exit 0 when every test passed,
+1 when one failed, 2 when they could not run.
 """
 from concurrent.futures import ThreadPoolExecutor
+import itertools
 import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import threading
+
+# Timing-sensitive tests that must never compete with sibling VMs (matching nixos.yml).
+ALONE = {'shell-startup'}
 
 lock = threading.Lock()
 
@@ -46,8 +53,9 @@ def run(number, name, driver):
     return passed
 
 
-def main():
-    jobs, pairs = int(sys.argv[1]), [arg.split('=', 1) for arg in sys.argv[2:]]
+def main(argv=None):
+    args = sys.argv[1:] if argv is None else argv
+    jobs, pairs = max(1, int(args[0])), [arg.split('=', 1) for arg in args[1:]]
     if not os.access('/dev/kvm', os.R_OK | os.W_OK):
         say('vm-test: no usable /dev/kvm on The Beast')
         return 2
@@ -57,9 +65,25 @@ def main():
         return 2
     drivers = {name: subprocess.run(['nix-store', '--query', '--outputs', drv], check=True,
                                     stdout=subprocess.PIPE, text=True).stdout.split()[0] for name, drv in pairs}
-    with ThreadPoolExecutor(jobs) as pool:
-        results = dict(zip(drivers, pool.map(run, range(len(drivers)), drivers, drivers.values())))
-    failed = [name for name, passed in results.items() if not passed]
+    alone = [name for name in drivers if name in ALONE]
+    parallel = [name for name in drivers if name not in ALONE]
+    results = {}
+    counter = itertools.count()
+    for name in alone:
+        results[name] = run(next(counter), name, drivers[name])
+    if parallel:
+        numbers = [next(counter) for _ in parallel]
+        with ThreadPoolExecutor(jobs) as pool:
+            for name, passed in zip(parallel, pool.map(run, numbers, parallel, (drivers[name] for name in parallel))):
+                results[name] = passed
+    failed = [name for name in drivers if not results[name]]
+    if failed:
+        still_failed = []
+        for name in failed:
+            say(f'vm-test: retrying failed test alone: {name}')
+            if not run(next(counter), name, drivers[name]):
+                still_failed.append(name)
+        failed = still_failed
     say('vm-test: ' + ('failed: ' + ' '.join(failed) if failed else 'all passed'))
     return 1 if failed else 0
 

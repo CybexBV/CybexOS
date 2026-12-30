@@ -358,7 +358,7 @@ Surface {
         id: washBackdrop
 
         readonly property bool gpuReady: GraphicsInfo.api !== GraphicsInfo.Software
-            && GraphicsInfo.api !== GraphicsInfo.Unknown
+            && GraphicsInfo.api !== GraphicsInfo.Unknown && !Theme.softwareRenderer
         readonly property bool livingAura: Theme.opticalEffects && gpuReady && root.hasArt
 
         anchors.left: parent.left

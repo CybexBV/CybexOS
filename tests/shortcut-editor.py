@@ -139,6 +139,10 @@ TEST_IPC = '''
             return String(form.save());
         }
         function apply(): string { return String(Keybindings.apply()); }
+        function welcomeReady(): string {
+            const step = shell.findNamed(shortcutWelcome.contentItem, "welcomeShortcutsStep");
+            return String(Boolean(step && step.QsWindow.contentItem && shortcutWelcome.shown && shortcutWelcome.contentItem.visible));
+        }
         function welcomeEdit(id: string): void {
             shell.findNamed(shortcutWelcome.contentItem, "welcomeShortcutsStep").edit(id);
         }
@@ -268,11 +272,12 @@ def main():
         def recorder():
             return state().get('recorder') or {}
 
-        def screenshot(name):
+        def screenshot(name, settle=0.6):
             ipc('shortcut-test', 'mark', name)
             if not KEEP:
                 return
-            time.sleep(0.6)
+            if settle:
+                time.sleep(settle)
             target = OUTPUT / name
             subprocess.run(['grim', str(target)], env=env, check=True, timeout=10)
             print(target)
@@ -414,8 +419,8 @@ def main():
 
             # The welcome guide's step uses the same map, keycaps and recorder.
             assert ipc('welcome', 'open', 'shortcuts') == 'ok'
-            time.sleep(1.5)
-            screenshot('welcome-shortcuts.png')
+            wait(lambda: ipc('shortcut-test', 'welcomeReady') == 'true', 'welcome shortcuts step loaded')
+            screenshot('welcome-shortcuts.png', settle=2.1)
             ipc('shortcut-test', 'welcomeEdit', 'apps.terminal')
             welcome = lambda: json.loads(ipc('shortcut-test', 'welcomeRecorder')) or {}
             try:
@@ -587,8 +592,7 @@ def main():
             resolved = json.loads((runtime / 'cybexos/keybindings-state.json').read_text())
             assert next(row for row in resolved['actions'] if row['id'] == 'shell.lock')['keys'] == ['SUPER + O', 'SUPER + L']
             ipc('shortcut-test', 'search', 'lock')
-            time.sleep(0.5)
-            screenshot('shortcuts-protected-row.png')
+            screenshot('shortcuts-protected-row.png', settle=1.1)
             ipc('shortcut-test', 'search', '')
             ipc('shortcut-test', 'view', 'map')
             ipc('shortcut-test', 'select', 'SUPER + L')
@@ -634,8 +638,7 @@ def main():
             ipc('settings', 'close')
             assert ipc('welcome', 'open', 'shortcuts') == 'ok'
             wait(lambda: (json.loads(ipc('shortcut-test', 'welcomeBanner')) or {}).get('visible'), 'welcome banner')
-            time.sleep(1)
-            screenshot('welcome-shortcuts-read-only.png')
+            screenshot('welcome-shortcuts-read-only.png', settle=1.6)
             ipc('welcome', 'close')
             ipc('settings', 'open', 'shortcuts')
             wait(lambda: state().get('page'), 'page for Reset all')

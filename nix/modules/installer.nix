@@ -431,6 +431,11 @@ in {
       volumeID = "CYBEXOS_INSTALL";
       makeEfiBootable = true;
       makeUsbBootable = true;
+      # NixOS defaults to zstd level 19, which saturates all cores for 4–7 min per
+      # ISO build in CI while saving only a few percent of image size. Level 6 cuts
+      # squashfs compression to under a minute while keeping the ISO comfortably
+      # under 8 GiB for USB sticks and 16 GiB RAM copytoram boots.
+      squashfsCompression = "zstd -Xcompression-level 6";
       prependToMenuLabel = "Install ";
       appendToMenuLabel = "";
       grubTheme = config.cybexos.bootTheme;

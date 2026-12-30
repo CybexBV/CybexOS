@@ -102,19 +102,99 @@ class NixpkgsUpdateTests(unittest.TestCase):
 
 
 class VendorReportTests(unittest.TestCase):
-    def test_only_this_attempts_live_review_artifacts_get_a_download_link(self):
+    def test_only_verified_live_review_artifacts_get_a_download_link(self):
         script = step_script('vendor-updates.yml', 'Report pins that need review')
-        start = script.index('python3 -I - "$RUNNER_TEMP/artifacts.json"')
-        snippet = script[start:script.index('\nPY\n', start) + len('\nPY\n')]
-        with tempfile.TemporaryDirectory() as temporary:
-            artifacts = [{'id': 42, 'name': 'review-folio-2', 'expired': False},
-                         {'id': 43, 'name': 'review-omawrite-1', 'expired': False},
-                         {'id': 44, 'name': 'review-omawrite-2', 'expired': True},
-                         {'id': 45, 'name': 'pins', 'expired': False}]
-            (Path(temporary) / 'artifacts.json').write_text(json.dumps({'artifacts': artifacts}))
-            env = dict(os.environ, RUNNER_TEMP=temporary, run='https://example.invalid/runs/7', GITHUB_RUN_ATTEMPT='2')
-            result = subprocess.run(['bash', '-e', '-c', snippet], env=env, check=True, capture_output=True, text=True)
-            self.assertEqual(result.stdout, '- [Folio patch and test results](https://example.invalid/runs/7/artifacts/42)\n')
+        with tempfile.TemporaryDirectory(prefix='cybexos-workflow-') as temporary:
+            temp = Path(temporary)
+            pins_dir, tools = temp / 'pins', temp / 'bin'
+            pins_dir.mkdir()
+            tools.mkdir()
+            (pins_dir / 'report.md').write_text('| Package | Pinned |\n')
+            (pins_dir / 'review-plan.json').write_text(json.dumps([
+                {'name': 'folio', 'version': '0.8.7', 'tag': '0.8.7-aaaaaaaaaaaa', 'action': 'run'},
+                {'name': 'omawrite', 'version': '0.7.9', 'tag': '0.7.9-bbbbbbbbbbbb', 'action': 'reuse', 'run_id': 5},
+            ]))
+            responses = {
+                'repos/CybexBV/CybexOS/actions/runs/7/artifacts?per_page=100': {
+                    'artifacts': [
+                        {'id': 42, 'name': 'review-folio-0.8.7-aaaaaaaaaaaa-2', 'expired': False},
+                        {'id': 43, 'name': 'review-folio-0.8.7-aaaaaaaaaaaa-1', 'expired': False},
+                        {'id': 45, 'name': 'pins', 'expired': False},
+                    ]
+                },
+                'repos/CybexBV/CybexOS/actions/runs/5': {
+                    'id': 5, 'head_branch': 'main', 'path': '.github/workflows/vendor-updates.yml',
+                    'repository': {'id': 1}, 'head_repository': {'id': 1},
+                },
+                'repos/CybexBV/CybexOS/actions/runs/5/artifacts?per_page=100': {
+                    'artifacts': [
+                        {'id': 99, 'name': 'review-omawrite-0.7.9-bbbbbbbbbbbb-1', 'expired': False},
+                    ]
+                },
+            }
+            (temp / 'api.json').write_text(json.dumps(responses))
+            (tools / 'gh').write_text(
+                '#!/bin/sh\n'
+                'if [ "$1" = api ]; then\n'
+                '  exec python3 -c "import json, os, sys; print(json.dumps(json.load(open(os.environ[\'API_JSON\']))[sys.argv[1]]))" "$2"\n'
+                'fi\nexit 0\n'
+            )
+            (tools / 'gh').chmod(0o755)
+            # Only verify the link-generation portion without calling scripts/github-issue.
+            cut = script.index('python3 -I -B scripts/github-issue open')
+            env = dict(os.environ, PATH=f'{tools}:{os.environ["PATH"]}', API_JSON=str(temp / 'api.json'),
+                       RUNNER_TEMP=temporary, REVIEW='yes', GITHUB_SERVER_URL='https://example.invalid',
+                       GITHUB_REPOSITORY='CybexBV/CybexOS', GITHUB_RUN_ID='7', GITHUB_RUN_ATTEMPT='2')
+            subprocess.run(['bash', '-e', '-c', script[:cut]], cwd=ROOT, env=env, check=True,
+                           capture_output=True, text=True)
+            body = (temp / 'review.md').read_text()
+            self.assertIn('- [Folio patch and test results](https://example.invalid/CybexBV/CybexOS/actions/runs/7/artifacts/42)', body)
+            self.assertIn('- [Omawrite patch and test results](https://example.invalid/CybexBV/CybexOS/actions/runs/5/artifacts/99)', body)
+            self.assertNotIn('/artifacts/43', body)
+
+    def test_source_checks_evaluates_targeted_outputs_and_runs_tests(self):
+        script = step_script('vendor-updates.yml', 'Source checks')
+        with tempfile.TemporaryDirectory(prefix='cybexos-workflow-') as temporary:
+            temp = Path(temporary)
+            tools = temp / 'bin'
+            tools.mkdir()
+            log = temp / 'nix.log'
+            (tools / 'nix').write_text(f'#!/bin/sh\nprintf "%s\\n" "$*" >> "{log}"\n')
+            (tools / 'nix').chmod(0o755)
+            env = dict(os.environ, PATH=f'{tools}:{os.environ["PATH"]}',
+                       CHECKS='.#packages.x86_64-linux.codex .#checks.x86_64-linux.agent-clis')
+            result = subprocess.run(['bash', '-e', '-c', script], env=env, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            calls = log.read_text().splitlines()
+        self.assertEqual(calls, [
+            'eval --raw .#packages.x86_64-linux.codex.drvPath',
+            'eval --raw .#checks.x86_64-linux.agent-clis.drvPath',
+            'eval --raw .#packages.x86_64-linux.iso.drvPath',
+            'eval --raw .#checks.x86_64-linux.system.drvPath',
+            'eval --raw .#checks.x86_64-linux.product.drvPath',
+            'eval --raw .#checks.x86_64-linux.parity.drvPath',
+            'eval --raw .#checks.x86_64-linux.kernel-policy.drvPath',
+            'eval --raw .#devShells.x86_64-linux.default.drvPath',
+            'develop -c tests/run',
+        ])
+
+    def test_hosted_workflows_background_cleanup_and_restore_built_packages_safely(self):
+        vendor = (WORKFLOWS / 'vendor-updates.yml').read_text()
+        snapshots = (WORKFLOWS / 'nixpkgs-snapshots.yml').read_text()
+        self.assertNotIn('fallocate -l 16G /evaluation.swap', vendor)
+        self.assertNotIn('nix flake check --no-build', vendor)
+        review_block = vendor[vendor.index('\n  review:\n'):vendor.index('\n  proposals:\n')]
+        self.assertIn('nohup sudo rm -rf', review_block)
+        self.assertIn('actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25', review_block)
+        self.assertIn('extra-substituters = file://${{ runner.temp }}/built-packages?trusted=true&priority=10', review_block)
+        self.assertNotIn('actions/cache/save', review_block)
+        self.assertIn('permissions:\n      contents: read\n', review_block)
+        self.assertNotIn('write', review_block.split('strategy:', 1)[0])
+        test_block = snapshots[snapshots.index('\n  test:\n'):snapshots.index('\n  publish:\n')]
+        self.assertIn('nohup sudo rm -rf', test_block)
+        self.assertIn('actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25', test_block)
+        self.assertIn('extra-substituters = file://${{ runner.temp }}/built-packages?trusted=true&priority=10', test_block)
+        self.assertNotIn('actions/cache/save', test_block)
 
     def test_the_branch_report_lists_each_update(self):
         script = step_script('vendor-updates.yml', 'Push the update branch')
@@ -129,6 +209,100 @@ class VendorReportTests(unittest.TestCase):
                                     capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout, '- Codex 0.167.0 → 0.167.2\n- Brave Origin 1.99.55 → 1.99.57\n')
+
+
+class SourceJobTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory(prefix='cybexos-source-step-')
+        self.addCleanup(directory.cleanup)
+        self.base = base = Path(directory.name)
+        self.work, tools = base / 'work', base / 'bin'
+        (self.work / 'tests').mkdir(parents=True)
+        (self.work / 'scripts').mkdir(parents=True)
+        tools.mkdir()
+        # Copy the real parallel runner and retry helper.
+        for rel in ('tests/checks.bash', 'scripts/once-more'):
+            target = self.work / rel
+            target.write_text((ROOT / rel).read_text())
+            target.chmod((ROOT / rel).stat().st_mode)
+        # Stand-in shell_fonts.py that records how many times installed_fonts_etc() runs.
+        (self.work / 'tests/shell_fonts.py').write_text(
+            'import os\nfrom pathlib import Path\n'
+            'def installed_fonts_etc():\n'
+            '    with open(os.environ["FONT_LOG"], "a") as fh: fh.write("fonts\\n")\n'
+            '    return Path("/fake/etc/fonts")\n')
+        # Stand-in nix: records invocation and executes `nix develop -c ...`.
+        (tools / 'nix').write_text(
+            '#!/usr/bin/env bash\n'
+            'echo "$@" >> "$NIX_LOG"\n'
+            'shift 2\n'
+            'exec "$@"\n')
+        (tools / 'nix').chmod(0o755)
+        self.script = step_script('nixos.yml', 'Run standalone desktop and native checks')
+        self.env = {k: v for k, v in os.environ.items() if k != 'CYBEXOS_TEST_FONTS_ETC'} | {
+            'PATH': f'{tools}:{os.environ["PATH"]}',
+            'FONT_LOG': str(base / 'fonts.log'),
+            'NIX_LOG': str(base / 'nix.log'),
+            'CALL_LOG': str(base / 'calls.log'),
+        }
+
+    def write_checks(self, outcomes):
+        """Create stand-in scripts for the 4 standalone checks with per-run exit codes."""
+        state = self.base / 'state'
+        state.mkdir(exist_ok=True)
+        for name, codes in outcomes.items():
+            (state / f'{name}.json').write_text(json.dumps(codes))
+            script = self.work / 'tests' / name
+            script.write_text(
+                'import json, os, sys, time\n'
+                'from pathlib import Path\n'
+                f'state = Path({str(state / (name + ".json"))!r})\n'
+                'codes = json.loads(state.read_text())\n'
+                'code = codes.pop(0)\n'
+                'state.write_text(json.dumps(codes))\n'
+                'with open(os.environ["CALL_LOG"], "a") as fh:\n'
+                f'    fh.write({name!r} + " " + os.environ.get("CYBEXOS_TEST_FONTS_ETC", "") + "\\n")\n'
+                'sys.exit(code)\n')
+
+    def test_single_flake_retries_only_that_check_under_one_dev_shell(self):
+        self.write_checks({
+            'assistant-overlay.py': [0],
+            'assistant-reply-views.py': [1, 0],
+            'launcher.py': [0],
+            'nixos-native': [0],
+        })
+        result = subprocess.run(['bash', '-e', '-c', self.script], cwd=self.work, env=self.env,
+                                capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        # Single nix develop invocation and single fonts build.
+        self.assertEqual(len((self.base / 'nix.log').read_text().splitlines()), 1)
+        self.assertEqual((self.base / 'fonts.log').read_text().splitlines(), ['fonts'])
+        calls = (self.base / 'calls.log').read_text().splitlines()
+        self.assertEqual(calls.count('assistant-overlay.py /fake/etc/fonts'), 1)
+        self.assertEqual(calls.count('assistant-reply-views.py /fake/etc/fonts'), 2)
+        self.assertEqual(calls.count('launcher.py /fake/etc/fonts'), 1)
+        self.assertEqual(calls.count('nixos-native /fake/etc/fonts'), 1)
+        self.assertIn('::warning title=Step retried::python3 -B tests/assistant-reply-views.py failed and runs once more',
+                      result.stdout)
+
+    def test_permanent_failures_report_all_failing_checks(self):
+        self.write_checks({
+            'assistant-overlay.py': [1, 1],
+            'assistant-reply-views.py': [0],
+            'launcher.py': [1, 1],
+            'nixos-native': [0],
+        })
+        result = subprocess.run(['bash', '-e', '-c', self.script], cwd=self.work, env=self.env,
+                                capture_output=True, text=True)
+        self.assertEqual(result.returncode, 1)
+        calls = (self.base / 'calls.log').read_text().splitlines()
+        self.assertEqual(calls.count('assistant-overlay.py /fake/etc/fonts'), 2)
+        self.assertEqual(calls.count('launcher.py /fake/etc/fonts'), 2)
+        self.assertEqual(calls.count('assistant-reply-views.py /fake/etc/fonts'), 1)
+        self.assertEqual(calls.count('nixos-native /fake/etc/fonts'), 1)
+        self.assertIn('FAILED, 2 of 4 checks:', result.stdout)
+        self.assertIn('tests/assistant-overlay.py (exit 1)', result.stdout)
+        self.assertIn('tests/launcher.py (exit 1)', result.stdout)
 
 
 if __name__ == '__main__':

@@ -45,6 +45,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
+      actions: read
       contents: read
     env:
       GH_TOKEN: ${{ github.token }}
@@ -67,17 +68,24 @@ jobs:
       - name: Compare pins with upstream
         id: pins
         run: |
+          set -euo pipefail
           python3 -I -B scripts/vendor-pins status --json > "$RUNNER_TEMP/status.json"
           python3 -I -B scripts/vendor-pins status --markdown > "$RUNNER_TEMP/report.md"
           cat "$RUNNER_TEMP/report.md" >> "$GITHUB_STEP_SUMMARY"
-          python3 -I - "$RUNNER_TEMP/status.json" "$PINS" >> "$GITHUB_OUTPUT" <<'EOF'
+          plan_args=(--status "$RUNNER_TEMP/status.json" --out "$RUNNER_TEMP/review-plan.json")
+          if [ "$GITHUB_EVENT_NAME" = schedule ]; then
+            plan_args+=(--dedupe)
+          fi
+          python3 -I -B release/vendor_review.py plan "${plan_args[@]}"
+          python3 -I - "$RUNNER_TEMP/status.json" "$RUNNER_TEMP/review-plan.json" "$PINS" >> "$GITHUB_OUTPUT" <<'EOF'
           import json, sys
           rows = json.load(open(sys.argv[1]))
-          candidates = [{'name': row['name'], 'version': row['latest']} for row in rows
-                        if row['name'] in ('folio', 'omawrite') and row['behind']]
+          plan = json.load(open(sys.argv[2]))
+          candidates = [{'name': item['name'], 'version': item['version'], 'tag': item['tag']}
+                        for item in plan if item['action'] == 'run']
           print('candidates=' + json.dumps(candidates))
           auto = [row for row in rows if row['mode'] == 'auto']
-          wanted = sys.argv[2].split()
+          wanted = sys.argv[3].split()
           unknown = sorted(set(wanted) - {row['name'] for row in auto})
           if unknown:
               sys.exit('not automatic pins: ' + ' '.join(unknown))
@@ -109,7 +117,7 @@ jobs:
         run: |
           mkdir "$RUNNER_TEMP/pins"
           git diff --binary > "$RUNNER_TEMP/pins/pins.patch"
-          cp "$RUNNER_TEMP/report.md" "$RUNNER_TEMP/pins/"
+          cp "$RUNNER_TEMP/report.md" "$RUNNER_TEMP/review-plan.json" "$RUNNER_TEMP/pins/"
           if [ -f "$RUNNER_TEMP/changes.json" ]; then cp "$RUNNER_TEMP/changes.json" "$RUNNER_TEMP/pins/"; fi
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -120,8 +128,9 @@ jobs:
           retention-days: 7
 
   # Independent of the automatic pins. One disposable desktop for each
-  # candidate, with no write token, shared caches or publication step.
+  # candidate, with no write token, cache writes or publication step.
   review:
+    name: review (${{ matrix.name }} ${{ matrix.tag }})
     needs: pins
     if: needs.pins.outputs.candidates != '[]' && !inputs.pins && !inputs.rehearse
     runs-on: ubuntu-latest
@@ -141,16 +150,28 @@ jobs:
       - name: Make room for a disposable desktop
         run: |
           set -euo pipefail
-          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          nohup sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL \
+            > /dev/null 2>&1 &
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm --settle
           test -r /dev/kvm && test -w /dev/kvm
+      # Cybex OS's own packages from an earlier run (scripts/built-packages);
+      # Nix takes one from here only when nothing it is made from changed.
+      # Read-only: untrusted candidates never write back to shared caches.
+      # actions/cache/restore v5.1.0.
+      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25
+        with:
+          path: ${{ runner.temp }}/built-packages
+          key: built-packages-newest
+          restore-keys: built-packages-
+      - run: mkdir -p "$RUNNER_TEMP/built-packages/nar"
       - uses: cachix/install-nix-action@75c75c31ebece974e48ebc36b4ad125bd97bd97b
         with:
           extra_nix_config: |
             max-jobs = 2
             cores = 0
+            extra-substituters = file://${{ runner.temp }}/built-packages?trusted=true&priority=10
             fallback = true
       - name: Prepare and test the recipe
         env:
@@ -162,7 +183,7 @@ jobs:
           cat "$RUNNER_TEMP/review/review.md" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: review-${{ matrix.name }}-${{ github.run_attempt }}
+          name: review-${{ matrix.name }}-${{ matrix.tag }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/review/
           retention-days: 7
           if-no-files-found: error
@@ -204,15 +225,13 @@ jobs:
             echo
             cat "$RUNNER_TEMP/pins/report.md"
             echo
-            python3 -I - "$RUNNER_TEMP/artifacts.json" "$run" "$GITHUB_RUN_ATTEMPT" <<'PY'
-          import json, sys
-          source, run, attempt = sys.argv[1:]
-          for artifact in json.load(open(source))['artifacts']:
-              for app in ('folio', 'omawrite'):
-                  if (artifact['name'] == f'review-{app}-{attempt}' and not artifact['expired']
-                          and type(artifact['id']) is int):
-                      print(f"- [{app.title()} patch and test results]({run}/artifacts/{artifact['id']})")
-          PY
+            python3 -I -B release/vendor_review.py links \
+              --plan "$RUNNER_TEMP/pins/review-plan.json" \
+              --artifacts "$RUNNER_TEMP/artifacts.json" \
+              --server "$GITHUB_SERVER_URL" \
+              --repo "$GITHUB_REPOSITORY" \
+              --run-id "$GITHUB_RUN_ID" \
+              --attempt "$GITHUB_RUN_ATTEMPT"
             echo
             echo "Only passing proposals have download links. They expire after seven days."
             echo "Check the base commit and upstream changes before landing. [See the checks]($run)."
@@ -221,9 +240,10 @@ jobs:
           python3 -I -B scripts/github-issue open --label vendor-pins-behind \
             --title "Pinned vendor packages behind upstream" --body-file "$RUNNER_TEMP/review.md"
 
-  # The source and the package checks need nothing from each other, and each
-  # needs a runner's memory for itself: evaluating the whole flake takes
-  # more than the 16 GB these runners have, so this one gets swap.
+  # The source and the package checks need nothing from each other. Evaluate
+  # the updated pins, systems and installation rules one at a time (each fits
+  # in a hosted runner's 16 GB without swap-thrashing); the full flake check
+  # runs on The Beast once the vendor-update branch is pushed.
   source:
     needs: pins
     if: needs.pins.outputs.checks != ''
@@ -231,6 +251,8 @@ jobs:
     timeout-minutes: 90
     permissions:
       contents: read
+    env:
+      CHECKS: ${{ needs.pins.outputs.checks }}
     steps:
       # actions/checkout v4.4.0, as in the repository's other workflows.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -245,22 +267,25 @@ jobs:
       - name: Apply the new pins
         run: if [ -s "$RUNNER_TEMP/pins/pins.patch" ]; then git apply "$RUNNER_TEMP/pins/pins.patch"; fi
 
-      - name: Add swap for the evaluation
-        run: |
-          sudo fallocate -l 16G /evaluation.swap
-          sudo chmod 600 /evaluation.swap
-          sudo mkswap /evaluation.swap
-          sudo swapon /evaluation.swap
-
       # cachix/install-nix-action, as in the repository's other workflows.
       - uses: cachix/install-nix-action@75c75c31ebece974e48ebc36b4ad125bd97bd97b
 
       - name: Source checks
         run: |
-          # The installer's Cargo.lock comes from a generated source path,
-          # which --no-build cannot create; evaluating it once creates it.
-          nix eval --raw .#packages.x86_64-linux.installer-ui.drvPath > /dev/null
-          nix flake check --no-build
+          set -euo pipefail
+          read -ra checks <<< "$CHECKS"
+          targets=(
+            "${checks[@]}"
+            .#packages.x86_64-linux.iso
+            .#checks.x86_64-linux.system
+            .#checks.x86_64-linux.product
+            .#checks.x86_64-linux.parity
+            .#checks.x86_64-linux.kernel-policy
+            .#devShells.x86_64-linux.default
+          )
+          for target in "${targets[@]}"; do
+            nix eval --raw "${target}.drvPath" > /dev/null
+          done
           nix develop -c tests/run
 
   packages:

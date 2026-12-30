@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
 """Run built VM test checks side by side, in the order given (.github/workflows/nixos.yml).
 
-    scripts/run-vm-checks [--jobs N] DERIVATION^*...
+    scripts/run-vm-checks [--jobs N] [--max-vcpus N] DERIVATION^*[@CORES]...
 
 One `nix build` of them all runs them in an order of its own: on 2026-12-22 the
 boot test started last but three and ran alone for minutes after the others.
-scripts/ci-check-groups lists the longest first. A failed test runs once
-more, after the others and by itself, before it counts; a warning on the run
-names it, so a flaky test stays visible.
+scripts/ci-check-groups lists the longest first, with each test's guest vCPU
+count so the scheduler avoids oversubscribing the runner. A failed test runs
+once more, after the others and by itself, before it counts; a warning on the
+run names it, so a flaky test stays visible.
 """
 import argparse
-from concurrent.futures import ThreadPoolExecutor
 import re
 import subprocess
 import sys
@@ -23,6 +23,13 @@ lock = threading.Lock()
 def say(line):
     with lock:
         print(line, flush=True)
+
+
+def parse_check(spec):
+    match = re.fullmatch(r'(.+)@([1-9]\d*)', spec)
+    if match:
+        return match.group(1), int(match.group(2))
+    return spec, 1
 
 
 def name(installable):
@@ -41,17 +48,78 @@ def run(installable):
     return passed
 
 
+def run_all(checks, jobs, max_vcpus=None):
+    """Run (installable, vcpus) pairs within the concurrency and vCPU budgets."""
+    pending = [(index, installable, vcpus) for index, (installable, vcpus) in enumerate(checks)]
+    results = [False] * len(pending)
+    errors = []
+    condition = threading.Condition()
+    running_jobs = 0
+    active_vcpus = 0
+    threads = []
+
+    def fits(vcpus):
+        if running_jobs >= jobs:
+            return False
+        if max_vcpus is None or active_vcpus == 0:
+            return True
+        return active_vcpus + vcpus <= max_vcpus
+
+    def worker(index, installable, vcpus):
+        nonlocal running_jobs, active_vcpus
+        try:
+            results[index] = run(installable)
+        except BaseException as error:
+            with condition:
+                errors.append(error)
+        finally:
+            with condition:
+                running_jobs -= 1
+                active_vcpus -= vcpus
+                condition.notify_all()
+
+    with condition:
+        while pending:
+            chosen = next((i for i, (_, _, vcpus) in enumerate(pending) if fits(vcpus)), None)
+            if chosen is None:
+                condition.wait()
+                continue
+            index, installable, vcpus = pending.pop(chosen)
+            running_jobs += 1
+            active_vcpus += vcpus
+            thread = threading.Thread(target=worker, args=(index, installable, vcpus))
+            threads.append(thread)
+            thread.start()
+        while running_jobs > 0:
+            condition.wait()
+
+    for thread in threads:
+        thread.join()
+    if errors:
+        raise errors[0]
+    return results
+
+
+def positive_int(value):
+    number = int(value)
+    if number < 1:
+        raise argparse.ArgumentTypeError('must be at least 1')
+    return number
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('--jobs', type=int, default=3, help='tests at once (default 3)')
-    parser.add_argument('checks', nargs='+', metavar='DERIVATION^*')
+    parser.add_argument('--jobs', type=positive_int, default=3, help='tests at once (default 3)')
+    parser.add_argument('--max-vcpus', type=positive_int, default=None,
+                        help='maximum guest vCPUs running at once (default unlimited)')
+    parser.add_argument('checks', nargs='+', metavar='DERIVATION^*[@CORES]')
     args = parser.parse_args()
-    with ThreadPoolExecutor(args.jobs) as pool:
-        results = list(pool.map(run, args.checks))
-    failed = [check for check, passed in zip(args.checks, results) if not passed]
+    items = [parse_check(spec) for spec in args.checks]
+    results = run_all(items, args.jobs, args.max_vcpus)
+    failed = [installable for (installable, _), passed in zip(items, results) if not passed]
     if failed:
         say('::warning title=Checks retried::These failed and run once more: ' + ' '.join(map(name, failed)))
-        failed = [check for check in failed if not run(check)]
+        failed = [installable for installable in failed if not run(installable)]
     say('run-vm-checks: ' + ('failed: ' + ' '.join(map(name, failed)) if failed else 'all passed'))
     return 1 if failed else 0
 

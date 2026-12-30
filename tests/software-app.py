@@ -536,10 +536,22 @@ class Session(welcome.Session):
         x, y = start['x'] + start['width'] * 0.23, start['y'] + 52
         mouse = updates.pointer.VirtualPointer(self.env, 1440, 900)
         try:
-            mouse.move(x, y)
-            mouse.button(True)
-            mouse.move(x + 40, y)
-            self.wait(lambda: self.window_rect()['x'] > start['x'] + 30, 'drag Software by its header')
+            def dragged():
+                # Under 4-way software-rendered load the Sway -> Quickshell ->
+                # xdg_toplevel.move round-trip can take more than one 40 ms
+                # pause; step the held pointer so Sway still sees motion once
+                # startSystemMove() lands.
+                mouse.move(x, y, pause=0.08)
+                mouse.button(True)
+                for dx in (10, 20, 30, 40, 40):
+                    mouse.move(x + dx, y, pause=0.08)
+                    rect = self.window_rect()
+                    if rect and rect['x'] > start['x'] + 30:
+                        return True
+                mouse.button(False)
+                return False
+
+            self.wait(dragged, 'drag Software by its header')
             mouse.move(x, y)
             mouse.button(False)
             mouse.move(0, 0)

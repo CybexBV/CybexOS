@@ -9,7 +9,7 @@ Item {
     id: orb
 
     readonly property bool gpuReady: GraphicsInfo.api !== GraphicsInfo.Software
-        && GraphicsInfo.api !== GraphicsInfo.Unknown
+        && GraphicsInfo.api !== GraphicsInfo.Unknown && !Theme.softwareRenderer
     readonly property bool animate: !Theme.reducedMotion
     readonly property bool glassActive: Theme.opticalEffects && gpuReady && visible
     // The sphere at rest, as a part of the item: the rest is room for its glow.

@@ -83,14 +83,25 @@ jobs:
       # QML lint and the shell's runtime tests in private headless Sways.
       - if: ${{ !cancelled() && steps.capacity.outcome == 'success' }}
         run: scripts/once-more nix develop -c tests/shell-checks
-      - if: ${{ !cancelled() && steps.capacity.outcome == 'success' }}
-        run: scripts/once-more nix develop -c python3 -B tests/assistant-overlay.py
-      - if: ${{ !cancelled() && steps.capacity.outcome == 'success' }}
-        run: scripts/once-more nix develop -c python3 -B tests/assistant-reply-views.py
-      - if: ${{ !cancelled() && steps.capacity.outcome == 'success' }}
-        run: scripts/once-more nix develop -c python3 -B tests/launcher.py
-      - if: ${{ !cancelled() && steps.capacity.outcome == 'success' }}
-        run: scripts/once-more nix develop -c python3 -B tests/nixos-native
+      # Standalone desktop and native integration checks run side by side in
+      # one dev shell, with the desktop's fonts built once and each check
+      # retried once on its own if it fails (scripts/once-more).
+      - name: Run standalone desktop and native checks
+        if: ${{ !cancelled() && steps.capacity.outcome == 'success' }}
+        run: |
+          nix develop -c bash -uo pipefail -s <<'EOF'
+          source tests/checks.bash
+          if [[ -z ${CYBEXOS_TEST_FONTS_ETC:-} ]]; then
+            CYBEXOS_TEST_FONTS_ETC=$(python3 -B -c 'import sys; sys.path.insert(0, "tests"); import shell_fonts; print(shell_fonts.installed_fonts_etc())') ||
+              { echo "Couldn't build the desktop's fonts (tests/shell_fonts.py)" >&2; exit 2; }
+            export CYBEXOS_TEST_FONTS_ETC
+          fi
+          check tests/assistant-overlay.py scripts/once-more python3 -B tests/assistant-overlay.py
+          check tests/assistant-reply-views.py scripts/once-more python3 -B tests/assistant-reply-views.py
+          check tests/launcher.py scripts/once-more python3 -B tests/launcher.py
+          check tests/nixos-native scripts/once-more python3 -B tests/nixos-native
+          run_checks "standalone checks"
+          EOF
       # Omasnap's smoke suite waits at most 5 s for each step; under other
       # builds' load it once missed one. Folio's suite times folder reads
       # against each other. So they build here, one at a time, where nothing
@@ -102,19 +113,7 @@ jobs:
       # local build Cybex OS doesn't declare would hold every update.
       - name: Check that machines build only expected packages
         if: ${{ !cancelled() && steps.capacity.outcome == 'success' }}
-        run: |
-          python3 -I -B scripts/check-prebuilt
-          python3 -I -B scripts/check-prebuilt --nvidia
-          python3 -I -B scripts/check-prebuilt --catalogue
-          # Hardware variants (each profile with the options the installer
-          # sets for it): what machines with them must not compile.
-          # A list that can't be read must fail, not check nothing.
-          profiles=$(python3 -I -c 'import json; print(" ".join(p["id"] for p in json.load(open("lifecycle/cybexos/hardware-profiles.json"))["profiles"] if p.get("approved")))')
-          test -n "$profiles"
-          for profile in $profiles; do
-            echo "== $profile"
-            python3 -I -B scripts/check-prebuilt --profile "$profile"
-          done
+        run: python3 -I -B scripts/check-prebuilt --all
       # Kept for the next jobs, also after a failure: passed checks and built
       # packages are substituted when their inputs are the same.
       - name: Keep what this runner built
@@ -138,23 +137,21 @@ jobs:
             extra-substituters = ${{ env.CI_NIX_SUBSTITUTER }}
             fallback = true
       - run: python3 -B scripts/check-ci-capacity --vm
-      - id: flake
-        run: nix flake check --no-build
-      # Every flake check is built, in three steps (scripts/ci-check-groups):
+      # Validate the whole flake (packages, devShells, nixosConfigurations,
+      # nixosModules, templates and checks) and collect the checks' derivations
+      # in one Nix evaluation (scripts/ci-eval-checks), then sort every flake
+      # check into three build steps (scripts/ci-check-groups):
       # shell-startup alone; then everything that isn't a VM test, with the
       # machines and disk images the VM tests run; then the other VM tests,
       # three at a time, the longest first: they take up to 8 GiB each of the
       # runner's 32. A new check is in one of them by itself. The steps build
       # the derivations this one evaluates, so none evaluates them again. A
       # failed check runs once more before it counts.
-      - name: Choose the checks
+      - name: Check flake evaluation and choose the checks
         id: choose
-        if: ${{ !cancelled() && steps.flake.outcome == 'success' }}
         run: |
           set -euo pipefail
-          nix eval --json .#checks.x86_64-linux \
-            --apply 'builtins.mapAttrs (_: check: { drv = check.drvPath; driver = check.driver.drvPath or null; })' \
-            > "$RUNNER_TEMP/checks.json"
+          python3 -I -B scripts/ci-eval-checks --output "$RUNNER_TEMP/checks.json"
           python3 -I -B scripts/ci-check-groups "$RUNNER_TEMP/checks.json" >> "$GITHUB_ENV"
       # It measures Quickshell's startup time on software rendering, so nothing runs beside it.
       - name: Time the shell's startup on a quiet runner
@@ -171,7 +168,7 @@ jobs:
         if: ${{ !cancelled() && steps.choose.outcome == 'success' }}
         run: |
           read -ra checks <<< "$CHECKS_VMS"
-          scripts/run-vm-checks --jobs 3 "${checks[@]}"
+          scripts/run-vm-checks --jobs 3 --max-vcpus 16 "${checks[@]}"
       - name: Keep what this runner built
         if: ${{ !cancelled() }}
         continue-on-error: true

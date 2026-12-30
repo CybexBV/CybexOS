@@ -348,6 +348,8 @@ class VM:
 
     def __init__(self, directory, disk, iso=None, *, extra_qemu_args=(), display=(1280, 800), target='virtio',
                  memory_mib=12288, cpus=4):
+        if cpus < 1:
+            raise ValueError('cpus must be at least 1')
         self.directory, self.disk, self.iso = directory, disk, iso
         self.memory_mib, self.cpus = memory_mib, cpus
         self.display, self.target = display, target
@@ -1824,7 +1826,7 @@ def install_plan(vm, plan):
 
 
 def qualify(iso, encrypted, base, lifecycle=True, evidence=None, *, interactive=False, applications='minimal', screenshots=None,
-            display=(1280, 800), target='virtio'):
+            display=(1280, 800), target='virtio', cpus=4):
     evidence = {} if evidence is None else evidence
     milestones = evidence.setdefault('milestones', {})
     case=base/('encrypted' if encrypted else 'plain');case.mkdir()
@@ -1833,7 +1835,7 @@ def qualify(iso, encrypted, base, lifecycle=True, evidence=None, *, interactive=
     plan = installation_plan(encrypted, applications)
     if target != 'virtio' and not interactive:
         raise RuntimeError('A target without the fixed QA serial needs --interactive: the screen reads its identity')
-    vm=VM(case,disk,iso,display=display,target=target)
+    vm=VM(case,disk,iso,display=display,target=target,cpus=cpus)
     vm.autologin = encrypted
     try:
         vm.start();vm.login(live=True)
@@ -2011,6 +2013,13 @@ QA_SOURCE''').strip())
         vm.stop()
 
 
+def positive_int(value):
+    parsed = int(value)
+    if parsed < 1:
+        raise argparse.ArgumentTypeError('must be at least 1')
+    return parsed
+
+
 def build_parser():
     parser=argparse.ArgumentParser();parser.add_argument('iso',type=Path);parser.add_argument('--output',type=Path)
     parser.add_argument('--case', choices=('plain', 'encrypted', 'both'), default='both')
@@ -2025,6 +2034,8 @@ def build_parser():
     parser.add_argument('--disk', choices=tuple(VM.TARGETS), default='virtio',
                         help='Target disk: virtio with a serial number, virtio without one (like most virtual '
                              'machines), or eMMC on an SD host controller')
+    parser.add_argument('--cpus', type=positive_int, default=4,
+                        help='Virtual CPUs for each installation VM (default: 4)')
     parser.add_argument('--scenario', choices=('install', 'lifecycle'), default='lifecycle',
                         help='install stops after actual installed desktop login; lifecycle additionally exercises local deployments and recovery')
     return parser
@@ -2033,7 +2044,9 @@ def build_parser():
 def main(argv=None):
     args = build_parser().parse_args(argv)
     iso=args.iso.resolve()
-    result={'kind':'isolated-installation-evidence','base':'nixos','isoSha256':hashlib.file_digest(iso.open('rb'),'sha256').hexdigest(),'checks':{}}
+    with iso.open('rb') as handle:
+        iso_sha256 = hashlib.file_digest(handle, 'sha256').hexdigest()
+    result={'kind':'isolated-installation-evidence','base':'nixos','isoSha256':iso_sha256,'checks':{}}
     if args.work_dir:
         args.work_dir.mkdir(parents=True, exist_ok=True)
     cases = (False, True) if args.case == 'both' else (args.case == 'encrypted',)
@@ -2045,7 +2058,7 @@ def main(argv=None):
             try:
                 qualify(iso, encrypted, Path(temporary), args.scenario == 'lifecycle', evidence,
                         interactive=args.interactive, applications=args.applications,
-                        screenshots=screenshots, display=args.display, target=args.disk)
+                        screenshots=screenshots, display=args.display, target=args.disk, cpus=args.cpus)
             except Exception as error:
                 evidence.update(result='failed', error=str(error))
             if args.output:

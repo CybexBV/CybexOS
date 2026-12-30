@@ -52,7 +52,8 @@
         "desktop/quickshell/Common/Notifs.qml", "desktop/quickshell/Common/SysInfo.qml", "desktop/quickshell/Common/Media.qml",
         "tests/control-center.py", "tests/fixtures/control-center/**", "tests/fixtures/tray-app.py", "tests/assistant-overlay.py", "tests/shell_fonts.py", "tests/fast-test-container"],
       "run": "tests/fast-test-container python3 -B tests/control-center.py",
-      "timeout": 10
+      "timeout": 10,
+      "retry": false
     },
     {
       "name": "tray-menu",
@@ -77,10 +78,10 @@
     },
     {
       "name": "lint",
-      "about": "A quick run of the linters here before anything else, for the workflows and scripts; the regression step runs them too.",
+      "about": "A quick run of the linters here before anything else, in the lightweight lint devShell; the regression step runs them too.",
       "first": true,
-      "when": [".github/**", "assets/**", "arch/**", "tests/arch/**", "lifecycle/cybexos/backends/**"],
-      "run": "nix --extra-experimental-features 'nix-command flakes' develop --command tests/lint",
+      "when": ["*.nix", "*.py", "*.sh", "*.bash", "scripts/**", "release/**", "desktop/**", "installer/**", "lifecycle/**", "lifecycle/cybexos/backends/**", "nix/**", "tests/**", "tests/arch/**", ".github/**", "assets/**", "arch/**"],
+      "run": "nix --extra-experimental-features 'nix-command flakes' develop .#lint --command tests/lint",
       "retry": false
     },
     {
@@ -93,9 +94,10 @@
     },
     {
       "name": "qml-lint",
-      "about": "QML lint here (about 20 seconds), beside the shell step that runs it too: a failure stops The Beast's runs instead of waiting for their end.",
-      "when": ["desktop/quickshell/**", "tests/qml-lint", "tests/shell_native.py"],
-      "run": "nix --extra-experimental-features 'nix-command flakes' develop --command tests/qml-lint",
+      "about": "QML lint here before anything else, in the lightweight qml-lint devShell (a few seconds cached), before queuing on The Beast.",
+      "first": true,
+      "when": ["desktop/quickshell/**", "desktop/notification-images/**", "tests/qml-lint", "tests/shell_native.py"],
+      "run": "nix --extra-experimental-features 'nix-command flakes' develop .#qml-lint --command tests/qml-lint",
       "retry": false
     },
     {
@@ -128,7 +130,8 @@
         "desktop/quickshell/Common/AppEnvironmentHelpers.js"],
       "worksOn": "beast",
       "run": "scripts/vm-test --changed {files}",
-      "timeout": 60
+      "timeout": 60,
+      "retry": false
     },
     {
       "name": "package-parity",

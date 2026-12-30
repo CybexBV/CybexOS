@@ -12,7 +12,7 @@ Item {
     required property bool presented
 
     readonly property bool gpuReady: GraphicsInfo.api !== GraphicsInfo.Software
-        && GraphicsInfo.api !== GraphicsInfo.Unknown
+        && GraphicsInfo.api !== GraphicsInfo.Unknown && !Theme.softwareRenderer
     property url trackedUrl: wallpaperImage.source
     property url outgoingUrl: ""
     property bool pendingMorph: false

@@ -846,6 +846,176 @@ class CheckPrebuilt(unittest.TestCase):
             self.script.cached(path)
         self.assertEqual(len(requests), 1)
 
+    def test_batch_mode_deduplicates_cache_lookups_and_pointers(self):
+        import contextlib
+        import io
+        # All variants share HELLO and the same two pointer paths; only nvidia adds VENDOR.
+        shared_drv = store('h', 'hello-2.12.drv')
+        shared_out = store('h', 'hello-2.12')
+        extra_drv = store('e', 'extra-1.0.drv')
+        extra_out = store('e', 'extra-1.0')
+        pointers = [store('p', 'pointer-a'), store('q', 'pointer-b')]
+        variants = self.script.all_variants()
+        approved = [p['id'] for p in json.loads((lifecycle.ROOT / 'lifecycle/cybexos/hardware-profiles.json').read_text())['profiles'] if p.get('approved')]
+        self.assertEqual([v['name'] for v in variants], ['default', 'nvidia', 'catalogue', *approved])
+        graph = {
+            shared_drv: {'outputs': {'out': {'path': shared_out}}, 'env': {'src': store('x', 'hello.tar.gz')}, 'inputDrvs': {}},
+            extra_drv: {'outputs': {'out': {'path': extra_out}}, 'env': {'src': store('x', 'extra.tar.gz')}, 'inputDrvs': {}},
+        }
+        infos = []
+        for idx, variant in enumerate(variants):
+            root = store(chr(ord('a') + idx), f'nixos-system-{variant["name"]}.drv')
+            inputs = {shared_drv: {'outputs': ['out']}}
+            if variant['name'] == 'nvidia':
+                inputs[extra_drv] = {'outputs': ['out']}
+            graph[root] = {'outputs': {'out': {'path': store(chr(ord('a') + idx), f'sys-{idx}')}},
+                           'env': {'preferLocalBuild': '1'}, 'inputDrvs': inputs}
+            infos.append({'name': variant['name'], 'root': root, 'expected': [], 'vendor': [],
+                          'declared': [], 'pointers': list(pointers)})
+        nix_calls, asked = [], []
+        def fake_nix(*args):
+            nix_calls.append(args)
+            return shown(graph)('nix', 'derivation', 'show', *graph)
+        def fake_cached(path):
+            asked.append(path)
+            return path in {shared_out, extra_out, *pointers}
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with patch.object(self.script, 'evaluate_all', return_value=infos) as eval_mock, \
+                patch.object(self.script, 'nix', fake_nix), \
+                patch.object(self.script, 'cached', fake_cached), \
+                contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+            code = self.script.main(['--all'])
+        self.assertEqual(code, 0)
+        self.assertEqual(stdout.getvalue(), '')
+        eval_mock.assert_called_once_with(variants)
+        # Single `nix derivation show -r` call with all unique roots.
+        self.assertEqual(len(nix_calls), 1)
+        self.assertEqual(nix_calls[0][:3], ('derivation', 'show', '-r'))
+        self.assertEqual(list(nix_calls[0][3:]), [info['root'] for info in infos])
+        # Shared store paths and pointer themes are each queried once across all variants.
+        self.assertEqual(asked.count(shared_out), 1)
+        self.assertEqual(asked.count(extra_out), 1)
+        for ptr in pointers:
+            self.assertEqual(asked.count(ptr), 1)
+        err = stderr.getvalue()
+        for variant in variants:
+            self.assertIn(f'== {variant["name"]}\n', err)
+        self.assertIn('2 pointer theme downloads checked.', err)
+
+    def test_batch_mode_reports_all_failures_across_variants_and_pointers(self):
+        import contextlib
+        import io
+        pkg_a, pkg_b = store('a', 'pkg-a-1.0.drv'), store('b', 'pkg-b-2.0.drv')
+        out_a, out_b = store('a', 'pkg-a-1.0'), store('b', 'pkg-b-2.0')
+        root_ok, root_1, root_2 = store('r', 'sys-ok.drv'), store('s', 'sys-1.drv'), store('t', 'sys-2.drv')
+        ptr_ok, ptr_bad = store('p', 'ptr-ok'), store('q', 'ptr-missing')
+        graph = {
+            root_ok: {'outputs': {'out': {'path': store('r', 'sys-ok')}}, 'env': {'preferLocalBuild': '1'}, 'inputDrvs': {}},
+            root_1: {'outputs': {'out': {'path': store('s', 'sys-1')}}, 'env': {'preferLocalBuild': '1'}, 'inputDrvs': {pkg_a: {'outputs': ['out']}}},
+            root_2: {'outputs': {'out': {'path': store('t', 'sys-2')}}, 'env': {'preferLocalBuild': '1'}, 'inputDrvs': {pkg_b: {'outputs': ['out']}}},
+            pkg_a: {'outputs': {'out': {'path': out_a}}, 'env': {'src': store('x', 'a.tar.gz')}, 'inputDrvs': {}},
+            pkg_b: {'outputs': {'out': {'path': out_b}}, 'env': {'src': store('x', 'b.tar.gz')}, 'inputDrvs': {}},
+        }
+        infos = [
+            {'name': 'default', 'root': root_ok, 'expected': [], 'vendor': [], 'declared': [], 'pointers': [ptr_ok, ptr_bad]},
+            {'name': 'nvidia', 'root': root_1, 'expected': [], 'vendor': [], 'declared': [], 'pointers': [ptr_ok, ptr_bad]},
+            {'name': 'dell-xps-14-da14260', 'root': root_2, 'expected': [], 'vendor': [], 'declared': [], 'pointers': [ptr_ok, ptr_bad]},
+        ]
+        # pkg_a is permanently missing; pkg_b recovers on retry; ptr_bad is missing.
+        b_calls, sleeps = [0], []
+        def fake_cached(path):
+            if path == ptr_ok:
+                return True
+            if path == out_b:
+                b_calls[0] += 1
+                return b_calls[0] >= 2
+            return False
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with patch.object(self.script, 'all_variants', return_value=[{'name': i['name']} for i in infos]), \
+                patch.object(self.script, 'evaluate_all', return_value=infos), \
+                patch.object(self.script, 'nix', lambda *a: shown(graph)('nix', 'derivation', 'show', *graph)), \
+                patch.object(self.script, 'cached', fake_cached), \
+                patch.object(self.script.time, 'sleep', sleeps.append), \
+                contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+            code = self.script.main(['--all'])
+        self.assertEqual(code, 1)
+        out = stdout.getvalue()
+        self.assertIn('== nvidia\npkg-a-1.0\n', out)
+        self.assertNotIn('pkg-b-2.0', out, 'recovered on retry')
+        self.assertIn(f'pointer theme: {ptr_bad}\n', out)
+        # Also verify two permanent failures both appear.
+        stdout2, stderr2 = io.StringIO(), io.StringIO()
+        with patch.object(self.script, 'all_variants', return_value=[{'name': i['name']} for i in infos]), \
+                patch.object(self.script, 'evaluate_all', return_value=infos), \
+                patch.object(self.script, 'nix', lambda *a: shown(graph)('nix', 'derivation', 'show', *graph)), \
+                patch.object(self.script, 'cached', lambda path: path == ptr_ok), \
+                patch.object(self.script.time, 'sleep', lambda _: None), \
+                contextlib.redirect_stdout(stdout2), contextlib.redirect_stderr(stderr2):
+            code2 = self.script.main(['--all'])
+        self.assertEqual(code2, 1)
+        self.assertIn('== nvidia\npkg-a-1.0\n== dell-xps-14-da14260\npkg-b-2.0\n', stdout2.getvalue())
+
+    def test_batch_mode_rejects_empty_profiles_and_conflicting_flags(self):
+        import contextlib
+        import io
+        with patch.object(self.script, 'approved_profiles', return_value=[]):
+            with self.assertRaises(SystemExit):
+                self.script.all_variants()
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            self.script.main(['--all', '--nvidia'])
+
+    def test_keepalive_reuses_connection_and_reconnects_after_drop(self):
+        import http.server
+        import threading
+        accepted, requests, drop_next = [0], [], [False]
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            protocol_version = 'HTTP/1.1'
+
+            def log_message(self, format, *args):
+                pass
+
+            def do_HEAD(self):
+                requests.append(self.path)
+                if drop_next[0]:
+                    drop_next[0] = False
+                    self.close_connection = True
+                    return
+                hit = self.path.endswith('a' * 32 + '.narinfo')
+                self.send_response(200 if hit else 404)
+                self.send_header('Content-Length', '128' if hit else '0')
+                self.end_headers()
+
+        class Server(http.server.ThreadingHTTPServer):
+            def get_request(self):
+                accepted[0] += 1
+                return super().get_request()
+
+        server = Server(('127.0.0.1', 0), Handler)
+        self.addCleanup(server.server_close)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(server.shutdown)
+        self.addCleanup(self.script.close_connections)
+
+        hit_path = store('a', 'cached-pkg')
+        miss_path = store('b', 'missing-pkg')
+        sleeps = []
+        url = f'http://127.0.0.1:{server.server_port}'
+        with patch.object(self.script, 'CACHE', url), \
+                patch.object(self.script.urllib.request, 'getproxies', return_value={}), \
+                patch.object(self.script.time, 'sleep', sleeps.append):
+            self.assertTrue(self.script.cached(hit_path))
+            self.assertFalse(self.script.cached(miss_path))
+            self.assertTrue(self.script.cached(hit_path))
+            self.assertEqual(accepted[0], 1, 'keep-alive reuses a single TCP connection')
+            # Server drops the idle/reused connection abruptly without sending headers;
+            # client reconnects transparently without sleeping.
+            drop_next[0] = True
+            self.assertTrue(self.script.cached(hit_path))
+            self.assertEqual(accepted[0], 2)
+            self.assertEqual(sleeps, [])
+
 
 if __name__ == '__main__':
     unittest.main()

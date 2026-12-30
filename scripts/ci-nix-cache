@@ -17,8 +17,11 @@ upgrade), and checks that passed with the same inputs.
                          later steps where it is (CI_NIX_CACHE and
                          CI_NIX_SUBSTITUTER in $GITHUB_ENV)
   ci-nix-cache save      after the builds: copy every path this runner built
-                         (and what it references) into the cache and refresh
-                         timestamps on every cached entry this run used
+                         (and what it references) into the cache with fast
+                         zstd-1 compression, copy the current release's
+                         already-compressed ISO uncompressed, skip superseded
+                         previous-release ISOs, and refresh timestamps on every
+                         cached entry this run used
 
 Several jobs use the shared cache at once. A file:// cache writes each file
 under a temporary name and renames it into place, so they can add to it side
@@ -32,6 +35,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import re
 import secrets
 import shutil
 import subprocess
@@ -45,6 +49,14 @@ SLOT = Path('/cache')           # this slot's own volume
 FULL_PERCENT = 70
 TARGET_PERCENT = 45
 BATCH_SIZE = 200
+# Match Nix store paths for Cybex OS installation ISOs, e.g.
+# /nix/store/<32-char>-cybexos-1.0.100-x86_64-linux.iso (and older prefixed
+# variants like <32-char>-nixos-iso-cybexos-1.0.100-x86_64-linux.iso).
+CYBEXOS_ISO_RE = re.compile(
+    r'^/nix/store/[0-9a-z]{32}-(?:nixos-iso-)?cybexos-'
+    r'([0-9]+\.[0-9]+\.[0-9]+(?:-(?:beta|rc)\.[0-9]+)?)-[^/]+\.iso$'
+)
+_UNSET = object()
 
 
 def persistent(volume):
@@ -185,7 +197,11 @@ def location(shared=SHARED, slot=SLOT):
 
 
 def copy_url(cache):
-    return f'file://{cache}?compression=zstd&parallel-compression=true'
+    return f'file://{cache}?compression=zstd&compression-level=1&parallel-compression=true'
+
+
+def uncompressed_copy_url(cache):
+    return f'file://{cache}?compression=none'
 
 
 def substituter(cache):
@@ -284,25 +300,87 @@ def touch_used(cache, hashes):
         sudo('touch', '-c', *batch, check=False)
 
 
-def save(cache=None, shared=SHARED, slot=SLOT):
+def read_current_version(version_file=Path('VERSION')):
+    """Read the current Cybex OS version from VERSION in the working directory,
+    or return None if unavailable."""
+    try:
+        text = Path(version_file).read_text(encoding='utf-8').strip()
+    except OSError:
+        return None
+    return text or None
+
+
+def partition_built_paths(paths, current_version=None):
+    """Split built store paths into (regular_paths, iso_paths, skipped_iso_paths).
+
+    - Regular (non-ISO) paths are copied first with fast zstd-1 compression so
+      all transitive dependencies are cached compressed.
+    - ISO paths (*.iso) already contain SquashFS-zstd compressed images and are
+      copied afterwards with compression=none.
+    - Superseded previous-release Cybex OS ISOs (matching CYBEXOS_ISO_RE for a
+      version different from current_version) are skipped so they do not burn
+      CPU or ~7.4 GiB of /cache space. When current_version is unavailable, no
+      ISO is skipped.
+    """
+    normalized_version = (
+        current_version.strip().removeprefix('v') if isinstance(current_version, str) else ''
+    ) or None
+    regular_paths = []
+    iso_paths = []
+    skipped_iso_paths = []
+    for path in paths:
+        match = CYBEXOS_ISO_RE.match(path)
+        if match:
+            if normalized_version and match.group(1) != normalized_version:
+                skipped_iso_paths.append(path)
+            else:
+                iso_paths.append(path)
+        elif path.endswith('.iso'):
+            iso_paths.append(path)
+        else:
+            regular_paths.append(path)
+    return regular_paths, iso_paths, skipped_iso_paths
+
+
+def copy_paths(nix, paths, url):
+    """Copy store paths into the cache as root (matching the Nix daemon)."""
+    prefix = [] if os.geteuid() == 0 else ['sudo', '-n']
+    return subprocess.run([*prefix, nix, 'copy', '--to', url, '--stdin'],
+                          input='\n'.join(paths) + '\n', text=True)
+
+
+def save(cache=None, shared=SHARED, slot=SLOT, current_version=_UNSET):
     """Copy what this runner built into the cache prepare chose (CI_NIX_CACHE)."""
     cache = Path(cache) if cache else location(shared, slot)[1]
     volume = cache.parent
     if not persistent(volume):
         print(f'{volume} is not a persistent volume: nothing to keep.')
         return 0
+    if current_version is _UNSET:
+        current_version = read_current_version()
     nix = shutil.which('nix') or '/nix/var/nix/profiles/default/bin/nix'
     listing = subprocess.run([nix, 'path-info', '--all', '--json'], check=True, capture_output=True,
                              text=True).stdout
     paths = built_paths(listing)
     if paths:
-        print(f'Keeping {len(paths)} built paths and what they reference in {cache}.')
-        # As root: the cache is root's, like the daemon that reads it. Paths
-        # already in the cache are skipped.
-        prefix = [] if os.geteuid() == 0 else ['sudo', '-n']
-        result = subprocess.run([*prefix, nix, 'copy', '--to', copy_url(cache), '--stdin'],
-                                input='\n'.join(paths) + '\n', text=True)
-        if result.returncode:
+        regular_paths, iso_paths, skipped_iso_paths = partition_built_paths(paths, current_version)
+        if skipped_iso_paths:
+            names = ', '.join(os.path.basename(p) for p in skipped_iso_paths)
+            print(f'Skipping {len(skipped_iso_paths)} superseded previous-release ISO path(s) '
+                  f'(current version {current_version}): {names}.')
+        failed = False
+        # Copy non-ISO paths first with fast zstd-1 so all transitive
+        # dependencies are already cached compressed before any ISO path is
+        # copied uncompressed (nix copy skips paths already in the cache).
+        if regular_paths:
+            print(f'Keeping {len(regular_paths)} built paths and what they reference in {cache}.')
+            if copy_paths(nix, regular_paths, copy_url(cache)).returncode:
+                failed = True
+        if iso_paths:
+            print(f'Keeping {len(iso_paths)} already-compressed ISO path(s) uncompressed in {cache}.')
+            if copy_paths(nix, iso_paths, uncompressed_copy_url(cache)).returncode:
+                failed = True
+        if failed:
             print('Could not keep everything; the next run builds the rest again.', file=sys.stderr)
     else:
         print('Nothing was built on this runner.')
@@ -314,10 +392,13 @@ def save(cache=None, shared=SHARED, slot=SLOT):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('action', choices=('prepare', 'save'))
+    parser.add_argument('--current-version', default=None,
+                        help='Current Cybex OS version (defaults to reading VERSION from CWD)')
     args = parser.parse_args(argv)
     if args.action == 'prepare':
         return prepare(env_file=os.environ.get('GITHUB_ENV'))
-    return save(os.environ.get('CI_NIX_CACHE'))
+    current_version = args.current_version if args.current_version is not None else _UNSET
+    return save(os.environ.get('CI_NIX_CACHE'), current_version=current_version)
 
 
 if __name__ == '__main__':

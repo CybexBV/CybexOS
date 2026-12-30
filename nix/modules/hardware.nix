@@ -126,7 +126,7 @@ in {
     # Selecting NVIDIA is an explicit driver choice, independent of the
     # optional proprietary application group. Its userspace is unfree even
     # when the open kernel module is selected. Permit only these drivers.
-    nixpkgs.config = lib.mkIf (options.nixpkgs.config.type.name != "unique") {
+    nixpkgs.config = lib.mkIf (!options.nixpkgs.pkgs.isDefined && options.nixpkgs.config.type.name != "unique") {
       allowUnfreePredicate = lib.mkDefault (package:
         lib.elem (lib.getName package) [ "nvidia-x11" "nvidia-kernel-modules" "nvidia-settings" "nvidia-persistenced" ]);
     };
