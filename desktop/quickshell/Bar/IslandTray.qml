@@ -34,7 +34,7 @@ Item {
     readonly property real margin: Theme.px(8)
     // The clock's own line leaves enough air above it.
     readonly property real above: Theme.px(1)
-    readonly property real cardWidth: Math.max(1, Math.min(limit - 2 * margin, Theme.px(430)))
+    readonly property real cardWidth: Math.max(1, Math.min(limit - 2 * margin, Theme.px(390)))
 
     // ---- which card -------------------------------------------------------
     readonly property var toasts: Island.showsNotices(screenName)
@@ -422,12 +422,13 @@ Item {
             active: card.message && root.message !== null
             sourceComponent: NotifCard {
                 objectName: "islandNotice"
+                inIsland: true
                 entry: root.message
                 nowMs: WallClock.date.getTime()
                 style: ({
                     face: Theme.fontMenu,
                     header: Theme.typography.notification,
-                    body: Theme.typography.notification,
+                    body: Theme.typography.primary,
                     bodyColor: Theme.icon,
                     bodyLines: Settings.notifBodyLines,
                     bodyLeading: 1.15,
@@ -440,7 +441,7 @@ Item {
                     pill: Theme.fontTiny
                 })
                 padH: Theme.px(12)
-                padV: Theme.px(10)
+                padV: Theme.px(15)
                 showIcon: Settings.notifIcons
                 iconExtent: Theme.scaled(34)
                 iconSize: Theme.scaled(24, Theme.typeScale)
@@ -476,7 +477,7 @@ Item {
             Rectangle {
                 height: parent.height
                 radius: 1
-                color: Theme.accent
+                color: Theme.textDim
                 property real part: 1
                 width: parent.width * part
                 NumberAnimation on part {
