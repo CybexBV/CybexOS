@@ -22,11 +22,12 @@ AppWindow {
         output ? output.height - Theme.barHeight - Theme.panelPadding * 2 : 740)
     minimumSize: Qt.size(760, 520)
     onClosed: Software.close()
+    onVisibleChanged: Software.windowVisible = visible
 
     Binding {
         target: Updates
         property: "appOpen"
-        value: Software.open && Software.view === "updates"
+        value: Software.inSight && Software.view === "updates"
     }
 
     property bool viewLoaded: false

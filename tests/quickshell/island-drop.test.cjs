@@ -381,6 +381,15 @@ test("opened again while the island still rocks, it falls anew", () => {
     assert.deepEqual([context.stage, context.sway, calls.join()], ["mapping", 3, "begin Software"]);
 });
 
+test("what lies over Software's page goes with the window, not before it", () => {
+    const software = read("Common/Software.qml"), window = read("SoftwareWindow.qml");
+    assert.match(software, /readonly property bool inSight: open \|\| windowVisible\n/);
+    assert.match(software, /onInSightChanged: \{\s*if \(!inSight\) \{\s*viewer = null;\s*picker = "";/);
+    assert.match(software, /function close\(\) \{ open = false; \}/);
+    assert.match(window, /onVisibleChanged: Software\.windowVisible = visible\n/);
+    assert.match(window, /property: "appOpen"\s*value: Software\.inSight && Software\.view === "updates"/);
+});
+
 test("the drop's layer never goes once it was used, and it waits for an island", () => {
     assert.match(read("shell.qml"), /IslandDropWindow \{\}/);
     // No island in sight, reduced motion, game mode or a software renderer: it
