@@ -71,9 +71,11 @@ $shell_only && harnesses=()
 work=$(mktemp -d "${TMPDIR:-/tmp}/cybexos-qml-imports.XXXXXX") || exit 1
 work=$(realpath -- "$work") || exit 1
 lint_pids=()
+pending_cache_tmp=
 cleanup() {
   ((${#lint_pids[@]})) && kill -- "${lint_pids[@]}" 2>/dev/null
   wait
+  [[ -n $pending_cache_tmp ]] && rm -rf -- "$pending_cache_tmp"
   rm -rf -- "$work"
 }
 trap cleanup EXIT
@@ -122,34 +124,89 @@ needs_qmltypes_patch() {
   grep -rqs --include='*.qmltypes' -e 'isTypeOpaque: true' -e '^[[:space:]]*Module {}[[:space:]]*$' "$1"
 }
 
+qmltypes_cache_dir=${XDG_CACHE_HOME:-${HOME:-/tmp}/.cache}/cybexos-qmltypes
+qmltypes_cache_ready=false
+if mkdir -p -- "$qmltypes_cache_dir" 2>/dev/null && [[ -w $qmltypes_cache_dir ]]; then
+  qmltypes_cache_ready=true
+fi
+
+build_patched_qmltypes() {
+  local module_path=$1 dest=$2 entry name
+  mkdir -p -- "$dest" || return 1
+  for entry in "$module_path"/*; do
+    [[ -e $entry ]] || continue
+    name=${entry##*/}
+    if [[ -d $entry ]] && needs_qmltypes_patch "$entry"; then
+      cp -rL -- "$entry" "$dest/$name" && chmod -R u+w -- "$dest/$name" && patch_qmltypes "$dest/$name" || return 1
+    elif [[ -f $entry && $name == *.qmltypes ]] && grep -qs 'isTypeOpaque: true' "$entry"; then
+      cp -L -- "$entry" "$dest/$name" && chmod u+w -- "$dest/$name" || return 1
+      sed -i '/^[[:space:]]*Component {[[:space:]]*isTypeOpaque: true;[^}]*}[[:space:]]*$/d' "$dest/$name" || return 1
+    else
+      ln -s -- "$entry" "$dest/$name" || return 1
+    fi
+  done
+}
+
 import_args=()
 for index in "${!raw_imports[@]}"; do
   module_path=${raw_imports[index]}
-  if needs_qmltypes_patch "$module_path"; then
-    copy=$work/qt-imports.$index
-    mkdir -- "$copy" || exit 1
-    for entry in "$module_path"/*; do
-      [[ -e $entry ]] || continue
-      name=${entry##*/}
-      if [[ -d $entry ]] && needs_qmltypes_patch "$entry"; then
-        cp -rL -- "$entry" "$copy/$name" && chmod -R u+w -- "$copy/$name" && patch_qmltypes "$copy/$name" || exit 1
-      elif [[ -f $entry && $name == *.qmltypes ]] && grep -qs 'isTypeOpaque: true' "$entry"; then
-        cp -L -- "$entry" "$copy/$name" && chmod u+w -- "$copy/$name" || exit 1
-        sed -i '/^[[:space:]]*Component {[[:space:]]*isTypeOpaque: true;[^}]*}[[:space:]]*$/d' "$copy/$name" || exit 1
+  real_path=$(realpath -- "$module_path" 2>/dev/null || printf '%s' "$module_path")
+  if $qmltypes_cache_ready && [[ $real_path == /nix/store/* ]]; then
+    cache_key=$(printf 'v1\n%s\n' "$real_path" | sha256sum | awk '{ print $1 }')
+    cache_entry=$qmltypes_cache_dir/$cache_key
+    if [[ -f $cache_entry.no-patch ]]; then
+      :
+    elif [[ -f $cache_entry/.complete ]]; then
+      module_path=$cache_entry
+    elif needs_qmltypes_patch "$module_path"; then
+      tmp_copy=$(mktemp -d "$qmltypes_cache_dir/.tmp.XXXXXX") || exit 1
+      pending_cache_tmp=$tmp_copy
+      if build_patched_qmltypes "$module_path" "$tmp_copy" && : >"$tmp_copy/.complete"; then
+        if mv -T -- "$tmp_copy" "$cache_entry" 2>/dev/null; then
+          pending_cache_tmp=
+          module_path=$cache_entry
+        else
+          rm -rf -- "$tmp_copy"
+          pending_cache_tmp=
+          if [[ -f $cache_entry/.complete ]]; then
+            module_path=$cache_entry
+          else
+            copy=$work/qt-imports.$index
+            build_patched_qmltypes "$module_path" "$copy" || exit 1
+            module_path=$copy
+          fi
+        fi
       else
-        ln -s -- "$entry" "$copy/$name" || exit 1
+        rm -rf -- "$tmp_copy"
+        pending_cache_tmp=
+        exit 1
       fi
-    done
+    else
+      tmp_mark=$(mktemp "$qmltypes_cache_dir/.nopatch.XXXXXX") &&
+        mv -f -- "$tmp_mark" "$cache_entry.no-patch" 2>/dev/null || rm -f -- "${tmp_mark:-}"
+    fi
+  elif needs_qmltypes_patch "$module_path"; then
+    copy=$work/qt-imports.$index
+    build_patched_qmltypes "$module_path" "$copy" || exit 1
     module_path=$copy
   fi
   import_args+=(-I "$module_path")
 done
 
+# CYBEXOS_TESTS_RUN_JOBS overrides concurrency; otherwise FAST_TEST_CPUS, then nproc.
+jobs=${CYBEXOS_TESTS_RUN_JOBS:-}
+if [[ ! $jobs =~ ^[1-9][0-9]*$ ]]; then
+  jobs=${FAST_TEST_CPUS:-}
+fi
+if [[ ! $jobs =~ ^[1-9][0-9]*$ ]]; then
+  jobs=$(nproc 2>/dev/null) || jobs=4
+fi
+
 # Analyze the same public-Qt module the installed shell loads. Its CTest suite
 # also checks real QML registration/provider access before linting consumers.
 native_build=${CYBEXOS_TEST_NATIVE_BUILD:-"$work/notification-images"}
 if ! { { [[ -n ${CYBEXOS_TEST_NATIVE_BUILD:-} ]] ||
-    python3 -B "$repo_root/tests/shell_native.py" "$native_build"; } &&
+    python3 -B "$repo_root/tests/shell_native.py" "$native_build" "$jobs"; } &&
     ctest --test-dir "$native_build" --no-tests=error --output-on-failure; } >"$work/native.out" 2>&1; then
   cat "$work/native.out" >&2
   exit 1
@@ -163,10 +220,9 @@ if ((${#files[@]} == 0)); then
 fi
 
 # CYBEXOS_TESTS_RUN_JOBS sets the number of slices; otherwise up to eight.
-shards=${CYBEXOS_TESTS_RUN_JOBS:-}
-if [[ ! $shards =~ ^[1-9][0-9]*$ ]]; then
-  shards=$(nproc 2>/dev/null) || shards=4
-  ((shards > 8)) && shards=8
+shards=$jobs
+if [[ ! ${CYBEXOS_TESTS_RUN_JOBS:-} =~ ^[1-9][0-9]*$ ]] && ((shards > 8)); then
+  shards=8
 fi
 per=$(( (${#files[@]} + shards - 1) / shards ))
 
@@ -183,8 +239,15 @@ done
 for index in "${!harnesses[@]}"; do
   harness=$work/harness.$index
   (
-    mkdir -p -- "$harness/imports" &&
-      cp -a -- "$shell_dir" "$harness/tree" &&
+    mkdir -p -- "$harness/imports" "$harness/tree" &&
+      (
+        shopt -s dotglob nullglob
+        for entry in "$shell_dir"/*; do
+          name=${entry##*/}
+          [[ $name == shell.qml ]] && continue
+          ln -s -- "$entry" "$harness/tree/$name" || exit 1
+        done
+      ) &&
       cp -- "$repo_root/${harnesses[index]}" "$harness/tree/shell.qml" &&
       ln -s "$harness/tree" "$harness/imports/qs" &&
       cd -- "$harness/tree" || exit 1
