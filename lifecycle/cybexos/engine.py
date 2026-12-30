@@ -6,7 +6,7 @@ import threading
 import time
 
 from . import channel as channels
-from . import app_pins, firmware, inputs, review, schedule, snapshots
+from . import app_pins, closure, firmware, inputs, review, schedule, snapshots
 from .activation import BUSY, ActivationMixin
 from .common import Failure, Runner, atomic, parse, read, syncdir
 from .config_tree import (
@@ -515,6 +515,13 @@ class Engine(ConfigTreeMixin, StagingMixin, ActivationMixin):
             return review.components(self.run('cat', system + '/etc/cybexos/components.json', sensitive=True))
         except Failure:
             return {}
+
+    def rebuilt(self, previous, system):
+        """How many packages `system` builds again at the same version (review.rebuilt), None if unreadable."""
+        try:
+            return review.rebuilt(closure.paths(self.run, previous), closure.paths(self.run, system))
+        except Failure:
+            return None
 
     def session_restarts(self, previous, system):
         """The desktop services applying `system` over `previous` restarts (review.session_restarts)."""

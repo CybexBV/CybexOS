@@ -1057,7 +1057,8 @@ class ArchSoftwareRegionAndContractTests(unittest.TestCase):
         hl = arch_software.build_staged_highlights(changes, {'arch': 'gen-3'}, {'arch': 'gen-4'}, live_db, cand_db)
         self.assertEqual([a['name'] for a in hl['apps']], ['firefox'])
         self.assertEqual([t['name'] for t in hl['tools']], ['ripgrep'])
-        self.assertEqual(hl['background'], 1)
+        self.assertEqual(hl['packages'], [{'name': 'zlib', 'kind': 'updated', 'before': '1.3-1', 'after': '1.3.1-1'}])
+        self.assertEqual((hl['background'], hl['rebuilt']), (1, 0))
         self.assertEqual(hl['sizeChange'], 300)
 
         # 4. _disk_space for EFI uses a 128 MiB floor, not 10 GiB.

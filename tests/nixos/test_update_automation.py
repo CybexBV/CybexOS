@@ -37,11 +37,44 @@ class Highlights(unittest.TestCase):
         self.assertEqual(result['components'][2], {'id': 'nvidia', 'before': None, 'after': '580.95'})
         self.assertEqual([(app['title'], app['kind']) for app in result['apps']], [('Firefox', 'updated'), ('OBS Studio', 'added')])
         self.assertEqual(result['tools'], [{'name': 'git', 'kind': 'updated', 'before': '2.51.0', 'after': '2.52.0'}])
-        # firefox, git, obs-studio and linux are shown; openssl and glibc are counted.
-        self.assertEqual(result['background'], 2)
+        # firefox, git, obs-studio and linux are shown above it; glibc has no new version.
+        self.assertEqual(result['packages'], [{'name': 'openssl', 'kind': 'updated', 'before': '3.5.2', 'after': '3.5.4'}])
+        self.assertEqual((result['background'], result['rebuilt']), (1, None))
         self.assertEqual(result['sizeChange'], (2048 + 12) * 1024 + 1024 ** 2)
-        self.assertNotIn('rebuilt', json.dumps(result))
+        self.assertNotIn('hello', json.dumps(result))
         self.assertNotIn('/nix/store', json.dumps(result))
+
+    def test_every_other_package_is_listed_once_with_its_pieces_folded(self):
+        # As Nix 2.35 prints them: no plus before what grows, outputs as versions.
+        diff = ('5km9mdvaq37z0dkji2wjlfzn1x8l2k7g: ε → ∅, -35.6 MiB\ny63iqx2hzsqrr5xj4bmxl3ba99ak6zpy: ∅ → ε, 35.6 MiB\n'
+                'cybexos-desktop: 1.0.99 → 1.0.100, 180.0 KiB\ncybexos-updater: 1.0.99 → 1.0.100\n'
+                'docker: 29.10.1 → 29.10.2\ndocker-runc: 29.10.1 → 29.10.2\nelectron: 45.4.1 → 45.8.2\n'
+                'electron-unwrapped: 45.4.1 → 45.8.2, 730.0 KiB\ninitrd-linux: 7.3.10 → 7.4, 216.0 KiB\nkitty: 16.0 KiB\n'
+                'fontconfig: 2.18.3, 2.18.3_fish → 2.18.4, 2.18.4_fish\nlibz: 1.2.8 → ∅, -108.0 KiB\nlinux: 7.3.10 → 7.4\n'
+                'nixos-system-pc-CybexOS: 1.0.99-26.11 → 1.0.100-26.11\nqt3d: 6.12.0 → 6.12.1\n'
+                'qtbase: 6.12.0, 6.12.0-only-plugins → 6.12.1, 6.12.1-only-plugins, 233.0 KiB\nsource: 31.5 KiB\n'
+                'unit-new.service: ∅ → ε\n')
+        changes = [change('cybexos-desktop', 'updated', '1.0.99', '1.0.100'), change('docker', 'updated', '29.10.1', '29.10.2'),
+                   change('docker', 'updated', '29.10.1', '29.10.2', 'y')]
+        result = review.highlights(changes, {'cybexos': '1.0.99', 'kernel': '7.3.10'}, {'cybexos': '1.0.100', 'kernel': '7.4'},
+                                   diff, lambda path: {'title': 'Software Update', 'icon': ''} if 'cybexos' in path else None, again=7)
+        self.assertEqual(result['apps'], [], 'Cybex OS is a component, not an app of its own')
+        self.assertEqual([row['name'] for row in result['tools']], ['docker'])
+        self.assertEqual([(row['name'], row['kind'], row['before'], row['after']) for row in result['packages']],
+                         [('electron', 'updated', '45.4.1', '45.8.2'), ('fontconfig', 'updated', '2.18.3', '2.18.4'),
+                          ('libz', 'removed', '1.2.8', None), ('Qt', 'updated', '6.12.0', '6.12.1')])
+        self.assertEqual((result['background'], result['rebuilt']), (4, 7))
+        self.assertEqual(result['sizeChange'], int((180 + 730 + 216 + 16 - 108 + 233 + 31.5) * 1024))
+
+    def test_rebuilt_packages_are_counted_apart_from_what_every_update_stamps(self):
+        names = ('openssl-3.6.1', 'openssl-3.6.1-bin', 'restic-0.20.0', 'etc', 'dbus-1', 'nixos-manual-html',
+                 'nixos-system-pc-CybexOS-1.0.100-26.11', 'cybexos-updater-1.0.100', 'initrd-linux-7.4', 'unit-mandb.service')
+        old = {f'{"a" * 32}-{name}' for name in names} | {'c' * 32 + '-hello-2.12', 'a' * 32 + '-gh-1.0'}
+        new = {f'{"b" * 32}-{name}' for name in names} | {'c' * 32 + '-hello-2.12', 'b' * 32 + '-gh-1.1'}
+        self.assertEqual(review.rebuilt(old, new), 2)
+        # A system whose only news is NixOS's version number.
+        stamped = names[3:]
+        self.assertEqual(review.rebuilt({f'{"a" * 32}-{name}' for name in stamped}, {f'{"b" * 32}-{name}' for name in stamped}), 0)
 
     def test_a_system_without_a_manifest_lists_no_components(self):
         result = review.highlights([], {}, {'kernel': '6.12.58'}, '', lambda path: None)
