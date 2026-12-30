@@ -7,9 +7,11 @@ from datetime import UTC, datetime, timedelta
 import importlib.machinery
 import importlib.util
 import io
+import os
 from pathlib import Path
 import re
 import subprocess
+import tempfile
 import unittest
 from unittest import mock
 
@@ -82,11 +84,117 @@ class ProductFilesTests(unittest.TestCase):
         self.assertNotEqual(reuse.image_key([(p, '100755' if p == 'VERSION' else m, s) for p, m, s in base], PRODUCT), key)
 
     def test_the_image_job_never_runs_more_than_28_gib_of_vms(self):
-        # The upgrade (16) and one installation (12), or two installations.
+        # The upgrade (16 GiB) and one installation (12 GiB), or two installations (24 GiB);
+        # parity runs beside plain, and guest vCPUs never exceed the 16-vCPU runner.
         script = (ROOT / 'scripts/full-check-image').read_text()
-        order = [script.index(line) for line in ('\nqualify_upgrade &\n', '\nif ! build_iso . ', '\nqualify_installation plain &\n',
-                                                 '\nwait "$upgrade" ||', '\nqualify_installation encrypted ||')]
+        order = [script.index(line) for line in ('\nqualify_upgrade &\n', '\nif ! build_iso . ',
+                                                 '\ncheck_image_parity &\n', '\nqualify_installation plain ',
+                                                 '\nwait "$upgrade" ||', '\nqualify_installation encrypted ',
+                                                 '\nwait "$plain" ||', '\nwait "$parity" ||')]
         self.assertEqual(order, sorted(order))
+        upgrade_cpus = int(re.search(r'scripts/qualify-upgrade\b[^|]*--cpus\s+(\d+)', script).group(1))
+        plain_cpus = int(re.search(r'\nqualify_installation plain (\d+) &\n', script).group(1))
+        encrypted_cpus = int(re.search(r'\nqualify_installation encrypted (\d+) \|\|', script).group(1))
+        self.assertLessEqual(upgrade_cpus + plain_cpus, 16)
+        self.assertLessEqual(plain_cpus + encrypted_cpus, 16)
+        self.assertGreaterEqual(plain_cpus, 4)
+        self.assertGreaterEqual(encrypted_cpus, 8)
+
+    def test_full_check_image_runs_parity_in_parallel_and_reports_parity_failure(self):
+        # Exercise the real bash orchestration with a stand-in nix binary.
+        with tempfile.TemporaryDirectory(prefix='cybexos-full-check-') as temporary:
+            base = Path(temporary)
+            tools = base / 'bin'
+            tools.mkdir()
+            log = base / 'events.log'
+            parity_started = base / 'parity.started'
+            plain_started = base / 'plain.started'
+            upgrade_done = base / 'upgrade.done'
+            (tools / 'nix').write_text(f'''#!/usr/bin/env bash
+set -euo pipefail
+log={str(log)!r}
+if [ "$1" = build ]; then
+  shift
+  out=""
+  while [ "$#" -gt 0 ]; do
+    if [ "$1" = --out-link ]; then out=$2; shift 2; else shift; fi
+  done
+  mkdir -p "$out/iso"
+  : > "$out/iso/test.iso"
+  exit 0
+fi
+if [ "$1" = develop ] && [ "$2" = -c ]; then
+  shift 2
+  cmd=$1
+  echo "start $*" >> "$log"
+  case "$cmd" in
+    scripts/qualify-upgrade)
+      for _ in $(seq 1 50); do
+        [ -f {str(parity_started)!r} ] && [ -f {str(plain_started)!r} ] && break
+        sleep 0.05
+      done
+      echo "upgrade ok"
+      : > {str(upgrade_done)!r}
+      ;;
+    scripts/check-image-parity)
+      : > {str(parity_started)!r}
+      echo "parity line"
+      if [ "${{FAIL_PARITY:-0}}" = 1 ]; then
+        echo "parity mismatch" >&2
+        exit 1
+      fi
+      ;;
+    scripts/qualify-installations)
+      if [[ " $* " == *" --case plain "* ]]; then
+        : > {str(plain_started)!r}
+      elif [ ! -f {str(upgrade_done)!r} ]; then
+        echo "encrypted started before upgrade finished" >&2
+        exit 1
+      fi
+      echo "install ok"
+      ;;
+  esac
+  echo "end $cmd" >> "$log"
+  exit 0
+fi
+exit 1
+''')
+            (tools / 'nix').chmod(0o755)
+            env = os.environ | {'PATH': f'{tools}:{os.environ["PATH"]}', 'FROM': 'v1.0.99',
+                                'RUNNER_TEMP': str(base)}
+
+            passed = subprocess.run(['bash', str(ROOT / 'scripts/full-check-image')], cwd=ROOT, env=env,
+                                    capture_output=True, text=True)
+            self.assertEqual(passed.returncode, 0, passed.stderr + passed.stdout)
+            self.assertIn('[parity] parity line\n', passed.stdout)
+            self.assertIn('[plain] install ok\n', passed.stdout)
+            self.assertIn('[encrypted] install ok\n', passed.stdout)
+            self.assertIn('[upgrade] upgrade ok\n', passed.stdout)
+            events = log.read_text().splitlines()
+            self.assertTrue(any('scripts/qualify-upgrade' in e and '--cpus 10' in e for e in events))
+            self.assertTrue(any('--case plain --cpus 6' in e for e in events))
+            self.assertTrue(any('--case encrypted --cpus 8' in e for e in events))
+            # Both parity and plain start before upgrade finishes; encrypted starts after.
+            upgrade_end = next(i for i, e in enumerate(events) if e == 'end scripts/qualify-upgrade')
+            parity_start = next(i for i, e in enumerate(events) if e.startswith('start scripts/check-image-parity '))
+            plain_start = next(i for i, e in enumerate(events) if '--case plain ' in e)
+            encrypted_start = next(i for i, e in enumerate(events) if '--case encrypted ' in e)
+            self.assertLess(parity_start, upgrade_end)
+            self.assertLess(plain_start, upgrade_end)
+            self.assertGreater(encrypted_start, upgrade_end)
+
+            for marker in (log, parity_started, plain_started, upgrade_done):
+                marker.unlink(missing_ok=True)
+            failed = subprocess.run(['bash', str(ROOT / 'scripts/full-check-image')], cwd=ROOT,
+                                    env=env | {'FAIL_PARITY': '1'}, capture_output=True, text=True)
+            self.assertEqual(failed.returncode, 1)
+            self.assertIn('[parity] parity mismatch\n', failed.stdout)
+            self.assertIn('Image parity check failed', failed.stderr)
+            # Even when parity fails, all other checks still finish.
+            failed_events = log.read_text().splitlines()
+            self.assertTrue(any('--case plain ' in e for e in failed_events))
+            self.assertTrue(any('--case encrypted ' in e for e in failed_events))
+            self.assertTrue(any('end scripts/qualify-upgrade' == e for e in failed_events))
 
     def test_what_the_image_job_runs_counts(self):
         script = (ROOT / 'scripts/full-check-image').read_text()
