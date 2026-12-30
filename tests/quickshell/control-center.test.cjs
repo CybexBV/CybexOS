@@ -126,7 +126,7 @@ test("a notice is for what is real, with one action", () => {
     assert.match(notice, /updateShown: Settings\.drawerOverview\.updates === true\s*&& updateService\.overviewVisible && \(!updateErrorOnly \|\| updateFailureReal\)/);
     assert.match(notice, /updateFailureReal: updateService\.statusLoaded && !updateService\.busy/);
     assert.match(notice,
-        /updateErrorOnly: updateService\.error !== ""\s*&& !UpdatesHelpers\.overviewVisible\(updateService\.hasUpdates,\s*updateService\.nixosPending \? \{ request: updateService\.deployment\.request \}\s*: updateService\.deployment, ""\)/,
+        /updateErrorOnly: updateService\.error !== ""\s*&& !UpdatesHelpers\.overviewVisible\(updateService\.offered,\s*updateService\.overviewDeployment, ""\)/,
         "the same rule as Updates.overviewVisible, without the error");
     assert.match(notice, /restartPending: updateService\.page === "restart"/,
         "Restart… appears exactly where Software Update offers Restart Now");

@@ -18,7 +18,7 @@ QtObject {
     readonly property bool dictationOn: Dictation.sessionActive || (Dictation.busy && !Assistant.listening && !Assistant.transcribing) || dictationDownload
     readonly property bool assistantWaiting: Assistant.available && Assistant.waiting && !Assistant.present
     readonly property bool assistantWorking: Assistant.available && (Assistant.busy || Assistant.sideBusy) && !Assistant.present
-    readonly property bool updateRunning: Updates.runActive
+    readonly property bool updateRunning: Updates.working
     readonly property bool updateReady: !Updates.runActive && Updates.ready
     readonly property bool reminderSoon: Reminders.count > 0 && Reminders.nextDueLabel !== ""
     readonly property bool stayAwakeTimed: SysInfo.idleInhibited && SysInfo.idleInhibitRemainingSecs > 0

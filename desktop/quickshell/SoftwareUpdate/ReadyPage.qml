@@ -22,7 +22,7 @@ Column {
     readonly property string size: Helpers.sizeChange(review.sizeChange)
     readonly property var cybexos: review.components.find(row => row.id === "cybexos") || null
     readonly property int count: Helpers.changedPackages(review)
-    readonly property bool nothing: Helpers.nothingChanges(review)
+    readonly property bool onlySystemFiles: Helpers.onlySystemFiles(review)
     readonly property string version: !update || firmwareOnly ? ""
         : cybexos ? cybexos.after
         : ["cybexos", "both"].includes(deployment.scope) && (deployment.availableVersion || "") !== ""
@@ -137,9 +137,9 @@ Column {
                 }
                 Fact {
                     objectName: "updateChangeCount"
-                    visible: root.nothing || root.count > 0
+                    visible: root.onlySystemFiles || root.count > 0
                     glyph: "stack-2"
-                    text: root.nothing ? I18n.tr("Nothing you use changes")
+                    text: root.onlySystemFiles ? I18n.tr("No package gets a new version")
                         : root.count === 1 ? I18n.tr("1 package changes") : I18n.format("%1 packages change", [root.count])
                 }
                 Fact {

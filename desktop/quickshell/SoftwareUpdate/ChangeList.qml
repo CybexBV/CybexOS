@@ -85,7 +85,7 @@ Column {
             model: root.review.components
             delegate: ComponentRow {
                 width: componentsCells.cell
-                detail: Helpers.nothingChanges(root.review) ? I18n.tr("Only its version number and manual change") : I18n.tr(info.detail)
+                detail: Helpers.onlySystemFiles(root.review) ? I18n.tr("Only its own files and settings change") : I18n.tr(info.detail)
             }
         }
     }

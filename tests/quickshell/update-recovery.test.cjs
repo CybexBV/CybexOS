@@ -388,6 +388,21 @@ test("a prepared update stays installable while preparing it again does not fini
     assert.equal(H.replacementRequest(prepared), false);
 });
 
+test("NixOS packages alone are pointed at once background preparation knows they change something", () => {
+    const sources = { upstream: { state: "available", available: "a" }, cybexos: { state: "current" }, apps: { state: "current" } };
+    const on = { prepare: true };
+    for (const deployment of [undefined, {}, { state: "idle" }, { state: "done" }, { state: "building", scope: "upstream" }])
+        assert.equal(H.unproven(sources, on, deployment), true, JSON.stringify(deployment));
+    assert.equal(H.unproven(sources, { prepare: false }, {}), false, "nobody will find out");
+    for (const name of ["cybexos", "apps", "firmware"])
+        assert.equal(H.unproven({ ...sources, [name]: { state: "available" } }, on, {}), false, name);
+    assert.equal(H.unproven({ ...sources, upstream: { state: "current" } }, on, {}), false);
+    for (const deployment of [{ state: "ready", scope: "upstream" }, { state: "failed", scope: "upstream" }, { state: "stale" },
+        { state: "building", scope: "local" }, { state: "building", scope: "upstream", replaces: "a".repeat(32) },
+        { state: "done", firmware: { needsReboot: true } }])
+        assert.equal(H.unproven(sources, on, deployment), false, JSON.stringify(deployment));
+});
+
 test("the review groups components, apps and tools, falling back to package changes", () => {
     const highlights = { schema: 1, components: [{ id: "kernel", before: "6.12.55", after: "6.12.58" }],
         apps: [{ name: "firefox", title: "Firefox", icon: "firefox", kind: "updated", before: "1", after: "2" }],
@@ -397,17 +412,17 @@ test("the review groups components, apps and tools, falling back to package chan
     assert.equal(review.apps[0].title, "Firefox");
     assert.equal(review.background, 213);
     assert.equal(H.changedPackages(review), 215, "an older worker only counted the other packages");
-    assert.equal(H.nothingChanges(review), false);
+    assert.equal(H.onlySystemFiles(review), false);
     const packages = [{ name: "openssl", kind: "updated", before: "3.6.1", after: "3.6.2" }];
     assert.equal(H.changedPackages(H.summary({ highlights: { ...highlights, packages, background: 1 } })), 3);
     // NixOS's own version is not a package; only a known zero of rebuilt
-    // packages lets the page say that nothing changes.
+    // packages lets the page say that no package gets a new version.
     const nixos = { schema: 1, components: [{ id: "nixos", before: "26.11.20261227.a", after: "26.11.20261229.b" }],
         apps: [], tools: [], packages: [], background: 0, rebuilt: 0, sizeChange: 32256 };
     assert.equal(H.changedPackages(H.summary({ highlights: nixos })), 0);
-    assert.equal(H.nothingChanges(H.summary({ highlights: nixos })), true);
+    assert.equal(H.onlySystemFiles(H.summary({ highlights: nixos })), true);
     for (const known of [{ rebuilt: 7 }, { rebuilt: undefined }, { packages, background: 1 }, { components: [] }])
-        assert.equal(H.nothingChanges(H.summary({ highlights: { ...nixos, ...known } })), false, JSON.stringify(known));
+        assert.equal(H.onlySystemFiles(H.summary({ highlights: { ...nixos, ...known } })), false, JSON.stringify(known));
     const older = H.summary({ packageChanges: [{ name: "hello", kind: "updated", before: "1", after: "2", oldPath: "/nix/store/x" },
         { name: "same", kind: "rebuilt", before: "1", after: "1" }] });
     assert.deepEqual(older.tools, [{ name: "hello", kind: "updated", before: "1", after: "2" }]);

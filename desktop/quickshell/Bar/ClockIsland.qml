@@ -64,7 +64,7 @@ Item {
     readonly property bool awake: SysInfo.idleInhibitEffective
     readonly property bool focusOn: Notifs.dnd
     readonly property bool restartNeeded: Updates.page === "restart"
-    readonly property bool updating: Updates.showIndicator || Updates.runActive || Updates.ready
+    readonly property bool updating: Updates.showIndicator || Updates.working || Updates.ready
         || root.restartNeeded || updatingApps
     readonly property bool updatingApps: Software.flathubBusy && (Software.flathubTask || {}).action === "update"
 

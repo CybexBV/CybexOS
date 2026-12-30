@@ -63,12 +63,12 @@ SettingsPage {
     readonly property string updateLabel: Updates.rebootRecommended ? I18n.tr("Restart to finish")
         : Updates.ready ? (Updates.deployment.changeKind === "update" ? I18n.tr("Update ready to install")
             : I18n.tr("System change ready"))
-        : Updates.runActive ? I18n.tr("Preparing…")
-        : Updates.hasUpdates ? I18n.tr("Updates available")
+        : Updates.working ? I18n.tr("Preparing…")
+        : Updates.offered ? I18n.tr("Updates available")
         : Updates.restartSuggested ? I18n.tr("Restart recommended")
         : Updates.sourcesLoaded ? I18n.tr("Up to date")
         : I18n.tr("Updates not checked yet")
-    readonly property string updateTone: Updates.rebootRecommended || Updates.ready || Updates.hasUpdates
+    readonly property string updateTone: Updates.rebootRecommended || Updates.ready || Updates.offered
         || Updates.restartSuggested ? "info" : "neutral"
 
     // What Home lists under "Needs attention", most urgent first. Each entry

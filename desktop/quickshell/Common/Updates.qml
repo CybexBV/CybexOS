@@ -59,6 +59,7 @@ Singleton {
     property string lastState: ""
     // The transaction the last status named ("none" without one, "" before the first).
     property string lastTransaction: ""
+    property real lastUpdatedAt: 0
     // The running system's own component versions, for the up-to-date page.
     property var installedComponents: ({})
     // A kept Cybex OS release (UpdatesHelpers.keptRelease), or null. The app
@@ -113,7 +114,16 @@ Singleton {
     // Only newer NixOS packages, and NixOS hasn't built them all yet: up to
     // date until it has. Software Update says so in one quiet line.
     readonly property bool nixosPending: Helpers.quietHold(deployment, sourcesLoaded ? sources : null, holdTarget)
-    readonly property bool showIndicator: !Helpers.firmwareRestart(deployment) && Helpers.indicator(hasUpdates, deployment.state, holdTarget)
+    // NixOS packages alone, not known to change anything here yet
+    // (Helpers.unproven). Nothing outside this page points at them, unless
+    // the person asked for them or preparing takes long, as on a metered
+    // connection.
+    readonly property string discovered: sourcesLoaded ? Helpers.targetKey(sources, installedIdentity) : ""
+    property string pointedAt: ""
+    readonly property bool unproven: sourcesLoaded && discovered !== pointedAt && Helpers.unproven(sources, automatic, deployment)
+    readonly property bool offered: hasUpdates && !unproven
+    readonly property bool working: runActive && !unproven
+    readonly property bool showIndicator: !Helpers.firmwareRestart(deployment) && Helpers.indicator(offered, deployment.state, holdTarget)
     readonly property string selectedScope: sourcesLoaded ? Helpers.scope(sources, selectedSources) : ""
     readonly property var actions: Helpers.capabilities(deployment, runActive || !statusLoaded || statusError !== "", available, selectedScope)
     readonly property bool ready: deployment.state === "ready"
@@ -189,8 +199,8 @@ Singleton {
     readonly property string projectVersion: ready ? deployment.availableVersion || ""
         : sources.cybexos.state !== "ahead" ? sources.cybexos.available || "" : ""
     readonly property string scopeLabel: Helpers.scopeLabel(ready || runActive || rebootRecommended ? deployment.scope : selectedScope, base)
-    readonly property bool overviewVisible: Helpers.overviewVisible(hasUpdates,
-        nixosPending ? { request: deployment.request } : deployment, error)
+    readonly property bool overviewVisible: Helpers.overviewVisible(offered, overviewDeployment, error)
+    readonly property var overviewDeployment: unproven ? {} : nixosPending ? { request: deployment.request } : deployment
     readonly property string summary: deployment.available === false ? deployment.phase || "System updates are available after installation."
         : requester.busy ? "Waiting for authorisation…"
         : Helpers.active(deployment.state) ? runPhaseLabel
@@ -290,6 +300,7 @@ Singleton {
         }
         requestError = "";
         requestAction = args[0];
+        pointedAt = discovered;
         requester.run(["cybex", "update"].concat(args).concat(["--json"]));
     }
     function prepare() { if (actions.prepare) request(["stage", selectedScope]); }
@@ -503,11 +514,16 @@ Singleton {
             // A refused preparation can change what there is to offer: packages
             // that failed here are skipped, and the release's own come instead.
             // Compared with the old offer, the refusal would read as outdated.
+            // So can packages that turned out to change nothing here, which may
+            // be done between two polls: then only the time tells.
+            const updatedAt = value.updatedAt || 0;
             const stageFinishedCurrent = (["discovering", "building", "validating"].includes(previousState)
-                    && ["idle", "failed"].includes(value.state))
+                    && ["idle", "done", "failed"].includes(value.state))
+                || (["idle", "done"].includes(value.state) && value.state === previousState && updatedAt > root.lastUpdatedAt)
                 || (root.lastTransaction !== "" && value.state === "failed" && !!value.transaction
                     && value.transaction !== root.lastTransaction);
             root.lastTransaction = value.transaction || "none";
+            root.lastUpdatedAt = updatedAt;
             const staleInitialSources = identityChanged && previousIdentity === ""
                 && (!root.sourcesLoaded || (root.sources.installedIdentity && root.sources.installedIdentity !== value.installedIdentity));
             if ((identityChanged && previousIdentity !== "") || staleInitialSources || rolledBack || activationFinished || stageFinishedCurrent) {
@@ -606,6 +622,12 @@ Singleton {
             root.preparationAllowed = true;
             root.maybePrepare();
         }
+    }
+    // Preparation starts within ten minutes of signing in and is rarely long.
+    Timer {
+        interval: 30 * 60000
+        running: root.unproven
+        onTriggered: root.pointedAt = root.discovered
     }
     // Health checks inspect the running shell, so give it time to settle.
     Timer {
