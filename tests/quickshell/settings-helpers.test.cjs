@@ -904,7 +904,9 @@ test("assistant preferences are validated and the retired character's state is d
         assistantTuck: "left", assistantTuckHintSeen: true, assistantShown: true, assistantScreen: "DP-1",
         assistantX: 812, assistantY: 64, assistantWorkspace: 3, assistantAllWorkspaces: true };
     // The Control Center's two old layouts went the same way.
-    Object.assign(character, { drawerTabs: [{ id: "sound", on: false }], compactControls: false });
+    // So did the island's one switch for everything beside its clock: each
+    // item has a choice of its own (islandItems).
+    Object.assign(character, { drawerTabs: [{ id: "sound", on: false }], compactControls: false, islandInfo: true });
     assert.deepEqual(Object.keys(character).filter(key => key !== "v").sort(), H.RETIRED_KEYS.slice().sort());
     const kept = H.merge(character);
     for (const key of H.RETIRED_KEYS) {
@@ -920,6 +922,60 @@ test("assistant preferences are validated and the retired character's state is d
         assert.equal(H.merge({ v: 30, assistantHistory: value }).assistantHistory, value);
     for (const value of [undefined, null, "week", 30, true])
         assert.equal(H.merge({ v: 30, assistantHistory: value }).assistantHistory, "month");
+});
+
+const shows = items => Object.fromEntries(items.map(item => [item.id, item.show]));
+const order = items => items.map(item => item.id).join(" ");
+
+test("each island item has a choice of its own, and every one keeps a place", () => {
+    const usual = H.defaults().islandItems;
+    assert.deepEqual(shows(usual), { media: "open", reminders: "needed", assistant: "needed", shelf: "needed",
+        notifications: "needed", updates: "needed", clock: "always", date: "always", weather: "always", vol: "open",
+        wifi: "needed", bt: "open", batt: "needed", modes: "needed" });
+    assert.equal(order(H.normalizeIslandItems(null)), order(usual));
+    // Unknown ones and doubles go, and a choice an item doesn't have is its usual one.
+    const read = H.merge({ v: 36, islandItems: [{ id: "batt", show: "always" }, { id: "nonsense", show: "always" },
+        { id: "clock", show: "needed" }, { id: "batt", show: "open" }, { id: "vol", show: "always" }, null] }).islandItems;
+    assert.equal(read.length, usual.length);
+    assert.deepEqual([shows(read).batt, shows(read).clock, shows(read).vol, shows(read).weather],
+        ["always", "always", "always", "always"]);
+    // The person's own order stays; one that is new takes its usual place.
+    assert.ok(order(read).startsWith("media reminders assistant shelf notifications updates batt modes clock date weather vol"),
+        order(read));
+    assert.equal(order(H.normalizeIslandItems(read)), order(read));
+});
+
+test("an island item moves past the clock, which keeps its date", () => {
+    const usual = H.defaults().islandItems;
+    const index = (items, id) => items.findIndex(item => item.id === id);
+    const left = H.moveIslandItem(usual, "weather", index(usual, "clock"));
+    assert.ok(order(left).includes("weather clock date vol"), order(left));
+    assert.equal(order(H.moveIslandItem(left, "weather", index(left, "date"))), order(usual), "and back");
+    assert.equal(order(H.moveIslandItem(usual, "clock", 0)), order(usual));
+    assert.equal(order(H.moveIslandItem(usual, "date", 0)), order(usual));
+    assert.ok(order(H.moveIslandItem(usual, "batt", index(usual, "date"))).includes("clock date batt weather"));
+    assert.equal(H.moveIslandItem(usual, "media", 99).at(-1).id, "media");
+    // Nothing writes into the list it was given.
+    const changed = H.showIslandItem(usual, "vol", "always");
+    assert.deepEqual([shows(usual).vol, shows(changed).vol], ["open", "always"]);
+    assert.equal(shows(H.showIslandItem(usual, "date", "needed")).date, "always");
+});
+
+test("the choices from before the island's list become the first list", () => {
+    const quiet = { v: 36, islandInfo: false, modOpts: { clock: { showDate: false } } };
+    const merged = H.merge(quiet);
+    const chosen = shows(merged.islandItems);
+    for (const id of ["reminders", "shelf", "notifications", "wifi", "batt", "date"])
+        assert.equal(chosen[id], "open", id);
+    assert.deepEqual([chosen.clock, chosen.weather, chosen.updates], ["always", "always", "needed"]);
+    assert.ok(H.overrideKeys(quiet).includes("islandItems"), "the next save keeps it");
+    assert.ok(!H.overrideKeys({ v: 36 }).includes("islandItems"), "a file without them follows the usual list");
+    assert.ok(!H.overrideKeys({ v: 36, islandInfo: true }).includes("islandItems"));
+    const written = JSON.parse(H.serializeDocument(merged, quiet, H.overrideKeys(quiet)));
+    assert.ok(!("islandInfo" in written));
+    assert.deepEqual(H.merge(written).islandItems, merged.islandItems);
+    // A list that is there decides, whatever the old switch says.
+    assert.deepEqual(shows(H.merge({ v: 36, islandInfo: false, islandItems: [] }).islandItems), shows(H.defaults().islandItems));
 });
 
 test("schema-8 validates persisted action and system toggle state", () => {

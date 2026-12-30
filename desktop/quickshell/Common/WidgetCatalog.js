@@ -33,6 +33,32 @@ var WIDGETS = {
     control: { name: "Control Center", short: "Control Center", glyph: "tune", description: "Open Control Center from the Cybex OS button. Configure its tabs, overview, and behaviour." }
 };
 
+// What the island can keep beside its clock (SettingsHelpers.ISLAND_ITEMS):
+// its name, and when "when needed" shows it. Those that are widgets on the
+// full bar too have their name from there.
+var ISLAND = {
+    media: { needed: "While music plays" },
+    reminders: { name: "Reminders", glyph: "alarm", needed: "In a reminder's last hour" },
+    assistant: { name: "Ask Cybex", needed: "While it works or waits for you" },
+    shelf: { name: "Shelf", glyph: "inbox", needed: "While something lies on it" },
+    notifications: { needed: "While some are unread" },
+    updates: { needed: "When one waits or runs" },
+    clock: {},
+    date: { name: "Date", glyph: "event" },
+    weather: {},
+    vol: { needed: "While muted" },
+    wifi: { needed: "Without an internet connection" },
+    bt: { needed: "While a device is connected" },
+    batt: { needed: "When it is low" },
+    modes: { name: "Modes", glyph: "coffee", needed: "Stay awake, Focus, night light and game mode, while on" }
+};
+
+function islandItem(id) {
+    var item = ISLAND[id] || {}, known = WIDGETS[id] || {};
+    return { name: item.name || known.name || id, glyph: item.glyph || known.glyph || "widgets",
+        needed: item.needed || "" };
+}
+
 // Never null: a widget id that outlived its catalog entry still has to draw a
 // settings row and a drag proxy, and the raw id reads better there than a
 // blank label would.
@@ -46,6 +72,7 @@ function widgetName(id) {
 
 var exported = {
     WIDGETS: WIDGETS,
+    islandItem: islandItem,
     widget: widget,
     widgetName: widgetName
 };
