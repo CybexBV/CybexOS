@@ -1999,12 +1999,15 @@ class ArchStagingEngine:
             | {r['name'] for r in apps_rows}
             | {r['name'] for r in tools_rows}
         )
+        packages = [u for u in pending_upgrades if u['name'] not in shown]
         highlights = {
             'schema': 1,
             'components': comp_rows,
             'apps': apps_rows,
             'tools': tools_rows,
-            'background': max(0, len(pending_upgrades) - len(shown)),
+            'packages': packages,
+            'background': len(packages),
+            'rebuilt': 0,
             'sizeChange': 0,
         }
 

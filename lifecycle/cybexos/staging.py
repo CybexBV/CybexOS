@@ -586,7 +586,7 @@ class StagingMixin:
             self.run('cat', previous_system + '/etc/cybexos/software.json', sensitive=True),
             self.run('cat', system + '/etc/cybexos/software.json', sensitive=True))
         highlights = review.highlights(package_changes, self.components(previous_system),
-                                       self.components(system), changes)
+                                       self.components(system), changes, again=self.rebuilt(previous_system, system))
         session = self.session_restarts(previous_system, system)
         atomic(tx / 'changes.txt', changes.encode())
         app_updates = ','.join(f"{name}={pin['version']}" for name, pin in sorted(((app_state or {}).get('candidates') or {}).items()))

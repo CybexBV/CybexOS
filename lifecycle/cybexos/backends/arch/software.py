@@ -494,7 +494,13 @@ def build_staged_highlights(
     apps_rows: list[dict[str, Any]] = []
     tools_rows: list[dict[str, Any]] = []
     shown_names = set(comp_pkg_names)
-    background_names: set[str] = set()
+    background: dict[str, dict[str, Any]] = {}
+
+    def add_background(name: str) -> None:
+        old = (live_db.get(name) or {}).get('version')
+        new = (cand_db.get(name) or {}).get('version')
+        background[name] = {'name': name, 'kind': review.row_kind(old, new), 'before': old, 'after': new}
+
 
     for change in package_changes:
         name = change.get('name') or ''
@@ -513,7 +519,7 @@ def build_staged_highlights(
             tools_rows.append(change)
             shown_names.add(name)
         else:
-            background_names.add(name)
+            add_background(name)
 
     for pkg_name in set(live_db) | set(cand_db):
         if pkg_name in shown_names:
@@ -521,7 +527,7 @@ def build_staged_highlights(
         old_ver = (live_db.get(pkg_name) or {}).get('version')
         new_ver = (cand_db.get(pkg_name) or {}).get('version')
         if old_ver != new_ver:
-            background_names.add(pkg_name)
+            add_background(pkg_name)
 
     size_change = (
         sum(int(m.get('size') or 0) for m in cand_db.values())
@@ -532,7 +538,10 @@ def build_staged_highlights(
         'components': comp_rows,
         'apps': apps_rows,
         'tools': tools_rows,
-        'background': len(background_names),
+        'packages': [background[name] for name in sorted(background, key=str.casefold)],
+        'background': len(background),
+        # A rebuilt Arch package has a new release number, so it is listed.
+        'rebuilt': 0,
         'sizeChange': size_change,
     }
 

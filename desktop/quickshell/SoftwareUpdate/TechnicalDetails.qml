@@ -3,15 +3,14 @@ import QtQuick
 import "../Common"
 import "../Common/UpdatesHelpers.js" as Helpers
 
-// The layer for people who want it: sources, programs without a window,
-// the size change, the exact closure diff, logs and source choices.
+// The layer for people who want it: sources, the size change, the exact
+// closure diff, logs and source choices.
 Rectangle {
     id: root
 
     property var service: Updates
     property bool fullList: false
     readonly property var review: service.review
-    readonly property var tools: review.tools.slice(0, 40)
     readonly property string size: Helpers.sizeChange(review.sizeChange)
     readonly property bool sourcesChanged: service.selectedScope !== ""
         && service.selectedScope !== (service.deployment.scope || "")
@@ -65,46 +64,6 @@ Rectangle {
         Label {
             visible: root.size !== ""
             text: I18n.format("Size change on disk: %1", [root.size])
-        }
-
-        Heading {
-            visible: root.tools.length > 0
-            text: I18n.tr("Programs without a window")
-        }
-        Repeater {
-            model: root.tools
-            delegate: Item {
-                id: toolRow
-                required property var modelData
-                width: body.width
-                height: Math.max(toolName.implicitHeight, toolVersion.height) + Theme.scaled(2)
-                Text {
-                    id: toolName
-                    anchors.left: parent.left
-                    anchors.right: toolVersion.left
-                    anchors.rightMargin: Theme.scaled(8)
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: toolRow.modelData.name
-                    color: Theme.textMid
-                    font.family: Theme.fontNumeric
-                    font.pixelSize: Theme.typography.secondary
-                    elide: Text.ElideRight
-                    textFormat: Text.PlainText
-                }
-                VersionPair {
-                    id: toolVersion
-                    anchors.right: parent.right
-                    anchors.verticalCenter: parent.verticalCenter
-                    compact: true
-                    before: toolRow.modelData.before
-                    after: toolRow.modelData.after
-                    kind: toolRow.modelData.kind
-                }
-            }
-        }
-        Label {
-            visible: root.review.tools.length > root.tools.length
-            text: I18n.format("And %1 more", [root.review.tools.length - root.tools.length])
         }
 
         Heading {

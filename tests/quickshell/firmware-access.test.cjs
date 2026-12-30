@@ -6,12 +6,12 @@ const { load, shellDir } = require("./shell.cjs");
 const H = load("UpdatesHelpers.js");
 
 test("Software Update reviews devices and displays fwupd requests without a terminal action", () => {
-    const review = ["ReadyPage", "FirmwareReview", "ReviewContents"]
+    const review = ["ReadyPage", "FirmwareReview", "ReviewContents", "ChangeList"]
         .map(page => fs.readFileSync(path.join(shellDir, "SoftwareUpdate", page + ".qml"), "utf8")).join("\n");
     assert.match(review, /updateFirmwareDevice/);
     assert.match(review, /Firmware changes cannot be undone/);
-    assert.match(review, /columns:\s*width >= Theme\.scaled\(460\) \? 2 : 1/,
-        "the app grid switches to two columns inside its 560 px max-width column");
+    assert.match(review, /columns:\s*width >= Theme\.scaled\(640, Theme\.typeScale\) \? 2 : 1/,
+        "the changes take two columns on the page and one in the narrower review");
     const updates = fs.readFileSync(path.join(shellDir, "Common/Updates.qml"), "utf8");
     assert.doesNotMatch(updates, /openFirmware|firmware-update.*interactive/);
     const view = fs.readFileSync(path.join(shellDir, "SoftwareUpdate/UpdateView.qml"), "utf8");

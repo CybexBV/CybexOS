@@ -320,16 +320,37 @@ worker's current step, measured progress when available and device instructions
 for firmware. The ready summary names the version that will actually install.
 It shows the net change in disk use and whether to restart or shut down.
 
-Open **Included apps** or **System components** to compare versions. The
-worker groups changes as `highlights` in `cybex update status`. It uses
-`/etc/cybexos/components.json` for component versions and desktop entries
-for app names and icons. A system without the manifest still has a review.
-Same-version rebuilds are omitted. Nixpkgs does not label security fixes.
+Below the summary the page lists everything that changes, old version to
+new: the system's components, the apps, the programs without a window and
+every other package. The first 12 other packages show; **Show all** opens
+the rest. Pieces of one package at the same versions (`docker-runc` of
+`docker`, Qt's modules) are one row. Packages rebuilt at the same version
+have no newer version to show, so the page only counts them: a fix in a
+library reaches its users this way. Nixpkgs does not label security fixes.
+
+NixOS often publishes a package set in which nothing on this computer
+changed. The summary then says **Nothing you use changes**: only NixOS's own
+version number and manual do.
+
+The worker groups changes as `highlights` in `cybex update status`:
+`components` (versions from `/etc/cybexos/components.json`), `apps` (names and
+icons from desktop entries), `tools`, `packages` and `rebuilt`, the number of
+same-version rebuilds (`null` when the two systems could not be compared). A
+system without the manifest still has a review. `cybex update` prints the
+same groups.
+
+See the page [before](measurements/update-contents-2026-12-30/before.png) and
+after, in [dark](measurements/update-contents-2026-12-30/after-dark.png) and
+[light](measurements/update-contents-2026-12-30/after-light.png) mode, and an
+update in which nothing changes
+[before](measurements/update-contents-2026-12-30/before-nothing.png) and
+[after](measurements/update-contents-2026-12-30/after-nothing.png). These use
+example updates in isolated desktop sessions.
 **What's new** includes the release notes for skipped versions
 (see [combined updates](#combined-updates)).
 
-The three dots open **Technical details** with the sources, command-line
-programs, full closure diff, build log and option to discard. Discarding a
+The three dots open **Technical details** with the sources, full closure
+diff, build log and option to discard. Discarding a
 prepared change requires confirmation and leaves the running system and
 logs intact. A failed, interrupted or rolled-back update can be dismissed
 unless recovery still needs attention.

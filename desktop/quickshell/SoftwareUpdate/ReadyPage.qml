@@ -21,8 +21,8 @@ Column {
         || devices.some(device => device.needsReboot)
     readonly property string size: Helpers.sizeChange(review.sizeChange)
     readonly property var cybexos: review.components.find(row => row.id === "cybexos") || null
-    readonly property int count: review.components.length + review.background
-    readonly property bool systemShown: count > 0 || review.tools.length > 0 || (!apps.length && !firmwareOnly)
+    readonly property int count: Helpers.changedPackages(review)
+    readonly property bool nothing: Helpers.nothingChanges(review)
     readonly property string version: !update || firmwareOnly ? ""
         : cybexos ? cybexos.after
         : ["cybexos", "both"].includes(deployment.scope) && (deployment.availableVersion || "") !== ""
@@ -101,7 +101,7 @@ Column {
 
     Rectangle {
         width: parent.width
-        height: hero.height + (summary.visible ? summary.height : 0)
+        height: hero.height + (changes.visible ? changes.height : 0)
         color: Theme.cardFill
         radius: Island.styled ? Theme.scaled(18) : Theme.chipRadius + 6
         border.color: Theme.hairlineSoft
@@ -134,6 +134,13 @@ Column {
                         font.pixelSize: Theme.typography.primary
                         textFormat: Text.PlainText
                     }
+                }
+                Fact {
+                    objectName: "updateChangeCount"
+                    visible: root.nothing || root.count > 0
+                    glyph: "stack-2"
+                    text: root.nothing ? I18n.tr("Nothing you use changes")
+                        : root.count === 1 ? I18n.tr("1 package changes") : I18n.format("%1 packages change", [root.count])
                 }
                 Fact {
                     objectName: "updateRestartChip"
@@ -193,41 +200,16 @@ Column {
             onTriggered: Updates.sheet = "technical"
         }
 
-        Rectangle {
-            visible: Island.styled && root.apps.length > 0 && root.systemShown
-            width: summary.stacked ? parent.width - Theme.scaled(32) : 1
-            height: summary.stacked ? 1 : summary.height / 2
-            anchors.centerIn: summary
-            color: Theme.hairline
-        }
-        Grid {
-            id: summary
+        ChangeList {
+            id: changes
+            objectName: "updateChangeList"
+            visible: !root.firmwareOnly
             anchors.top: hero.bottom
-            width: parent.width
-            visible: root.apps.length > 0 || root.systemShown
-            readonly property bool stacked: width < Theme.scaled(560, Theme.typeScale)
-            columns: !stacked && root.apps.length && root.systemShown ? 2 : 1
-            readonly property real itemWidth: width / columns
-            ReviewLink {
-                objectName: "updateApps"
-                visible: root.apps.length > 0
-                width: summary.itemWidth
-                apps: root.apps
-                title: apps.length === 1 ? I18n.tr("1 included app") : I18n.format("%1 included apps", [apps.length])
-                detail: apps.slice(0, 3).map(app => app.title || app.name).join(", ")
-                onTriggered: Updates.sheet = "apps"
-            }
-            ReviewLink {
-                objectName: "updateComponents"
-                visible: root.systemShown
-                width: summary.itemWidth
-                title: !root.count ? I18n.tr("Technical details")
-                    : root.count === 1 ? I18n.tr("1 system component") : I18n.format("%1 system components", [root.count])
-                detail: root.review.components.length
-                    ? root.review.components.slice(0, 3).map(row => I18n.tr(Helpers.component(row.id).label)).join(", ")
-                    : root.review.tools.length ? root.review.tools.slice(0, 3).map(row => row.name).join(", ") : I18n.tr("Full change list")
-                onTriggered: Updates.sheet = root.review.components.length ? "components" : "technical"
-            }
+            x: Theme.scaled(8)
+            width: parent.width - 2 * x
+            bottomPadding: Theme.scaled(12)
+            review: root.review
+            apps: root.apps
         }
     }
 

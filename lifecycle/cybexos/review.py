@@ -89,7 +89,14 @@ COMPONENT_PACKAGES = {'kernel': ('linux',), 'graphics': ('mesa',), 'nvidia': ('n
                       'firmware': ('linux-firmware',), 'hyprland': ('hyprland',)}
 ANSI = re.compile(r'\x1b\[[0-9;]*m')
 CLOSURE_LINE = re.compile(r'^(?P<name>[^:\s][^:]*): (?P<detail>.+)$')
-CLOSURE_SIZE = re.compile(r'([+-][0-9]+(?:\.[0-9]+)?) ([KMGT])iB\b')
+# Nix writes a plus before what grows, or nothing at all (2.35).
+CLOSURE_SIZE = re.compile(r'([+-]?[0-9]+(?:\.[0-9]+)?) ([KMGT])iB')
+# Not packages: paths without a name of their own, and the system itself.
+UNNAMED = re.compile(r'[a-z0-9]{32}|nixos-system-.+')
+VERSIONED = re.compile(r'(?P<name>.+?)-[0-9].*')
+# Built from the configuration or stamped with the release: D-Bus's, NixOS's own
+# tools and manual, Cybex OS's own packages, and the start-up image.
+STAMPED = re.compile(r'(nixos|cybexos|initrd)-.+|dbus-1')
 
 
 def components(body):
@@ -129,47 +136,98 @@ def desktop_entry(path):
     return None
 
 
+def versions(text):
+    """One side of a closure line. Nix lists a package's outputs as versions (`2.1, 2.1_fish`)."""
+    found = [item for item in text.split(', ') if item not in ('∅', 'ε', '')]
+    plain = [item for item in found
+             if not any(item.startswith((other + '_', other + '-')) for other in found)]
+    return ', '.join(plain) or None
+
+
+def row_kind(before, after):
+    return 'added' if before is None else 'removed' if after is None else 'updated'
+
+
 def closure(changes):
-    """Names and net size of `nix store diff-closures`; presentation only."""
-    names, size = set(), 0.0
+    """Version changes and net size of `nix store diff-closures`; presentation only."""
+    rows, size = [], 0.0
     for line in ANSI.sub('', changes).splitlines():
         match = CLOSURE_LINE.match(line.strip())
         if not match:
             continue
-        names.add(match['name'])
-        sized = CLOSURE_SIZE.search(match['detail'])
+        detail, _, last = match['detail'].rpartition(', ')
+        sized = CLOSURE_SIZE.fullmatch(last)
         if sized:
             size += float(sized[1]) * 1024 ** ('KMGT'.index(sized[2]) + 1)
-    return names, int(size)
+        else:
+            detail = match['detail']
+        old, arrow, new = detail.partition(' → ')
+        before, after = versions(old), versions(new)
+        if arrow and before != after and not UNNAMED.fullmatch(match['name']):
+            rows.append({'name': match['name'], 'kind': row_kind(before, after), 'before': before, 'after': after})
+    return rows, int(size)
 
 
-def highlights(package_changes, before, after, changes, entry=desktop_entry):
-    """Group a built change for people: components, apps, tools, the rest.
+def part_of(row, whole):
+    """Whether a package is a piece of another: `docker-runc` of `docker`, at the same versions."""
+    return (row['before'], row['after']) == (whole['before'], whole['after']) and (
+        row['name'].startswith(whole['name'] + '-') or row['name'].endswith('-' + whole['name']))
 
-    Same-version rebuilds are not shown as changes. Everything else in the
-    closure is counted, not listed; the full diff stays in the review.
+
+def other_packages(rows, shown):
+    """The changed packages the rest of the review doesn't show, pieces and Qt's modules folded."""
+    qt = next((row for row in rows if row['name'] == 'qtbase'), None)
+    if qt:
+        rows = [qt | {'name': 'Qt'}] + [row for row in rows if not (
+            row['name'].startswith('qt') and (row['before'], row['after']) == (qt['before'], qt['after']))]
+    names = {row['name'] for row in shown}
+    left = [row for row in rows if row['name'] not in names]
+    return sorted((row for row in left if not any(part_of(row, whole) for whole in (*shown, *left))),
+                  key=lambda row: row['name'].casefold())
+
+
+def rebuilt(before, after):
+    """How many packages are built again at the same version, from two systems' store names (closure.paths).
+
+    A fix without a new version, or one in a library the package uses, shows
+    up nowhere else in the review.
     """
-    rows = []
+    again = {name[33:] for name in before - after} & {name[33:] for name in after - before}
+    return len({match['name'] for match in map(VERSIONED.fullmatch, again)
+                if match and not STAMPED.fullmatch(match[0])})
+
+
+def highlights(package_changes, before, after, changes, entry=desktop_entry, again=None):
+    """Group a built change for people: components, apps, tools, other packages.
+
+    `again` counts the packages rebuilt at the same version (`rebuilt`), None
+    when unknown. Those are counted, not listed; the full diff stays in the
+    review.
+    """
+    components = []
     for name in COMPONENTS:
         old, new = before.get(name), after.get(name)
         if old == new or (old is None and not before) or (new is None and not after):
             continue
-        rows.append({'id': name, 'before': old, 'after': new})
-    shown = {package for row in rows for package in COMPONENT_PACKAGES.get(row['id'], ())}
+        components.append({'id': name, 'before': old, 'after': new})
+    # Cybex OS's own packages carry its version: its component row says it all.
+    release = [row | {'name': row['id']} for row in components if row['id'] == 'cybexos']
+    shown = release + [row | {'name': package} for row in components for package in COMPONENT_PACKAGES.get(row['id'], ())]
     apps, tools = [], []
     for change in package_changes:
-        if change['kind'] == 'rebuilt':
-            continue
-        shown.add(change['name'])
         row = {key: change[key] for key in ('name', 'kind', 'before', 'after')}
+        if change['kind'] == 'rebuilt' or row in shown or any(part_of(row, whole) for whole in release):
+            continue
+        shown.append(row)
         application = entry(change['newPath'] or change['oldPath'])
         if application:
             apps.append(row | application)
         else:
             tools.append(row)
-    names, size = closure(changes)
-    return {'schema': 1, 'components': rows, 'apps': apps, 'tools': tools,
-            'background': len(names - shown), 'sizeChange': size}
+    rows, size = closure(changes)
+    packages = other_packages(rows, shown)
+    return {'schema': 1, 'components': components, 'apps': apps, 'tools': tools, 'packages': packages,
+            'background': len(packages), 'rebuilt': again, 'sizeChange': size}
 
 
 # The desktop's own user units (nix/modules/desktop.nix). Activation restarts

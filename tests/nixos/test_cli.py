@@ -18,7 +18,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'lifecycle'))
 
-from cybexos import cli, cli_flows
+from cybexos import cli, cli_flows, cli_format
 from cybexos.common import Failure
 
 
@@ -404,6 +404,19 @@ class GuidedFlowTests(unittest.TestCase):
         self.assertIn('Cybex OS', out)
         self.assertIn('1.0.34 → 1.0.35', out)
         self.assertIn('Restart when convenient', out)
+
+    def test_the_review_lists_other_packages_and_says_when_nothing_changes(self):
+        nixos = {'schema': 1, 'components': [{'id': 'nixos', 'before': '26.11.20261227.a', 'after': '26.11.20261229.b'}],
+                 'apps': [], 'tools': [], 'packages': [], 'background': 0, 'rebuilt': 0, 'sizeChange': 0}
+        self.assertIn('Nothing you use changes', cli_format.format_highlights(nixos))
+        for known in ({'rebuilt': 7}, {'rebuilt': None}):
+            self.assertNotIn('Nothing you use changes', cli_format.format_highlights(nixos | known))
+        self.assertIn('7 packages rebuilt at the same version', cli_format.format_highlights(nixos | {'rebuilt': 7}))
+        packages = [{'name': f'lib{number}', 'kind': 'updated', 'before': '1', 'after': '2'} for number in range(17)]
+        text = cli_format.format_highlights(nixos | {'packages': packages, 'background': 17})
+        self.assertIn('lib0 1 → 2', text)
+        self.assertIn('and 2 more packages', text)
+        self.assertNotIn('background', text)
 
     def test_guided_update_declining_keeps_prepared_update(self):
         ready = {

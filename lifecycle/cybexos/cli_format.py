@@ -164,7 +164,9 @@ def format_highlights(highlights, *, changes='', restart='', desktop_restart='',
         components = highlights.get('components') or []
         apps = highlights.get('apps') or []
         tools = highlights.get('tools') or []
+        packages = highlights.get('packages') or []
         background = highlights.get('background') or 0
+        rebuilt = highlights.get('rebuilt')
         size_change = highlights.get('sizeChange') or 0
 
         if components:
@@ -194,8 +196,24 @@ def format_highlights(highlights, *, changes='', restart='', desktop_restart='',
             if len(tools) > 15:
                 lines.append(style.dim(f'  … and {len(tools) - 15} more packages'))
 
+        if packages:
+            if lines:
+                lines.append('')
+            lines.append(style.heading('Other packages'))
+            for row in packages[:15]:
+                lines.append('  ' + _format_pkg_change(row, style))
+            if len(packages) > 15:
+                lines.append(style.dim(f'  … and {len(packages) - 15} more packages'))
+
+        # NixOS published a new package set, and none of it is on this computer.
+        if rebuilt == 0 and [row.get('id') for row in components] == ['nixos'] and not (apps or tools or packages):
+            lines.extend(('', '  Nothing you use changes: only the NixOS version number and its manual do.'))
+
         summary_bits = []
-        if background:
+        if rebuilt:
+            summary_bits.append(f'{rebuilt} package{"s" if rebuilt != 1 else ""} rebuilt at the same version')
+        # A preview from an older updater only counts them.
+        if background and not packages:
             summary_bits.append(f'{background} background package{"s" if background != 1 else ""}')
         if size_change:
             summary_bits.append(f'disk {human_bytes(size_change, signed=True)}')

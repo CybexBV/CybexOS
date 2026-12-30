@@ -1,15 +1,11 @@
-pragma ComponentBehavior: Bound
 import QtQuick
 import "../Common"
-import "../Software" as SoftwareUi
 
-// A disclosure on the reviewed update. Only this compact preview is built
-// until the full list of versions is requested.
+// An earlier update in the history, which opens its build log.
 Rectangle {
     id: root
     required property string title
     required property string detail
-    property var apps: []
     signal triggered()
     implicitHeight: Theme.scaled(68)
     color: mouse.containsMouse ? Theme.hoverFill : "transparent"
@@ -24,34 +20,19 @@ Rectangle {
     Keys.onReturnPressed: triggered()
     Keys.onSpacePressed: triggered()
 
-    Row {
+    Rectangle {
         id: art
         x: Theme.scaled(18)
         anchors.verticalCenter: parent.verticalCenter
-        spacing: -Theme.scaled(9)
-        Repeater {
-            model: root.apps.slice(0, 3)
-            delegate: SoftwareUi.AppIcon {
-                required property var modelData
-                objectName: "softwareUpdateRow"
-                app: modelData.app || Software.appsByAttribute[modelData.name || ""] || null
-                icon: (modelData.icon || "").replace(/^file:\/\//, "")
-                name: modelData.title || modelData.name || ""
-                size: Theme.scaled(33)
-            }
-        }
-        Rectangle {
-            visible: !root.apps.length
-            width: Theme.scaled(36)
-            height: width
-            color: Island.styled ? "transparent" : Theme.chip
-            radius: Theme.chipRadius
-            Sym {
-                anchors.centerIn: parent
-                name: "stack-2"
-                size: Theme.iconLarge
-                color: Island.styled ? Island.appInk : Theme.textHi
-            }
+        width: Theme.scaled(36)
+        height: width
+        color: Island.styled ? "transparent" : Theme.chip
+        radius: Theme.chipRadius
+        Sym {
+            anchors.centerIn: parent
+            name: "stack-2"
+            size: Theme.iconLarge
+            color: Island.styled ? Island.appInk : Theme.textHi
         }
     }
     Column {
