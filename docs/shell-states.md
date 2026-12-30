@@ -167,8 +167,11 @@ When the clock returns, its usual controls are available again.
 - The header opens music, the calendar, workspaces and tools, the shelf,
   notifications and Control Center. Stay awake, Focus and recording have
   direct controls.
-  Active indicators stay beside the clock. The update indicator shows only an
-  icon, even when ready to install. Hover for its status or click to open it.
+  Active indicators stay beside the clock. Click the update icon to open
+  Software. With **Live information** on, the date gives way to the current
+  step while an update runs, even after you close Software. Only a download
+  with a known total or firmware reporting its progress shows a percentage.
+  The clock tells you when you need to restart or shut down.
 - The original bar still reserves the same space. A centred layer hosts
   both the clock and the panel, and its input region covers only the
   current target. The shell moves the outline and clips the content on
@@ -181,6 +184,12 @@ by then (pictures of [Settings](measurements/island-drop-2026-12-30/README.md)
 and [Software](measurements/island-drop-software-2026-12-30/README.md)). From an
 open page, the page itself becomes the window. Opening and closing can turn
 round halfway.
+
+[Both windows](measurements/island-apps-2026-12-30/README.md) use the island's
+blue for selections and actions unless you picked a different accent, a
+wallpaper palette or high contrast. In **Settings → Appearance**, click the
+wallpaper name in the preview to change it. In **Software → Updates**, the
+last check and **Check again** stay in reach as you scroll.
 
 - The shell draws the drop (`Common/IslandDrop.qml`, `IslandDropWindow.qml`
   and `Shaders/island_drop.frag`); `Common/IslandDropHelpers.js` decides where
