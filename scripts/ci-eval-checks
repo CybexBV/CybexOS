@@ -1,0 +1,251 @@
+#!/usr/bin/env python3
+"""Validate a flake and emit its checks metadata in a single Nix evaluation.
+
+    scripts/ci-eval-checks [--flake REF] [--system SYSTEM] [--output PATH] [--no-eval-cache]
+
+Replaces the back-to-back `nix flake check --no-build` and
+`nix eval --json .#checks.x86_64-linux --apply ...` steps in
+`.github/workflows/nixos.yml` so the flake is evaluated once instead of twice.
+
+In one pure `nix eval --json --expr` process (using the locked flake URL from
+`nix flake metadata --json --no-write-lock-file`), it strictly validates:
+  - top-level flake outputs belong to the expected schema set
+    (checks, devShells, nixosConfigurations, nixosModules, packages, templates)
+  - every `packages.<system>.*` and `devShells.<system>.*` is a derivation
+    whose `.drvPath` evaluates cleanly
+  - every `nixosConfigurations.*` has a `.config.system.build.toplevel`
+    derivation whose `.drvPath` evaluates cleanly
+  - every `nixosModules.*` evaluates to an attribute set, function or existing path
+  - every `templates.*` has an existing `path`, string `description`, optional
+    string `welcomeText` and no unexpected attributes
+  - every `checks.<system>.*` is a derivation whose `.drvPath` evaluates cleanly
+
+Prints (or writes to `--output`) the exact JSON format `scripts/ci-check-groups`
+reads: `{"<name>": {"drv": "<drvPath>", "driver": "<drvPath>" | null}, ...}`.
+"""
+import argparse
+import json
+from pathlib import Path
+import subprocess
+import sys
+import urllib.parse
+
+NIX = ['nix', '--extra-experimental-features', 'nix-command flakes']
+
+NIX_EXPR_TEMPLATE = """\
+let
+  flake = builtins.getFlake %(flake_url)s;
+  system = %(system)s;
+  outputs = flake.outputs;
+  allowedOutputs = [
+    "checks"
+    "devShells"
+    "nixosConfigurations"
+    "nixosModules"
+    "packages"
+    "templates"
+  ];
+  assertMsg = cond: msg: if cond then true else builtins.throw msg;
+  checkAttrs = label: value:
+    assert assertMsg (builtins.isAttrs value) "${label}: expected an attribute set";
+    true;
+  checkDrv = label: value:
+    assert assertMsg (builtins.isAttrs value && (value.type or null) == "derivation")
+      "${label}: expected a derivation";
+    assert assertMsg (builtins.isString value.drvPath)
+      "${label}: drvPath is not a string";
+    value.drvPath;
+  checkPerSystemDrvs = attr:
+    if !(outputs ? ${attr}) then [ ]
+    else
+      let
+        bySystem = outputs.${attr};
+        systems = builtins.attrNames bySystem;
+        checkSystemAttrs = map (sys: checkAttrs "${attr}.${sys}" bySystem.${sys}) systems;
+        forSystem =
+          if bySystem ? ${system} then
+            map (name: checkDrv "${attr}.${system}.${name}" bySystem.${system}.${name})
+              (builtins.attrNames bySystem.${system})
+          else [ ];
+      in
+      assert checkAttrs attr bySystem;
+      checkSystemAttrs ++ forSystem;
+  checkNixosConfigurations =
+    if !(outputs ? nixosConfigurations) then [ ]
+    else
+      let
+        configs = outputs.nixosConfigurations;
+      in
+      assert checkAttrs "nixosConfigurations" configs;
+      map (name:
+        let cfg = configs.${name}; in
+        assert checkAttrs "nixosConfigurations.${name}" cfg;
+        assert assertMsg (cfg ? config && builtins.isAttrs cfg.config)
+          "nixosConfigurations.${name}: missing attribute set 'config'";
+        assert assertMsg (cfg.config ? system && builtins.isAttrs cfg.config.system)
+          "nixosConfigurations.${name}: missing attribute set 'config.system'";
+        assert assertMsg (cfg.config.system ? build && builtins.isAttrs cfg.config.system.build)
+          "nixosConfigurations.${name}: missing attribute set 'config.system.build'";
+        assert assertMsg (cfg.config.system.build ? toplevel)
+          "nixosConfigurations.${name}: missing 'config.system.build.toplevel'";
+        checkDrv "nixosConfigurations.${name}.config.system.build.toplevel"
+          cfg.config.system.build.toplevel
+      ) (builtins.attrNames configs);
+  checkNixosModules =
+    if !(outputs ? nixosModules) then [ ]
+    else
+      let
+        modules = outputs.nixosModules;
+      in
+      assert checkAttrs "nixosModules" modules;
+      map (name:
+        let mod = modules.${name}; in
+        assert assertMsg (builtins.isAttrs mod || builtins.isFunction mod || builtins.isPath mod)
+          "nixosModules.${name}: expected an attribute set, function or path";
+        assert assertMsg (!(builtins.isPath mod) || builtins.pathExists mod)
+          "nixosModules.${name}: path does not exist";
+        true
+      ) (builtins.attrNames modules);
+  checkTemplates =
+    if !(outputs ? templates) then [ ]
+    else
+      let
+        templates = outputs.templates;
+        allowedKeys = [ "path" "description" "welcomeText" ];
+      in
+      assert checkAttrs "templates" templates;
+      map (name:
+        let
+          tpl = templates.${name};
+          extra = builtins.filter (k: !(builtins.elem k allowedKeys)) (builtins.attrNames tpl);
+        in
+        assert checkAttrs "templates.${name}" tpl;
+        assert assertMsg (tpl ? path && (builtins.isPath tpl.path || builtins.isString tpl.path))
+          "templates.${name}: missing path";
+        assert assertMsg (builtins.pathExists tpl.path)
+          "templates.${name}: path does not exist";
+        assert assertMsg (tpl ? description && builtins.isString tpl.description)
+          "templates.${name}: missing string description";
+        assert assertMsg (!(tpl ? welcomeText) || builtins.isString tpl.welcomeText)
+          "templates.${name}: welcomeText must be a string";
+        assert assertMsg (extra == [ ])
+          "templates.${name}: unexpected attributes: ${builtins.concatStringsSep ", " extra}";
+        true
+      ) (builtins.attrNames templates);
+  unknownOutputs =
+    builtins.filter (name: !(builtins.elem name allowedOutputs)) (builtins.attrNames outputs);
+  validated =
+    assert checkAttrs "outputs" outputs;
+    assert assertMsg (unknownOutputs == [ ])
+      "unexpected top-level flake outputs: ${builtins.concatStringsSep ", " unknownOutputs}";
+    assert assertMsg (outputs ? checks && builtins.isAttrs outputs.checks)
+      "flake does not provide attribute set 'checks'";
+    assert assertMsg (outputs.checks ? ${system} && builtins.isAttrs outputs.checks.${system})
+      "flake does not provide attribute set 'checks.${system}'";
+    [
+      (map (sys: checkAttrs "checks.${sys}" outputs.checks.${sys}) (builtins.attrNames outputs.checks))
+      (checkPerSystemDrvs "packages")
+      (checkPerSystemDrvs "devShells")
+      checkNixosConfigurations
+      checkNixosModules
+      checkTemplates
+    ];
+  checks = builtins.mapAttrs (name: check: {
+    drv = checkDrv "checks.${system}.${name}" check;
+    driver = check.driver.drvPath or null;
+  }) outputs.checks.${system};
+in
+builtins.deepSeq validated checks
+"""
+
+
+def is_dirty_git(metadata):
+    locked = metadata['locked']
+    return 'dirtyRevision' in metadata or (locked.get('type') == 'git' and 'rev' not in locked)
+
+
+def locked_flake_url(metadata):
+    """Build a fully locked flake URL for pure `builtins.getFlake` from `nix flake metadata` JSON.
+
+    Clean git checkouts (including shallow/detached CI checkouts) keep their
+    original `git+file://` URL with `narHash` appended so `self.rev` and
+    `self.narHash` match direct flake evaluation. Dirty git trees have no
+    locked `rev`, so they reference the exact store snapshot `nix flake
+    metadata`/`prefetch` materialised, keeping pure evaluation without `--impure`.
+    """
+    locked = metadata['locked']
+    nar_hash = locked['narHash']
+    quoted_hash = urllib.parse.quote(nar_hash, safe='')
+    if is_dirty_git(metadata):
+        params = []
+        last_modified = metadata.get('lastModified', locked.get('lastModified'))
+        if last_modified is not None:
+            params.append(f'lastModified={last_modified}')
+        params.append(f'narHash={quoted_hash}')
+        path = urllib.parse.quote(metadata['path'], safe='/-_.~')
+        return f'path:{path}?{"&".join(params)}'
+    url = metadata['url']
+    query = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(url).query))
+    if 'narHash' in query:
+        return url
+    sep = '&' if '?' in url else '?'
+    return f'{url}{sep}narHash={quoted_hash}'
+
+
+def eval_expression(flake_url, system):
+    return NIX_EXPR_TEMPLATE % {'flake_url': json.dumps(flake_url), 'system': json.dumps(system)}
+
+
+def resolve_flake_url(flake_ref):
+    result = subprocess.run([*NIX, 'flake', 'metadata', '--json', '--no-write-lock-file', flake_ref],
+                            stdout=subprocess.PIPE, text=True)
+    if result.returncode != 0:
+        raise subprocess.CalledProcessError(result.returncode, result.args)
+    metadata = json.loads(result.stdout)
+    # Newer Nix enables lazy-trees, so `nix flake metadata` may report a store
+    # path for a dirty git tree without materialising it in /nix/store yet.
+    if is_dirty_git(metadata) and not Path(metadata['path']).exists():
+        prefetched = subprocess.run([*NIX, 'flake', 'prefetch', '--json', flake_ref],
+                                    stdout=subprocess.PIPE, text=True)
+        if prefetched.returncode != 0:
+            raise subprocess.CalledProcessError(prefetched.returncode, prefetched.args)
+        metadata = {**metadata, 'path': json.loads(prefetched.stdout)['storePath']}
+    return locked_flake_url(metadata)
+
+
+def evaluate(flake_ref='.', system='x86_64-linux', no_eval_cache=False):
+    flake_url = resolve_flake_url(flake_ref)
+    command = [*NIX, 'eval', '--json']
+    if no_eval_cache:
+        command.append('--no-eval-cache')
+    command.extend(['--expr', eval_expression(flake_url, system)])
+    result = subprocess.run(command, stdout=subprocess.PIPE, text=True)
+    if result.returncode != 0:
+        raise subprocess.CalledProcessError(result.returncode, result.args)
+    # Validate the JSON payload before returning it.
+    json.loads(result.stdout)
+    return result.stdout
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('--flake', default='.', help='flake reference to evaluate (default: .)')
+    parser.add_argument('--system', default='x86_64-linux', help='target system (default: x86_64-linux)')
+    parser.add_argument('-o', '--output', metavar='PATH', help='write checks JSON to PATH instead of stdout')
+    parser.add_argument('--no-eval-cache', action='store_true', help='pass --no-eval-cache to nix eval')
+    args = parser.parse_args(argv)
+    try:
+        payload = evaluate(args.flake, args.system, args.no_eval_cache)
+    except subprocess.CalledProcessError as error:
+        return error.returncode or 1
+    if not payload.endswith('\n'):
+        payload += '\n'
+    if args.output:
+        Path(args.output).write_text(payload)
+    else:
+        sys.stdout.write(payload)
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

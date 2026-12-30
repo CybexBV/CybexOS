@@ -138,23 +138,21 @@ jobs:
             extra-substituters = ${{ env.CI_NIX_SUBSTITUTER }}
             fallback = true
       - run: python3 -B scripts/check-ci-capacity --vm
-      - id: flake
-        run: nix flake check --no-build
-      # Every flake check is built, in three steps (scripts/ci-check-groups):
+      # Validate the whole flake (packages, devShells, nixosConfigurations,
+      # nixosModules, templates and checks) and collect the checks' derivations
+      # in one Nix evaluation (scripts/ci-eval-checks), then sort every flake
+      # check into three build steps (scripts/ci-check-groups):
       # shell-startup alone; then everything that isn't a VM test, with the
       # machines and disk images the VM tests run; then the other VM tests,
       # three at a time, the longest first: they take up to 8 GiB each of the
       # runner's 32. A new check is in one of them by itself. The steps build
       # the derivations this one evaluates, so none evaluates them again. A
       # failed check runs once more before it counts.
-      - name: Choose the checks
+      - name: Check flake evaluation and choose the checks
         id: choose
-        if: ${{ !cancelled() && steps.flake.outcome == 'success' }}
         run: |
           set -euo pipefail
-          nix eval --json .#checks.x86_64-linux \
-            --apply 'builtins.mapAttrs (_: check: { drv = check.drvPath; driver = check.driver.drvPath or null; })' \
-            > "$RUNNER_TEMP/checks.json"
+          python3 -I -B scripts/ci-eval-checks --output "$RUNNER_TEMP/checks.json"
           python3 -I -B scripts/ci-check-groups "$RUNNER_TEMP/checks.json" >> "$GITHUB_ENV"
       # It measures Quickshell's startup time on software rendering, so nothing runs beside it.
       - name: Time the shell's startup on a quiet runner
