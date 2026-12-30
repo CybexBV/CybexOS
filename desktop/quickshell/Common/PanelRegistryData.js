@@ -64,9 +64,6 @@ var PANELS = [
 
     { name: "reminders", island: "center", moduleId: "indicators", source: "Popovers/ReminderPopover.qml" },
     { name: "media", island: "left", moduleId: "media", source: "Popovers/MediaPopover.qml" },
-    // The island's workspace page also carries the tools that live off the
-    // clock.
-    { name: "workspaces", island: "center", moduleId: "", source: "Popovers/IslandTools.qml" },
     // Everything that is on, behind the marks beside the clock.
     { name: "activity", island: "center", moduleId: "", source: "Popovers/IslandActivity.qml" },
     // Files at hand, dropped on the island and dragged out of it again.

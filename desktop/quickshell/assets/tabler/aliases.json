@@ -245,6 +245,7 @@
   "update": "history",
   "upload": "upload",
   "videocam": "video",
+  "view_carousel": "carousel-horizontal",
   "view_quilt": "layout",
   "visibility": "eye",
   "visibility_off": "eye-off",

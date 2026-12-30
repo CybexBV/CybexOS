@@ -14,9 +14,9 @@ test("workspace states restore the accent-number-and-dot hierarchy", () => {
     const workspaces = read("Bar/Workspaces.qml");
     const theme = read("Common/Theme.qml");
 
-    assert.match(workspaces, /color:\s*Theme\.barWsCurrent\b/,
+    assert.match(workspaces, /property color markInk: Theme\.barWsCurrent\b[\s\S]*?color: root\.markInk\b/,
         "the current lozenge needs the semantic accent role");
-    assert.match(workspaces, /slot\.focused\s*\?\s*Theme\.barWsCurrentFg/,
+    assert.match(workspaces, /property color markForeground: Theme\.barWsCurrentFg[\s\S]*?slot\.focused\s*\?\s*root\.markForeground/,
         "numbered current workspaces need a foreground derived from the lozenge");
     assert.match(workspaces, /showNumber:\s*root\.numbered && exists/,
         "number mode must keep empty workspaces as dots");
@@ -47,9 +47,9 @@ test("workspace states restore the accent-number-and-dot hierarchy", () => {
         "assistive output must announce the same distinction shown visually");
     // Shape carries it too: an occupied place is filled, an empty one a ring.
     assert.match(workspaces, /border\.width: slot\.hollow \? 1\.5 : 0/);
-    assert.match(workspaces, /border\.color: slot\.focused \? Theme\.barWsCurrentFg : Theme\.barWsEmpty/);
-    // The layout button beside the strip is a full cell as well.
-    assert.match(workspaces, /id: layoutChip[\s\S]{0,260}?width: WorkspaceMotion\.CELL_WIDTH/);
+    assert.match(workspaces, /border\.color: slot\.focused \? root\.markForeground : Theme\.barWsEmpty/);
+    // How a workspace arranges its windows is chosen in the Control Center.
+    assert.doesNotMatch(workspaces, /cycleLayout|setLayout/);
 });
 
 test("workspace cells and hide-empty geometry stay deterministic", () => {

@@ -332,7 +332,7 @@ Item {
                 availableWidth: env.availableWidth,
                 availableHeight: env.availableHeight
             };
-            if (["workspaces", "activity"].includes(name))
+            if (["control", "activity"].includes(name))
                 initial.bar = bar;
             loader.setSource(sources[name], initial);
             setNameFor(slot, name);
@@ -628,7 +628,7 @@ Item {
             availableHeight: env.availableHeight
         };
         slotAName = island ? "calendar" : "control";
-        loaderA.setSource(sources[slotAName], first);
+        loaderA.setSource(sources[slotAName], island ? first : Object.assign({ bar: bar }, first));
         slotBName = island ? "media" : "audio";
         loaderB.setSource(sources[slotBName], first);
     }

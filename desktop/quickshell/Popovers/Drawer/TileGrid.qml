@@ -5,14 +5,14 @@ import "../../Common"
 import "../../Common/ControlTiles.js" as ControlTiles
 import "DrawerFormat.js" as DrawerFormat
 
-// The Control Center's tiles (Settings.controlTiles, chosen in Settings). A
+// The Control Center's tiles (Settings.shownTiles, chosen in Settings). A
 // press switches one, or does its one thing. What a tile shows is what is in
 // effect, not what was asked for: one backed by a process (Night light, Stay
 // awake) turns while it changes and says so when it fails.
 Grid {
     id: root
 
-    readonly property var ids: Settings.controlTiles.filter(id => id !== "dictate" || Dictation.available)
+    readonly property var ids: Settings.shownTiles.filter(id => id !== "dictate" || Dictation.available)
     readonly property real cellWidth: (width - columnSpacing * (columns - 1)) / columns
     property real cellHeight: Theme.px(74)
     readonly property string recordingMode: Settings.modOpts.indicators.recordingMode

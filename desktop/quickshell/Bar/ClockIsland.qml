@@ -4,7 +4,9 @@ import QtQuick.Effects
 import Quickshell.Widgets
 import "../Common"
 import "../Common/IslandHelpers.js" as Helpers
+import "../Common/SettingsHelpers.js" as SettingsHelpers
 import "../Common/ShelfHelpers.js" as ShelfHelpers
+import "../Common/WorkspaceMotion.js" as WorkspaceMotion
 
 // The clock's centre is always the output centre. The two sides can have
 // different lengths at rest. A single spring unfolds both and carries the
@@ -35,8 +37,23 @@ Item {
     readonly property real restHeight: Theme.barHeight
     readonly property real lineHeight: Math.max(restHeight, Theme.px(48))
     readonly property real limit: Math.max(1, width - 2 * Theme.px(16))
-    readonly property real naturalWidth: clockRoom + 2 * (6 * step + pad)
+    // The open header. Left of the clock: the workspaces, then music, the
+    // calendar and room for an update. Right of it: the shelf and the bell,
+    // what it switches with room for a recording's time, and Control Center.
+    // `rule` is the room around a divider. The clock stays in the middle, so
+    // both sides are as wide as the wider one.
+    readonly property real rule: Theme.px(16)
+    readonly property int placesShown: limit < Theme.px(480) ? 3 : 5
+    readonly property real placesRoom: placesShown * WorkspaceMotion.CELL_WIDTH + 6 + rule
+    readonly property real naturalWidth: clockRoom + 2 * (pad + Math.max(placesRoom + 3 * step, 7 * step + 2 * rule))
     readonly property bool stacked: naturalWidth > limit
+    // Too narrow for that, everything but the clock goes on a row of its own.
+    readonly property real pitch: stacked ? Math.min(step, (limit - 2 * pad - placesRoom) / 9) : step
+    readonly property real rowWidth: placesRoom + 9 * pitch
+    // How far the header has come up; its items wait for the growing sides.
+    readonly property real headReveal: Math.max(0, Math.min(1, (progress - 0.45) / 0.55))
+    readonly property real headInset: blend(0, stacked ? lineHeight : 0)
+    readonly property real headHeight: blend(restHeight, stacked ? step : lineHeight)
     readonly property real headerHeight: lineHeight + (stacked ? step + Theme.px(4) : 0)
     readonly property real panelWidth: Math.min(limit, Math.max(naturalWidth, ready ? pageWidth : 0))
     readonly property real panelHeight: headerHeight + (ready ? pageHeight : 0)
@@ -209,6 +226,12 @@ Item {
     }
 
     function blend(a, b) { return a + (b - a) * progress; }
+    // An item waits for the growing side to reach it: it must never flash
+    // outside the island on arrival.
+    function coverage(x, width) {
+        const room = Math.min(x - (centre - drawnLeft), centre + drawnRight - (x + width));
+        return Math.min(1, Math.max(0, 1 + room / pad));
+    }
     function page(name) {
         peeking = false;
         Popouts.openPanel(name, "center", undefined, host.outputName);
@@ -506,8 +529,10 @@ Item {
         component Action: IslandButton {
             id: action
             host: root.host
-            // Signed slots count from the clock out, one-based. Zero is
-            // reserved for marks that only live beside the closed clock.
+            // Its place in the open header, one-based: below zero left of the
+            // clock and counted from it, above zero right of it and counted
+            // from the clock on. Zero is reserved for marks that only live
+            // beside the closed clock.
             required property int slot
             // What it is in the plan for the closed clock, if it is there.
             property string key: ""
@@ -520,45 +545,81 @@ Item {
                 if (place)
                     kept = place;
             }
-            readonly property real resting: kept.side * (root.side + kept.offset + kept.width / 2)
+            // Without a mark it comes out from beside the clock, on its own side.
+            readonly property real resting: persist || slot === 0
+                ? kept.side * (root.side + kept.offset + kept.width / 2)
+                : Math.sign(slot) * (root.side + pitch / 2)
+            // Its mark is on the other side of the clock. It goes out on its
+            // way there and comes up again past the time, never across it.
+            readonly property real crossing: persist && slot !== 0 && kept.side !== Math.sign(slot)
+                ? Math.abs(1 - 2 * Math.max(0, Math.min(1, root.progress))) : 1
             property bool timerSlot: false
-            // Which of the narrow header's ten columns it is in.
-            readonly property real column: slot < 0 ? slot + 1.5 : slot > 3 ? slot - 1.5 : slot + 0.5
-            readonly property real pitch: root.stacked ? Math.min(root.step, (root.limit - root.pad) / 10) : root.step
+            readonly property real pitch: root.pitch
             // Keep the controls in two groups at the page edges. Leave
             // room beside the clock for updates and an active recording.
-            readonly property real edge: root.panelWidth / 2 - root.pad - pitch / 2
-            readonly property real end: slot === 0 ? resting : root.stacked ? column * pitch
-                : slot < 0 ? -edge + (6 + slot) * pitch
-                : slot === 6 ? edge
-                : edge - (4 - slot) * pitch - Theme.px(16)
-                    - (Recorder.active ? (timerSlot ? pitch / 2 : pitch) : 0)
-            readonly property real insetY: root.blend(0, root.stacked ? root.lineHeight : 0)
-            readonly property real reveal: Math.max(0, Math.min(1, (root.progress - 0.45) / 0.55))
-            // A newly active indicator waits for the growing wing to
-            // reach it. It must never flash outside the clock on arrival.
-            readonly property real room: Math.min(x - (root.centre - root.drawnLeft),
-                root.centre + root.drawnRight - (x + width))
-            readonly property real coverage: Math.min(1, Math.max(0, 1 + room / root.pad))
+            readonly property real edge: root.panelWidth / 2 - root.pad
+            readonly property real end: slot === 0 ? resting
+                : root.stacked ? root.placesRoom - root.rowWidth / 2 + (slot + (slot < 0 ? 3.5 : 2.5)) * pitch
+                : slot < 0 ? root.placesRoom - edge + (slot + 3.5) * pitch
+                : edge - (6.5 - slot) * pitch - (slot < 6 ? root.rule : 0) - (slot < 3 ? root.rule : 0)
+                    - (Recorder.active && slot < 6 ? (timerSlot ? pitch / 2 : pitch) : 0)
+            readonly property real reveal: root.headReveal
             property bool offered: slot !== 0
             Spring { id: rest; to: action.resting; live: action.persist && root.host.animationsReady }
             x: root.centre + root.blend(rest.value, end) - width / 2
-            y: root.bottomEdge ? root.height - insetY - height : insetY
+            y: root.bottomEdge ? root.height - root.headInset - height : root.headInset
             width: root.blend(persist ? kept.width : pitch, timerSlot && Recorder.active && !root.stacked ? root.recordWidth
                 : slot === 0 ? kept.width : pitch)
-            height: root.blend(root.restHeight, root.stacked ? root.step : root.lineHeight)
+            height: root.headHeight
             bottomEdge: root.bottomEdge
             noteShown: kept.text ? 1 - Math.min(1, root.progress * 1.6) : 0
             noteLimit: root.noteLimit
-            opacity: root.marksOpacity * coverage * (persist ? (offered ? 1 : 1 - reveal) : offered ? reveal : 0)
+            opacity: root.marksOpacity * root.coverage(x, width) * crossing * (persist ? (offered ? 1 : 1 - reveal) : offered ? reveal : 0)
             visible: opacity > 0
             enabled: root.open ? offered && reveal > 0.65 : !root.actionWidth && persist && root.progress < 0.25
             filled: checkable && on && !recording && root.open
         }
 
+        // Whichever page is open, the workspaces are at the far left.
+        Workspaces {
+            id: spaces
+            objectName: "islandSpaces"
+            host: root.host
+            most: root.placesShown
+            markInk: Island.barInk
+            markGlow: Island.barInk
+            markForeground: SettingsHelpers.foregroundFor(Island.barInk.toString())
+            anchors.verticalCenter: undefined
+            x: root.centre + root.blend(-root.side - width,
+                root.stacked ? -root.rowWidth / 2 : root.pad - root.panelWidth / 2)
+            y: (root.bottomEdge ? root.height - root.headInset - root.headHeight : root.headInset)
+                + (root.headHeight - height) / 2
+            opacity: root.headReveal * root.marksOpacity * root.coverage(x, width)
+            visible: opacity > 0
+            enabled: root.open && root.headReveal > 0.65
+        }
+
+        // Between the workspaces and the pages, the pages and the switches,
+        // and the switches and Control Center.
+        Repeater {
+            model: [root.pad + root.placesRoom - root.rule / 2 - root.panelWidth / 2,
+                root.panelWidth / 2 - root.pad - root.step * (Recorder.active ? 5 : 4) - root.rule * 1.5,
+                root.panelWidth / 2 - root.pad - root.step - root.rule / 2]
+            delegate: Rectangle {
+                required property real modelData
+                visible: !root.stacked
+                opacity: pageClip.opacity
+                width: 1
+                height: root.step / 2
+                color: Theme.hairline
+                x: root.centre + modelData
+                y: clock.y + (clock.height - height) / 2
+            }
+        }
+
         Action {
             objectName: "islandMusic"
-            slot: -6
+            slot: -3
             glyph: "music_note"
             selectionInk: Island.trackInk
             art: Media.hasTrack ? cover : null
@@ -588,24 +649,33 @@ Item {
         }
         Action {
             objectName: "islandCalendar"
-            slot: -5
+            slot: -2
             glyph: "event"
             label: I18n.tr("Calendar")
             selected: root.host.popoutOpen("calendar")
             onTriggered: root.page("calendar")
         }
         Action {
-            objectName: "islandWorkspaces"
-            slot: -4
-            glyph: "view_quilt"
-            label: I18n.tr("Workspaces and tools")
-            selected: root.host.popoutOpen("workspaces")
-            onTriggered: root.page("workspaces")
+            objectName: "islandUpdate"
+            slot: -1
+            key: "update"
+            offered: root.updating
+            glyph: root.restartNeeded ? "refresh" : "deployed_code_update"
+            tone: Island.barInk
+            label: root.restartNeeded ? Updates.islandStatus
+                : root.updatingApps ? I18n.tr("Updating your Flathub apps…")
+                : Updates.runActive ? I18n.tr("System update running · Click to view")
+                : Updates.ready ? I18n.tr("Update ready to install · Open Software")
+                : I18n.tr("System updates available · Open Software")
+            onTriggered: {
+                Popouts.close();
+                Updates.show();
+            }
         }
         Action {
             id: shelf
             objectName: "islandShelf"
-            slot: -3
+            slot: 1
             key: "shelf"
             glyph: "inbox"
             readonly property bool pictured: Shelf.fresh !== "" && Shelf.fresh !== Shelf.card
@@ -634,7 +704,7 @@ Item {
         Action {
             id: bell
             objectName: "islandBell"
-            slot: -2
+            slot: 2
             key: "bell"
             glyph: Notifs.missed.length > 0 ? "notifications_active" : "notifications"
             note: String(root.missed)
@@ -647,25 +717,8 @@ Item {
             onTriggered: root.page("notifications")
         }
         Action {
-            objectName: "islandUpdate"
-            slot: -1
-            key: "update"
-            offered: root.updating
-            glyph: root.restartNeeded ? "refresh" : "deployed_code_update"
-            tone: Island.barInk
-            label: root.restartNeeded ? Updates.islandStatus
-                : root.updatingApps ? I18n.tr("Updating your Flathub apps…")
-                : Updates.runActive ? I18n.tr("System update running · Click to view")
-                : Updates.ready ? I18n.tr("Update ready to install · Open Software")
-                : I18n.tr("System updates available · Open Software")
-            onTriggered: {
-                Popouts.close();
-                Updates.show();
-            }
-        }
-        Action {
             objectName: "islandAwake"
-            slot: 1
+            slot: 3
             key: "awake"
             checkable: true
             on: root.awake
@@ -687,7 +740,7 @@ Item {
         }
         Action {
             objectName: "islandFocus"
-            slot: 2
+            slot: 4
             key: "focus"
             checkable: true
             on: root.focusOn
@@ -705,7 +758,7 @@ Item {
         }
         Action {
             objectName: "islandRecord"
-            slot: 3
+            slot: 5
             key: "record"
             timerSlot: true
             recording: Recorder.active
@@ -722,16 +775,6 @@ Item {
                 else
                     Popouts.capture([Recorder.script, Settings.modOpts.indicators.recordingMode]);
             }
-        }
-        Rectangle {
-            visible: !root.stacked
-            opacity: pageClip.opacity
-            width: 1
-            height: root.step / 2
-            color: Theme.hairline
-            // Halfway between what it does and where the rest is set.
-            x: root.centre + root.panelWidth / 2 - root.pad - root.step - Theme.px(8)
-            y: clock.y + (clock.height - height) / 2
         }
         Action {
             objectName: "islandControl"

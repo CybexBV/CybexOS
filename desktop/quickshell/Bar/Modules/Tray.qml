@@ -18,7 +18,9 @@ BarModule {
     // Session state, seeded from the module's setting. Deliberately not
     // written back on every toggle: this is a glance, not a preference, and
     // persisting it would rewrite settings.json on a chevron click.
-    property bool expanded: Settings.modOpts.tray.expanded
+    property bool expanded: Settings.modOpts.tray.expanded || !folds
+    // Off where it has a line of its own: the icons are simply there.
+    property bool folds: true
 
     Rectangle {
         id: pill
@@ -42,6 +44,7 @@ BarModule {
             Item {
                 id: chevron
                 objectName: "trayChevron"
+                visible: root.folds
 
                 width: 24
                 height: 24

@@ -313,6 +313,10 @@ PanelWindow {
             delete panelAnchors[name];
     }
 
+    // Asked for from the start, whatever the bar shows: an app looks for the
+    // tray when it opens, and the island's is drawn only in its Control Center.
+    readonly property bool trayInUse: SystemTray.items.values.length > 0
+
     // Whether a module is on screen at all, beyond the user having enabled it:
     // media only while something is playing, Bluetooth only when connected,
     // battery only on laptops, weather once there is a forecast, a reason
@@ -331,7 +335,7 @@ PanelWindow {
         case "bt": return BluetoothState.connected;
         case "batt": return Battery.isLaptop;
         case "updates": return Updates.showIndicator;
-        case "tray": return SystemTray.items.values.length > 0;
+        case "tray": return trayInUse;
         case "assistant": return Settings.assistantConfigured;
         default: return true;
         }
@@ -412,8 +416,8 @@ PanelWindow {
     property point dragPos: Qt.point(0, 0)
     readonly property bool rearranging: dragWidget !== null
 
-    // The bar owns each widget for the lifetime of this output. Island's
-    // tools page borrows the row while loaded. Keep its original place in
+    // The bar owns each widget for the lifetime of this output. The island's
+    // Control Center borrows the row while loaded. Keep its original place in
     // the full bar so a style change also restores the same sibling order.
     component PluginSection: Item {
         id: area

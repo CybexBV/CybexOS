@@ -46,11 +46,11 @@
       "where": "beast-nix",
       "about": "The Control Center, the menubar icons' panels and the bar that answers the volume keys in private headless Sways, with clicks, drags, the wheel and typed keys, when they or what they read changed.",
       "when": ["desktop/quickshell/Popovers/Drawer/**", "desktop/quickshell/Popovers/Surface.qml", "desktop/quickshell/Bar/PopoutHost.qml",
-        "desktop/quickshell/Bar/BarPopoutWindow.qml", "desktop/quickshell/Bar/*Island*.qml", "desktop/quickshell/Popovers/DaySheetPopover.qml", "desktop/quickshell/Popovers/MonthGrid.qml", "desktop/quickshell/Popovers/Island*.qml", "desktop/quickshell/Common/IslandOutline.qml",
+        "desktop/quickshell/Bar/BarPopoutWindow.qml", "desktop/quickshell/Bar/*Island*.qml", "desktop/quickshell/Bar/Workspaces.qml", "desktop/quickshell/Bar/Modules/Tray.qml", "desktop/quickshell/Popovers/DaySheetPopover.qml", "desktop/quickshell/Popovers/MonthGrid.qml", "desktop/quickshell/Popovers/Island*.qml", "desktop/quickshell/Common/IslandOutline.qml",
         "desktop/quickshell/OsdWindow.qml", "desktop/quickshell/Common/Osd.qml", "desktop/quickshell/Common/LevelBlocks.*", "desktop/quickshell/Common/LineSlider.qml",
         "desktop/quickshell/Common/ControlTiles.js", "desktop/quickshell/Common/PanelRegistryData.js", "desktop/quickshell/Common/Popouts.qml",
         "desktop/quickshell/Common/Notifs.qml", "desktop/quickshell/Common/SysInfo.qml", "desktop/quickshell/Common/Media.qml",
-        "tests/control-center.py", "tests/fixtures/control-center/**", "tests/assistant-overlay.py", "tests/shell_fonts.py", "tests/fast-test-container"],
+        "tests/control-center.py", "tests/fixtures/control-center/**", "tests/fixtures/tray-app.py", "tests/assistant-overlay.py", "tests/shell_fonts.py", "tests/fast-test-container"],
       "run": "tests/fast-test-container python3 -B tests/control-center.py",
       "timeout": 10
     },

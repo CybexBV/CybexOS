@@ -25,11 +25,11 @@ SettingsPage {
     ]
     // Those on it in their order, then the rest.
     readonly property var tiles: {
-        const on = Settings.controlTiles;
+        const on = Settings.shownTiles;
         return on.concat(SettingsHelpers.CONTROL_TILE_IDS.filter(id => on.indexOf(id) === -1))
             .filter(id => id !== "dictate" || Dictation.available);
     }
-    readonly property int tilesOn: tiles.filter(id => Settings.controlTiles.indexOf(id) !== -1).length
+    readonly property int tilesOn: tiles.filter(id => Settings.shownTiles.indexOf(id) !== -1).length
 
     function tileName(id) {
         return I18n.tr(ControlTiles.tile(id).label);
@@ -115,7 +115,7 @@ SettingsPage {
                             required property string modelData
                             required property int index
 
-                            readonly property bool on: Settings.controlTiles.indexOf(modelData) !== -1
+                            readonly property bool on: Settings.shownTiles.indexOf(modelData) !== -1
                             readonly property bool dragged: page.dragIndex === index
 
                             width: parent.width
@@ -247,7 +247,7 @@ SettingsPage {
                                 checked: tileRow.on
                                 accessibleName: page.tileName(tileRow.modelData)
                                 onToggled: value => Settings.placeControlTile(tileRow.modelData,
-                                    value ? Settings.controlTiles.length : -1)
+                                    value ? Settings.shownTiles.length : -1)
                             }
                         }
                     }

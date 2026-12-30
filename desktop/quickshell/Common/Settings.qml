@@ -128,6 +128,9 @@ Singleton {
     property int notifPopupPerGroup: defaults.notifPopupPerGroup
     property string notifFullscreen: defaults.notifFullscreen
     property var controlTiles: defaults.controlTiles
+    // The ones on it now: until someone chooses, they follow the bar's style.
+    readonly property var shownTiles: SettingsHelpers.shownControlTiles(controlTiles,
+        explicitOverrides.indexOf("controlTiles") !== -1, barStyle)
     property var drawerOverview: defaults.drawerOverview
     property string drawerHover: defaults.drawerHover
     property int drawerWidth: defaults.drawerWidth
@@ -699,7 +702,7 @@ Singleton {
     // The Control Center's switches: `index` puts one there, an index below
     // zero takes it off.
     function placeControlTile(id, index) {
-        const next = controlTiles.filter(item => item !== id);
+        const next = shownTiles.filter(item => item !== id);
         if (index >= 0)
             next.splice(Math.min(index, next.length), 0, id);
         set("controlTiles", next);

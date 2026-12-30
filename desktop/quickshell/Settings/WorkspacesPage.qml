@@ -121,7 +121,7 @@ SettingsPage {
                 onPicked: value => DesktopWorkspaces.setLayout(page.selectedId, value)
                 dirty: page.selectedWorkspace !== null && page.selectedLayout !== "default"
                 onResetRequested: DesktopWorkspaces.setLayout(page.selectedId, "default")
-                hint: I18n.tr("The bar layout button cycles the layout of its own display")
+                hint: I18n.tr("You can also change this in Control Center")
             }
         }
 
