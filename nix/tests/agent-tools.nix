@@ -39,7 +39,7 @@ pkgs.testers.runNixOSTest {
     # The makers' hosts are out of reach, also where the test VM has a network.
     networking.hosts."127.0.0.1" = [ "downloads.claude.ai" "github.com" ];
     system.stateVersion = "26.05";
-    virtualisation = { memorySize = 4096; cores = 4; diskSize = 8192; qemu.options = [ "-no-user-config" ]; };
+    virtualisation = { memorySize = 2048; cores = 2; diskSize = 2048; qemu.options = [ "-no-user-config" ]; };
   };
   testScript = ''
     import json, shlex

@@ -7,11 +7,14 @@ not safe for a personal desktop: it deliberately changes the test user's
 preferences. A guest marker, hostname and QEMU identity are required.
 """
 import argparse
+import atexit
 import json
 import os
 from pathlib import Path
 import re
+import select
 import shutil
+import socket
 import subprocess
 import time
 import traceback
@@ -35,6 +38,75 @@ class Audit:
                         'DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus']
         self.shell_identity = (pid, self.user(['systemctl', '--user', 'show', 'quickshell.service',
                                               '-p', 'InvocationID', '--value']))
+        self._sock_path = Path('/run/user/1000/cybexos-test-eval.sock')
+        self._sock = None
+        self._sock_file = None
+        self._req_id = 0
+        atexit.register(self._close_socket)
+
+    def _close_socket(self):
+        if self._sock_file is not None:
+            try:
+                self._sock_file.close()
+            except OSError:
+                pass
+            self._sock_file = None
+        if self._sock is not None:
+            try:
+                self._sock.close()
+            except OSError:
+                pass
+            self._sock = None
+
+    def _connect_socket(self, timeout=30.0):
+        self._close_socket()
+        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        sock.settimeout(timeout)
+        try:
+            sock.connect(str(self._sock_path))
+        except OSError:
+            sock.close()
+            raise
+        self._sock = sock
+        self._sock_file = sock.makefile('rwb', buffering=0)
+
+    def _evaluate_socket(self, expression, timeout=30.0):
+        # Drop any stale idle connection (e.g. after a shell restart) before
+        # sending so a dead peer never receives a mutating expression.
+        if self._sock is not None:
+            try:
+                if select.select([self._sock], [], [], 0)[0]:
+                    self._close_socket()
+            except OSError:
+                self._close_socket()
+        reused = self._sock is not None
+        if not reused:
+            self._connect_socket(timeout=timeout)
+        self._req_id += 1
+        req_id = self._req_id
+        payload = (json.dumps({'id': req_id, 'fn': 'evaluate', 'args': [expression]}) + '\n').encode('utf-8')
+        try:
+            self._sock.sendall(payload)
+        except (BrokenPipeError, ConnectionResetError):
+            if not reused:
+                self._close_socket()
+                raise
+            # Idle connection closed right before send; reconnect once.
+            self._connect_socket(timeout=timeout)
+            self._sock.sendall(payload)
+        try:
+            line = self._sock_file.readline()
+        except OSError:
+            self._close_socket()
+            raise
+        if not line:
+            self._close_socket()
+            raise OSError('Test eval socket closed before reply')
+        reply = json.loads(line.decode('utf-8'))
+        assert reply.get('id') == req_id, (req_id, reply)
+        if 'error' in reply:
+            raise AssertionError((expression, reply))
+        return reply.get('result')
 
     def user(self, command, *, initial=False, input=None, timeout=30):
         prefix = self.prefix
@@ -44,6 +116,13 @@ class Audit:
                               timeout=timeout, check=True).stdout.strip()
 
     def evaluate(self, expression):
+        # Prefer the persistent test-only Unix socket (zero runuser/PAM/qs
+        # process spawns). Fall back to cybexos-runtime ipc only when the socket
+        # is not listening yet; never re-run a request after sending it.
+        try:
+            return self._evaluate_socket(expression)
+        except (FileNotFoundError, ConnectionRefusedError):
+            pass
         # Rendering the first page in a VM can outlast the shortcut's two
         # seconds. Give IPC the same budget as user(), without repeating an edit.
         body = self.user(['CYBEXOS_IPC_TIMEOUT=30', 'cybexos-runtime', 'ipc', 'settings-audit', 'evaluate', expression])
@@ -58,11 +137,11 @@ class Audit:
                 value = self.evaluate(expression)
                 if value:
                     return value
-            except (subprocess.TimeoutExpired, subprocess.CalledProcessError):
+            except (subprocess.TimeoutExpired, subprocess.CalledProcessError, OSError):
                 # Monitor trials can briefly interrupt the shell IPC socket.
                 # Retry the observation, never the mutating operation.
                 pass
-            time.sleep(.15)
+            time.sleep(.025)
         raise AssertionError('Timed out: ' + expression)
 
     # Views the audit names, as the 2026-10 pages and tabs hold them: About
@@ -72,8 +151,9 @@ class Audit:
     VIEWS = {'about': ('home', ''), 'shortcuts': ('keyboard', 'shortcuts'), 'keyboard': ('keyboard', 'layouts'),
              'storage': ('backup', 'storage'), 'recovery': ('backup', 'recovery'), 'backup': ('backup', 'backups'),
              'assistant': ('assistant', 'ask'), 'dictation': ('assistant', 'dictation')}
-    KINDS = {'bar': 'ModulesPage', 'shortcuts': 'ShortcutsPage', 'storage': 'StoragePage', 'recovery': 'StoragePage',
-             'about': 'HomePage', 'dictation': 'DictationPage', 'control': 'DrawerPage'}
+    KINDS = {'bar': 'ModulesPage', 'control': 'DrawerPage', 'shortcuts': 'ShortcutsPage',
+             'storage': 'StoragePage', 'recovery': 'StoragePage',
+             'about': 'HomePage', 'dictation': 'DictationPage'}
 
     def page(self, page):
         target, tab = self.VIEWS.get(page, (page, ''))
@@ -82,8 +162,8 @@ class Audit:
             self.evaluate('Settings.setTab(' + json.dumps(target) + ',' + json.dumps(tab) + ')')
         kind = self.KINDS.get(page, page.capitalize()+'Page')
         self.wait('Settings.page === ' + json.dumps(target) + ' && Settings.tab === ' + json.dumps(tab)
-                  + ' && shell.auditItems().some(item => String(item).startsWith('+json.dumps(kind+'_')+'))')
-        time.sleep(.35)
+                  + ' && shell.auditPageReady(' + json.dumps(kind) + ')')
+        time.sleep(.05)
 
     def edit(self, value, *, key='', label=''):
         self.evaluate('shell.auditEdit(' + ','.join(map(json.dumps, (label, key, value))) + ')')
@@ -146,13 +226,35 @@ class Audit:
         target=Path('/home/cybexqa/settings-test-source')
         assert not target.is_symlink()
         target.mkdir(exist_ok=True)
-        for name in ['desktop','assets']:
-            shutil.copytree(source/name,target/name,dirs_exist_ok=True)
-        shutil.copyfile(source/'VERSION',target/'VERSION')
-        shell=target/'desktop/quickshell/shell.qml'
-        contents=shell.read_text().replace('    SettingsWindow {}','    SettingsWindow { id: auditSettingsWindow }')
-        fragment=(source/'tests/qml/settings-audit-ipc.fragment').read_text()
-        shell.write_text(contents.replace('    id: shell','    id: shell\n'+fragment,1))
+        installed_qs = Path('/etc/cybexos/runtime/quickshell')
+        target_qs = target / 'desktop/quickshell'
+        if installed_qs.is_dir():
+            def _ignore_top_quickshell(directory, names):
+                return {'quickshell'} if Path(directory) == source / 'desktop' and 'quickshell' in names else set()
+            shutil.copytree(source / 'desktop', target / 'desktop',
+                            ignore=_ignore_top_quickshell, dirs_exist_ok=True)
+            if target_qs.exists():
+                shutil.rmtree(target_qs)
+            # Preserve @1 mtimes so Qt loads precompiled sibling .qmlc/.jsc
+            # bytecode directly, along with .qsb shaders and __pycache__/*.pyc.
+            shutil.copytree(installed_qs.resolve(), target_qs, symlinks=True, copy_function=shutil.copy2)
+        else:
+            shutil.copytree(source / 'desktop', target / 'desktop', dirs_exist_ok=True)
+        shutil.copytree(source / 'assets', target / 'assets', dirs_exist_ok=True)
+        shutil.copyfile(source / 'VERSION', target / 'VERSION')
+        shell = target_qs / 'ShellMain.qml'
+        if not shell.is_file():
+            shell = target_qs / 'shell.qml'
+        os.chmod(shell.parent, shell.parent.stat().st_mode | 0o200)
+        os.chmod(shell, shell.stat().st_mode | 0o200)
+        contents = shell.read_text()
+        assert '    SettingsWindow {}' in contents, shell
+        contents = contents.replace('    SettingsWindow {}', '    SettingsWindow { id: auditSettingsWindow }', 1)
+        fragment = (source / 'tests/qml/settings-audit-ipc.fragment').read_text()
+        assert '    id: shell' in contents, shell
+        shell.write_text(contents.replace('    id: shell', '    id: shell\n' + fragment, 1))
+        # Invalidate only the patched entry's bytecode; keep all sibling .qmlc/.jsc intact.
+        shell.with_suffix('.qmlc').unlink(missing_ok=True)
         subprocess.run(['git','init',str(target)],check=True,capture_output=True)
         for path in [target,*target.rglob('*')]:
             if not path.is_symlink():os.chown(path,1000,100)
@@ -164,6 +266,7 @@ class Audit:
                 os.chown(directory,1000,100)
         config.write_text(str(target)+'\n')
         os.chown(config,1000,100)
+        self._close_socket()
         self.user(['systemctl','--user','restart','quickshell.service'])
         self.shell_identity = tuple(self.user(['systemctl', '--user', 'show', 'quickshell.service',
                                                '-p', key, '--value']) for key in ('MainPID', 'InvocationID'))
@@ -396,6 +499,7 @@ class Audit:
         expected=self.evaluate('Settings.snapshot()')
         self.saved()
         self.guard()
+        self._close_socket()
         self.user(['systemctl','--user','restart','quickshell.service'])
         self.shell_identity = tuple(self.user(['systemctl', '--user', 'show', 'quickshell.service',
                                                '-p', key, '--value']) for key in ('MainPID', 'InvocationID'))
@@ -403,9 +507,9 @@ class Audit:
         while True:
             try:
                 if self.evaluate('Settings.loaded'):break
-            except (subprocess.SubprocessError,ValueError,AssertionError):pass
+            except (subprocess.SubprocessError,ValueError,AssertionError,OSError):pass
             assert time.monotonic()<deadline,'shell did not restart'
-            time.sleep(.3)
+            time.sleep(.05)
         assert self.evaluate('Settings.snapshot()') == expected
         self.page('appearance')
         self.evaluate('Settings.resetSection("appearance", "Appearance")')

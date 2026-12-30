@@ -9,12 +9,14 @@
 #    release, and a stand-in on the runner answers with this commit). It needs
 #    nothing from this commit's ISO, so it runs while that builds; until
 #    2026-12-22 it came last and took six minutes more.
-# 2. Build this commit's ISO and check it against the source.
+# 2. Build this commit's ISO and check it against the source (in parallel with
+#    the plain installation below, so parity never blocks the installations).
 # 3. Install it twice, plain and encrypted, in two VMs of 12 GiB at once
 #    (scripts/qualify-installations). The second one waits for the upgrade to
-#    end, so the runner's 32 GiB never hold more than 28 GiB of VMs. A failed
-#    installation runs once more, in fresh VMs, before it counts; a warning on
-#    the run names it.
+#    end, so the runner's 32 GiB never hold more than 28 GiB of VMs and its
+#    16 vCPUs never run more than 16 guest vCPUs (upgrade 10 + plain 6, then
+#    plain 6 + encrypted 8). A failed installation runs once more, in fresh
+#    VMs, before it counts; a warning on the run names it.
 #
 # Each part runs whatever the others' result, so one run reports every failure.
 #
@@ -53,8 +55,13 @@ qualify_upgrade() {
   test -f "$previous" || return 1
   nix develop -c scripts/qualify-upgrade run "$previous" --from "$from" \
     ${SNAPSHOT:+--snapshot "$SNAPSHOT"} \
-    --applications minimal --work-dir "$staging" --output "$staging/upgrade.json" 2>&1 \
+    --applications minimal --cpus 10 --work-dir "$staging" --output "$staging/upgrade.json" 2>&1 \
     | sed -u 's/^/[upgrade] /'
+}
+
+check_image_parity() {
+  nix develop -c scripts/check-image-parity "$image" . --output "$staging/image-parity.json" 2>&1 \
+    | sed -u 's/^/[parity] /'
 }
 
 failed=0
@@ -68,13 +75,11 @@ fi
 image=$(echo "$staging"/result/iso/*.iso)
 test -f "$image" || { wait "$upgrade" || true; exit 1; }
 
-nix develop -c scripts/check-image-parity "$image" . --output "$staging/image-parity.json" || failed=1
-
-# Each line of output names its installation or the upgrade.
-qualify_installation() { # plain|encrypted
+# Each line of output names its check, installation or the upgrade.
+qualify_installation() { # plain|encrypted CPUS
   local attempt
   for attempt in 1 2; do
-    nix develop -c scripts/qualify-installations "$image" --case "$1" \
+    nix develop -c scripts/qualify-installations "$image" --case "$1" --cpus "$2" \
       --output "$staging/installations-$1.json" 2>&1 | sed -u "s/^/[$1] /" && return 0
     if [ "$attempt" = 1 ]; then
       echo "::warning title=Installation retried::The $1 installation failed and runs once more"
@@ -82,9 +87,12 @@ qualify_installation() { # plain|encrypted
   done
   return 1
 }
-qualify_installation plain &
+check_image_parity &
+parity=$!
+qualify_installation plain 6 &
 plain=$!
 wait "$upgrade" || { echo "The upgrade from $from failed" >&2; failed=1; }
-qualify_installation encrypted || failed=1
+qualify_installation encrypted 8 || failed=1
 wait "$plain" || failed=1
+wait "$parity" || { echo "Image parity check failed" >&2; failed=1; }
 exit "$failed"

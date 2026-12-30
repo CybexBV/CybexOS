@@ -20,7 +20,7 @@ Item {
     // fallback as Software's media frames on a software renderer.
     Loader {
         anchors.fill: parent
-        sourceComponent: GraphicsInfo.api === GraphicsInfo.Software ? square : rounded
+        sourceComponent: GraphicsInfo.api === GraphicsInfo.Software || Theme.softwareRenderer ? square : rounded
     }
     Component {
         id: rounded

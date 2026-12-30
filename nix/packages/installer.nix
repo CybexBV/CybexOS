@@ -16,6 +16,11 @@
   kbd, util-linux, systemd, pciutils, tzdata, makeFontsConf, dejavu_fonts }:
 let
   version = lib.trim (builtins.readFile (source + "/VERSION"));
+  # Not the release version: screen gets the release version over IPC from
+  # cybexos-installerd, so keeping its crate version avoids a ~6.5-minute
+  # Rust/Slint LTO rebuild on every release VERSION bump when installer/kiosk
+  # is unchanged (matching plymouth, sddm-theme, symbols-font and desktop.images).
+  screenVersion = (builtins.fromTOML (builtins.readFile (source + "/installer/kiosk/Cargo.toml"))).package.version;
   updater = callPackage ./updater.nix { inherit source; };
   kioskSource = builtins.path {
     name = "cybexos-installer-kiosk-source";
@@ -25,11 +30,14 @@ let
   };
   screen = rustPlatform.buildRustPackage {
     pname = "cybexos-installer-screen";
-    inherit version;
+    version = screenVersion;
     src = kioskSource;
     # Read during evaluation: Nix 2.35's `flake check --no-build` doesn't add
-    # the filtered copy to an empty store, so it can't be read from there.
-    cargoLock.lockFile = source + "/installer/kiosk/Cargo.lock";
+    # the filtered copy to an empty store, so it can't be read from there, and
+    # passing `source + "/installer/kiosk/Cargo.lock"` as `cargoLock.lockFile`
+    # embeds the unfiltered repo store path in cargo-vendor-dir's symlink
+    # (forcing a full Rust rebuild on every unrelated commit or VERSION bump).
+    cargoLock.lockFileContents = builtins.readFile (source + "/installer/kiosk/Cargo.lock");
     # Slint 1.18's KMS software renderer drops the cursor callback, repaints
     # triple buffers in full and blends in uncached display memory. Its
     # libinput backend also has no held-key repeat. Patch pinned dependencies

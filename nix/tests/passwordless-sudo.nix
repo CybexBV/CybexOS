@@ -20,7 +20,7 @@ pkgs.testers.runNixOSTest {
     users.users.other = { isNormalUser = true; initialPassword = "qualification-only"; };
     networking.hostName = "machine";
     system.stateVersion = "26.05";
-    virtualisation = { memorySize = 4096; cores = 4; qemu.options = [ "-no-user-config" ]; };
+    virtualisation = { memorySize = 2048; cores = 2; qemu.options = [ "-no-user-config" ]; };
     security.polkit.extraConfig = ''
       polkit.addRule(function (action, subject) {
         if (action.id == "org.cybexos.passwordless-sudo" && subject.user == "tester")

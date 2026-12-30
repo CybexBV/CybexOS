@@ -27,7 +27,14 @@ let
     icon = "accessories-text-editor";
   };
   helper = pkgs.writeText "cybexos-motion.lua" ''
-    wm = { rows = {}, timers = {} }
+    wm = { rows = {}, timers = {}, listeners = {} }
+    function wm.clear()
+      for _, timer in ipairs(wm.timers) do pcall(function() timer:set_enabled(false) end) end
+      wm.timers = {}
+      for _, once in pairs(wm.listeners) do pcall(function() once:remove() end) end
+      wm.listeners = {}
+      wm.rows = {}
+    end
     -- From here on this test says where the icons are, and nobody else; the bar has no place for a window.
     function wm.alone()
       local flight = require("window_flight")
@@ -74,12 +81,15 @@ let
     end
     -- The next window of that class, from its first moment on.
     function wm.follow(class, name, ms)
+      if wm.listeners[class] then pcall(function() wm.listeners[class]:remove() end); wm.listeners[class] = nil end
       local once
       once = hl.on("window.open", function(window)
         if window.class ~= class then return end
         once:remove()
+        wm.listeners[class] = nil
         wm.sample(name, ms, { window = window })
       end)
+      wm.listeners[class] = once
     end
   '';
 in {
@@ -114,6 +124,7 @@ in {
     import shlex
     import subprocess
     import time
+    from collections.abc import Callable
     from contextlib import contextmanager
     from pathlib import Path
     from typing import Any
@@ -263,6 +274,20 @@ in {
         return sum(1 for i in range(top * 1280 * 3, bottom * 1280 * 3, 3) if left <= i // 3 % 1280 < right and first[i:i + 3] != second[i:i + 3] and any(abs(first[i + c] - second[i + c]) > 6 for c in range(3)))
 
     failures: list[str] = []
+    retries: list[str] = []
+
+    def release_inputs():
+        for down in ("meta_l", "shift", "ctrl", "alt"):
+            key(down, False)
+        button(False)
+
+    def clear_motion_timers():
+        """Cancel any lingering Lua sample/turn timers or listeners left by a failed attempt."""
+        code = (
+            'if type(wm) == "table" and wm.clear then wm.clear() end; '
+            'if type(mv) == "table" and mv.clear then mv.clear() end'
+        )
+        machine.execute(f"runuser -u tester -- env {session} hyprctl -i 0 eval " + shlex.quote(code))
 
     @contextmanager
     def step(name):
@@ -272,9 +297,43 @@ in {
                 yield
         except Exception as error:
             failures.append(f"{name}: {error}")
-            for down in ("meta_l", "shift"):
-                key(down, False)
-            button(False)
+            release_inputs()
+
+    def filmed_step(
+        name: str,
+        body: Callable[[], Any],
+        reset: Callable[[], Any] | None = None,
+        attempts: int = 2,
+    ) -> None:
+        """Run a motion subtest with at most one clean in-VM re-film on a transient host stall.
+        Every pixel, timing and motion assertion stays identically strict; any retry is logged."""
+        assert 1 <= attempts <= 2, attempts
+        try:
+            with subtest(name):
+                for attempt in range(1, attempts + 1):
+                    try:
+                        body()
+                        if attempt > 1:
+                            retries.append(name)
+                            machine.log(f"motion-retry: {name!r} passed on in-VM re-film {attempt}/{attempts}")
+                        return
+                    except Exception as error:
+                        release_inputs()
+                        clear_motion_timers()
+                        if attempt >= attempts:
+                            raise
+                        status, pid = machine.execute("pgrep -u tester -f '[H]yprland.*--config' | head -n 1")
+                        if status != 0 or pid.strip() != compositor:
+                            raise
+                        machine.log(
+                            f"motion-retry: {name!r} failed on attempt {attempt}/{attempts} ({error}); "
+                            "resetting state for single in-VM re-film"
+                        )
+                        if reset is not None:
+                            reset()
+        except Exception as error:
+            failures.append(f"{name}: {error}")
+            release_inputs()
 
     # ---- the session ----------------------------------------------------------
     def wait_for_desktop(service_timeout=600, ipc_timeout=300):
@@ -287,13 +346,43 @@ in {
     assert wait(lambda: ipc("wallpaper", "set", "lake.jpg") == "ok", 10), ipc("wallpaper", "list")
     compositor = machine.succeed("pgrep -u tester -f '[H]yprland.*--config' | head -n 1").strip()
 
+    def lua_ready(timeout=30):
+        """Wait for Hyprland's Lua IPC, titlebars plugin and startup modules to answer."""
+        probe = "hyprctl -i 0 repl " + shlex.quote(
+            'local loaded = false; '
+            'for _, entry in ipairs(hl.get_loaded_plugins()) do if entry.name == "hyprbars" then loaded = true; break end end; '
+            'return (loaded and type(hl.plugin.hyprbars.flight) == "function" '
+            'and type(package.loaded.workspaces) == "table" '
+            'and type(package.loaded.pointer_shake) == "table" '
+            'and package.loaded.pointer_shake.__reload_pending == nil) and "ready" or "wait"'
+        )
+
+        def ready():
+            status, reply = machine.execute(f"runuser -u tester -- env {session} {probe}")
+            return status == 0 and reply.strip() == "ready"
+
+        assert wait(ready, timeout, 0.2), "Hyprland Lua IPC did not become ready"
+
+    def reload_hyprland(timeout=30):
+        """Reload Hyprland and wait until its Lua IPC and plugins finish reloading."""
+        lua('if type(package.loaded.pointer_shake) == "table" then package.loaded.pointer_shake.__reload_pending = true end')
+        status, reply = machine.execute(f"runuser -u tester -- env {session} hyprctl -i 0 reload")
+        if status != 0:
+            machine.log(f"reload_hyprland: hyprctl reload exited {status}: {reply.strip()}")
+        lua_ready(timeout)
+
     def load(alone=True, layout="floating"):
         """The plugin and this test's own functions; a reload forgets them."""
-        assert wait(lambda: ask("type(hl.plugin.hyprbars.flight)") == "function", 10), "the plugin is not there"
+        lua_ready()
         lua('dofile("${helper}")')
         if alone:
             lua("wm.alone()")
         lua('require("workspaces").set_layout(1, "' + layout + '")')
+
+    def reload(alone=True, layout="floating", timeout=30):
+        """Reload Hyprland, wait for Lua IPC readiness, and restore the test helpers."""
+        reload_hyprland(timeout)
+        load(alone=alone, layout=layout)
 
     def alive(what):
         time.sleep(0.5)
@@ -313,6 +402,8 @@ in {
                         "-cf", str(out / "frames.tar.zst"), *frames], check=True)
     (out / "motion-results.json").write_text(json.dumps(results, indent=2) + "\n")
     machine.log("results: " + json.dumps(results))
+    if retries:
+        machine.log("retried subtests: " + json.dumps(retries))
     assert not failures, "\n".join(failures)
     machine.fail("coredumpctl --no-pager list 2>/dev/null | grep -i hyprland")
     compositor_log = machine.succeed("cat $(ls -t /run/user/*/hypr/*/hyprland.log | head -n 1) 2>/dev/null || true")

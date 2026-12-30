@@ -15,7 +15,7 @@ Item {
     property point pointerOverride: Qt.point(width * 0.5, 0)
 
     readonly property bool gpuReady: GraphicsInfo.api !== GraphicsInfo.Software
-        && GraphicsInfo.api !== GraphicsInfo.Unknown
+        && GraphicsInfo.api !== GraphicsInfo.Unknown && !Theme.softwareRenderer
     readonly property bool active: Theme.opticalEffects && visible && gpuReady
         && width > 2 && height > 2
     readonly property bool pointerHovered: trackPointer ? rimHover.hovered : hoveredOverride

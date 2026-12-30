@@ -235,6 +235,7 @@ TEST_IPC = '''
                 prepared: SettingsUi.RegionDrafts.prepared, highlight: Settings.highlightKey,
                 shortcuts: shell.findNamed(pagesSettings.contentItem, "shortcutsPage") !== null,
                 home: shell.findNamed(pagesSettings.contentItem, "settingsHomePage") !== null,
+                overviewReady: Overview.open && !!pagesOverview.loadedView && pagesOverview.keyboardActive,
                 searchHint: view ? view.searchHintShown : false, compactNav: view ? view.compactNav : false,
                 dnd: Settings.notifDnd, clock24: Settings.clock24 });
         }
@@ -370,8 +371,9 @@ def main():
         imports = shell_native.imports(base)
         entry = shell / 'shell.qml'
         source = entry.read_text().replace('SettingsWindow {}', 'SettingsWindow { id: pagesSettings }')
+        source = source.replace('OverviewWindow {}', 'OverviewWindow { id: pagesOverview }')
         source = source.replace('import "Common"\n', 'import "Common"\nimport "Settings" as SettingsUi\n', 1)
-        assert 'pagesSettings' in source and 'SettingsUi' in source
+        assert 'pagesSettings' in source and 'pagesOverview' in source and 'SettingsUi' in source
         source = source.replace('    id: shell', '    id: shell' + TEST_IPC, 1)
         entry.write_text(source)
 
@@ -464,11 +466,12 @@ def main():
                 time.sleep(0.15)
             raise AssertionError(f'Timeout: {label}\n{json.dumps(state(), indent=1)[:4000]}')
 
-        def screenshot(name):
+        def screenshot(name, settle=0.8):
             ipc('settings-test', 'mark', name)
             if not KEEP:
                 return
-            time.sleep(0.8)
+            if settle:
+                time.sleep(settle)
             target = OUTPUT / name
             subprocess.run(['grim', str(target)], env=env, check=True, timeout=10)
             print(target)
@@ -520,8 +523,7 @@ def main():
             wait(lambda: ipc('settings', 'open', '') == '', 'Settings IPC')
             first = wait(lambda: (s := state()).get('home') and s, 'Home')
             assert first['page'] == 'home' and not first['canGoBack'], first
-            time.sleep(2)
-            screenshot('01-home.png')
+            screenshot('01-home.png', settle=2.8)
             assert not first['searchHint'], 'the full rail shows its own "/" key cap'
 
             # The compact strip says once that "/" searches. Using it retires the tip.
@@ -547,8 +549,8 @@ def main():
             ipc('settings', 'close')
             wait(lambda: not json.loads(ipc('settings', 'status'))['open'], 'Settings closed')
             assert ipc('overview', 'open') == ''
-            time.sleep(1)
-            screenshot('saved-desktops-overview.png')
+            wait(lambda: state().get('overviewReady'), 'Overview active')
+            screenshot('saved-desktops-overview.png', settle=1.8)
             subprocess.run(['wtype', '-M', 'ctrl', '-k', 's', '-m', 'ctrl'], env=env, check=True, timeout=10)
             wait(lambda: state().get('page') == 'workspaces' and state().get('pageReady'), 'Ctrl+S in Overview')
             desktops(0)
@@ -589,8 +591,7 @@ def main():
             assert json.loads(ipc('settings', 'values'))['barStyle'] == 'island', 'the style from before the island'
             show('bar')
             usual = beside()
-            time.sleep(1)
-            screenshot('19-bar-island.png')
+            screenshot('19-bar-island.png', settle=1.8)
             assert ipc('settings-test', 'chooseBeside', 'batt', 'Always') == 'true'
             wait(lambda: 'batt:always' in beside(), 'the battery stays')
             assert ipc('settings-test', 'chooseBeside', 'clock', 'When needed') == 'false', 'the clock is there or not'
@@ -614,18 +615,15 @@ def main():
             subprocess.run(['swaymsg', '[title="Cybex OS Settings"]', 'resize', 'set', '1120', '816'],
                            env=env, check=True, capture_output=True)
             show('control')
-            time.sleep(1)
-            screenshot('23-control-center-island.png')
+            screenshot('23-control-center-island.png', settle=1.8)
             # Another style keeps its own lanes, and the island its own list.
             kept = beside()
             ipc('settings-test', 'setValue', 'barStyle', json.dumps('hug'))
             show('bar')
-            time.sleep(1)
-            screenshot('24-bar-full.png')
+            screenshot('24-bar-full.png', settle=1.8)
             assert beside() == kept, 'the full bar leaves the island its choices'
             show('control')
-            time.sleep(1)
-            screenshot('25-control-center-full.png')
+            screenshot('25-control-center-full.png', settle=1.8)
             ipc('settings-test', 'setValue', 'barStyle', json.dumps('island'))
             ipc('settings-test', 'resetBeside')
             wait(lambda: beside() == usual, 'the usual list again')
@@ -791,8 +789,7 @@ def main():
             show('about')
             assert state()['page'] == 'home'
             show('appearance')
-            time.sleep(1)
-            screenshot('05-appearance.png')
+            screenshot('05-appearance.png', settle=1.8)
 
             # Exercise the actual settings transaction and wallpaper decoder.
             def appearance():
@@ -886,8 +883,7 @@ def main():
             # The session started without one, so the installation's pointer is applied once.
             wait(lambda: pointer().get('applied') == 'Adwaita 24', 'the default pointer applied')
             ipc('settings-test', 'highlight', 'pointerTheme')
-            time.sleep(1.5)
-            screenshot('13-pointer-adwaita.png')
+            screenshot('13-pointer-adwaita.png', settle=2.3)
             ipc('settings-test', 'pickPointer', 'Bibata-Modern-Classic')
             wait(lambda: pointer().get('applied') == 'Bibata-Modern-Classic 24 explicit', 'previous default selected')
             screenshot('13-pointer-bibata.png')
@@ -913,13 +909,11 @@ def main():
             assert failed['resolved']['chosen'] == 'Bibata-Modern-Classic', failed
             assert any(call[:2] == ['nix-store', '--realise'] for call in pointer_calls())
             ipc('settings-test', 'highlight', 'pointerTheme')
-            time.sleep(1.5)
-            screenshot('14-pointer-download-failed.png')
+            screenshot('14-pointer-download-failed.png', settle=2.3)
             ipc('settings-test', 'pickPointer', 'MyPointer')
             wait(lambda: pointer().get('applied') == 'MyPointer 64 explicit', 'the person\'s own theme, without a left hand')
             ipc('settings-test', 'highlight', 'pointerLeftHanded')
-            time.sleep(1.5)
-            screenshot('15-pointer-yours.png')
+            screenshot('15-pointer-yours.png', settle=2.3)
             for key, value in (('pointerTheme', ''), ('pointerSize', 'default'), ('pointerLeftHanded', False)):
                 ipc('settings-test', 'setValue', key, json.dumps(value))
             wait(lambda: pointer().get('applied') == 'Adwaita 24', 'back to the default pointer')
@@ -1022,8 +1016,7 @@ def main():
             wait(lambda: prompt_file.exists() and prompt_file.read_text() == '\U001000CB\n',
                  'the prompt file holds the Cybex OS Symbols glyph')
             ipc('settings-test', 'scrollTo', 'controlIconGroup')
-            time.sleep(0.6)
-            screenshot('16-control-icon-default.png')
+            screenshot('16-control-icon-default.png', settle=1.4)
             ipc('settings-test', 'chooseControlIcon', 'os')
             wait(lambda: control_icon()['value'] == 'os' and prompt_file.read_text() == 'os\n',
                  'the operating system choice leaves the prompt its own icon')
@@ -1037,8 +1030,7 @@ def main():
             ipc('settings-test', 'pickFirstIcon')
             wait(lambda: control_icon()['value'] == 'nf:md-rocket:f0463'
                  and prompt_file.read_text() == '\U000F0463\n', 'the rocket on the bar and in the prompt')
-            time.sleep(0.6)
-            screenshot('17-control-icon-custom.png')
+            screenshot('17-control-icon-custom.png', settle=1.4)
             ipc('settings-test', 'setValue', 'controlIconPrompt', 'false')
             wait(lambda: prompt_file.read_text() == 'os\n', 'the prompt switch off keeps the OS icon')
             ipc('settings-test', 'setValue', 'controlIconPrompt', 'true')
@@ -1054,14 +1046,12 @@ def main():
             subprocess.run(['swaymsg', '[title="Cybex OS Settings"]', 'resize', 'set', '640', '620'],
                            env=env, check=True, capture_output=True)
             show('keyboard', 'layouts')
-            time.sleep(1)
-            screenshot('11-narrow.png')
+            screenshot('11-narrow.png', settle=1.8)
             subprocess.run(['swaymsg', '[title="Cybex OS Settings"]', 'resize', 'set', '1120', '816'],
                            env=env, check=True, capture_output=True)
             ipc('settings-test', 'setValue', 'themeMode', json.dumps('light'))
             show('home')
-            time.sleep(1.5)
-            screenshot('12-home-light.png')
+            screenshot('12-home-light.png', settle=2.3)
             ipc('settings-test', 'setValue', 'themeMode', json.dumps('dark'))
 
             ipc('settings', 'close')
@@ -1075,8 +1065,7 @@ def main():
             ipc('popouts', 'toggle', 'control')
             wait(lambda: popout() == {'open': True, 'name': 'control', 'island': 'right'},
                  'the Control Center on the right')
-            time.sleep(1)
-            screenshot('18-control-center-right.png')
+            screenshot('18-control-center-right.png', settle=1.8)
             ipc('popouts', 'toggle', 'control')
             wait(lambda: not popout()['open'], 'the Control Center closed')
             log = (base / 'qs.log').read_text()

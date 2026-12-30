@@ -7,9 +7,14 @@ from datetime import UTC, datetime, timedelta
 import importlib.machinery
 import importlib.util
 import io
+import json
+import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
+import tempfile
+import threading
 import unittest
 from unittest import mock
 
@@ -26,6 +31,7 @@ def load(name, path):
 
 
 reuse = load('image_reuse', 'scripts/image-reuse')
+eval_checks = load('ci_eval_checks', 'scripts/ci-eval-checks')
 groups = load('ci_check_groups', 'scripts/ci-check-groups')
 run_vms = load('run_vm_checks', 'scripts/run-vm-checks')
 vm_test = load('vm_test', 'scripts/vm-test')
@@ -82,11 +88,117 @@ class ProductFilesTests(unittest.TestCase):
         self.assertNotEqual(reuse.image_key([(p, '100755' if p == 'VERSION' else m, s) for p, m, s in base], PRODUCT), key)
 
     def test_the_image_job_never_runs_more_than_28_gib_of_vms(self):
-        # The upgrade (16) and one installation (12), or two installations.
+        # The upgrade (16 GiB) and one installation (12 GiB), or two installations (24 GiB);
+        # parity runs beside plain, and guest vCPUs never exceed the 16-vCPU runner.
         script = (ROOT / 'scripts/full-check-image').read_text()
-        order = [script.index(line) for line in ('\nqualify_upgrade &\n', '\nif ! build_iso . ', '\nqualify_installation plain &\n',
-                                                 '\nwait "$upgrade" ||', '\nqualify_installation encrypted ||')]
+        order = [script.index(line) for line in ('\nqualify_upgrade &\n', '\nif ! build_iso . ',
+                                                 '\ncheck_image_parity &\n', '\nqualify_installation plain ',
+                                                 '\nwait "$upgrade" ||', '\nqualify_installation encrypted ',
+                                                 '\nwait "$plain" ||', '\nwait "$parity" ||')]
         self.assertEqual(order, sorted(order))
+        upgrade_cpus = int(re.search(r'scripts/qualify-upgrade\b[^|]*--cpus\s+(\d+)', script).group(1))
+        plain_cpus = int(re.search(r'\nqualify_installation plain (\d+) &\n', script).group(1))
+        encrypted_cpus = int(re.search(r'\nqualify_installation encrypted (\d+) \|\|', script).group(1))
+        self.assertLessEqual(upgrade_cpus + plain_cpus, 16)
+        self.assertLessEqual(plain_cpus + encrypted_cpus, 16)
+        self.assertGreaterEqual(plain_cpus, 4)
+        self.assertGreaterEqual(encrypted_cpus, 8)
+
+    def test_full_check_image_runs_parity_in_parallel_and_reports_parity_failure(self):
+        # Exercise the real bash orchestration with a stand-in nix binary.
+        with tempfile.TemporaryDirectory(prefix='cybexos-full-check-') as temporary:
+            base = Path(temporary)
+            tools = base / 'bin'
+            tools.mkdir()
+            log = base / 'events.log'
+            parity_started = base / 'parity.started'
+            plain_started = base / 'plain.started'
+            upgrade_done = base / 'upgrade.done'
+            (tools / 'nix').write_text(f'''#!/usr/bin/env bash
+set -euo pipefail
+log={str(log)!r}
+if [ "$1" = build ]; then
+  shift
+  out=""
+  while [ "$#" -gt 0 ]; do
+    if [ "$1" = --out-link ]; then out=$2; shift 2; else shift; fi
+  done
+  mkdir -p "$out/iso"
+  : > "$out/iso/test.iso"
+  exit 0
+fi
+if [ "$1" = develop ] && [ "$2" = -c ]; then
+  shift 2
+  cmd=$1
+  echo "start $*" >> "$log"
+  case "$cmd" in
+    scripts/qualify-upgrade)
+      for _ in $(seq 1 50); do
+        [ -f {str(parity_started)!r} ] && [ -f {str(plain_started)!r} ] && break
+        sleep 0.05
+      done
+      echo "upgrade ok"
+      : > {str(upgrade_done)!r}
+      ;;
+    scripts/check-image-parity)
+      : > {str(parity_started)!r}
+      echo "parity line"
+      if [ "${{FAIL_PARITY:-0}}" = 1 ]; then
+        echo "parity mismatch" >&2
+        exit 1
+      fi
+      ;;
+    scripts/qualify-installations)
+      if [[ " $* " == *" --case plain "* ]]; then
+        : > {str(plain_started)!r}
+      elif [ ! -f {str(upgrade_done)!r} ]; then
+        echo "encrypted started before upgrade finished" >&2
+        exit 1
+      fi
+      echo "install ok"
+      ;;
+  esac
+  echo "end $cmd" >> "$log"
+  exit 0
+fi
+exit 1
+''')
+            (tools / 'nix').chmod(0o755)
+            env = os.environ | {'PATH': f'{tools}:{os.environ["PATH"]}', 'FROM': 'v1.0.99',
+                                'RUNNER_TEMP': str(base)}
+
+            passed = subprocess.run(['bash', str(ROOT / 'scripts/full-check-image')], cwd=ROOT, env=env,
+                                    capture_output=True, text=True)
+            self.assertEqual(passed.returncode, 0, passed.stderr + passed.stdout)
+            self.assertIn('[parity] parity line\n', passed.stdout)
+            self.assertIn('[plain] install ok\n', passed.stdout)
+            self.assertIn('[encrypted] install ok\n', passed.stdout)
+            self.assertIn('[upgrade] upgrade ok\n', passed.stdout)
+            events = log.read_text().splitlines()
+            self.assertTrue(any('scripts/qualify-upgrade' in e and '--cpus 10' in e for e in events))
+            self.assertTrue(any('--case plain --cpus 6' in e for e in events))
+            self.assertTrue(any('--case encrypted --cpus 8' in e for e in events))
+            # Both parity and plain start before upgrade finishes; encrypted starts after.
+            upgrade_end = next(i for i, e in enumerate(events) if e == 'end scripts/qualify-upgrade')
+            parity_start = next(i for i, e in enumerate(events) if e.startswith('start scripts/check-image-parity '))
+            plain_start = next(i for i, e in enumerate(events) if '--case plain ' in e)
+            encrypted_start = next(i for i, e in enumerate(events) if '--case encrypted ' in e)
+            self.assertLess(parity_start, upgrade_end)
+            self.assertLess(plain_start, upgrade_end)
+            self.assertGreater(encrypted_start, upgrade_end)
+
+            for marker in (log, parity_started, plain_started, upgrade_done):
+                marker.unlink(missing_ok=True)
+            failed = subprocess.run(['bash', str(ROOT / 'scripts/full-check-image')], cwd=ROOT,
+                                    env=env | {'FAIL_PARITY': '1'}, capture_output=True, text=True)
+            self.assertEqual(failed.returncode, 1)
+            self.assertIn('[parity] parity mismatch\n', failed.stdout)
+            self.assertIn('Image parity check failed', failed.stderr)
+            # Even when parity fails, all other checks still finish.
+            failed_events = log.read_text().splitlines()
+            self.assertTrue(any('--case plain ' in e for e in failed_events))
+            self.assertTrue(any('--case encrypted ' in e for e in failed_events))
+            self.assertTrue(any('end scripts/qualify-upgrade' == e for e in failed_events))
 
     def test_what_the_image_job_runs_counts(self):
         script = (ROOT / 'scripts/full-check-image').read_text()
@@ -145,30 +257,56 @@ class ImageReuseTests(unittest.TestCase):
 
 class CheckGroupTests(unittest.TestCase):
     @staticmethod
-    def checks(*extra, without=()):
+    def checks(*extra, without=(), cores=None):
         vms = {name for names in vm_test.vm_tests().values() for name in names}
         names = sorted((vms | {'omasnap', 'folio', 'system', *extra}) - set(without))
-        return {name: {'drv': f'/nix/store/{name}.drv', 'driver': f'/nix/store/{name}-driver.drv' if name in vms else None}
-                for name in names}, vms
+        entries = {}
+        for name in names:
+            entry = {'drv': f'/nix/store/{name}.drv', 'driver': f'/nix/store/{name}-driver.drv' if name in vms else None}
+            if cores is not None and name in cores:
+                entry['cores'] = cores[name]
+            entries[name] = entry
+        return entries, vms
 
     def test_every_check_is_built_and_every_vm_test_runs(self):
         checks, vms = self.checks('a-new-check')
         chosen = groups.groups(checks)
-        built = {path for part in chosen.values() for path in part}
+        built = {re.sub(r'\^\*(?:@\d+)?$', '', spec) for part in chosen.values() for spec in part}
         self.assertEqual({name for name, check in checks.items() if check['drv'] not in built}, groups.SOURCE_JOB)
-        self.assertEqual(chosen['ALONE'], ['/nix/store/shell-startup.drv'])
+        self.assertEqual(chosen['ALONE'], ['/nix/store/shell-startup.drv^*'])
         # The machines are built before the tests that run them.
-        self.assertEqual({path for path in chosen['PACKAGES'] if path.endswith('-driver.drv')},
-                         {f'/nix/store/{name}-driver.drv' for name in vms - groups.ALONE})
-        self.assertEqual(sorted(chosen['VMS']), sorted(f'/nix/store/{name}.drv' for name in vms - groups.ALONE))
-        self.assertEqual(chosen['VMS'][:2], ['/nix/store/settings-audit.drv', '/nix/store/settings-audit-2.drv'])
+        self.assertEqual({spec for spec in chosen['PACKAGES'] if spec.endswith('-driver.drv^*')},
+                         {f'/nix/store/{name}-driver.drv^*' for name in vms - groups.ALONE})
+        self.assertEqual(sorted(chosen['VMS']),
+                         sorted(f'/nix/store/{name}.drv^*@{groups.DEFAULT_CORES}' for name in vms - groups.ALONE))
+        self.assertEqual(chosen['VMS'][:len(groups.LONGEST)],
+                         [f'/nix/store/{name}.drv^*@{groups.DEFAULT_CORES}' for name in groups.LONGEST])
+        # The three 8-vCPU motion tests are prioritized ahead of the tail.
+        for name in ('tiling-motion-2', 'tiling-motion', 'screen-cover', 'installer-disk', 'window-motion'):
+            self.assertIn(name, groups.LONGEST)
+
+    def test_vm_checks_carry_their_declared_cores_and_fallback_to_default(self):
+        checks, _ = self.checks(cores={
+            'tiling-motion-2': 8,
+            'installer-disk': 2,
+            'boot': 4,
+            'vm': None,
+            'dictation': 0,
+        })
+        chosen = groups.groups(checks)
+        by_drv = dict(spec.split('@', 1) for spec in chosen['VMS'])
+        self.assertEqual(by_drv['/nix/store/tiling-motion-2.drv^*'], '8')
+        self.assertEqual(by_drv['/nix/store/installer-disk.drv^*'], '2')
+        self.assertEqual(by_drv['/nix/store/boot.drv^*'], '4')
+        self.assertEqual(by_drv['/nix/store/vm.drv^*'], str(groups.DEFAULT_CORES))
+        self.assertEqual(by_drv['/nix/store/dictation.drv^*'], str(groups.DEFAULT_CORES))
 
     def test_a_check_the_flake_lost_is_an_error(self):
         for name in ('folio', 'boot'):
             with self.subTest(name), self.assertRaisesRegex(ValueError, name):
                 groups.groups(self.checks(without=[name])[0])
 
-    def run_vms(self, outcomes):
+    def run_vms(self, outcomes, args=('--jobs', '1'), specs=None):
         """Runs the script's main with a nix that gives each test its next outcome; the order it saw and the exit code."""
         order = []
 
@@ -176,8 +314,9 @@ class CheckGroupTests(unittest.TestCase):
             name = command[-1]
             order.append(name)
             return mock.Mock(stdout=[f'{name}> output\n'], wait=mock.Mock(return_value=outcomes[name].pop(0)))
+        argv = ['run-vm-checks', *args, *(specs if specs is not None else outcomes)]
         with mock.patch.object(run_vms.subprocess, 'Popen', side_effect=start), \
-                mock.patch.object(run_vms.sys, 'argv', ['run-vm-checks', '--jobs', '1', *outcomes]), \
+                mock.patch.object(run_vms.sys, 'argv', argv), \
                 contextlib.redirect_stdout(io.StringIO()) as out:
             return run_vms.main(), order, out.getvalue()
 
@@ -189,10 +328,298 @@ class CheckGroupTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn('run-vm-checks: failed: long', out)
 
+    def test_annotated_specs_strip_cores_before_calling_nix(self):
+        code, order, out = self.run_vms(
+            {'/nix/store/a.drv^*': [1, 0], '/nix/store/b.drv^*': [0]},
+            args=('--jobs', '1', '--max-vcpus', '16'),
+            specs=('/nix/store/a.drv^*@8', '/nix/store/b.drv^*@4'),
+        )
+        self.assertEqual((code, order), (0, ['/nix/store/a.drv^*', '/nix/store/b.drv^*', '/nix/store/a.drv^*']))
+        self.assertIn('::warning title=Checks retried::These failed and run once more: /nix/store/a', out)
+
+    def test_vcpu_budget_prevents_three_8_vcpu_tests_from_running_together(self):
+        weights = {'m1': 8, 'm2': 8, 'm3': 8}
+        state_lock = threading.Lock()
+        active_vcpus = 0
+        peak_vcpus = 0
+        active_jobs = 0
+        peak_jobs = 0
+        first_pair = threading.Barrier(2, timeout=5)
+        m3_started_during_pair = False
+
+        def fake_run(installable):
+            nonlocal active_vcpus, peak_vcpus, active_jobs, peak_jobs, m3_started_during_pair
+            with state_lock:
+                active_vcpus += weights[installable]
+                active_jobs += 1
+                peak_vcpus = max(peak_vcpus, active_vcpus)
+                peak_jobs = max(peak_jobs, active_jobs)
+                if installable == 'm3' and active_jobs > 2:
+                    m3_started_during_pair = True
+            if installable in ('m1', 'm2'):
+                first_pair.wait()
+            with state_lock:
+                active_vcpus -= weights[installable]
+                active_jobs -= 1
+            return True
+
+        with mock.patch.object(run_vms, 'run', side_effect=fake_run), \
+                mock.patch.object(run_vms.sys, 'argv',
+                                  ['run-vm-checks', '--jobs', '3', '--max-vcpus', '16', 'm1@8', 'm2@8', 'm3@8']), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(run_vms.main(), 0)
+        self.assertEqual(peak_vcpus, 16)
+        self.assertEqual(peak_jobs, 2)
+        self.assertFalse(m3_started_during_pair)
+
+    def test_vcpu_budget_packs_8_vcpu_test_with_two_4_vcpu_tests(self):
+        weights = {'s1': 4, 'm1': 8, 'm2': 8, 's2': 4}
+        state_lock = threading.Lock()
+        active_vcpus = 0
+        peak_vcpus = 0
+        peak_jobs = 0
+        active_jobs = 0
+        trio = threading.Barrier(3, timeout=5)
+        started_order = []
+
+        def fake_run(installable):
+            nonlocal active_vcpus, peak_vcpus, active_jobs, peak_jobs
+            with state_lock:
+                started_order.append(installable)
+                active_vcpus += weights[installable]
+                active_jobs += 1
+                peak_vcpus = max(peak_vcpus, active_vcpus)
+                peak_jobs = max(peak_jobs, active_jobs)
+            # s1 (4) + m1 (8) + s2 (4) = 16 vCPUs run concurrently; m2 (8) waits.
+            if installable in ('s1', 'm1', 's2'):
+                trio.wait()
+            with state_lock:
+                active_vcpus -= weights[installable]
+                active_jobs -= 1
+            return True
+
+        with mock.patch.object(run_vms, 'run', side_effect=fake_run), \
+                mock.patch.object(run_vms.sys, 'argv',
+                                  ['run-vm-checks', '--jobs', '3', '--max-vcpus', '16', 's1@4', 'm1@8', 'm2@8', 's2@4']), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(run_vms.main(), 0)
+        self.assertEqual(peak_vcpus, 16)
+        self.assertEqual(peak_jobs, 3)
+        self.assertEqual(set(started_order[:3]), {'s1', 'm1', 's2'})
+        self.assertEqual(started_order[3], 'm2')
+
+    def test_a_test_larger_than_max_vcpus_still_runs_without_deadlock(self):
+        state_lock = threading.Lock()
+        active_jobs = 0
+        peak_jobs = 0
+        ran = []
+
+        def fake_run(installable):
+            nonlocal active_jobs, peak_jobs
+            with state_lock:
+                active_jobs += 1
+                peak_jobs = max(peak_jobs, active_jobs)
+                ran.append(installable)
+            with state_lock:
+                active_jobs -= 1
+            return True
+
+        with mock.patch.object(run_vms, 'run', side_effect=fake_run), \
+                mock.patch.object(run_vms.sys, 'argv',
+                                  ['run-vm-checks', '--jobs', '3', '--max-vcpus', '4', 'huge@8', 'small@2']), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(run_vms.main(), 0)
+        self.assertEqual(ran, ['huge', 'small'])
+        self.assertEqual(peak_jobs, 1)
+
+    def test_backwards_compatibility_without_max_vcpus_or_cores(self):
+        trio = threading.Barrier(3, timeout=5)
+        seen = []
+
+        def fake_run(installable):
+            seen.append(installable)
+            trio.wait()
+            return True
+
+        with mock.patch.object(run_vms, 'run', side_effect=fake_run), \
+                mock.patch.object(run_vms.sys, 'argv', ['run-vm-checks', '--jobs', '3', 'a', 'b', 'c']), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(run_vms.main(), 0)
+        self.assertEqual(set(seen), {'a', 'b', 'c'})
+
     def test_the_source_job_builds_what_the_checks_job_leaves_out(self):
         source = WORKFLOW.split('\n  source:\n', 1)[1].split('\n  checks:\n', 1)[0]
         built = set(re.findall(r'\.#checks\.x86_64-linux\.([\w-]+)', source))
         self.assertEqual(built, groups.SOURCE_JOB)
+
+    def test_the_source_job_batches_prebuilt_and_parallelizes_standalone_checks(self):
+        source = WORKFLOW.split('\n  source:\n', 1)[1].split('\n  checks:\n', 1)[0]
+        self.assertEqual(re.findall(r'scripts/check-prebuilt[^\n]*', source), ['scripts/check-prebuilt --all'])
+        for check in ('tests/assistant-overlay.py', 'tests/assistant-reply-views.py',
+                      'tests/launcher.py', 'tests/nixos-native'):
+            self.assertIn(f'check {check} scripts/once-more python3 -B {check}', source)
+
+    def test_the_checks_job_extracts_cores_and_caps_vcpus(self):
+        checks_job = WORKFLOW.split('\n  checks:\n', 1)[1].split('\n  image:\n', 1)[0]
+        eval_script = (ROOT / 'scripts/ci-eval-checks').read_text()
+        self.assertIn('virtualisation.cores', eval_script)
+        self.assertIn('scripts/run-vm-checks --jobs 3 --max-vcpus 16', checks_job)
+
+    def test_the_checks_job_evaluates_the_flake_once(self):
+        checks = WORKFLOW.split('\n  checks:\n', 1)[1].split('\n  image:\n', 1)[0]
+        self.assertNotIn('nix flake check', checks)
+        self.assertNotIn('steps.flake', checks)
+        self.assertIn('id: choose', checks)
+        self.assertIn('python3 -I -B scripts/ci-eval-checks --output "$RUNNER_TEMP/checks.json"', checks)
+        self.assertIn('python3 -I -B scripts/ci-check-groups "$RUNNER_TEMP/checks.json" >> "$GITHUB_ENV"', checks)
+        self.assertEqual(checks.count("steps.choose.outcome == 'success'"), 3)
+
+
+def nix_usable():
+    if not shutil.which('nix'):
+        return False
+    try:
+        return subprocess.run([*eval_checks.NIX, 'eval', '--expr', '1'],
+                              capture_output=True, text=True, timeout=30).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+class EvalChecksTests(unittest.TestCase):
+    VALID_FLAKE = """\
+{
+  outputs = { self }: let
+    mkDrv = name: extra: (derivation {
+      inherit name;
+      system = "x86_64-linux";
+      builder = "/bin/sh";
+      args = [ "-c" "echo ok > $out" ];
+    }) // extra;
+    driverDrv = mkDrv "vm-check-driver" { };
+  in {
+    checks.x86_64-linux = {
+      plain = mkDrv "plain-check" { };
+      vm-like = mkDrv "vm-check" {
+        driver = driverDrv;
+        nodes.machine.virtualisation.cores = 8;
+      };
+    };
+    packages.x86_64-linux = {
+      default = mkDrv "pkg-default" { };
+    };
+    devShells.x86_64-linux = {
+      default = mkDrv "dev-shell" { };
+    };
+    nixosConfigurations.demo = {
+      config.system.build.toplevel = mkDrv "nixos-demo" { };
+    };
+    nixosModules = {
+      attr = { };
+      func = { ... }: { };
+      file = ./mod.nix;
+    };
+    templates.default = {
+      path = ./tpl;
+      description = "Demo template";
+    };
+  };
+}
+"""
+
+    def test_locked_flake_url_covers_clean_path_and_dirty_trees(self):
+        nar = 'sha256-abc+123/xyz='
+        quoted = 'sha256-abc%2B123%2Fxyz%3D'
+        clean = {'url': 'git+file:///repo?ref=refs/heads/main&rev=1234',
+                 'locked': {'type': 'git', 'rev': '1234', 'narHash': nar}}
+        self.assertEqual(eval_checks.locked_flake_url(clean),
+                         f'git+file:///repo?ref=refs/heads/main&rev=1234&narHash={quoted}')
+
+        shallow = {'url': 'git+file:///repo?rev=1234&shallow=1',
+                   'locked': {'type': 'git', 'rev': '1234', 'shallow': True, 'narHash': nar}}
+        self.assertEqual(eval_checks.locked_flake_url(shallow),
+                         f'git+file:///repo?rev=1234&shallow=1&narHash={quoted}')
+
+        path_ref = {'url': f'path:/tmp/f?lastModified=1&narHash={quoted}',
+                    'locked': {'type': 'path', 'narHash': nar}}
+        self.assertEqual(eval_checks.locked_flake_url(path_ref), path_ref['url'])
+
+        dirty = {'url': 'git+file:///repo', 'dirtyRevision': '1234-dirty',
+                 'path': '/nix/store/aaa-source', 'lastModified': 42,
+                 'locked': {'type': 'git', 'dirtyRev': '1234-dirty', 'narHash': nar}}
+        self.assertEqual(eval_checks.locked_flake_url(dirty),
+                         f'path:/nix/store/aaa-source?lastModified=42&narHash={quoted}')
+
+    def make_flake(self, nix_text, git=False, dirty=False):
+        directory = tempfile.TemporaryDirectory(prefix='cybexos-eval-checks-')
+        self.addCleanup(directory.cleanup)
+        root = Path(directory.name)
+        (root / 'mod.nix').write_text('{ }\n')
+        (root / 'tpl').mkdir()
+        (root / 'tpl' / 'file.txt').write_text('hello\n')
+        (root / 'flake.nix').write_text(nix_text)
+        if git:
+            subprocess.run(['git', 'init', '-q', '-b', 'main', str(root)], check=True)
+            subprocess.run(['git', '-C', str(root), 'config', 'user.name', 'Test'], check=True)
+            subprocess.run(['git', '-C', str(root), 'config', 'user.email', 't@example.invalid'], check=True)
+            subprocess.run(['git', '-C', str(root), 'add', '.'], check=True)
+            subprocess.run(['git', '-C', str(root), 'commit', '-q', '-m', 'init'], check=True)
+            if dirty:
+                (root / 'tpl' / 'file.txt').write_text('dirty\n')
+            return root, str(root)
+        return root, f'path:{root}'
+
+    @unittest.skipUnless(nix_usable(), 'nix is unavailable')
+    def test_valid_flake_matches_direct_nix_eval_clean_and_dirty(self):
+        for label, kwargs in (('path', {}), ('clean-git', {'git': True}), ('dirty-git', {'git': True, 'dirty': True})):
+            with self.subTest(label):
+                root, ref = self.make_flake(self.VALID_FLAKE, **kwargs)
+                output = root / 'checks.json'
+                result = subprocess.run(
+                    ['python3', '-I', '-B', str(ROOT / 'scripts/ci-eval-checks'),
+                     '--flake', ref, '--output', str(output), '--no-eval-cache'],
+                    capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                got = json.loads(output.read_text())
+                expected_run = subprocess.run(
+                    [*eval_checks.NIX, 'eval', '--json', '--no-eval-cache', f'{ref}#checks.x86_64-linux',
+                     '--apply', 'builtins.mapAttrs (_: check: { drv = check.drvPath; driver = check.driver.drvPath or null; cores = if check ? nodes then builtins.foldl\' builtins.add 0 (map (n: n.virtualisation.cores or 1) (builtins.attrValues check.nodes)) else null; })'],
+                    capture_output=True, text=True, check=True)
+                expected = json.loads(expected_run.stdout)
+                self.assertEqual(got, expected)
+                self.assertIsNone(got['plain']['driver'])
+                self.assertIsNone(got['plain']['cores'])
+                self.assertIsNotNone(got['vm-like']['driver'])
+                self.assertEqual(got['vm-like']['cores'], 8)
+
+    @unittest.skipUnless(nix_usable(), 'nix is unavailable')
+    def test_invalid_flake_outputs_fail_evaluation(self):
+        cases = {
+            'broken-package': ('packages.x86_64-linux.broken = builtins.throw "pkg boom";', 'pkg boom'),
+            'non-drv-package': ('packages.x86_64-linux.bad = "not-a-drv";', 'packages.x86_64-linux.bad: expected a derivation'),
+            'broken-devshell': ('devShells.x86_64-linux.default = builtins.throw "shell boom";', 'shell boom'),
+            'broken-check': ('checks.x86_64-linux.broken = builtins.throw "check boom";', 'check boom'),
+            'broken-nixos-config': ('nixosConfigurations.bad.config.system.build.toplevel = builtins.throw "cfg boom";', 'cfg boom'),
+            'bad-nixos-module': ('nixosModules.bad = 42;', 'nixosModules.bad: expected an attribute set, function or path'),
+            'missing-template-path': ('templates.bad = { path = "/nonexistent/cybexos-template"; description = "x"; };', 'templates.bad: path does not exist'),
+            'unknown-top-level-output': ('unexpectedOutput = { };', 'unexpected top-level flake outputs: unexpectedOutput'),
+            'impure-reference': ('packages.x86_64-linux.impure = mkDrv (builtins.readFile /etc/hostname);', 'pure evaluation mode'),
+        }
+        for name, (snippet, expected_error) in cases.items():
+            with self.subTest(name):
+                flake = (
+                    '{ outputs = { self }: let mkDrv = n: derivation { name = n; system = "x86_64-linux"; '
+                    'builder = "/bin/sh"; args = [ "-c" "echo > $out" ]; }; in {\n'
+                    '  checks.x86_64-linux.ok = mkDrv "ok";\n'
+                    f'  {snippet}\n'
+                    '}; }\n'
+                )
+                _, ref = self.make_flake(flake)
+                result = subprocess.run(
+                    ['python3', '-I', '-B', str(ROOT / 'scripts/ci-eval-checks'),
+                     '--flake', ref, '--no-eval-cache'],
+                    capture_output=True, text=True)
+                self.assertNotEqual(result.returncode, 0, f'{name} unexpectedly succeeded: {result.stdout}')
+                self.assertIn(expected_error, result.stderr)
 
 
 class FollowerTests(unittest.TestCase):

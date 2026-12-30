@@ -351,7 +351,7 @@ in pkgs.testers.runNixOSTest {
 
     # As frames the films are gigabytes; most of one is the same as the next.
     frames = sorted(path.name for path in out.glob("*.ppm"))
-    subprocess.run(["${pkgs.gnutar}/bin/tar", "-C", str(out), "-I", "${pkgs.zstd}/bin/zstd -3 --long=27 -T0", "--remove-files",
+    subprocess.run(["${pkgs.gnutar}/bin/tar", "-C", str(out), "-I", "${pkgs.zstd}/bin/zstd -3 -T2", "--remove-files",
                     "-cf", str(out / "frames.tar.zst"), *frames], check=True)
     journal = machine.succeed("journalctl _SYSTEMD_USER_UNIT=quickshell.service -b --no-pager -o short-monotonic")
     (out / "quickshell.log").write_text(journal)

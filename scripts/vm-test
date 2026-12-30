@@ -31,6 +31,15 @@ NIX = ['nix', '--extra-experimental-features', 'nix-command flakes']
 # an edit to all 15 tests spent 17 minutes building before one had started.
 MOST = 3
 
+# Longest-running VM tests first, matching scripts/ci-check-groups so a batch
+# doesn't leave its slowest test starting last.
+LONGEST = (
+    'tiling-motion-2', 'tiling-motion', 'screen-cover', 'installer-disk', 'window-motion',
+    'settings-audit', 'settings-audit-2', 'boot', 'vm', 'dictation', 'hyprland-pointer',
+    'session-restarts', 'wayland-scale', 'browser-1password', 'browser-ardia',
+    'desktop-sessions', 'lock-terminal',
+)
+
 # Code whose change runs a VM test, beside the test's own files: what the
 # test is the only check of. Patterns as in .fast-test.json, whose vm-tests
 # step lists them too (tests/nixos/test_vm_tests.py keeps the two equal).
@@ -160,6 +169,12 @@ def changed_tests(files, root=ROOT):
     return sorted(chosen)
 
 
+def ordered(names):
+    """Order VM tests longest-first, preserving relative order for the rest."""
+    rank = {name: index for index, name in enumerate(LONGEST)}
+    return sorted(names, key=lambda name: rank.get(name, len(LONGEST)))
+
+
 def drivers(names):
     """Evaluate the tests' drivers in one go: their systems share most of the work."""
     listed = ' '.join(f'"{name}"' for name in names)
@@ -170,13 +185,14 @@ def drivers(names):
 
 
 def run(names, jobs):
+    names = ordered(names)
     print('vm-test: evaluating ' + ' '.join(names) + ' here', flush=True)
     paths = drivers(names)
-    subprocess.run([*NIX, 'copy', '--derivation', '--to', f'ssh-ng://{BEAST}', *paths.values()], cwd=ROOT, check=True)
+    subprocess.run([*NIX, 'copy', '--derivation', '--to', f'ssh-ng://{BEAST}', *(paths[n] for n in names)], cwd=ROOT, check=True)
     print('vm-test: building and running them on The Beast', flush=True)
     remote = (ROOT / 'scripts/vm-test-beast').read_text()
     return subprocess.run(['beast-resource', 'run', '--task', 'Cybex OS VM tests', '--ttl', '2h', '--',
-                           'python3', '-c', remote, str(jobs), *(f'{n}={p}' for n, p in paths.items())]).returncode
+                           'python3', '-c', remote, str(jobs), *(f'{n}={paths[n]}' for n in names)]).returncode
 
 
 def main():

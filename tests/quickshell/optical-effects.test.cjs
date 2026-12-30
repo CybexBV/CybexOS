@@ -6,6 +6,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
+const vm = require("node:vm");
 const { shellDir, load, untranslated } = require("./shell.cjs");
 
 const repo = path.resolve(shellDir, "../..");
@@ -107,11 +108,23 @@ test("every GPU ShaderEffect is gated on opticalEffects, GPU availability and ac
     for (const rel of shaderHolders) {
         const src = read(rel);
         assert.match(src, /ShaderEffect\s*\{/, `${rel} must use ShaderEffect`);
-        assert.match(src, /GraphicsInfo\.api !== GraphicsInfo\.Software\s*&& GraphicsInfo\.api !== GraphicsInfo\.Unknown/,
-            `${rel} must guard ShaderEffect against software rendering`);
+        assert.match(src, /GraphicsInfo\.api !== GraphicsInfo\.Software\s*&& GraphicsInfo\.api !== GraphicsInfo\.Unknown\s*&& !Theme\.softwareRenderer/,
+            `${rel} must guard ShaderEffect against both Qt software and Mesa software GL rendering`);
         assert.match(src, /Theme\.opticalEffects/, `${rel} must gate its shader on Theme.opticalEffects`);
         assert.match(src, /\.frag\.qsb/, `${rel} must load a compiled .frag.qsb pack`);
     }
+
+    // Non-ShaderEffect GPU-gated sites (IslandDrop, RectangularShadow, ClippingRectangle).
+    assert.match(read("Bar/ClockIsland.qml"),
+        /drawable:\s*GraphicsInfo\.api !== GraphicsInfo\.Software\s*&& GraphicsInfo\.api !== GraphicsInfo\.Unknown\s*&& !Theme\.softwareRenderer/);
+    assert.equal([...read("Popovers/BlockMeter.qml").matchAll(
+        /root\.GraphicsInfo\.api !== GraphicsInfo\.Software\s*&& !Theme\.softwareRenderer/g)].length, 2);
+    assert.match(read("OverviewView.qml"),
+        /GraphicsInfo\.api !== GraphicsInfo\.Software\s*&& !Theme\.softwareRenderer/);
+    assert.match(read("Software/MediaFrame.qml"),
+        /rounded:\s*GraphicsInfo\.api !== GraphicsInfo\.Software\s*&& !Theme\.softwareRenderer/);
+    assert.match(read("SoftwareUpdate/UpdateHero.qml"),
+        /GraphicsInfo\.api === GraphicsInfo\.Software \|\| Theme\.softwareRenderer \? square : rounded/);
 
     const orb = read("Common/VoiceOrb.qml");
     assert.match(orb, /glassActive: Theme\.opticalEffects && gpuReady && visible/);
@@ -150,4 +163,38 @@ test("optical enhancements stay wired to what still has them", () => {
 test("the rim watches the pointer from its card, so what lies under it still lights up", () => {
     // tests/qml/tst_optical_rim.qml shows why.
     assert.match(read("Common/OpticalRim.qml"), /HoverHandler \{\s*id: rimHover\s*parent: root\.parent\s/);
+});
+
+test("Theme.softwareRenderer detects Mesa software GL env vars and honours CYBEXOS_SOFTWARE_GL overrides", () => {
+    const theme = read("Common/Theme.qml");
+    const block = theme.match(
+        /(readonly property string softwareGlValue:[\s\S]*?readonly property bool softwareRenderer:[\s\S]*?wlrRendererValue === "pixman")/
+    );
+    assert.ok(block, "Theme.qml must declare softwareRenderer from environment variables");
+    const js = block[1]
+        .replace(/readonly property (?:string|bool) (\w+):/g, "const $1 =")
+        + "; softwareRenderer;";
+    const evaluate = env => vm.runInNewContext(js, {
+        Quickshell: { env: name => env[name] ?? "" }
+    });
+
+    assert.equal(evaluate({}), false, "clean hardware environment must default false");
+    assert.equal(evaluate({ GALLIUM_DRIVER: "radeonsi" }), false);
+    assert.equal(evaluate({ GALLIUM_DRIVER: "iris" }), false);
+    assert.equal(evaluate({ CYBEXOS_SOFTWARE_GL: "1" }), true);
+    assert.equal(evaluate({ CYBEXOS_SOFTWARE_GL: "true" }), true);
+    assert.equal(evaluate({ LIBGL_ALWAYS_SOFTWARE: "1" }), true);
+    assert.equal(evaluate({ LIBGL_ALWAYS_SOFTWARE: "yes" }), true);
+    assert.equal(evaluate({ GALLIUM_DRIVER: "llvmpipe" }), true);
+    assert.equal(evaluate({ GALLIUM_DRIVER: "softpipe" }), true);
+    assert.equal(evaluate({ GALLIUM_DRIVER: "swr" }), true);
+    assert.equal(evaluate({ QT_QUICK_BACKEND: "software" }), true);
+    assert.equal(evaluate({ WLR_RENDERER: "pixman" }), true);
+    assert.equal(evaluate({
+        CYBEXOS_SOFTWARE_GL: "0",
+        LIBGL_ALWAYS_SOFTWARE: "1",
+        GALLIUM_DRIVER: "llvmpipe",
+        QT_QUICK_BACKEND: "software",
+        WLR_RENDERER: "pixman"
+    }), false, "CYBEXOS_SOFTWARE_GL=0 must override software detection");
 });

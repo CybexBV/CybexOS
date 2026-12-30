@@ -288,6 +288,7 @@ TEST_IPC = '''
                 ask: ask && ask.visible ? ask.plainText : null,
                 checkIcon: checkIcon ? checkIcon.name : null,
                 tryQuestion: tryQuestion ? tryQuestion.visible : false,
+                autoAttempted: Welcome.autoAttempted, notifDnd: Settings.notifDnd,
                 // Ask Cybex is open: a new question, or the last reply still unseen.
                 asking: Assistant.composing || Assistant.replyOpen});
         }
@@ -363,6 +364,7 @@ class Session:
             'QT_PLUGIN_PATH': os.environ.get('CYBEXOS_QT_PLUGIN_PATH', ''),
             'WLR_BACKENDS': 'headless', 'WLR_RENDERER': 'pixman', 'WLR_LIBINPUT_NO_DEVICES': '1',
             'HYPRLAND_INSTANCE_SIGNATURE': '', 'CYBEXOS_LANG': 'en', 'CYBEXOS_WELCOME': '1',
+            'CYBEXOS_WELCOME_POLL_MS': '250',
             'CYBEXOS_CONNECTED_WIDGETS': '0', 'CYBEXOS_DEVELOPER_TOOLS': '0', 'PYTHONDONTWRITEBYTECODE': '1',
             'CYBEXOS_THEME_ROOT': str(self.home / '.local/share/cybexos/themes'),
             'QML_IMPORT_PATH': str(imports) + ':' + os.environ.get('CYBEXOS_QML_IMPORT_PATH', ''),
@@ -760,7 +762,8 @@ def main():
             onepassword.execute('PRAGMA journal_mode=WAL')
             onepassword.execute('CREATE TABLE accounts (account_uuid TEXT PRIMARY KEY NOT NULL, data BLOB NOT NULL)')
             onepassword.commit()
-            time.sleep(5)
+            # Past 2+ ticks of ConnectStep's poll timer (250 ms under CYBEXOS_WELCOME_POLL_MS).
+            time.sleep(0.7)
             assert session.state()['connect']['password'] == 'opened'
             onepassword.execute("INSERT INTO accounts VALUES ('personal', x'00')")
             onepassword.commit()
@@ -804,7 +807,8 @@ def main():
             local_state.parent.mkdir(parents=True)
             local_state.write_text(json.dumps({'profile': {'last_used': 'Default',
                 'info_cache': {'Default': {'gaia_id': '', 'user_name': '', 'name': 'Person 1'}}}}))
-            time.sleep(5)
+            # Past 2+ ticks of ConnectStep's poll timer (250 ms under CYBEXOS_WELCOME_POLL_MS).
+            time.sleep(0.7)
             assert session.state()['connect']['google'] == 'opened', session.state()
             local_state.write_text(json.dumps({'profile': {'last_used': 'Default',
                 'info_cache': {'Default': {'gaia_id': '1234567890', 'user_name': 'ada@example.com', 'name': 'Ada'}}}}))
@@ -1031,7 +1035,7 @@ def main():
             # (NotifPolicy.guideRoute), so the reference desktop would show a
             # toast the peek no longer has. Focus keeps both frames toast-free.
             session.patch_settings(notifDnd=True)
-            time.sleep(1)
+            session.wait(lambda: session.probe().get('notifDnd'), 'Focus enabled before closing guide')
             session.ipc('close')
             session.wait(lambda: session.guide_rect() is None, 'guide unmapped')
             desktop = session.capture(base, 'desktop.png')
@@ -1092,7 +1096,7 @@ def main():
             session.wait(lambda: not session.state()['coversAssistant'], 'the assistant uncovered after dismissal')
             session.wait(lambda: session.state_path.exists() and json.loads(session.state_path.read_text()).get('status') == 'dismissed', 'saved dismissal')
             session.start_shell('qs-restart.log')
-            time.sleep(1)
+            session.wait(lambda: session.probe().get('autoAttempted'), 'auto-open checked after dismissal')
             assert not session.state()['open'] and session.state()['status'] == 'dismissed'
             assert session.probe()['watchers'] == 0, 'a closed guide holds no claim'
             session.ipc('open', '')
@@ -1184,7 +1188,7 @@ def main():
             session.patch_settings(reducedMotion=False)
             session.env['CYBEXOS_WELCOME'] = '0'
             session.start_shell('qs-disabled.log')
-            time.sleep(1)
+            session.wait(lambda: session.probe().get('autoAttempted'), 'auto-open checked while suppressed')
             assert not session.state()['open'], 'environment suppression'
             session.check_logs()
             print(json.dumps({'plainBackgroundDifference': round(default_diff, 2),

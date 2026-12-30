@@ -1,5 +1,6 @@
 """Recorded failure signatures from the snapshot check in #22."""
 import contextlib
+import datetime
 import io
 import json
 from pathlib import Path
@@ -188,3 +189,131 @@ class VendorReview(unittest.TestCase):
         (self.tree / 'CMakeLists.txt').write_text('')
         with self.assertRaisesRegex(ValueError, 'layout'):
             review.adapt_folio(recipe, self.tree)
+
+    def test_desktop_vm_test_retries_once_on_failure_or_timeout(self):
+        # Passes on attempt 1: no retry.
+        with patch.object(review.subprocess, 'run') as ran:
+            review.run_desktop_test('/drv', self.root)
+            self.assertEqual(ran.call_count, 1)
+
+        # Transient failure or timeout on attempt 1 retries once with a fresh directory.
+        for error in (subprocess.CalledProcessError(1, 'driver'), subprocess.TimeoutExpired('driver', 900)):
+            seen_dirs = []
+
+            def run_once(cmd, **kwargs):
+                seen_dirs.append(kwargs['cwd'])
+                if len(seen_dirs) == 1:
+                    raise error
+                return subprocess.CompletedProcess(cmd, 0)
+
+            with self.subTest(error=type(error).__name__), \
+                    patch.object(review.subprocess, 'run', side_effect=run_once), \
+                    contextlib.redirect_stdout(io.StringIO()) as out:
+                review.run_desktop_test('/drv', self.root)
+            self.assertEqual(len(seen_dirs), 2)
+            self.assertNotEqual(seen_dirs[0], seen_dirs[1])
+            self.assertIn('retrying once', out.getvalue())
+
+        # Failing twice propagates the error.
+        with patch.object(review.subprocess, 'run', side_effect=subprocess.CalledProcessError(1, 'driver')) as ran, \
+                contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaises(subprocess.CalledProcessError):
+                review.run_desktop_test('/drv', self.root)
+            self.assertEqual(ran.call_count, 2)
+
+    def test_plan_candidates_reuses_fresh_passes_skips_recent_failures_and_respects_changes(self):
+        now = datetime.datetime(2026, 12, 30, 12, 0, tzinfo=datetime.UTC)
+        rows = [
+            {'name': 'folio', 'behind': True, 'latest': '0.8.7'},
+            {'name': 'omawrite', 'behind': True, 'latest': '0.7.9'},
+            {'name': 't3-code', 'behind': True, 'latest': '1.0.0'},
+        ]
+        folio_tag = review.review_tag('0.8.7', review.recipe_hash('folio'))
+        omawrite_tag = review.review_tag('0.7.9', review.recipe_hash('omawrite'))
+
+        def make_run(run_id, days_ago, *, branch='main', path=review.WORKFLOW_PATH, head_repo=1):
+            created = (now - datetime.timedelta(days=days_ago)).strftime('%Y-%m-%dT%H:%M:%SZ')
+            return {'id': run_id, 'created_at': created, 'head_branch': branch, 'path': path,
+                    'repository': {'id': 1}, 'head_repository': {'id': head_repo}}
+
+        def make_api(runs, artifacts_by_run, jobs_by_run):
+            def api(path):
+                if path.startswith('repos/CybexBV/CybexOS/actions/workflows/vendor-updates.yml/runs'):
+                    return {'workflow_runs': runs}
+                for rid, arts in artifacts_by_run.items():
+                    if path == f'repos/CybexBV/CybexOS/actions/runs/{rid}/artifacts?per_page=100':
+                        return {'artifacts': arts}
+                for rid, jobs in jobs_by_run.items():
+                    if path == f'repos/CybexBV/CybexOS/actions/runs/{rid}/jobs?per_page=100':
+                        return {'jobs': jobs}
+                return {}
+            return api
+
+        # Yesterday: omawrite passed with >24h left; folio failed.
+        runs = [make_run(10, 1)]
+        fresh_expiry = (now + datetime.timedelta(days=5)).strftime('%Y-%m-%dT%H:%M:%SZ')
+        api = make_api(
+            runs,
+            {10: [{'id': 101, 'name': f'review-omawrite-{omawrite_tag}-1', 'expired': False, 'expires_at': fresh_expiry}]},
+            {10: [{'name': review.job_label('folio', folio_tag), 'status': 'completed', 'conclusion': 'failure'}]},
+        )
+        plan = review.plan_candidates(rows, api=api, repo='CybexBV/CybexOS', current_run_id=11, now=now)
+        by_name = {item['name']: item for item in plan}
+        self.assertEqual(by_name['omawrite']['action'], 'reuse')
+        self.assertEqual(by_name['omawrite']['run_id'], 10)
+        self.assertEqual(by_name['folio']['action'], 'skip_failed')
+
+        # Expiring artifact (<24h left) refreshes instead of falling back to an older failure.
+        soon_expiry = (now + datetime.timedelta(hours=12)).strftime('%Y-%m-%dT%H:%M:%SZ')
+        api = make_api(
+            [make_run(10, 6), make_run(9, 7)],
+            {10: [{'id': 101, 'name': f'review-omawrite-{omawrite_tag}-1', 'expired': False, 'expires_at': soon_expiry}],
+             9: []},
+            {10: [{'name': review.job_label('omawrite', omawrite_tag), 'status': 'completed', 'conclusion': 'success'}],
+             9: [{'name': review.job_label('omawrite', omawrite_tag), 'status': 'completed', 'conclusion': 'failure'}]},
+        )
+        plan = review.plan_candidates([rows[1]], api=api, repo='CybexBV/CybexOS', current_run_id=11, now=now)
+        self.assertEqual(plan[0]['action'], 'run')
+
+        # Failures older than 7 days, fork runs, or dedupe=False always run fresh.
+        api = make_api(
+            [make_run(8, 8), make_run(7, 1, head_repo=999), make_run(6, 1, branch='pr-branch')],
+            {8: [], 7: [], 6: []},
+            {8: [{'name': review.job_label('folio', folio_tag), 'status': 'completed', 'conclusion': 'failure'}],
+             7: [{'name': review.job_label('folio', folio_tag), 'status': 'completed', 'conclusion': 'failure'}],
+             6: [{'name': review.job_label('folio', folio_tag), 'status': 'completed', 'conclusion': 'failure'}]},
+        )
+        plan = review.plan_candidates([rows[0]], api=api, repo='CybexBV/CybexOS', current_run_id=11, now=now)
+        self.assertEqual(plan[0]['action'], 'run')
+
+        # API failures fail open so a needed review is never silently suppressed.
+        def failing_api(_path):
+            raise RuntimeError('rate limited')
+        with contextlib.redirect_stderr(io.StringIO()):
+            plan = review.plan_candidates(rows, api=failing_api, repo='CybexBV/CybexOS', current_run_id=11, now=now)
+        self.assertEqual([item['action'] for item in plan], ['run', 'run'])
+
+    def test_resolve_links_rejects_wrong_attempt_expired_skipped_and_untrusted_runs(self):
+        plan = [
+            {'name': 'folio', 'tag': '0.8.7-aaaaaaaaaaaa', 'action': 'run'},
+            {'name': 'omawrite', 'tag': '0.7.9-bbbbbbbbbbbb', 'action': 'reuse', 'run_id': 5},
+        ]
+        current = [
+            {'id': 1, 'name': 'review-folio-0.8.7-aaaaaaaaaaaa-1', 'expired': False},
+            {'id': 2, 'name': 'review-folio-0.8.7-aaaaaaaaaaaa-2', 'expired': True},
+        ]
+        # Untrusted fork run for reuse must be rejected.
+        def fork_api(path):
+            if path == 'repos/CybexBV/CybexOS/actions/runs/5':
+                return {'id': 5, 'head_branch': 'main', 'path': review.WORKFLOW_PATH,
+                        'repository': {'id': 1}, 'head_repository': {'id': 2}}
+            return {'artifacts': [{'id': 9, 'name': 'review-omawrite-0.7.9-bbbbbbbbbbbb-1', 'expired': False}]}
+        links = review.resolve_links(plan, server='https://github.com', repo='CybexBV/CybexOS',
+                                     run_id='7', attempt='2', current_artifacts=current, api=fork_api)
+        self.assertEqual(links, [])
+
+        # skip_failed never emits a link even if an artifact exists.
+        skipped = [{'name': 'folio', 'tag': '0.8.7-aaaaaaaaaaaa', 'action': 'skip_failed'}]
+        links = review.resolve_links(skipped, server='https://github.com', repo='CybexBV/CybexOS',
+                                     run_id='7', attempt='1', current_artifacts=current, api=fork_api)
+        self.assertEqual(links, [])

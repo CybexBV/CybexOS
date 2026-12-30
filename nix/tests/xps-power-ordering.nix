@@ -1,9 +1,9 @@
 # Check the real packaged services and generated LPMd override without starting
 # hardware daemons. Targets and D-Bus are isolated from the build host. Also
 # check that LPMd's policies are Intel's but for Panther Lake's low-power mode.
-{ nixpkgs, pkgs, module, system }:
+{ nixpkgs, pkgs, module ? null, system ? "x86_64-linux", xpsConfig ? null }:
 let
-  config = (nixpkgs.lib.nixosSystem {
+  config = if xpsConfig != null then xpsConfig else (nixpkgs.lib.nixosSystem {
     inherit system;
     modules = [ module ./machine.nix {
       cybexos.hardware.xps = { enable = true; sku = "0DB9"; camera = false; };

@@ -233,6 +233,118 @@ printf '%s' "${{XDG_DATA_DIRS:-}}" > {shlex.quote(str(captured_dirs))}
         self.assertEqual(result.stdout.strip(),
                          'rendered from ' + str(root / 'home/.config/cybexos/shell.json'))
 
+    def _run_software_gl_probe(self, *, drm_root, extra_env=None):
+        """Run `cybexos-runtime exec quickshell` with a stub `qs` that prints CYBEXOS_SOFTWARE_GL."""
+        root = Path(self.temporary.name) / 'swgl'
+        if root.exists():
+            shutil.rmtree(root)
+        bin_dir = root / 'bin'
+        bin_dir.mkdir(parents=True)
+        recovery = self.shell / 'scripts/shell-recovery.py'
+        if recovery.exists():
+            recovery.unlink()
+        qs_stub = bin_dir / 'qs'
+        qs_stub.write_text('#!/usr/bin/env bash\nprintf "%s" "${CYBEXOS_SOFTWARE_GL-<unset>}"\n')
+        qs_stub.chmod(0o755)
+        env = dict(self.environment)
+        for key in ('QT_QUICK_BACKEND', 'CYBEXOS_SOFTWARE_GL', 'LIBGL_ALWAYS_SOFTWARE',
+                    'GALLIUM_DRIVER', 'WLR_RENDERER'):
+            env.pop(key, None)
+        env['PATH'] = str(bin_dir) + ':' + os.environ.get('PATH', '/usr/bin:/bin')
+        env['CYBEXOS_DRM_ROOT'] = str(drm_root)
+        if extra_env:
+            env.update(extra_env)
+        result = subprocess.run([str(self.command), 'exec', 'quickshell'], env=env,
+                                capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return result.stdout
+
+    def _make_drm_tree(self, name, nodes):
+        """Create a mock /sys/class/drm tree with (node_name, dev_name, driver, features, nested_virtio)."""
+        base = Path(self.temporary.name) / 'drm' / name
+        if base.exists():
+            shutil.rmtree(base)
+        drm = base / 'drm'
+        drm.mkdir(parents=True)
+        for index, spec in enumerate(nodes):
+            node_name, dev_name, driver, features, nested_virtio = spec
+            dev = base / 'devices' / f'{index}-{dev_name}' / dev_name
+            dev.mkdir(parents=True)
+            if driver:
+                drv = base / 'drivers' / driver
+                drv.mkdir(parents=True, exist_ok=True)
+                (dev / 'driver').symlink_to(drv)
+            if features is not None:
+                target = (dev / 'virtio0') if nested_virtio else dev
+                target.mkdir(parents=True, exist_ok=True)
+                (target / 'features').write_text(features)
+            node = drm / node_name
+            node.mkdir()
+            (node / 'device').symlink_to(dev)
+        return drm
+
+    def test_software_gl_leaves_hardware_gpus_enabled(self):
+        for driver in ('i915', 'xe', 'amdgpu', 'radeon', 'nvidia', 'nouveau', 'vmwgfx'):
+            with self.subTest(driver=driver):
+                drm = self._make_drm_tree(f'hw-{driver}', [('renderD128', '0000:00:02.0', driver, None, False)])
+                self.assertEqual(self._run_software_gl_probe(drm_root=drm), '<unset>')
+
+        # Dual GPU (virtual device + real GPU) still counts as hardware.
+        drm = self._make_drm_tree('dual', [
+            ('renderD128', 'vgem', None, None, False),
+            ('renderD129', '0000:00:02.0', 'i915', None, False),
+        ])
+        self.assertEqual(self._run_software_gl_probe(drm_root=drm), '<unset>')
+
+        # virtio-gpu with VIRGL (bit 0) or CONTEXT_INIT (bit 4) negotiated.
+        for label, features, nested in (
+            ('virtio-pci-virgl', '11000000', True),
+            ('virtio-gpu-venus', '00001000', False),
+        ):
+            with self.subTest(label=label):
+                drm = self._make_drm_tree(label, [('renderD128', '0000:00:02.0', 'virtio-pci' if nested else 'virtio_gpu', features, nested)])
+                self.assertEqual(self._run_software_gl_probe(drm_root=drm), '<unset>')
+
+        # Missing /sys/class/drm fails open (assumes hardware).
+        self.assertEqual(self._run_software_gl_probe(drm_root=Path(self.temporary.name) / 'no-such-drm'), '<unset>')
+
+    def test_software_gl_detects_vm_and_software_renderers(self):
+        cases = (
+            ('no-render-node-simpledrm', [('card0', 'simple-framebuffer.0', 'simple-framebuffer', None, False)]),
+            ('virtio-vga-2d-pci', [('renderD128', '0000:00:02.0', 'virtio-pci', '01000000', True)]),
+            ('virtio-vga-2d-direct', [('renderD128', 'virtio0', 'virtio_gpu', '01000000', False)]),
+            ('virtio-vga-no-features', [('renderD128', '0000:00:02.0', 'virtio-pci', None, False)]),
+            ('vgem-only', [('renderD128', 'vgem', None, None, False)]),
+            ('vkms-only', [('renderD128', 'vkms', 'vkms', None, False)]),
+            ('evdi-only', [('renderD128', 'evdi.0', None, None, False)]),
+        )
+        for label, nodes in cases:
+            with self.subTest(label=label):
+                drm = self._make_drm_tree(label, nodes)
+                self.assertEqual(self._run_software_gl_probe(drm_root=drm), '1')
+
+        # Explicit software env vars trigger even on a real GPU.
+        hw_drm = self._make_drm_tree('hw-env', [('renderD128', '0000:73:00.0', 'amdgpu', None, False)])
+        for env_override in (
+            {'LIBGL_ALWAYS_SOFTWARE': '1'},
+            {'GALLIUM_DRIVER': 'llvmpipe'},
+            {'GALLIUM_DRIVER': 'softpipe'},
+            {'QT_QUICK_BACKEND': 'software'},
+            {'WLR_RENDERER': 'pixman'},
+        ):
+            with self.subTest(env=env_override):
+                self.assertEqual(self._run_software_gl_probe(drm_root=hw_drm, extra_env=env_override), '1')
+
+        # CYBEXOS_SOFTWARE_GL=0 overrides both DRM absence and software env vars.
+        empty_drm = self._make_drm_tree('override', [])
+        self.assertEqual(
+            self._run_software_gl_probe(
+                drm_root=empty_drm,
+                extra_env={'CYBEXOS_SOFTWARE_GL': '0', 'LIBGL_ALWAYS_SOFTWARE': '1'},
+            ),
+            '0',
+        )
+
 
 if __name__ == '__main__':
     unittest.main()

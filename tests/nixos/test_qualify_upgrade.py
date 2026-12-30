@@ -52,10 +52,48 @@ class QualificationTests(unittest.TestCase):
     def test_install_and_upgrade_have_no_base_selection(self):
         install = upgrade.load_harness().build_parser()
         args = install.parse_args(['qa.iso'])
-        self.assertEqual((args.case, args.scenario), ('both', 'lifecycle'))
+        self.assertEqual((args.case, args.scenario, args.cpus), ('both', 'lifecycle', 4))
         for parser, prefix in ((install, ['qa.iso']), (upgrade.build_parser(), ['run', 'qa.iso'])):
             with self.subTest(prefix=prefix), self.assertRaises(SystemExit), patch('sys.stderr'):
                 parser.parse_args([*prefix, '--base', 'arch'])
+
+    def test_install_cpus_argument_defaults_validates_and_threads_to_vm(self):
+        harness = upgrade.load_harness()
+        parser = harness.build_parser()
+        self.assertEqual(parser.parse_args(['qa.iso']).cpus, 4)
+        self.assertEqual(parser.parse_args(['qa.iso', '--cpus', '6']).cpus, 6)
+        self.assertEqual(parser.parse_args(['qa.iso', '--cpus', '8']).cpus, 8)
+        for bad in ('0', '-1', 'abc'):
+            with self.subTest(bad=bad), self.assertRaises(SystemExit), patch('sys.stderr'):
+                parser.parse_args(['qa.iso', '--cpus', bad])
+        with self.assertRaises(ValueError):
+            harness.VM(Path('/tmp'), Path('/tmp/disk.qcow2'), cpus=0)
+        with tempfile.TemporaryDirectory(prefix='cybexos-cpus-') as temporary:
+            iso = Path(temporary) / 'qa.iso'
+            iso.write_bytes(b'iso')
+            seen = []
+
+            def fake_qualify(*args, **kwargs):
+                seen.append(kwargs['cpus'])
+                args[4].update(result='passed')
+
+            with patch.object(harness, 'qualify', side_effect=fake_qualify), patch('builtins.print'):
+                harness.main([str(iso), '--case', 'encrypted', '--cpus', '8', '--work-dir', temporary])
+            self.assertEqual(seen, [8])
+
+            vm_cpus = []
+
+            class StopAfterInit(RuntimeError):
+                pass
+
+            def fake_vm(*args, **kwargs):
+                vm_cpus.append(kwargs['cpus'])
+                raise StopAfterInit
+
+            with patch.object(harness.subprocess, 'run'), patch.object(harness, 'VM', side_effect=fake_vm), \
+                    self.assertRaises(StopAfterInit):
+                harness.qualify(iso, True, Path(temporary), cpus=8)
+            self.assertEqual(vm_cpus, [8])
 
 
 class ReleaseChoiceTests(unittest.TestCase):

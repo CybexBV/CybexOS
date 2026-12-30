@@ -47,7 +47,7 @@ FocusScope {
     property bool cueRetry: false
     onFeedbackCueChanged: if (feedbackCue !== "fingerprint") cueRetry = false
     readonly property bool gpuReady: GraphicsInfo.api !== GraphicsInfo.Software
-        && GraphicsInfo.api !== GraphicsInfo.Unknown
+        && GraphicsInfo.api !== GraphicsInfo.Unknown && !Theme.softwareRenderer
     readonly property bool waitingHalo: cueActive
     property real failProgress: 0.0
     readonly property bool haloActive: Theme.opticalEffects && gpuReady && root.visible
