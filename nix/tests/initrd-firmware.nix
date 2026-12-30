@@ -3,11 +3,12 @@
 # 100 MB rather than 1.4 GB (nix/modules/hardware.nix; 98 MiB on 2026-11-27,
 # 16 MiB of it Intel microcode). Parity checks the module lists; this builds
 # the actual module tree and initrd.
-{ nixpkgs, pkgs, module, system }:
+{ nixpkgs, pkgs, stockPkgs ? pkgs, module, system }:
 let
   amd = (nixpkgs.lib.nixosSystem {
     inherit system;
     modules = [ module ./machine.nix {
+      nixpkgs.pkgs = stockPkgs;
       cybexos.hardware.profile = "hp-zbook-ultra-g1a";
       cybexos.encrypted = true;
     } ];

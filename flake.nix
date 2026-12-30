@@ -7,6 +7,18 @@
     let
       systems = [ "x86_64-linux" ];
       each = nixpkgs.lib.genAttrs systems;
+      # Evaluate one stock and one unfree Nixpkgs per system so packages,
+      # checks and pure-eval tests share them instead of re-importing Nixpkgs.
+      stockPkgsFor = each (system: import nixpkgs { inherit system; config = { }; overlays = [ ]; });
+      unfreePkgsFor = each (system: import nixpkgs { inherit system; config.allowUnfree = true; overlays = [ ]; });
+      sharedStockFor = system: {
+        nixpkgs.pkgs = stockPkgsFor.${system};
+        cybexos.updates.stockKernel = stockPkgsFor.${system}.linuxPackages_latest.kernel;
+      };
+      sharedUnfreeFor = system: {
+        nixpkgs.pkgs = unfreePkgsFor.${system};
+        cybexos.updates.stockKernel = stockPkgsFor.${system}.linuxPackages_latest.kernel;
+      };
       # Carry the tested input sources in the live store. A fresh machine starts
       # from this lock, without resolving its moving NixOS branch during install.
       inputNodes = builtins.genericClosure {
@@ -20,7 +32,7 @@
       # The default desktop the installation ISO carries as an offline payload.
       installerPayload = nixpkgs.lib.nixosSystem {
         system = "x86_64-linux";
-        modules = [ module ./nix/modules/installer-payload.nix ];
+        modules = [ module ./nix/modules/installer-payload.nix (sharedStockFor "x86_64-linux") ];
       };
       module = {
         imports = [ ./nix/modules ];
@@ -59,10 +71,11 @@
           source = self;
           installedSource = productSource;
         });
+        cybexos.updates.stockKernel = lib.mkDefault stockPkgsFor.${pkgs.stdenv.hostPlatform.system}.linuxPackages_latest.kernel;
       };
     in {
       nixosModules = { default = module; cybexos = module; installer = ./nix/modules/installer.nix; };
-      packages = each (system: let pkgs = import nixpkgs { inherit system; config.allowUnfree = true; }; in rec {
+      packages = each (system: let pkgs = unfreePkgsFor.${system}; in rec {
         desktop = pkgs.callPackage ./nix/packages/desktop.nix { source = self; };
         updater = pkgs.callPackage ./nix/packages/updater.nix { source = self; };
         installer-ui = pkgs.callPackage ./nix/packages/installer.nix { source = self; };
@@ -89,7 +102,7 @@
       });
       nixosConfigurations.installer = nixpkgs.lib.nixosSystem {
         system = "x86_64-linux";
-        modules = [ module ./nix/modules/installer.nix {
+        modules = [ module ./nix/modules/installer.nix (sharedStockFor "x86_64-linux") {
           cybexos.installer.payload = installerPayload;
           system.extraDependencies = inputSources;
           environment.etc."cybexos/installer-inputs.json".text = builtins.toJSON
@@ -98,27 +111,51 @@
       };
       checks = each (system: let
         pkgs = nixpkgs.legacyPackages.${system};
+        stockPkgs = stockPkgsFor.${system};
+        unfreePkgs = unfreePkgsFor.${system};
+        sharedStock = sharedStockFor system;
+        sharedUnfree = sharedUnfreeFor system;
         # The default test machine, evaluated once for both checks that use it.
         machine = nixpkgs.lib.nixosSystem {
           inherit system;
-          modules = [ module ./nix/tests/machine.nix ];
+          modules = [ module ./nix/tests/machine.nix sharedStock ];
+        };
+        # Evaluate the open NVIDIA configuration once for both nvidia-evaluation
+        # (proving allowUnfreePredicate works without proprietary = true) and
+        # nvidia-kernels (building the open kernel modules and userspace).
+        nvidiaSystem = open: nixpkgs.lib.nixosSystem {
+          inherit system;
+          modules = [ checkModule ./nix/tests/machine.nix {
+            cybexos.hardware = { nvidia = true; nvidiaOpen = open; };
+          } ];
+        };
+        nvidiaOpen = nvidiaSystem true;
+        nvidiaClosed = nvidiaSystem false;
+        # Evaluate the stock XPS configuration once for both xps-system and
+        # xps-power-ordering.
+        xpsSystem = nixpkgs.lib.nixosSystem {
+          inherit system;
+          modules = [ checkModule ./nix/tests/machine.nix sharedStock {
+            cybexos.hardware.xps = { enable = true; sku = "0DB9"; camera = false; };
+          } ];
         };
       in {
         parity = import ./nix/tests/parity.nix {
-          inherit nixpkgs pkgs module system inputSources inputNarHashes;
+          inherit nixpkgs pkgs stockPkgs unfreePkgs module system inputSources inputNarHashes;
           installer = self.nixosConfigurations.installer.config;
         };
         kernel-policy = import ./nix/tests/kernel-policy.nix {
-          inherit nixpkgs pkgs module system;
+          inherit nixpkgs pkgs stockPkgs unfreePkgs module system;
           installer = self.nixosConfigurations.installer.config;
           approvedProfiles = map (profile: profile.id) (builtins.filter (profile: profile.approved)
             (builtins.fromJSON (builtins.readFile ./lifecycle/cybexos/hardware-profiles.json)).profiles);
         };
-        hardware-profiles = import ./nix/tests/hardware-profiles.nix { inherit nixpkgs system; };
+        hardware-profiles = import ./nix/tests/hardware-profiles.nix { inherit nixpkgs stockPkgs system; };
         # An all-AMD laptop's initrd: no NVIDIA firmware, about 100 MB.
-        initrd-firmware = import ./nix/tests/initrd-firmware.nix { inherit nixpkgs pkgs system; module = checkModule; };
+        initrd-firmware = import ./nix/tests/initrd-firmware.nix { inherit nixpkgs pkgs stockPkgs system; module = checkModule; };
         xps-power-ordering = import ./nix/tests/xps-power-ordering.nix {
-          inherit nixpkgs pkgs system; module = checkModule;
+          inherit nixpkgs pkgs;
+          xpsConfig = xpsSystem.config;
         };
         # Codex and Claude Code run, report their pins and offer what Ask Cybex uses.
         agent-clis = import ./nix/tests/agent-clis.nix {
@@ -128,14 +165,14 @@
         # The account's own copies in a real login: nix-ld, the user timer, rollback and root.
         agent-tools = import ./nix/tests/agent-tools.nix {
           module = checkModule;
-          pkgs = import nixpkgs { inherit system; config.allowUnfree = true; };
+          pkgs = unfreePkgs;
         };
         system = machine.config.system.build.toplevel;
         # Qualify the complete default application selection too. The small
         # VM/installer choices must not hide unsupported proprietary packages.
         product = (nixpkgs.lib.nixosSystem {
           inherit system;
-          modules = [ checkModule ./nix/tests/machine.nix ({ lib, ... }: {
+          modules = [ checkModule ./nix/tests/machine.nix sharedUnfree ({ lib, ... }: {
             cybexos.features = {
               proprietary = lib.mkForce true;
               steam = lib.mkForce true;
@@ -143,33 +180,19 @@
             };
           }) ];
         }).config.system.build.toplevel;
-        nvidia-evaluation = pkgs.writeText "cybexos-nvidia-application-independence" (builtins.unsafeDiscardStringContext (
-          (nixpkgs.lib.nixosSystem {
-            inherit system;
-            modules = [ checkModule ./nix/tests/machine.nix {
-              cybexos.hardware.nvidia = true;
-            } ];
-          }).config.system.build.toplevel.drvPath));
+        nvidia-evaluation = pkgs.writeText "cybexos-nvidia-application-independence"
+          (builtins.unsafeDiscardStringContext nvidiaOpen.config.system.build.toplevel.drvPath);
         # Compile both supported NVIDIA module families against the selected
         # kernel, with matching userspace. Evaluation alone misses build failures.
         nvidia-kernels = pkgs.linkFarmFromDrvs "cybexos-nvidia-kernels"
-          (nixpkgs.lib.concatMap (open: let config = (nixpkgs.lib.nixosSystem {
-            inherit system;
-            modules = [ checkModule ./nix/tests/machine.nix {
-              cybexos.hardware = { nvidia = true; nvidiaOpen = open; };
-            } ];
-          }).config; in config.boot.extraModulePackages ++ [ config.hardware.nvidia.package ]) [ true false ]);
+          (nixpkgs.lib.concatMap (system': system'.config.boot.extraModulePackages
+            ++ [ system'.config.hardware.nvidia.package ]) [ nvidiaOpen nvidiaClosed ]);
         # Build the supported stock configuration. The optional legacy camera
         # recipe remains available separately; processed capture is unsupported.
         # This remains a source/build check, never physical qualification.
-        xps-system = (nixpkgs.lib.nixosSystem {
-          inherit system;
-          modules = [ checkModule ./nix/tests/machine.nix {
-            cybexos.hardware.xps = { enable = true; sku = "0DB9"; camera = false; };
-          } ];
-        }).config.system.build.toplevel;
+        xps-system = xpsSystem.config.system.build.toplevel;
         vm = import ./nix/tests/lifecycle.nix {
-          inherit pkgs nixpkgs module inputSources;
+          inherit pkgs stockPkgs nixpkgs module inputSources;
           candidate = self.checks.${system}.system;
         };
         boot = import ./nix/tests/boot.nix { inherit pkgs; module = checkModule; };
@@ -224,18 +247,18 @@
         # without session hints; compare sharpness and pointer with explicit X11.
         wayland-scale = import ./nix/tests/wayland-scale.nix {
           module = checkModule;
-          pkgs = import nixpkgs { inherit system; config.allowUnfree = true; };
+          pkgs = unfreePkgs;
         };
         # 1Password with Google Chrome (the proprietary application choice) and
         # Brave Origin (from Software); the vendor-updates workflow runs it for Brave.
         browser-1password = import ./nix/tests/browser-1password.nix {
           module = checkModule;
-          pkgs = import nixpkgs { inherit system; config.allowUnfree = true; };
+          pkgs = unfreePkgs;
         };
         # Ardia (from Software) as the default browser, with the same 1Password.
         browser-ardia = import ./nix/tests/browser-ardia.nix {
           module = checkModule;
-          pkgs = import nixpkgs { inherit system; config.allowUnfree = true; };
+          pkgs = unfreePkgs;
         };
       });
       devShells = each (system: let pkgs = nixpkgs.legacyPackages.${system}; in {
