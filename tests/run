@@ -12,15 +12,30 @@ export PYTHONDONTWRITEBYTECODE=1
 
 source tests/checks.bash
 
+# Keep fixture fsync()/syncfs() churn off block-backed /tmp when a roomy
+# tmpfs /dev/shm is available (>= 512 MiB). Stay clear of small container
+# /dev/shm (64 MiB on beast-nix, shared with Wayland tests).
+if [[ $(stat -f -c %T "${TMPDIR:-/tmp}" 2>/dev/null || true) != tmpfs \
+      && -d /dev/shm && -w /dev/shm \
+      && $(stat -f -c %T /dev/shm 2>/dev/null || true) == tmpfs ]]; then
+  shm_avail=$(df -Pm /dev/shm 2>/dev/null | awk 'NR==2 {print $4}')
+  if [[ $shm_avail =~ ^[0-9]+$ ]] && ((shm_avail >= 512)); then
+    shm_tmp=$(umask 077 && mktemp -d /dev/shm/cybexos-tests.XXXXXX) || exit 2
+    register_cleanup_dir "$shm_tmp"
+    export TMPDIR="$shm_tmp"
+  fi
+fi
+
 # Without these the signed package and tool update suites silently skip.
 for tool in gpg gpgconf zstd openssl; do
   command -v "$tool" >/dev/null || { echo "tests/run: missing $tool, use nix develop" >&2; exit 2; }
 done
 
 # Native subprocess timeout checks need a bounded workload, including on CI:
-# a quarter of the slots, eight files at most, and one after the other on a
-# small machine.
+# a quarter of the slots, at least two once four slots are available, eight
+# files at most, and one after the other on a smaller machine.
 node_jobs=$((jobs / 4))
+((jobs >= 4 && node_jobs < 2)) && node_jobs=2
 ((node_jobs < 1)) && node_jobs=1
 ((node_jobs > 8)) && node_jobs=8
 # Start the longest independent jobs first. In alphabetical order the
