@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import Quickshell
 import "../Common"
 import "../Common/AssistantHelpers.js" as AssistantHelpers
 
@@ -41,7 +42,7 @@ Item {
     Timer {
         readonly property bool password: Welcome.manager === "onepassword" && Welcome.passwordOpened && !Welcome.passwordSignedIn
         readonly property bool google: Welcome.googleOpened && !Welcome.googleSignedIn
-        interval: 4000
+        interval: Math.max(50, Number(Quickshell.env("CYBEXOS_WELCOME_POLL_MS")) || 4000)
         repeat: true
         running: root.visible && !Welcome.aside && (password || google)
         onTriggered: {
