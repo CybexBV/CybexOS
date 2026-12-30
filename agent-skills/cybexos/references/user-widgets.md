@@ -40,7 +40,7 @@ read it before implementing behavior. In a checkout, read the same contract at
 ## Where to find a widget
 
 With the [Dynamic Island](quickshell-settings.md#dynamic-island), click the
-clock and open **Workspaces and tools**. Enabled widgets start at login on
+clock and open **Control Center**: they are at its foot. Enabled widgets start at login on
 each screen. They keep running, including their timers, when the panel closes
 or the bar style changes. Check here before trying to reload a missing widget.
 

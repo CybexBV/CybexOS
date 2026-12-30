@@ -164,9 +164,11 @@ When the clock returns, its usual controls are available again.
   click outside it to close. A hover alone releases after 290 ms away.
   Middle-click the clock to play or pause, scroll to switch workspaces and
   right-click for Settings.
-- The header opens music, the calendar, workspaces and tools, the shelf,
-  notifications and Control Center. Stay awake, Focus and recording have
-  direct controls.
+- The header starts with your workspaces, five at most: the ones in use and
+  then the first empty ones. Click one to go there, or scroll for the rest.
+  Next to them are music and the calendar. Right of the clock are the shelf and
+  notifications, then Stay awake, Focus and recording, then Control Center
+  ([pictures](measurements/island-control-center-2026-12-30/README.md)).
   Active indicators stay beside the clock. Click the update icon to open
   Software. With **Live information** on, the date gives way to the current
   step while an update runs, even after you close Software. Only a download
@@ -295,8 +297,7 @@ made and reopen it to cancel.
   a narrow icon is laid out a little wider rather than overlapping the one
   beside it, and hover lights wherever a click would land (`PointerCheck`'s
   `region`). Workspace cells meet side by side, each 32 px wide
-  (`WorkspaceMotion.CELL_WIDTH`), and the layout button beside them is one
-  cell. Every icon-only target names itself in a tooltip.
+  (`WorkspaceMotion.CELL_WIDTH`). Every icon-only target names itself in a tooltip.
 - **Running out of room:** the right cluster outranks the clock, the clock
   the workspaces, and the workspaces the media chip. The name of the app in
   use goes first (`BarGeometry.fitWithLabel`). Then the media title
@@ -469,9 +470,18 @@ same level (`Popouts.levelsInView`).
 real by `tests/control-center.py`.
 
 - **Order:** what is playing on its own cover, one notice when something needs
-  you, Wi-Fi and Bluetooth, volume and brightness, the tiles, how the computer
-  is doing, and at the foot the battery, Lock, Settings and power. With nothing
-  playing there is no picture. Settings can hide each part but the foot.
+  you, Wi-Fi and Bluetooth, volume and brightness, how the windows are arranged,
+  the tiles, how the computer is doing, and at the foot the battery, Lock,
+  Settings and power. With nothing playing there is no picture. Settings can
+  hide each part but the windows and the foot.
+- **Windows on this workspace** (`LayoutRow.qml`): Tiled, Scrolling or Floating.
+  `Super+Ctrl+L` steps through the same three. The default for new workspaces is
+  under Settings → Workspaces & dock.
+- **In the island** it also has what the full bar shows by itself: Search,
+  Overview, Ask Cybex, Notes, Reminders and Weather under the tiles
+  (`ToolGrid.qml`), and the apps in the tray and personal widgets above the foot.
+  The music, Focus, Stay awake and recording are in the island's header, so they
+  are not repeated here until you choose their tiles yourself.
 - **Fit:** the picture gives up height before anything scrolls
   (`ControlHelpers.coverHeight`). The head and the foot stay put.
 - **Going deeper:** the arrow of a row opens its page in the same panel. Escape

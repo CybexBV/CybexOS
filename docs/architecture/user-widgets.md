@@ -13,7 +13,7 @@ for supported UI modules, installation, and limits.
 
 ## Menubar placement
 
-Island shows personal widgets in **Workspaces and tools**. Enabled widgets
+Island shows personal widgets at the foot of its Control Center. Enabled widgets
 start at login on each screen. Closing the panel or switching bar styles
 keeps the same widgets running, including their timers.
 
