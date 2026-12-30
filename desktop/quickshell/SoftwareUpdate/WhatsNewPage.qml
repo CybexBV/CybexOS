@@ -8,7 +8,7 @@ import "../Common/ExternalUrl.js" as ExternalUrl
 // What's new in a kept Cybex OS release: its release notes and important
 // changes, as the update's review showed them, read from the worker's
 // record (UpdatesHelpers.keptRelease). Nothing is fetched. Back, in the
-// window's header (UpdateView), returns to the status.
+// window's header (HeaderBar), returns to the status.
 Item {
     id: root
 
@@ -66,7 +66,7 @@ Item {
             Text {
                 objectName: "updateTitle"
                 width: parent.width
-                text: I18n.format("What's new in Cybex OS %1", [root.release.version])
+                text: root.release.version ? I18n.format("What's new in Cybex OS %1", [root.release.version]) : I18n.tr("What's new")
                 color: Theme.textHi
                 horizontalAlignment: Text.AlignHCenter
                 font.family: Theme.fontMenu

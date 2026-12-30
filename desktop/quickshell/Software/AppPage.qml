@@ -96,16 +96,16 @@ PageScroll {
             return I18n.tr("From Flathub, an app store for Linux. It installs right away for your account only, runs in a sandbox and updates separately from the system.");
         if (vendor)
             return app.developer
-                ? I18n.format("Made by %1 and downloaded from them, ready to use. It isn't open source, and it updates with Software Update.", [app.developer])
-                : I18n.tr("Downloaded from its maker, ready to use. It isn't open source, and it updates with Software Update.");
+                ? I18n.format("Made by %1 and downloaded from them, ready to use. It isn't open source, and it updates with the system.", [app.developer])
+                : I18n.tr("Downloaded from its maker, ready to use. It isn't open source, and it updates with the system.");
         // No promise of "ready to use" while NixOS can't deliver it.
         if (OsBase.arch)
             return blocked
-                ? I18n.tr("Open source, from Arch Linux, which Cybex OS is built on. It updates with Software Update once it can be installed.")
-                : I18n.tr("Open source, from Arch Linux, which Cybex OS is built on. It arrives ready to use and updates with Software Update.");
+                ? I18n.tr("Open source, from Arch Linux, which Cybex OS is built on. It updates with the system once it can be installed.")
+                : I18n.tr("Open source, from Arch Linux, which Cybex OS is built on. It arrives ready to use and updates with the system.");
         if (blocked)
-            return I18n.tr("Open source, from NixOS, which Cybex OS is built on. It updates with Software Update once it can be installed.");
-        return I18n.tr("Open source, from NixOS, which Cybex OS is built on. It arrives ready to use and updates with Software Update.");
+            return I18n.tr("Open source, from NixOS, which Cybex OS is built on. It updates with the system once it can be installed.");
+        return I18n.tr("Open source, from NixOS, which Cybex OS is built on. It arrives ready to use and updates with the system.");
     }
     function downloadFact() {
         if (archFlathub && !app.installed)
@@ -506,7 +506,7 @@ PageScroll {
                     label: I18n.tr("Updates")
                     // A Flathub app updates in Software's Updates tab, never with the system.
                     value: root.archFlathub || root.viaFlathub ? I18n.tr("In Software's Updates tab")
-                        : I18n.tr("With Software Update")
+                        : I18n.tr("With the system")
                 }
                 FactRow {
                     width: parent.width

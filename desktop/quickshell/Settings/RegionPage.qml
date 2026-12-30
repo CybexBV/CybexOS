@@ -89,7 +89,7 @@ SettingsPage {
             visible: RegionDrafts.preparing && page.preparedText !== ""
             tone: "active"
             text: (Updates.rebootRecommended ? I18n.tr("Restart to use ")
-                : Updates.ready ? I18n.tr("Review in Software Update, then restart: ")
+                : Updates.ready ? I18n.tr("Review in Software → Updates, then restart: ")
                 : I18n.tr("Preparing a system change: ")) + page.preparedText
         }
         SettingsGroup {

@@ -98,7 +98,7 @@ QtObject {
                 tone: "accent",
                 glyph: "deployed_code_update",
                 label: Updates.runPhaseLabel !== "" ? Updates.runPhaseLabel : I18n.tr("Updating"),
-                tooltip: I18n.tr("Software Update running · Click to view"),
+                tooltip: I18n.tr("System update running · Click to view"),
                 blink: false,
                 pulse: true
             });
@@ -108,7 +108,7 @@ QtObject {
                 tone: "accent",
                 glyph: "deployed_code_update",
                 label: I18n.tr("Update ready"),
-                tooltip: I18n.tr("Update ready to install · Open Software Update"),
+                tooltip: I18n.tr("Update ready to install · Open Software"),
                 blink: false,
                 pulse: false
             });

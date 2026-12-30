@@ -26,6 +26,5 @@ DockWindow DockWindow.qml
 IslandDropWindow IslandDropWindow.qml
 WebcamOverlay WebcamOverlay.qml
 SoftwareWindow SoftwareWindow.qml
-SoftwareUpdateWindow SoftwareUpdateWindow.qml
 AssistantWindow AssistantWindow.qml
 WelcomeWindow WelcomeWindow.qml

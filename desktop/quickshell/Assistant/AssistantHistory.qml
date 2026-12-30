@@ -434,7 +434,7 @@ AssistantSurface {
                         ? Assistant.conversations.find(row => row.id === Assistant.busyConversation) ?? null : null
                     width: parent.width
                     visible: running !== null
-                    text: running ? I18n.format("“%1” is still working and will be stopped. A change it already staged stays in Software Update.",
+                    text: running ? I18n.format("“%1” is still working and will be stopped. A change it already staged stays in Software → Updates.",
                         [running.title || ""]) : ""
                     textFormat: Text.PlainText
                     wrapMode: Text.Wrap

@@ -110,7 +110,7 @@ failure, or a change started elsewhere (a system update being prepared or
 awaiting review, or a restart still pending) is explained in the list, and
 nothing is changed. A failure is said in plain words with the apps' own
 names ("Couldn't download Krita", then what to do); the worker's own message
-stays behind **Details**, in Software Update. A change adopted after a shell restart continues where it
+stays behind **Details**, in the Updates tab. A change adopted after a shell restart continues where it
 was.
 
 ## Who installed what
@@ -136,11 +136,12 @@ or alternate installation/update path is provided.
 
 ## Updates
 
-Apps update together with the system in **Software Update**, all prebuilt. The
-**Updates** tab only reads: when an update has been prepared it lists the
-installed apps whose versions change (with a count on the tab) and opens
-Software Update to install it; otherwise it says your apps are up to date and
-can check for updates.
+**Software → Updates** handles the whole [system update](updates.md#software-update),
+including bundled apps and firmware. Check for updates, review the prepared
+versions, install and follow the result here. Open history for previous
+changes and their build logs. Use the gear for automatic updates and the
+system package schedule. A dot on the tab covers both system and Flathub
+updates.
 
 ## Flathub
 
@@ -166,9 +167,9 @@ source: an installable catalogue app is never sent elsewhere.
 **Installed** groups Flathub apps under **From Flathub**; ones installed for
 everyone on the computer (`flatpak --system`, an administrator's choice) are
 listed there read-only. **Updates** checks this account's Flathub apps when it
-opens, at most every ten minutes, or with **Check**; **Update all** updates
-them right away. Flathub apps are not part of Software Update's review, its
-trial boot or a system rollback.
+opens, at most every ten minutes, or with **Check again**. Update
+one or all of them immediately. A system update, trial boot or rollback
+leaves your Flathub apps alone.
 
 Proprietary Flathub apps follow the computer's proprietary choice, as NixOS
 vendor apps do. Each account gets the `flathub` remote once, at its first
@@ -276,7 +277,7 @@ Updates come through Cybex OS, not Ardia's own updater. On NixOS, the computer
 finds new versions on your channel itself, as it does for Brave Origin
 ([app updates](updates.md)). Ardia may announce a
 version before it reaches you, and then says to update it where it was
-installed. Use Cybex OS's Software Update.
+installed. Use **Software → Updates**.
 
 What Cybex OS sets up for Ardia, following
 [Ardia's Linux guide](https://ardia.dev/docs/linux):

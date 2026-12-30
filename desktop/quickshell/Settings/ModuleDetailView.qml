@@ -1162,7 +1162,7 @@ SettingsPage {
             SwitchRow {
                 width: parent.width
                 label: I18n.tr("Finish updates automatically after restarting")
-                description: I18n.tr("Keeps the new version once everything passes its checks after you sign in. When off, Software Update asks you first.")
+                description: I18n.tr("Keeps the new version once everything passes its checks after you sign in. When off, Software asks you first.")
                 checked: Updates.automatic.confirm === true
                 disabledReason: !Updates.statusLoaded ? I18n.tr("The update status is unavailable") : Updates.choosingAutomatic ? I18n.tr("Waiting for authorisation…") : ""
                 dirty: false
@@ -1185,7 +1185,7 @@ SettingsPage {
 
             SettingsHint {
                 width: parent.width
-                text: I18n.tr("The indicator appears when system updates are available and opens Software Update. Personal inputs and Flatpak apps are managed separately.")
+                text: I18n.tr("The indicator appears when system updates are available and opens the Updates tab in Software.")
             }
 
         }

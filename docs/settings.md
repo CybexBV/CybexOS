@@ -74,10 +74,10 @@ for full and compact windows.
 Home replaces About. From top to bottom it shows:
 
 1. The computer's name, release and hardware, and the update state as a
-   status pill over a secondary **Software Update…** action. While an item
-   under Needs attention already opens Software Update (a restart, a ready
+   status pill over a secondary **Open Updates…** action. While an item
+   under Needs attention already opens Software → Updates (a restart, a ready
    change, firmware updates), the hero keeps only its pill, so the page has
-   one way into Software Update at a time. The pill takes the accent only
+   one way into Software → Updates at a time. The pill takes the accent only
    when there is something to do (updates, a change to review, a restart);
    "Up to date" and "Updates not checked yet" stay neutral.
 2. One strip with storage, battery (memory on a desktop), backups and network.
@@ -98,7 +98,7 @@ Home replaces About. From top to bottom it shows:
    verdict stay neutral. Waiting changes carry no pill, because their title
    already says they are not applied. The most urgent item whose action is
    needed leads with the group's only primary; a suggestion's action, such as
-   **Software Update…** for firmware, stays secondary even when it is the only
+   **Open Updates…** for firmware, stays secondary even when it is the only
    one. The system check row runs `cybex doctor` again.
 4. **Recently changed**. These are the settings changed in this window, each
    with Show and Undo.
@@ -175,7 +175,7 @@ from. An entry whose setting has moved on since then is not shown.
 
 - pages;
 - settings, each with its current value;
-- actions, such as opening Software Update, running the system check, changing
+- actions, such as opening Software → Updates, running the system check, changing
   the password, adding a fingerprint or a shortcut, backing up now, or opening
   the settings file.
 
@@ -212,7 +212,7 @@ Settings that build a system change say so on their group heading with
 **Administrator · restart**. Sudo and SSH Server say **Administrator**, because
 they need authorization but no restart ([sudo](sudo.md), [SSH Server](ssh.md)).
 Once a system change is prepared, the chip follows it through preparing,
-review in Software Update, and restarting to finish.
+review in Software → Updates, and restarting to finish.
 
 Displays and Network edits stay on their own page and do not join Changes.
 Applying either starts a keep-or-revert trial. Leaving the page reverts a

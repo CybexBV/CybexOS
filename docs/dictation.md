@@ -18,7 +18,7 @@ Dictation comes with the developer tooling feature
 (`cybexos.features.developer`, default on). When it was left out at
 installation, Settings → Dictation says how to add it: an administrator changes
 `features.developer = false;` to `true;` in `/etc/nixos/machine.nix`, runs
-`cybex update stage local` and installs the change from Software Update. Speech is recognised on this
+`cybex update stage local` and installs the change from Software → Updates. Speech is recognised on this
 computer by [Voxtype](https://github.com/peteonrails/voxtype) with OpenAI's
 Whisper models or NVIDIA's Parakeet; no audio leaves it. The finished text
 goes to your own Claude Code or Codex account to be [polished](#tidy-up),

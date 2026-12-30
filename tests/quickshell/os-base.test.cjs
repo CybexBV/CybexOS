@@ -87,7 +87,7 @@ test("Software's catalogue comes from the base's shared files, and nothing names
 test("Dictation and Sudo name machine.json on Arch Linux and keep NixOS's words", () => {
     const dictation = read("Settings/DictationPage.qml");
     const nixos = "An administrator can add them: in /etc/nixos/machine.nix, set features.developer to true, run the "
-        + "command below, then install the change from Software Update. Compilers and other programming tools come with them.";
+        + "command below, then install the change from Software → Updates. Compilers and other programming tools come with them.";
     assert.ok(dictation.includes(`I18n.tr("${nixos}")`), "the translated NixOS steps stay as they are");
     assert.match(dictation, /OsBase\.arch \? steps\.split\("\/etc\/nixos\/machine\.nix"\)\.join\(OsBase\.machineConfig\) : steps/);
     // The Arch wording the page shows, with the same command and setting.
@@ -250,7 +250,7 @@ test("an Arch app page routes Flathub installs directly and explains availabilit
     const words = untranslated(page);
     assert.match(words, /if \(archFlathub\)\s*return "From Flathub, an app store for Linux\./);
     // Updates: a Flathub app updates in Software's Updates tab; a system app with Software Update.
-    assert.match(words, /label: "Updates"\s*(?:\/\/[^\n]*\s*)?value: root\.archFlathub \|\| root\.viaFlathub \? "In Software's Updates tab"\s*: "With Software Update"/);
+    assert.match(words, /label: "Updates"\s*(?:\/\/[^\n]*\s*)?value: root\.archFlathub \|\| root\.viaFlathub \? "In Software's Updates tab"\s*: "With the system"/);
     assert.match(words, /"Flathub isn't available on this computer\."\s*: flathubAction\.mode === "unfree" \? "Proprietary apps are turned off on this computer\."\s*: flathubAction\.mode === "unsupported" \? "Flathub doesn't offer this app for this computer\."\s*: "On Arch Linux, this app comes from Flathub\."/);
 });
 

@@ -130,7 +130,7 @@ services, sound, Secure Boot, firmware updates, storage, battery, the clock
 and the desktop. Nothing leaves the computer for that. The check says
 whether it is running, could not run, found nothing, or found something to
 look at. Each finding is listed (two and a count when there are more than three)
-with the place that fixes it, as on Settings' Home: **Software Update…** for
+with the place that fixes it, as on Settings' Home: **Open Updates…** for
 firmware updates, and **Disk space…**, **Power…**, **Sound…** or
 **Region…** for storage, the battery, sound and the clock; the guide steps
 aside. Drivers and the rest have no page of their own. With the assistant

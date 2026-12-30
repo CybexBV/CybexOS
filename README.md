@@ -56,12 +56,12 @@ cybex cleanup                # preview and free space from old generations
 cybex doctor                 # read-only system check
 ```
 
-Add `--json` to any command for machine-readable output (used by Software
-Update, Settings, and scripts). The low-level step-by-step commands
+Add `--json` to any command for machine-readable output (used by Software,
+Settings, and scripts). The low-level step-by-step commands
 (`cybex update check`, `stage`, `status`, `apply`, `confirm`, `rollback`) stay
 available alongside the guided flow.
 
-Software Update and the CLI use the same supervised, serialized lifecycle.
+**Software → Updates** and the CLI use the same supervised, serialized lifecycle.
 When the combined update fails, for example on a package NixOS hasn't built
 yet, it falls back to the release alone (`stage cybexos`) on the packages the
 machine already has. Personal inputs are never refreshed implicitly.

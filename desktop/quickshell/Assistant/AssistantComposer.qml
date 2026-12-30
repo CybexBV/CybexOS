@@ -81,7 +81,7 @@ AssistantSurface {
         switch (moment.kind) {
         case "update-failed":
             return { text: I18n.tr("Why did the update fail?"), update: true, glyph: "warning",
-                warn: true, reason: I18n.format("Software Update failed %1", [root.ago(moment.at)]) };
+                warn: true, reason: I18n.format("System update failed %1", [root.ago(moment.at)]) };
         case "kept":
             return { text: I18n.format("What's new in %1?", [moment.version]), glyph: "auto_awesome",
                 reason: I18n.format("Cybex OS %1 was kept %2", [moment.version, root.ago(moment.at)]) };

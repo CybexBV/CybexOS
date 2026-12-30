@@ -432,7 +432,7 @@ SettingsPage {
                             }
                             SettingsAction {
                                 visible: changeRowItem.row.kind === "system"
-                                text: I18n.tr("Software Update…")
+                                text: I18n.tr("Open Updates…")
                                 onTriggered: Updates.show()
                             }
                             SettingsAction {

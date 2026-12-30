@@ -462,6 +462,7 @@ IPC = '''
                     flathubResults: shell.softwareCount(root, "softwareFlathubResult"),
                     flathubPermissions: shell.softwareCount(root, "softwareFlathubPermission"),
                     installedFlathub: shell.softwareCount(root, "softwareInstalledFlathub"),
+                    flathubRecords: shell.softwareCount(root, "flathubRecord"),
                     flathubUpdateRows: shell.softwareCount(root, "softwareFlathubUpdateRow"),
                     defaultCards: shell.softwareCount(root, "softwareDefaultCard"),
                     defaultOptions: shell.softwareCount(root, "softwareDefaultOption"),
@@ -600,8 +601,7 @@ def main():
         try:
             conf = base / 'sway.conf'
             conf.write_text('output HEADLESS-1 mode 1440x900\nseat seat0 fallback true\n'
-                            'for_window [title="Cybex OS Software"] floating enable, move position center\n'
-                            'for_window [title="Software Update"] floating enable, move position center\n')
+                            'for_window [title="Cybex OS Software"] floating enable, move position center\n')
             sway = base / 'sway'
             shutil.copyfile(os.environ.get('CYBEXOS_SWAY_BINARY') or shutil.which('sway'), sway)
             sway.chmod(0o700)
@@ -827,18 +827,38 @@ def main():
             # Updates: this account's Flathub apps, checked when the tab opens.
             vim = {'id': 'org.vim.Vim', 'name': 'Vim', 'version': '9.1', 'branch': 'stable', 'origin': 'flathub',
                    'installation': 'user', 'icon': '', 'desktop': False}
-            session.fixture(flathubUpdates=[{'id': 'org.vim.Vim', 'name': 'Vim', 'icon': '', 'before': '9.1', 'after': '9.2'}])
+            session.fixture(flathubUpdates=[
+                {'id': 'org.vim.Vim', 'name': 'Vim', 'icon': '', 'before': '9.1', 'after': '9.2'},
+                {'id': 'org.signal.Signal', 'name': 'Signal', 'icon': '', 'before': '7.0', 'after': '7.1'},
+                {'id': 'com.spotify.Client', 'name': 'Spotify', 'icon': '', 'before': '1.2', 'after': '1.3'}])
             session.flathub_state([vim])
             wait(lambda: state().get('flathubInstalled') == 1, 'Vim from Flathub')
             session.call('software-test', 'tab', 'explore')
             session.call('software-test', 'tab', 'updates')
-            wait(lambda: state()['counts']['flathubUpdateRows'] == 1, 'a Flathub update')
+            wait(lambda: state()['counts']['flathubUpdateRows'] == 3, 'Flathub updates')
             session.themed(shots, 'software-updates-flathub')
+            session.status(state='ready', changeKind='update', scope='both', transaction='f' * 32, reviewToken='e' * 64,
+                           installedVersion='1.0.99', availableVersion='1.0.100', notes='## Changes\n- Updated apps.',
+                           changes='', packageChanges=[], highlights=highlights)
+            session.call('software-test', 'search', 'firefox')
+            session.call('updates', 'open')
+            wait(lambda: state()['view'] == 'updates' and state()['counts']['updateRows'] == 2
+                 and state()['counts']['flathubUpdateRows'] == 3, 'both update sources in the same window')
+            session.themed(shots, 'software-updates-combined')
+            assert session.press('softwareFlathubUpdate')
+            wait(lambda: state()['counts']['flathubUpdateRows'] == 2, 'one app updated', timeout=20)
+            update = next(call for call in reversed(session.calls()) if call[:3] == ['software', 'flathub', 'update'])
+            assert update[update.index('--names') + 2:] == ['org.vim.Vim'], update
             assert session.press('softwareFlathubUpdateAll')
             wait(lambda: state()['counts']['flathubUpdateRows'] == 0
                  and state().get('flathubUpdateState') == 'Your Flathub apps are up to date.', 'Flathub apps updated', timeout=20)
             update = next(call for call in reversed(session.calls()) if call[:3] == ['software', 'flathub', 'update'])
-            assert update[-1] == 'org.vim.Vim', update
+            assert update[update.index('--names') + 2:] == ['org.signal.Signal', 'com.spotify.Client'], update
+            assert state()['deployment'] == 'ready' and state()['counts']['updateRows'] == 2
+            assert session.press('updateHistory')
+            wait(lambda: state()['counts']['flathubRecords'] == 2, 'two Flathub updates in session history')
+            assert session.press('updateSheetClose')
+            session.status(state='idle')
             # A catalogue app NixOS can't install yet points to Flathub; one
             # Flathub lacks says so on its page.
             session.call('software-test', 'tab', 'explore')

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Software Update, Software and Settings open whatever took their window away.
+"""Software, its Updates tab and Settings open whatever took their window away.
 
 The real shell in a private headless Sway with two outputs. Each app's window
 is moved to the second output, closed and opened again from the first, which
@@ -42,7 +42,7 @@ updates = load('update-flow')
 
 # Each app: its shell.qml line, its compositor title and how scripts open and close it.
 APPS = {
-    'updates': ('SoftwareUpdateWindow', 'Software Update', ('updates', 'open'), ('updates', 'close')),
+    'updates': ('SoftwareWindow', 'Cybex OS Software', ('updates', 'open'), ('updates', 'close')),
     'software': ('SoftwareWindow', 'Cybex OS Software', ('software', 'open'), ('software', 'close')),
     'settings': ('SettingsWindow', 'Cybex OS Settings', ('settings', 'open', 'home'), ('settings', 'close')),
 }
@@ -65,7 +65,7 @@ IPC = '''
             const report = {screens: Quickshell.screens.map(screen => screen.name),
                 focused: Screens.focused ? Screens.focused.name : null};
             for (const name of ["updates", "software", "settings"]) {
-                const window = shell.windowTest[name];
+                const window = shell.windowTest[name === "updates" ? "software" : name];
                 report[name] = {open: shell.windowTestOpen(name), visible: !!window && window.visible,
                     screen: window && window.screen ? window.screen.name : null};
             }
@@ -73,7 +73,7 @@ IPC = '''
         }
         // Hidden while the app still counts as open, as a lost graphics
         // context leaves a window: no closed signal, no flag change.
-        function lose(name: string): void { shell.windowTest[name].visible = false; }
+        function lose(name: string): void { shell.windowTest[name === "updates" ? "software" : name].visible = false; }
     }
 '''
 
@@ -88,6 +88,8 @@ class Session(welcome.Session):
         entry = self.source / 'desktop/quickshell/shell.qml'
         text = entry.read_text().replace('    id: shell', '    id: shell\n' + IPC, 1)
         for name, (component, *_rest) in APPS.items():
+            if name == "updates":
+                continue  # Both entry points use the same Software window.
             line = f'    {component} {{}}\n'
             assert text.count(line) == 1, component
             text = text.replace(line, f'    {component} {{ id: {name}TestWindow; '
@@ -216,7 +218,7 @@ def main():
         try:
             conf = base / 'sway.conf'
             conf.write_text(f'output HEADLESS-1 mode {OUTPUT} pos 0 0\nseat seat0 fallback true\n'
-                            'for_window [title="^(Software Update|Cybex OS Software|Cybex OS Settings)$"] '
+                            'for_window [title="^(Cybex OS Software|Cybex OS Settings)$"] '
                             'floating enable\n')
             sway = base / 'sway'
             shutil.copyfile(os.environ.get('CYBEXOS_SWAY_BINARY') or shutil.which('sway'), sway)
@@ -233,15 +235,22 @@ def main():
             session.wait(lambda: session.state().get('screens') == ['HEADLESS-1', 'HEADLESS-2'], 'two outputs')
             # Without Hyprland the focused output is the first one.
             assert session.state()['focused'] == 'HEADLESS-1', session.state()
+            session.call('software', 'open')
+            session.wait(lambda: session.state()['software']['visible'], 'Software window')
+            session.call('updates', 'open')
+            session.wait(lambda: session.state()['updates']['open'], 'Updates inside Software')
+            assert session.state()['software']['open']
+            session.call('software', 'close')
+            session.wait(lambda: not session.state()['updates']['open'], 'closing Software closes Updates')
             for name in APPS:
                 check_app(session, name)
             errors = [line for log in session.logs if log.name.startswith('qs-')
                       for line in log.read_text(errors='replace').splitlines()
                       if 'Binding loop' in line or (welcome.ERRORS.search(line) and any(
-                          file in line for file in ('AppWindow.qml', 'SoftwareUpdateWindow.qml',
+                          file in line for file in ('AppWindow.qml',
                                                     'SoftwareWindow.qml', 'SettingsWindow.qml')))]
             assert not errors, '\n'.join(errors)
-            print('PASS: Software Update, Software and Settings open with one window after a second open, '
+            print('PASS: Software, its Updates tab and Settings open with one window after a second open, '
                   'after opening on another output than the hidden window had, after the compositor closed '
                   'them, after losing their window while open, and around unplugging and replugging their output')
         except BaseException:

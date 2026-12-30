@@ -108,7 +108,7 @@ package NixOS hasn't built. Updaters from 1.0.27 fall back to the release
 alone only when packages are missing, not when a build fails; 1.0.25 and
 1.0.26 (stable until 1.0.32) don't fall back at all. So run `cybex update
 stage cybexos` once to prepare the release on its own, on the packages the
-computer already has, and install it from Software Update. That path was
+computer already has, and install it from **Software → Updates**. That path was
 checked on 2026-11-24: a VM installed from the v1.0.25 ISO, on stable,
 prepared 1.0.32 alone this way and started it with a healthy desktop
 (the full check's upgrade job, run `from=v1.0.25`). From then on the installed
@@ -293,85 +293,68 @@ release knows the new ones; the shipped copy keeps coming with releases.
 
 ## Software Update
 
-**Software Update** is the one place to review and install system updates. The
-menubar icon, Control Center's **Review** button, the launcher's **Software
-Update** application and **Open Software Update…** action, and
-`cybexos-software-update` (`cybexos-runtime ipc updates open`) all open it.
-Closing the window never interrupts an update; the supervised worker owns it.
-The window belongs to the shell, and activation or restoration restarts
-`quickshell.service` when NixOS restarts the changed user unit. An open app
-records that in `$XDG_RUNTIME_DIR/cybexos-software-update-open`, keyed to the
-compositor session, so the replacement shell reopens it on the installing page
-and it shows the result. Closing the app clears the marker; a new login never
-reopens it. The first update that installs this behavior is applied by a shell
-that lacks it, so its window still closes once.
-Control Center keeps pending deployments and failures reachable even when there
-is no update indicator.
+Open **Software → Updates** to check, prepare and install updates. The menubar
+indicator, Control Center's **Review** button, the launcher's **Updates**
+action and `cybexos-software-update` (`cybexos-runtime ipc updates open`)
+all take you to this tab in the same window. Searching for “software update”
+still works. You can switch tabs or close the window while the worker runs.
 
-The app shows one page at a time: checking, up to date, updates available,
-getting the update ready, ready to install, installing, restart to finish,
-finishing after the restart, and a problem page. Worker state wins over
-discovery, so a prepared or restarting update is shown even when a source
-cannot be checked.
+**Check again** refreshes system sources and this account's Flathub apps.
+The dot on the tab indicates that something needs attention. A prepared
+system update stays visible even if the app catalogue or a source fails.
+A newer release has its own notice until its replacement is ready.
+**Update** on a Flathub row and **Update all** in that section only change
+this account's Flathub apps. They never install a prepared system change.
 
-The window's header names it (**Software Update**) and ends with the same
-small Close that Settings draws; What's New adds **Back** on its left. Close
-does what Escape does and never interrupts an update, so no page repeats it
-as a **Close** button. Every page lays its content in one centred column of
-at most 560 px, a short status page resting a little above the middle; the
-window keeps its size, and the ready page's action bar keeps to the same
-column. Times such as
-**Last checked today at 07:03** follow the clock's 12/24-hour setting, as the
-menubar does. Release notes are prose: at most 72 characters a line, at
-`Theme.proseLineHeight`, in the interface font.
+See the [old window](measurements/software-updates-2026-12-30/before-window.png)
+and [old tab](measurements/software-updates-2026-12-30/before-tab.png),
+then the combined tab in [dark](measurements/software-updates-2026-12-30/after-dark.png)
+and [light](measurements/software-updates-2026-12-30/after-light.png) mode
+and the [review](measurements/software-updates-2026-12-30/after-review.png).
+These captures use example updates in isolated desktop sessions.
 
-Each status page says what is happening in its heading: checking,
-preparing, installing, restoring, finishing after the restart, waiting for
-the person, up to date, or failed. While the page measures how far it is (a
-download whose size is known, or the firmware's percent), a progress bar
-fills; otherwise it shows none. The page's primary button carries its
-tone: amber after a warning or failure, when the next step is the person's.
+### Review and install
 
-Preparation downloads and builds a candidate without activating it. The ready
-page then lists what people recognise first:
+**Prepare update** downloads and builds a candidate. The tab shows the
+worker's current step, measured progress when available and device instructions
+for firmware. The ready summary names the version that will actually install.
+It shows the net change in disk use and whether to restart or shut down.
 
-- **Important changes**: Cybex OS, the NixOS build (shown by date within one
-  release), the Linux kernel, Mesa or NVIDIA graphics drivers, device firmware
-  files and Hyprland, from old version to new. Each installed system declares
-  these exact versions in `/etc/cybexos/components.json`; nothing is inferred
-  from store path names. A system built before the manifest lists no
-  components, and the review still works.
-- **Apps**: installed packages with a visible `.desktop` entry, by their own
-  name and icon.
-- Release notes of a new Cybex OS version. One update installs the
-  channel's newest release, so it also brings every release this machine
-  skipped; their notes come along (see [combined updates](#combined-updates)).
-- A count of the remaining background components. Opening it shows programs
-  without a window, the net size change, the exact `nix store diff-closures`
-  output, the build log, update history, the source choice and **Discard
-  Prepared Update**.
+Open **Included apps** or **System components** to compare versions. The
+worker groups changes as `highlights` in `cybex update status`. It uses
+`/etc/cybexos/components.json` for component versions and desktop entries
+for app names and icons. A system without the manifest still has a review.
+Same-version rebuilds are omitted. Nixpkgs does not label security fixes.
+**What's new** includes the release notes for skipped versions
+(see [combined updates](#combined-updates)).
 
-Same-version rebuilds are not shown as changes, and no store paths, hashes,
-transaction IDs or tokens appear outside the technical details. The worker
-publishes this grouping as `highlights` in `cybex update status`, and the
-review token covers it with the package changes and closure diff. Nixpkgs does
-not label security fixes, so the app does not claim them.
+The three dots open **Technical details** with the sources, command-line
+programs, full closure diff, build log and option to discard. Discarding a
+prepared change requires confirmation and leaves the running system and
+logs intact. A failed, interrupted or rolled-back update can be dismissed
+unless recovery still needs attention.
 
-The ready page's heading names the Cybex OS version that installs when the
-update brings one (**Cybex OS 1.0.26 is ready to install**). Its action bar
-says the current version is kept, then offers **Install update**, the page's
-one primary action, with **Later** beside it; **Check again** is a quiet
-action on the far side. While preparing, the page names the current activity
-and counts packages in plain words ("3 of 9 packages ready"), with the build log
-behind **Details**. Installing shows its own steps (authorize, install and
-check, restart to finish) and what it is doing now.
+**Install update** opens the review. Choose **Later** to keep the update
+ready. Confirming asks for authorization and sends the transaction and
+review token for exactly those changes. A different deployment closes
+the review. Edits to the personal configuration require a fresh preparation.
+Restart, shutdown and returning to the previous version each ask first.
 
-**Install update** asks for authorization and is offered only after the
-candidate passes its checks. A new personal configuration edit invalidates the
-preview and requires preparation again. Finished failures (failed, interrupted
-or rolled back) can be dismissed; dismissal, like discarding a preview,
-preserves files and logs. Recovery that still needs attention cannot be
-dismissed.
+### History and settings
+
+The history button shows system changes and Flathub updates made through
+Software in this session. Opening a system entry shows its build log. The
+readers use `cybex update history --json` and `cybex update log ID` with
+the same access checks as the command line. The sheet releases its copy
+of the log on close. The gear opens automatic update choices and the
+NixOS package schedule. The release channel stays in Settings.
+
+If activation or restoration restarts `quickshell.service`, the replacement
+shell reopens the Updates tab and follows the worker. Only the visible tab
+sets `$XDG_RUNTIME_DIR/cybexos-software-update-open`. Leaving it clears
+the marker, and a new compositor session ignores the old one.
+Control Center keeps pending deployments and failures reachable even
+when there is no update indicator.
 
 ### What's new after an update
 
@@ -391,9 +374,9 @@ counts, because those set both versions afresh. An update of NixOS packages
 alone keeps the installed Cybex OS version and shows the ordinary up-to-date
 page.
 
-Each kept release is announced once per person. With Software Update closed,
+Each kept release is announced once per person. With the Updates tab closed,
 one notification, **Cybex OS VERSION is ready** (*See what's new.*), takes the
-place of **Update complete**, and its action opens What's New. With the app
+place of **Update complete**, and its action opens What's New. With the tab
 open, the page itself is the announcement. The announced version is
 remembered in `$XDG_STATE_HOME/cybexos/software-update.json`, so neither a
 shell restart nor a new login repeats it.
@@ -411,9 +394,8 @@ cybex update automatic confirm on|off   # keep a trial boot that passes its chec
 cybex update channel stable|beta        # which Cybex OS releases to follow
 ```
 
-Each change asks for administrator authorization. Software Update's up-to-date
-page offers preparation and app installs. **Settings → Bar & Control Center →
-Updates** offers all three. `cybex update status` reports them as `automatic`,
+Each change asks for administrator authorization. **Software → Updates → Update settings**
+and **Settings → Bar & Control Center → Updates** offer all three. `cybex update status` reports them as `automatic`,
 with this account's own choice for Claude Code and Codex as `tools`.
 
 **Install app updates automatically** works while background
@@ -509,7 +491,7 @@ root. A polkit rule lets an active local session of a `wheel` member start
 exactly these two units without a password. Manual installation, rollback
 and policy changes require authorization.
 
-The same steps asked by hand ask no password either, so Software Update asks
+The same steps asked by hand ask no password either, so Software asks
 once per update: to install it. **Prepare update** (`cybex update stage
 upstream|cybexos|both|apps|firmware`), **Keep this version** (`cybex update
 confirm`) and discarding a preview or dismissing a finished failure (`cybex
@@ -558,7 +540,7 @@ every computer on the same internet connection shares GitHub's 60 requests an
 hour; a check you ask for asks again
 ([what a machine checks](releasing.md#what-an-installed-machine-checks)).
 
-Device firmware is included in the regular **Software Update** flow. Checks
+Device firmware is included in **Software → Updates**. Checks
 you ask for refresh fwupd's signed metadata, while cached checks reuse its
 cached metadata; a firmware-only update uses the same
 **Prepare update → Install update** actions when the OS sources are current.
@@ -570,7 +552,7 @@ it does not block a separately available OS update.
 
 The supervised worker installs firmware after successful OS activation, or on
 its own when only firmware is available. Closing the app or restarting the
-shell leaves the worker running. Software Update displays device progress,
+shell leaves the worker running. Software displays device progress,
 unplug/replug instructions, failures and the need for a restart or full
 shutdown. Keep external power connected. Firmware changes are outside the Nix
 transaction and are not reverted by a generation rollback. A device failure
@@ -585,11 +567,11 @@ vendor dependency graph while preserving root upstream/personal inputs. They
 never select code from a moving branch. A failed combined preview normally
 prepares the release alone at once. NixOS packages alone (`cybex update stage
 upstream`) are only those tested with the installed release; packages a newer
-release brings come only with it, so Software Update offers them only together
+release brings come only with it, so Software offers them only together
 and the CLI refuses them alone. `cybex update stage firmware` is the exception: it
 prepares device firmware alone from fwupd's cached metadata, changes no
 configuration, builds nothing, and stages the reviewed devices and versions
-for `cybex update apply`, as the Software Update app's firmware-only update
+for `cybex update apply`, as Software's firmware-only update
 does.
 
 Every stage/apply/discard/rollback/confirm request returns `accepted`, a
@@ -702,7 +684,7 @@ holds the release is kept. Updaters before 1.0.32 fall back only for a hold:
 on one of those, `cybex update stage cybexos` prepares the release alone.
 
 When only newer NixOS packages are held, there is nothing for the person to
-do. Software Update, Settings and the Control Center read as up to date, with
+do. Software, Settings and the Control Center read as up to date, with
 one quiet line saying plainly that a newer update is waiting for NixOS to
 finish building its packages and what happens next (it is prepared
 automatically, or can be once they are ready), and no indicator, package
@@ -732,7 +714,7 @@ error names the module that used what is gone:
 
 - **A Cybex OS module.** The status keeps `incompatible` (origin `cybexos`,
   the file and Nixpkgs' message) and the phase "Waiting for a Cybex OS release
-  that supports the new Nixpkgs". Software Update shows **Waiting for a Cybex
+  that supports the new Nixpkgs". Software shows **Waiting for a Cybex
   OS update** with that message. This is a hold like the package wait above:
   background preparation retries it after a day, or at once when a new Cybex
   OS release or Nixpkgs revision appears, and an already prepared update stays
@@ -774,7 +756,7 @@ Such an update still **recommends** a restart: apps that stayed open keep the
 libraries they started with, and new firmware files load only at boot. The
 status carries `restart: "Recommended"` and `restartRecommended` with the boot
 it finished on; `cybex update status` drops it once the computer has started
-again. Software Update says so on its up-to-date page with a **Restart now**
+again. Software says so on its up-to-date page with a **Restart now**
 button, the completion toast and What's New toast say so, and Settings' Home
 shows **Restart recommended**. Unlike a required restart it blocks no other
 change. A Software change that only alters packages and a verified app
@@ -858,7 +840,7 @@ A package you deliberately build from source goes in
 `cybexos.updates.expectedBuilds` in your personal configuration; what it needs
 that NixOS doesn't prebuild is built too. A package your own configuration takes
 from another source than Nixpkgs, such as its maker's flake, is never prebuilt
-by NixOS, and newer NixOS packages would build it again. Software Update names it
+by NixOS, and newer NixOS packages would build it again. Software names it
 (`personalBuilds` in the status, from `system.build.cybexosPersonalBuilds`)
 instead of waiting: remove it or list it there. App updates are then still
 prepared, without the NixOS packages. Releases run `scripts/check-prebuilt`,

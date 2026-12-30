@@ -29,7 +29,7 @@ Item {
     readonly property var checkPages: ({storage: "storage", battery: "power", audio: "sound", time: "region"})
     function placeLabel(id) {
         switch (id) {
-        case "firmware-updates": return I18n.tr("Software Update…");
+        case "firmware-updates": return I18n.tr("Open Updates…");
         case "storage": return I18n.tr("Disk space…");
         case "battery": return I18n.tr("Power…");
         case "audio": return I18n.tr("Sound…");

@@ -84,11 +84,11 @@ SettingsPage {
             list.push({ id: "restart", tone: "info", status: I18n.tr("Restart needed"), needed: true,
                 title: I18n.tr("Restart to finish the system change"),
                 detail: I18n.tr("It is built and checked. The previous system stays as a recovery point."),
-                action: I18n.tr("Software Update…") });
+                action: I18n.tr("Open Updates…") });
         else if (SettingsChanges.deploymentState === "review")
             list.push({ id: "review", tone: "info", status: I18n.tr("Ready"), needed: true,
                 title: I18n.tr("A system change is ready to review"),
-                detail: I18n.tr("Review it in Software Update, then restart to use it."),
+                detail: I18n.tr("Review it in Software → Updates, then restart to use it."),
                 action: I18n.tr("Review…") });
         else if (SettingsChanges.deploymentState === "preparing")
             list.push({ id: "preparing", tone: "neutral", status: I18n.tr("In progress"), needed: false,
@@ -120,16 +120,16 @@ SettingsPage {
     // The group's one primary: the most urgent item whose action is needed.
     // A suggestion's action stays secondary even when it is the only one.
     readonly property int leadAttention: attention.findIndex(item => item.action !== "" && item.needed)
-    // One way into Software Update at a time: while an attention item's
+    // One way into the Updates tab at a time: while an attention item's
     // action already opens it (a restart, a ready change, firmware), the
     // hero keeps only its status pill (2026-11 council review: two
-    // "Software Update…" buttons on one page).
+    // "Open Updates…" buttons on one page).
     readonly property bool attentionOpensUpdates: attention.some(item =>
         item.id === "restart" || item.id === "review" || item.id === "check:firmware-updates")
 
     function checkAction(id) {
         switch (id) {
-        case "firmware-updates": return I18n.tr("Software Update…");
+        case "firmware-updates": return I18n.tr("Open Updates…");
         case "storage": return I18n.tr("Disk space…");
         case "battery": return I18n.tr("Power…");
         case "audio": return I18n.tr("Sound…");
@@ -488,7 +488,7 @@ SettingsPage {
                         x: page.compact ? updatePill.width + heroSide.gap : parent.width - width
                         y: page.compact ? (parent.height - height) / 2 : updatePill.height + heroSide.gap
                         secondary: true
-                        text: I18n.tr("Software Update…")
+                        text: I18n.tr("Open Updates…")
                         onTriggered: Updates.show()
                     }
                 }

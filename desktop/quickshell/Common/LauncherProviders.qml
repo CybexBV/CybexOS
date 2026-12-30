@@ -103,7 +103,7 @@ Singleton {
     // The lowered fields score exactly as the entry would (appScore lowers
     // what it is given).
     readonly property var appIndex: DesktopEntries.applications.values
-        .filter(app => !app.noDisplay)
+        .filter(app => !app.noDisplay && !/^cybexos-software-update(?:\.desktop)?$/.test(app.id || ""))
         .map(app => {
             const name = app.name || "";
             const genericName = app.genericName || "";

@@ -7,7 +7,7 @@ import "../Common"
 // so its groups say what Apply will do (2026-11 council review: "Applies
 // now" read as if a waiting change were already in effect): "Takes effect
 // when you apply" settles session drafts at once; "Takes effect after a
-// restart" prepares a deployment you review in Software Update and use
+// restart" prepares a deployment you review in Software → Updates and use
 // after a restart. Each row can be dropped on its own; Discard all and
 // Apply settle the rest. The sheet's footer holds the one Apply: while it
 // is open the page's own Apply bar steps back (SettingsChanges.reviewOpen).
@@ -131,7 +131,7 @@ Item {
                     }
                     SettingsHint {
                         width: parent.width
-                        text: I18n.tr("Cybex OS builds the new system in the background and keeps this one as a recovery point. Review it in Software Update; after the restart it starts once on trial, and the previous system comes back if the desktop does not start.")
+                        text: I18n.tr("Cybex OS builds the new system in the background and keeps this one as a recovery point. Review it in Software → Updates. After you restart, the new system starts once on trial. The previous system returns if the desktop does not start.")
                     }
                     // The updater keeps one deployment at a time: say which one
                     // is in the way, and where to settle it.
@@ -140,7 +140,7 @@ Item {
                         visible: root.plan.waiting.length > 0
                         tone: "warning"
                         text: Updates.ready
-                            ? I18n.tr("Software Update holds a prepared change. Apply or discard it there first; these are prepared after it.")
+                            ? I18n.tr("A change is ready in Software → Updates. Apply or discard it before preparing these changes.")
                             : Updates.rebootRecommended
                             ? I18n.tr("Restart to finish the current system change first; these are prepared after it.")
                             : SettingsChanges.systemBusy
@@ -149,7 +149,7 @@ Item {
                     }
                     SettingsAction {
                         visible: root.plan.waiting.length > 0 && (Updates.ready || Updates.rebootRecommended)
-                        text: I18n.tr("Software Update…")
+                        text: I18n.tr("Open Updates…")
                         onTriggered: {
                             root.hide();
                             Updates.show();

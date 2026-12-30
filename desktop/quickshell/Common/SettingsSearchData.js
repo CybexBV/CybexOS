@@ -221,7 +221,7 @@ var ROWS = [
 ];
 
 var ACTIONS = [
-    { action: "software-update", label: "Open Software Update", crumb: "Software Update", terms: "update upgrade check install new version" },
+    { action: "software-update", label: "Open Updates", crumb: "Software", terms: "software update upgrade check install new version" },
     { action: "system-check", label: "Run the system check", crumb: "Home", page: "home", anchor: "home-checks", terms: "doctor health diagnose problems drivers firmware" },
     { action: "change-password", label: "Change password…", crumb: "Security › Password", page: "security", terms: "passwd login account" },
     { action: "add-fingerprint", label: "Add a fingerprint…", crumb: "Security › Fingerprint", page: "security", terms: "fprint enrol enroll finger reader unlock" },

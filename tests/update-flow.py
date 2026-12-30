@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Real Software Update app with a scripted cybex boundary and private Sway.
+"""Software's Updates tab with a scripted cybex boundary and private Sway.
 
 The production QML, finite subprocesses, window routing and controls run
 unchanged. The fake helpers never authenticate, contact update sources, start
@@ -68,6 +68,10 @@ if args[1:2] == ['check'] and set(args[2:]) <= {'--cached'}:
                 sys.exit('test never released the update check')
             time.sleep(.02)
     print(json.dumps(fixture['sources']))
+elif args[1:] == ['history']:
+    print(json.dumps([{'id':'a'*32, 'scope':'upstream', 'createdAt':1700000000, 'good':True}]))
+elif args[1:] == ['log', 'a'*32]:
+    print('Finished preparing the system.')
 elif args[1:] == ['status']:
     print((root / 'status.json').read_text())
 else:
@@ -80,6 +84,12 @@ else:
         state['automatic'][args[2]] = args[3] == 'on'
         (root / 'status.json').write_text(json.dumps(state))
         print(json.dumps({'automatic': state['automatic']}))
+        sys.exit(0)
+    if args[1] == 'packages':
+        assert args[2] in ('daily', 'weekly', 'release')
+        state['packages'] = args[2]
+        (root / 'status.json').write_text(json.dumps(state))
+        print(json.dumps({'packages': state['packages']}))
         sys.exit(0)
     if args[1] == 'channel':
         state['channel'] = {'selected': args[2], 'declared': 'stable', 'override': args[2] != 'stable'}
@@ -193,8 +203,12 @@ IPC = '''
             if (item && item.enabled)
                 (item.triggered || item.clicked || item.pressed)();
         }
-        // Settings → Updates chooses the channel; Software Update has no switch.
+        // The release channel is set in Settings.
         function channel(name: string): void { Updates.setChannel(name); }
+        function schedule(value: string): void {
+            const row = shell.updateItem("updatePackageSchedule");
+            if (row && row.enabled) row.picked(value);
+        }
         function toggle(name: string, value: string): void {
             const item = shell.updateItem(name);
             if (item && item.enabled) item.toggled(value === "true");
@@ -222,10 +236,12 @@ IPC = '''
             return JSON.stringify({loaded: Updates.statusLoaded && Updates.sourcesLoaded,
                 indicator: Updates.showIndicator, hasUpdates: Updates.hasUpdates, upstream: (Updates.sources.upstream || {}).available,
                 state: Updates.deployment.state, error: Updates.error, failure: Updates.requestFailure,
-                page: Updates.page, open: Updates.appOpen, window: !!content,
+                page: Updates.page, sheet: Updates.sheet, tab: Software.view,
+                record: !!shell.updateItem("updateRecord"), log: (shell.updateItem("updateLogText") || {}).text,
+                ready: !!shell.updateItem("updateReadyStatus"), open: Updates.appOpen, window: !!content,
                 actions: Updates.actions, scope: Updates.selectedScope, automatic: Updates.automatic,
                 popout: Popouts.open, panel: Popouts.currentName,
-                title: title ? {text: title.text, color: title.color.toString(), expected: Theme.textHi.toString(),
+                title: title ? {text: title.text, color: title.color.toString(), expected: "#f3f2ec",
                     dark: Theme.dark} : null,
                 primary: primary ? {label: primary.text, enabled: primary.enabled, amber: primary.attention} : null,
                 body: view ? view.current.body : null,
@@ -234,7 +250,7 @@ IPC = '''
                 assistantReply: Assistant.replyOpen,
                 assistantReview: reviewRect ? {x: reviewRect.x, y: reviewRect.y} : null,
                 notes: notes ? notes.text : null, back: !!shell.updateItem("updateBack"),
-                close: !!shell.updateItem("updateClose"),
+                close: !!shell.updateItem("softwareClose"),
                 failureText: failure ? failure.text : null,
                 newer: (shell.updateItem("updateNewerReleaseDetail") || {text: null}).text,
                 trial: shell.updateItem("updateTrialNow") ? [shell.updateItem("updateTrialNow").text,
@@ -256,6 +272,7 @@ IPC = '''
                 restartSuggested: !!shell.updateItem("updateRestartSuggested"),
                 betaSwitch: !!shell.updateItem("updateBeta"),
                 channel: Updates.channel,
+                packages: (shell.updateItem("updatePackageSchedule") || {}).current,
                 chip: rect ? {x: rect.x + offset, y: rect.y, style: Settings.barStyle} : null});
         }
     }
@@ -276,9 +293,9 @@ class Session(welcome.Session):
             'Component.onCompleted: { outputName = output ? output.name : ""; shell.updateTestBar = barWindow; shell.updateTestPopout = updatePopup; }', 1)
         text = text.replace('            BarPopoutWindow {\n                bar: barWindow',
             '            BarPopoutWindow {\n                id: updatePopup\n                bar: barWindow', 1)
-        assert text.count('    SoftwareUpdateWindow {}\n') == 1
-        text = text.replace('    SoftwareUpdateWindow {}\n',
-            '    SoftwareUpdateWindow { id: updateWindow; Component.onCompleted: shell.updateTestWindow = updateWindow }\n')
+        assert text.count('    SoftwareWindow {}\n') == 1
+        text = text.replace('    SoftwareWindow {}\n',
+            '    SoftwareWindow { id: updateWindow; Component.onCompleted: shell.updateTestWindow = updateWindow }\n')
         text = text.replace('        id: assistantLoader\n',
             '        id: assistantLoader\n        onItemChanged: shell.updateTestAssistant = item\n', 1)
         entry.write_text(text)
@@ -358,7 +375,7 @@ def main():
         try:
             conf = base/'sway.conf'
             conf.write_text('output HEADLESS-1 mode 1440x900\nseat seat0 fallback true\n'
-                            'for_window [title="Software Update"] floating enable, move position center\n')
+                            'for_window [title="Cybex OS Software"] floating enable, move position center\n')
             sway = base/'sway'
             shutil.copyfile(os.environ.get('CYBEXOS_SWAY_BINARY') or shutil.which('sway'), sway)
             sway.chmod(0o700)
@@ -371,7 +388,7 @@ def main():
             mouse = pointer.VirtualPointer(session.env,1440,900)
             for style in ('island', 'hug'):
                 if style == 'hug':
-                    session.trigger('updateClose')
+                    session.trigger('softwareClose')
                     session.wait(lambda: not session.state().get('window'), 'closed before changing style')
                     session.patch_settings(barStyle=style)
                 # A bar that was just put in place still slides in: a click goes to where the icon has come to rest.
@@ -388,6 +405,7 @@ def main():
                 mouse.button(True); mouse.button(False)
                 session.wait(lambda:session.state().get('window') and session.state().get('page')=='available'
                     and session.state().get('primary'), f'Software Update from {style}')
+                assert session.state()['tab']=='updates', session.state()
                 assert session.state()['primary']['label']=='Prepare update', session.state()
                 assert not session.state()['popout'], 'the indicator opens a window, not a panel'
                 assert not session.calls() and not session.units(), (session.calls(), session.units())
@@ -416,7 +434,7 @@ def main():
             # The window's own close button; Control Center's Review then
             # closes the drawer and opens the same app.
             assert session.state()['close'], session.state()
-            session.trigger('updateClose')
+            session.trigger('softwareClose')
             session.wait(lambda:not session.state().get('window') and not session.state().get('open'),
                 'closed by its close button')
             mouse.move(100, 700)
@@ -604,25 +622,34 @@ def main():
             assert state['failure'] == '' and 'Release endpoint' not in state['error'], state
             assert state['primary'] == {'label':'Install update','enabled':True,'amber':False}, state
             # The heading names the update that installs, apart from the newer one.
-            assert state['title']['text'] == 'Cybex OS 1.0.1 is ready to install', state
+            assert state['title']['text'] == 'Cybex OS 1.0.1' and state['ready'], state
             shot('software-update-kept-prepared.png')
+            session.trigger('updatePrimary')
+            session.wait(lambda:session.state()['sheet']=='install','review the prepared version')
             session.fixture(sources=sources)
             session.status(state='idle')
-            session.wait(lambda:session.state().get('page')=='available','kept prepared update reset')
+            session.wait(lambda:session.state().get('page')=='available' and not session.state()['sheet'],
+                'a replaced deployment closes the review')
+            session.trigger('updateSheetAccept')
+            assert not any(call[0]=='apply' for call in session.calls()), session.calls()
 
             # Preparation shows the review people read first.
             session.fixture(reject=False)
             session.trigger('updatePrimary')
-            session.wait(lambda:session.state().get('page')=='ready' and session.state().get('components')==3,'readable review')
+            session.wait(lambda:session.state().get('page')=='ready' and session.state().get('ready'),'prepared summary')
             state = session.state()
-            assert state['apps'] == 1 and state['primary']['label']=='Install update', state
-            assert state['title']['text'] == 'An update is ready to install', state
+            assert state['primary']['label']=='Install update', state
+            assert state['title']['text'] == 'NixOS packages', state
             assert session.calls()[-1]==['stage','upstream'], session.calls()
             assert not state['details'], 'technical details start collapsed'
             assert state['icon'] is None, 'the review of what changes has no status icon'
             shot('software-update-ready.png')
             session.trigger('updatePrimary')
-            session.trigger('updatePrimary')
+            session.wait(lambda:session.state().get('components')==3 and session.state()['apps']==1,'readable review')
+            assert session.calls()[-1]==['stage','upstream'], session.calls()
+            shot('software-update-review.png')
+            session.trigger('updateSheetAccept')
+            session.trigger('updateSheetAccept')
             session.wait(lambda:session.state().get('page')=='restart','reviewed installation')
             assert sum(call[0]=='apply' for call in session.calls())==1, session.calls()
             assert session.calls()[-1]==['apply','a'*32,'b'*64], session.calls()
@@ -645,6 +672,9 @@ def main():
             assert session.state()['primary']=={'label':'Restart now','enabled':True,'amber':True}, session.state()
             shot('software-update-restart.png')
             session.trigger('updatePrimary')
+            session.wait(lambda:session.state()['sheet']=='restart','restart confirmation')
+            assert not session.records('session.jsonl')
+            session.trigger('updateSheetAccept')
             session.wait(lambda:session.records('session.jsonl')==[['reboot']],'restart requested through the session action')
 
             # Control Center offers the same restart as its one primary
@@ -742,7 +772,7 @@ def main():
             session.status(state='awaiting-login', **later)
             session.wait(lambda:session.state().get('state')=='awaiting-login','trial boot of the next release')
             session.status(state='done', **later)
-            ready = ['--app-name=Software Update','--icon=cybexos',"--action=default=What's New",
+            ready = ['--app-name=Software','--icon=cybexos',"--action=default=What's New",
                 "--action=whats-new=What's New",'Cybex OS 1.0.0-beta.22 is ready',"See what's new."]
             session.wait(lambda:ready in session.toasts(),'one toast for the kept release')
             assert session.toasts()[toasts:]==[ready], session.toasts()[toasts:]
@@ -763,7 +793,7 @@ def main():
             session.status(**done)
             session.wait(lambda:session.state().get('page')=='current' and not session.state().get('hasUpdates')
                 and (session.state().get('title') or {}).get('text')=='Your system is up to date','up to date')
-            assert not session.state()['indicator'] and session.state()['automaticToggle'], session.state()
+            assert not session.state()['indicator'] and not session.state()['automaticToggle'], session.state()
             assert session.state()['primary'] is None, 'NixOS packages alone have no What\'s New'
             assert session.icon()==('circle-check','ok'), session.state()
             assert not session.state()['restartSuggested'], session.state()
@@ -776,8 +806,20 @@ def main():
             assert 'Restart when convenient so open apps use the new version.' in state['body'], state
             assert state['page']=='current' and state['primary'] is None and not state['indicator'], state
             shot('software-update-restart-suggested.png')
-            session.status(**done)
+            session.status(**done, packages='daily')
             session.wait(lambda:not session.state().get('restartSuggested'),'suggestion gone after a boot')
+            shot('software-update-current.png')
+            session.trigger('updateHistory')
+            session.wait(lambda:session.state()['record'], 'update history')
+            session.trigger('updateRecord')
+            session.wait(lambda:'Finished preparing' in session.state().get('log',''), 'build log for the selected update')
+            session.trigger('updateSheetClose')
+            session.trigger('updateSettings')
+            session.wait(lambda:session.state()['automaticToggle'] and session.state().get('packages')=='daily',
+                'automatic updates and package schedule in settings')
+            session.call('update-test','schedule','weekly')
+            session.wait(lambda:session.state().get('packages')=='weekly', 'weekly package updates chosen')
+            assert session.calls()[-1]==['packages','weekly'], session.calls()
             session.call('update-test','toggle','updateAutomatic','true')
             session.wait(lambda:session.state().get('automatic',{}).get('prepare') is True,'automatic downloads chosen')
             assert session.calls()[-1]==['automatic','prepare','on'], session.calls()
@@ -790,7 +832,8 @@ def main():
             assert session.calls()[-1]==['automatic','tools','off'], session.calls()
             session.call('update-test','toggle','updateAutomaticTools','true')
             session.wait(lambda:session.state().get('automatic',{}).get('tools') is True,'automatic tool updates chosen')
-            shot('software-update-current.png')
+            shot('software-update-settings.png')
+            session.trigger('updateSheetClose')
             # The release channel is chosen in Settings only; this page offers no
             # switch and names no channel, except to explain a wait after leaving beta.
             assert session.state()['channel']=='stable' and not session.state()['betaSwitch'], session.state()
@@ -889,6 +932,12 @@ def main():
             session.trigger('updateDetailsToggle')
             session.wait(lambda:session.state().get('sourcesLabel')=='Sources: App updates',
                 'Technical details names App updates')
+            session.trigger('updateDiscard')
+            session.wait(lambda:session.state()['sheet']=='discard','discard asks first')
+            previous = session.calls()
+            session.trigger('updateSheetClose')
+            session.wait(lambda:not session.state()['sheet'],'declined discard')
+            assert session.state()['page']=='ready' and session.calls()==previous, session.state()
             session.status(state='activating', transaction='a'*32, scope='apps', changeKind='update',
                            installedIdentity='apps-before', phase='Activating under supervision')
             session.wait(lambda:session.state().get('page')=='installing','app update activating')
@@ -927,6 +976,8 @@ def main():
             assert session.state()['primary']['label']=='Install update', session.state()
             assert session.calls()[-1]==['stage','firmware'], session.calls()
             session.trigger('updatePrimary')
+            session.wait(lambda:session.state()['sheet']=='install','confirm firmware installation')
+            session.trigger('updateSheetAccept')
             session.wait(lambda:session.state().get('page')=='restart','firmware uses ordinary install')
             session.status(state='firmware',firmware={**firmware, 'state':'installing', 'current':'bios',
                 'percent':42, 'requests':[{'id':'bios','kind':'immediate','message':'Reconnect the device.'}]})

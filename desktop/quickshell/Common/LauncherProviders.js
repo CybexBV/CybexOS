@@ -84,7 +84,7 @@ var BUILTIN_ACTIONS = [
     {
         id: "updates-open",
         verb: "update", group: "system",
-        name: "Software Update",
+        name: "Updates",
         subtitle: "Review and install system, app and device firmware updates",
         keywords: ["upgrade", "install", "update", "pending", "kernel", "security", "software update", "firmware", "bios", "uefi"],
         glyph: "circle-arrow-up"

@@ -11,6 +11,7 @@ Rectangle {
     property string text: ""
     property string glyph: ""
     property bool primary: false
+    property bool onPicture: false
     property bool quiet: false
     // The page's tone (accent, ok, warn, error or neutral). A primary action
     // after a warning or a failure is amber: the next step is the person's.
@@ -20,7 +21,8 @@ Rectangle {
     readonly property bool attention: primary && (tone === "warn" || tone === "error")
     // Amber copy already contrasts with the panel, so ink of the panel's
     // own lightness reads on an amber fill.
-    readonly property color ink: quiet && !primary ? Theme.textMid
+    readonly property color ink: onPicture && !attention ? (primary ? "#161618" : "#f3f2ec")
+        : quiet && !primary ? Theme.textMid
         : !primary ? Theme.textHi
         : attention ? (Theme.dark ? "#1c1c12" : "#ffffff")
         : Theme.textOnAccent
@@ -28,11 +30,11 @@ Rectangle {
     implicitWidth: content.implicitWidth + Theme.scaled(quiet ? 24 : 32)
     implicitHeight: Theme.scaled(38)
     radius: Theme.chipRadius + 3
-    color: primary ? (attention ? Theme.amber : Theme.accent) : quiet ? "transparent" : Theme.hoverFill
+    color: primary ? (attention ? Theme.amber : onPicture ? "#f3f2ec" : Theme.accent) : onPicture ? "#24000000" : quiet ? "transparent" : Theme.hoverFill
     // The keyboard ring; on an accent or amber fill an accent ring would
     // vanish, so a primary takes textHi.
-    border.width: Theme.focusWidth(activeFocus)
-    border.color: primary ? Theme.textHi : Theme.focusRing
+    border.width: Theme.focusWidth(activeFocus) || (onPicture && !primary ? 1 : 0)
+    border.color: onPicture && !primary && !Theme.focusWidth(activeFocus) ? "#45ffffff" : primary ? Theme.textHi : Theme.focusRing
     opacity: enabled ? 1 : 0.45
     scale: mouse.pressed && enabled && !Theme.reducedMotion ? 0.96 : 1.0
     activeFocusOnTab: enabled && visible

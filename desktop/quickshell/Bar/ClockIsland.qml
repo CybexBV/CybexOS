@@ -647,9 +647,9 @@ Item {
             key: "update"
             offered: root.updating
             glyph: "deployed_code_update"
-            label: Updates.runActive ? I18n.tr("Software Update running · Click to view")
-                : Updates.ready ? I18n.tr("Update ready to install · Open Software Update")
-                : I18n.tr("System updates available · Open Software Update")
+            label: Updates.runActive ? I18n.tr("System update running · Click to view")
+                : Updates.ready ? I18n.tr("Update ready to install · Open Software")
+                : I18n.tr("System updates available · Open Software")
             onTriggered: {
                 Popouts.close();
                 Updates.show();

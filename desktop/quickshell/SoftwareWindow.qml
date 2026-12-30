@@ -1,8 +1,8 @@
 import QtQuick
 import "Common"
 
-// Software: Explore, install and remove native apps. Opened from the
-// launcher, Settings → Applications and `cybexos-software`. Every install is
+// Software owns the catalogue, install queue and Updates tab. Opened
+// from the launcher, Settings and `cybexos-software`. Every install is
 // one checked, prebuilt system change; closing the window never interrupts it.
 // AppWindow maps it, and maps it again when its window is gone.
 AppWindow {
@@ -19,6 +19,12 @@ AppWindow {
         output ? output.height - Theme.barHeight - Theme.panelPadding * 2 : 740)
     minimumSize: Qt.size(760, 520)
     onClosed: Software.close()
+
+    Binding {
+        target: Updates
+        property: "appOpen"
+        value: Software.open && Software.view === "updates"
+    }
 
     property bool viewLoaded: false
     property bool prewarm: false

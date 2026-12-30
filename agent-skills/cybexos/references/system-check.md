@@ -130,8 +130,8 @@ update. Legacy BIOS mode is `info`.
 
 From fwupd's cached metadata (`cybexos-firmware-update plan`); nothing is
 downloaded. `facts.updates` lists `{name, vendor, from, to, needsReboot}`.
-Device firmware is part of the regular Software Update app
-(`cybexos-software-update`): checking refreshes fwupd's signed metadata, and
+Find device firmware in **Software → Updates** (`cybexos-software-update`).
+Checking refreshes fwupd's signed metadata, and
 a firmware update uses the same **Prepare update → Install update** steps, on
 its own or after an operating system update. From a terminal or as the
 assistant, `cybex update stage firmware` prepares it; review the devices and versions in

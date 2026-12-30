@@ -40,3 +40,4 @@ SoftwareView SoftwareView.qml
 Spinner Spinner.qml
 Tag Tag.qml
 UpdatesPage UpdatesPage.qml
+FlathubUpdates FlathubUpdates.qml

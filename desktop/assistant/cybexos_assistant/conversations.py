@@ -107,7 +107,7 @@ class ConversationsMixin:
                 reason = "That routine can no longer be restored."
             self.publish_routines()
         else:
-            reason = "Software Update undoes system changes."
+            reason = "Undo system changes in Software → Updates."
         if not reason:
             self.changes.mark_undone(entry)
         return reason

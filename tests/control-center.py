@@ -1278,6 +1278,11 @@ def cards(session):
     time.sleep(0.6)
     session.pointer.scroll(-1)
     session.wait(lambda: said() == "2 of 3", "on to the next")
+    # Hold the pointer past the two seconds each sender gets. The next
+    # sender must wait for us to leave, then gets its full eight seconds.
+    time.sleep(2.1)
+    assert said() == "2 of 3", "the stack advanced under the pointer"
+    assert session.look()["toasts"] == 3
     session.away()
     session.until("all of them put away", toasts=0)
     closed("the pile folds away")

@@ -3,13 +3,13 @@ import QtQuick
 import "../Common"
 import "../Settings" as SettingsUi
 
-// Back, search, the three tabs, Refresh and Close. Updates carries a count
-// of installed apps a prepared system update changes, or a dot while
-// updates wait. Close is Settings' own small header action, so the shell's
-// windows close the same way (2026-11-24 review).
+// Back, search and the three tabs. A dot covers both kinds of updates
+// without counting bundled apps as independent install decisions.
 Rectangle {
     id: root
 
+    readonly property bool updating: Software.view === "updates"
+    readonly property bool backShown: Software.canGoBack || Updates.whatsNew !== null
     readonly property alias field: input
     readonly property var tabs: [
         { id: "explore", label: I18n.tr("Explore") },
@@ -25,6 +25,7 @@ Rectangle {
     readonly property bool searchFolded: back.x + back.width + Theme.scaled(10)
         + searchMinimum + Theme.scaled(12) > tabTrack.x
     property bool searchOpen: false
+    onUpdatingChanged: if (updating) searchOpen = false
     readonly property bool searchCovering: searchFolded && searchOpen
     readonly property bool fieldShown: !searchFolded || searchOpen
 
@@ -61,19 +62,33 @@ Rectangle {
         color: Theme.hairlineSoft
     }
 
+    Rectangle {
+        anchors.centerIn: back
+        width: Theme.scaled(30)
+        height: width
+        radius: Theme.chipRadius
+        color: Theme.dark ? "transparent" : "#161618"
+        visible: !root.backShown
+        Image {
+            anchors.fill: parent
+            source: "../assets/cybexos.svg"
+            fillMode: Image.PreserveAspectFit
+        }
+    }
+
     SoftwareButton {
         id: back
-        objectName: "softwareBack"
+        objectName: Updates.whatsNew ? "updateBack" : "softwareBack"
         x: Theme.scaled(14)
         anchors.verticalCenter: parent.verticalCenter
         width: Theme.scaled(34)
         height: Theme.scaled(34)
         quiet: true
         glyph: "chevron-left"
-        opacity: Software.canGoBack ? 1 : 0
-        enabled: Software.canGoBack
+        opacity: root.backShown ? 1 : 0
+        enabled: root.backShown
         accessibleName: I18n.tr("Back")
-        onTriggered: Software.back()
+        onTriggered: Updates.whatsNew ? Updates.closeWhatsNew() : Software.back()
     }
 
     Rectangle {
@@ -85,7 +100,7 @@ Rectangle {
         // Over the tabs it reaches the refresh button.
         width: !root.searchFolded
             ? Math.min(Theme.scaled(290), Math.max(root.searchMinimum, (root.width - tabTrack.width) / 2 - Theme.scaled(70)))
-            : root.searchOpen ? refresh.x - Theme.scaled(10) - x : Theme.scaled(36)
+            : root.searchOpen ? (history.visible ? history.x : refresh.x) - Theme.scaled(10) - x : Theme.scaled(36)
         height: Theme.scaled(34)
         z: root.searchCovering ? 1 : 0
         radius: Theme.chipRadius + 1
@@ -238,10 +253,9 @@ Rectangle {
                     required property var modelData
                     required property int index
                     readonly property bool selected: Software.tab === modelData.id
-                    readonly property int badge: modelData.id === "updates" ? Software.updates.length : 0
-                    readonly property bool dot: modelData.id === "updates" && badge === 0 && Updates.hasUpdates
+                    readonly property bool dot: modelData.id === "updates" && Software.updatesPending
                     objectName: "softwareTab-" + modelData.id
-                    width: label.implicitWidth + (badge > 0 ? badgeChip.width + Theme.scaled(7) : dot ? Theme.scaled(13) : 0) + Theme.scaled(30)
+                    width: label.implicitWidth + (dot ? Theme.scaled(13) : 0) + Theme.scaled(30)
                     height: Theme.scaled(30)
                     // Concentric with the track it sits 3 px inside.
                     radius: Theme.concentricRadius(tabTrack.radius, (tabTrack.height - height) / 2)
@@ -251,7 +265,7 @@ Rectangle {
                     border.color: Theme.focusWidth(tab.activeFocus) > 0 ? Theme.focusRing : Theme.stroke
                     activeFocusOnTab: selected
                     Accessible.role: Accessible.PageTab
-                    Accessible.name: tab.badge > 0 ? I18n.format("%1, %2 apps with updates", [tab.modelData.label, tab.badge]) : tab.modelData.label
+                    Accessible.name: tab.dot ? I18n.tr("Updates need attention") : tab.modelData.label
                     Accessible.selected: tab.selected
                     Accessible.onPressAction: Software.selectTab(tab.modelData.id)
                     Keys.onPressed: event => {
@@ -284,26 +298,7 @@ Rectangle {
                             textFormat: Text.PlainText
                         }
                         Rectangle {
-                            id: badgeChip
                             objectName: "softwareUpdatesBadge"
-                            anchors.verticalCenter: parent.verticalCenter
-                            visible: tab.badge > 0
-                            width: Math.max(height, count.implicitWidth + Theme.scaled(10))
-                            height: Theme.scaled(18)
-                            radius: height / 2
-                            color: Theme.accent
-                            Text {
-                                id: count
-                                anchors.centerIn: parent
-                                text: String(tab.badge)
-                                color: Theme.textOnAccent
-                                font.family: Theme.fontNumeric
-                                font.pixelSize: Theme.typography.metadata
-                                font.weight: Theme.weightBold
-                                textFormat: Text.PlainText
-                            }
-                        }
-                        Rectangle {
                             anchors.verticalCenter: parent.verticalCenter
                             visible: tab.dot
                             width: Theme.scaled(6)
@@ -324,20 +319,36 @@ Rectangle {
         }
     }
 
+    SettingsUi.SettingsAction {
+        id: history
+        objectName: "updateHistory"
+        anchors.right: refresh.left
+        anchors.rightMargin: Theme.scaled(6)
+        anchors.verticalCenter: parent.verticalCenter
+        visible: root.updating
+        compact: true
+        glyph: "history"
+        text: I18n.tr("Update history")
+        onTriggered: Updates.openRecoveryPoints()
+    }
+
     SoftwareButton {
         id: refresh
-        objectName: "softwareRefresh"
+        objectName: root.updating ? "updateSettings" : "softwareRefresh"
         anchors.right: closeAction.left
         anchors.rightMargin: Theme.scaled(8)
         anchors.verticalCenter: parent.verticalCenter
         width: Theme.scaled(34)
         height: Theme.scaled(34)
         quiet: true
-        busy: Software.loading
-        glyph: "refresh"
-        enabled: !Software.loading
-        accessibleName: I18n.tr("Refresh")
-        onTriggered: Software.refresh()
+        busy: !root.updating && Software.loading
+        glyph: root.updating ? "settings" : "refresh"
+        enabled: root.updating || !Software.loading
+        accessibleName: root.updating ? I18n.tr("Update settings") : I18n.tr("Refresh")
+        onTriggered: {
+            if (root.updating) Updates.sheet = "settings";
+            else Software.refresh();
+        }
     }
 
     // Closing never interrupts a change in flight; the worker owns it.

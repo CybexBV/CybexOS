@@ -114,8 +114,8 @@ Its six switches default to on. Change only the requested switch.
 - Settings opens out of the Island and closes back into it. It simply appears
   with reduced motion, Power saver or Game mode on, with another bar style and
   while the Island is out of sight.
-- Open the `+N` count for more indicators. Software Update shows only an
-  icon even when ready to install. Hover for status or click to open it.
+- Open the `+N` count for more indicators. The update indicator stays an
+  icon even when ready to install. Hover for status or click for **Software → Updates**.
 
 ## When you are the assistant
 
