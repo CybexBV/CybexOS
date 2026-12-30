@@ -1,4 +1,4 @@
-// The Control Center button's icon (Settings -> Bar & Control Center ->
+// The Control Center button's icon (Settings ->
 // Control Center -> Button icon), which the fish prompt shows too.
 //
 // A setting value is one of:

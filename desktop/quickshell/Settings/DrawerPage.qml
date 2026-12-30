@@ -4,13 +4,18 @@ import "../Common"
 import "../Common/ControlTiles.js" as ControlTiles
 import "../Common/SettingsHelpers.js" as SettingsHelpers
 
-// The Control Center's page: its button's icon, the tiles on it and their
-// order, what else it shows, and how the menubar's panels open.
+// The Control Center's page: the tiles on it and their order, what else it
+// shows (with the Island also the widgets from plugins), its button's icon,
+// and how the menubar's panels open.
 // Tile rows reorder by drag or by the same keyboard grammar the Widgets page
 // uses: Space picks up, arrows move, Space drops, Escape cancels.
 SettingsPage {
     id: page
 
+    pageReset: true
+    resetSection: "control"
+    // The full bar has plugin widgets on it; the Island shows them here.
+    readonly property bool island: Settings.barStyle === "island"
     readonly property var contentRows: [
         { key: "media", label: I18n.tr("Now playing"),
             description: I18n.tr("The music and its controls, across the top") },
@@ -81,10 +86,6 @@ SettingsPage {
         anchors.right: parent.right
         anchors.top: parent.top
         spacing: Theme.settingsGroupSpacing
-
-        ControlIconGroup {
-            width: parent.width
-        }
 
         SettingsGroup {
             width: parent.width
@@ -292,12 +293,22 @@ SettingsPage {
             }
         }
 
+        PluginWidgetsGroup {
+            width: parent.width
+            visible: page.island
+        }
+
+        ControlIconGroup {
+            width: parent.width
+        }
+
         SettingsGroup {
             width: parent.width
             title: I18n.tr("Behaviour")
 
             PickerRow {
                 width: parent.width
+                disabledReason: page.island ? I18n.tr("For the full bar's icons; the island opens at its clock") : ""
                 label: I18n.tr("Open on hover")
                 settingKey: "drawerHover"
                 hint: Settings.drawerHover === "always"

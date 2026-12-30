@@ -17,7 +17,7 @@ function settingsHarness() {
         resetSnapshot: null, resetLabel: '', migrationPending: false,
         explicitOverrides: [], resetOverrides: [], scheduleSave() {}, markExplicit() {},
         resetTimer: { restart() {}, stop() {} },
-        sectionKeys: { drawer: ['controlTiles', 'drawerOverview', 'drawerHover', 'drawerWidth'] }
+        sectionKeys: { control: ['controlTiles', 'drawerOverview', 'drawerHover', 'drawerWidth'] }
     });
     context.root = context;
     for (const name of ['resetName', 'resetKeys', 'resetModule', 'moduleDirty', 'undoReset', 'modulePresetIds']) {
@@ -44,12 +44,12 @@ test('Control Center widget reset and Undo preserve layout and other widget sett
     s.drawerOverview.media = false;
     s.modOpts.batt.warnAt = 35;
     const before = JSON.stringify({ mods: s.mods, modOpts: s.modOpts });
-    const drawer = JSON.stringify(s.sectionKeys.drawer.map(key => s[key]));
+    const drawer = JSON.stringify(s.sectionKeys.control.map(key => s[key]));
     assert.equal(s.moduleDirty('control'), true);
     s.resetModule('control', 'Control Center');
     assert.equal(s.moduleDirty('control'), false);
     assert.equal(JSON.stringify({ mods: s.mods, modOpts: s.modOpts }), before);
     s.undoReset();
-    assert.equal(JSON.stringify(s.sectionKeys.drawer.map(key => s[key])), drawer);
+    assert.equal(JSON.stringify(s.sectionKeys.control.map(key => s[key])), drawer);
     assert.equal(JSON.stringify({ mods: s.mods, modOpts: s.modOpts }), before);
 });
