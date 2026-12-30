@@ -194,6 +194,13 @@ class CheckGroupTests(unittest.TestCase):
         built = set(re.findall(r'\.#checks\.x86_64-linux\.([\w-]+)', source))
         self.assertEqual(built, groups.SOURCE_JOB)
 
+    def test_the_source_job_batches_prebuilt_and_parallelizes_standalone_checks(self):
+        source = WORKFLOW.split('\n  source:\n', 1)[1].split('\n  checks:\n', 1)[0]
+        self.assertEqual(re.findall(r'scripts/check-prebuilt[^\n]*', source), ['scripts/check-prebuilt --all'])
+        for check in ('tests/assistant-overlay.py', 'tests/assistant-reply-views.py',
+                      'tests/launcher.py', 'tests/nixos-native'):
+            self.assertIn(f'check {check} scripts/once-more python3 -B {check}', source)
+
 
 class FollowerTests(unittest.TestCase):
     STEP = {'name': 'Build the VM tests', 'status': 'completed', 'conclusion': 'failure',
