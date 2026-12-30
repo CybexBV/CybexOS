@@ -175,24 +175,34 @@ When the clock returns, its usual controls are available again.
   each display frame. The layer keeps its size and the page keeps its
   layout during the animation. Reduced motion skips the springs.
 
-[Settings drips out of the island](measurements/island-drop-2026-12-30/README.md)
-when it opens, and the island draws it back in when it closes, wherever the
-window is by then. From an open page, the page itself becomes the window.
-Opening and closing can turn round halfway.
+Settings and Software, with its Updates tab, drip out of the island when they
+open, and the island draws them back in when they close, wherever the window is
+by then (pictures of [Settings](measurements/island-drop-2026-12-30/README.md)
+and [Software](measurements/island-drop-software-2026-12-30/README.md)). From an
+open page, the page itself becomes the window. Opening and closing can turn
+round halfway.
 
 - The shell draws the drop (`Common/IslandDrop.qml`, `IslandDropWindow.qml`
   and `Shaders/island_drop.frag`); `Common/IslandDropHelpers.js` decides where
-  it is. The real window lies under it in its place from the start, without a
-  border, shadow or blur (`desktop/hypr/island_drop.lua`), and shows through.
+  it is. The real window lies under it in its place from the start, with a clear
+  border and without a shadow or blur (`desktop/hypr/island_drop.lua`), and
+  shows through.
+- Settings always opens in the middle, so the drop falls at once. Where
+  Software's tile comes depends on the other windows: it opens unseen, Hyprland
+  says where it is, and then the drop falls there.
+- One window drops at a time. A window that closes makes way for one that
+  opens; while one opens, another opens as other windows do.
+- A window that drops has `fromIsland` (`AppWindow.qml`), its contents in an
+  `IslandSheet`, and its title in `island_drop.lua`.
 - The drop and the window are two surfaces that can be a frame apart. The
   window shows only where the drop on the screen has room for it, and the drop
   turns clear only where the window on the screen is.
 - One clear pixel of the drop's layer stays after its first use. When a layer
   goes, Hyprland gives the keyboard to the window under the pointer.
-- Settings opens and closes as other windows do with **Reduce motion**, Power
+- They open and close as other windows do with **Reduce motion**, Power
   saver or **Game mode** on, without an island in sight (another bar style, a
   hidden bar, a full-screen app, a password prompt), and when Hyprland's
-  animations are off. Closing it on a workspace out of sight is plain too.
+  animations are off. Closing one on a workspace out of sight is plain too.
 
 What happens now shows in the island too. Each part has its own switch
 under **Settings → Bar & Control Center → Island**

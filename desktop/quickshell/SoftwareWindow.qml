@@ -10,7 +10,10 @@ AppWindow {
 
     title: "Cybex OS Software" // i18n: untranslated (compositor identity)
     open: Software.open
-    color: Theme.appSurface
+    color: sheet.ink
+    // It is seen through while it falls, whatever it opens with.
+    surfaceFormat.opaque: false
+    fromIsland: true
     // The window opens on the focused output; size it for that one.
     readonly property var output: Screens.focused
     implicitWidth: Math.min(Theme.scaled(1100, Theme.contentScale),
@@ -19,11 +22,12 @@ AppWindow {
         output ? output.height - Theme.barHeight - Theme.panelPadding * 2 : 740)
     minimumSize: Qt.size(760, 520)
     onClosed: Software.close()
+    onVisibleChanged: Software.windowVisible = visible
 
     Binding {
         target: Updates
         property: "appOpen"
-        value: Software.open && Software.view === "updates"
+        value: Software.inSight && Software.view === "updates"
     }
 
     property bool viewLoaded: false
@@ -60,30 +64,36 @@ AppWindow {
         }
     }
 
-    // Built in the background after the shell's first frame, so the first
-    // open shows the window at once instead of compiling Software then. The
-    // hidden view holds the empty catalogue until Software.show() asks for
-    // one: prewarming starts no command, download or Claim. Opened before
-    // the background build finishes, the Loader finishes it right away.
-    Loader {
-        anchors.fill: parent
-        focus: true
-        active: window.open || window.viewLoaded || window.prewarm
-        asynchronous: !window.open
-        source: active ? Qt.resolvedUrl("Software/SoftwareView.qml") : ""
-        onLoaded: {
-            const loaded = item as Item;
-            if (loaded) loaded.focus = true;
-        }
-    }
+    IslandSheet {
+        id: sheet
+        host: window
+        surface: Theme.appSurface
 
-    OpticalRim {
-        anchors.fill: parent
-        z: 50
-        radius: Theme.surfaceRadius
-        trackPointer: false
-        rimStrength: 0.75
-        grainStrength: 0.5
+        // Built in the background after the shell's first frame, so the first
+        // open shows the window at once instead of compiling Software then. The
+        // hidden view holds the empty catalogue until Software.show() asks for
+        // one: prewarming starts no command, download or Claim. Opened before
+        // the background build finishes, the Loader finishes it right away.
+        Loader {
+            anchors.fill: parent
+            focus: true
+            active: window.open || window.viewLoaded || window.prewarm
+            asynchronous: !window.open
+            source: active ? Qt.resolvedUrl("Software/SoftwareView.qml") : ""
+            onLoaded: {
+                const loaded = item as Item;
+                if (loaded) loaded.focus = true;
+            }
+        }
+
+        OpticalRim {
+            anchors.fill: parent
+            z: 50
+            radius: Theme.surfaceRadius
+            trackPointer: false
+            rimStrength: 0.75
+            grainStrength: 0.5
+        }
     }
 
     // Pointer vs keyboard modality for focus rings (Common/FocusModality).

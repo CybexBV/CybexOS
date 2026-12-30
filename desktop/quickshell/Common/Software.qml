@@ -18,6 +18,16 @@ Singleton {
 
     property bool open: false
     signal present()
+    // Its window takes a moment to go back into the island (IslandDrop.qml).
+    // What lies over the page stays till it has.
+    property bool windowVisible: false
+    readonly property bool inSight: open || windowVisible
+    onInSightChanged: {
+        if (!inSight) {
+            viewer = null;
+            picker = "";
+        }
+    }
 
     // ---- navigation --------------------------------------------------------
     // Tabs are roots; category, list and app pages stack above them. Search
@@ -45,11 +55,7 @@ Singleton {
         selectTab("updates");
         show();
     }
-    function close() {
-        open = false;
-        viewer = null;
-        picker = "";
-    }
+    function close() { open = false; }
     function selectTab(name) {
         if (!["explore", "installed", "updates"].includes(name))
             return;

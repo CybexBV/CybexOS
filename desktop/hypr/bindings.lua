@@ -118,7 +118,7 @@ bind(mainMod .. " + SHIFT + V", hl.dsp.exec_cmd("clipboard-image-to-file"),
 bind(mainMod .. " + CTRL + V", hl.dsp.global("quickshell:clipboardHistory"),
   { description = "Clipboard: Clipboard history" }, "clipboard.history")
 
--- Settings goes back into the clock's island by itself (island_drop.lua).
+-- Settings and Software go back into the clock's island by themselves (island_drop.lua).
 local function close_window()
   local ok, drop = pcall(require, "island_drop")
   if ok and type(drop) == "table" then drop.close() else hl.dispatch(hl.dsp.window.close()) end

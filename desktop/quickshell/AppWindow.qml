@@ -3,7 +3,7 @@ import Quickshell
 import Quickshell.Hyprland
 import "Common"
 
-// A shell app's own window (Settings, Software, Software Update): shown while
+// A shell app's own window (Settings, Software): shown while
 // its singleton's flag says the app is open, and closed through the same flag.
 //
 // `visible` is driven from `open`, never bound to it. Quickshell 0.3.2 hides
@@ -30,8 +30,12 @@ FloatingWindow {
     property var openScreen: Screens.focused
 
     // Whether it drips out of the clock's island and goes back into it, where
-    // there is one in sight. That shows and hides the window by itself.
+    // there is one in sight. That shows and hides the window by itself, and
+    // what is in the window belongs in an IslandSheet.
     property bool fromIsland: false
+    // Whether Hyprland centres it at its own size (looknfeel.lua). Where a tile
+    // comes is known only once it is there.
+    property bool centred: false
     readonly property bool dropping: fromIsland && IslandDrop.window === window && IslandDrop.cutting
 
     visible: false
@@ -50,6 +54,15 @@ FloatingWindow {
             window.visible = false;
         else if (!window.mapped)
             window.remap();
+    }
+
+    Connections {
+        target: IslandDrop
+        enabled: window.fromIsland
+        function onCloseAsked(title) {
+            if (title === window.title)
+                window.closed();
+        }
     }
 
     // Hidden first, so the output is never changed under a shown window and
