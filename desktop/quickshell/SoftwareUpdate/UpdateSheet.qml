@@ -9,7 +9,7 @@ Rectangle {
     id: root
     color: "#99000000"
     readonly property string page: Updates.sheet
-    readonly property bool review: ["install", "apps", "components"].includes(page)
+    readonly property bool review: page === "install"
     readonly property bool power: page === "restart" || page === "shutdown"
     readonly property bool decision: page === "install" || power || page === "rollback" || page === "discard"
     readonly property bool change: (Updates.deployment.changeKind || "update") !== "update"
@@ -22,8 +22,6 @@ Rectangle {
         : page === "log" ? I18n.tr("Build log")
         : page === "settings" ? I18n.tr("Update settings")
         : page === "technical" ? I18n.tr("Technical details")
-        : page === "apps" ? I18n.tr("Included apps")
-        : page === "components" ? I18n.tr("System components")
         : page === "install" ? (change ? I18n.tr("Review change") : I18n.tr("Review update"))
         : page === "discard" ? I18n.tr("Discard prepared update") : action
 

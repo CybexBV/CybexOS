@@ -456,7 +456,7 @@ IPC = '''
                     subcategories: shell.softwareCount(root, "softwareSubcategory"),
                     mine: shell.softwareCount(root, "softwareInstalledMine"), vendor: shell.softwareCount(root, "softwareInstalledVendor"),
                     personal: shell.softwareCount(root, "softwareInstalledPersonal"), other: shell.softwareCount(root, "softwareInstalledOther"),
-                    updateRows: shell.softwareCount(root, "softwareUpdateRow"), upToDate: shell.softwareCount(root, "softwareUpToDate"),
+                    updateRows: shell.softwareCount(root, "updateApp"), upToDate: shell.softwareCount(root, "softwareUpToDate"),
                     screenshots: shell.softwareCount(root, "softwareScreenshot"),
                     searchApps: shell.softwareCount(root, "softwareSearchApp"), packages: shell.softwareCount(root, "softwarePackageResult"),
                     flathubResults: shell.softwareCount(root, "softwareFlathubResult"),

@@ -37,7 +37,11 @@ HIGHLIGHTS = {'schema': 1,
                    {'id': 'firmware', 'before': '20260917', 'after': '20261014'}],
     'apps': [{'name': 'firefox', 'title': 'Firefox', 'icon': 'firefox', 'kind': 'updated', 'before': '143.0.4', 'after': '144.0.1'}],
     'tools': [{'name': 'hello', 'kind': 'updated', 'before': '1', 'after': '2'}],
-    'background': 213, 'sizeChange': 40000000}
+    'packages': [{'name': f'library-{number}', 'kind': 'updated', 'before': '1.0', 'after': '1.1'} for number in range(20)],
+    'background': 20, 'rebuilt': 7, 'sizeChange': 40000000}
+# NixOS published a new package set, and nothing on this computer is in it.
+NOTHING = {'schema': 1, 'components': [{'id': 'nixos', 'before': '26.05.20261024.abcdef1', 'after': '26.05.20261027.1234567'}],
+    'apps': [], 'tools': [], 'packages': [], 'background': 0, 'rebuilt': 0, 'sizeChange': 0}
 # A kept Cybex OS release as the worker's completed record keeps it.
 NOTES = ('## Highlights\n- **Status icons** now show how an update is going.\n'
          '- Software Update opens [What\'s New](https://example.com/notes) after an update is kept.\n'
@@ -264,6 +268,10 @@ IPC = '''
                 firmwareDevices: shell.updateCount(content, "updateFirmwareDevice"),
                 firmwareRequests: shell.updateCount(content, "updateFirmwareRequest"),
                 apps: shell.updateCount(content, "updateApp"),
+                programs: shell.updateCount(content, "updatePackageChange"),
+                packagesListed: shell.updateCount(content, "updateOtherPackage"),
+                changeCount: (shell.updateItem("updateChangeCount") || {text: null}).text,
+                rebuilt: (shell.updateItem("updateRebuilt") || {text: null}).text,
                 details: !!shell.updateItem("updateChanges"),
                 restartChip: !!shell.updateItem("updateRestartChip"),
                 sourcesLabel: (shell.updateItem("updateSourcesLabel") || {text: null}).text,
@@ -654,9 +662,27 @@ def main():
             assert session.calls()[-1]==['stage','upstream'], session.calls()
             assert not state['details'], 'technical details start collapsed'
             assert state['icon'] is None, 'the review of what changes has no status icon'
+            # Everything that changes is on the page: kernel, firmware, Firefox,
+            # hello and twenty libraries. NixOS itself is no package.
+            assert (state['components'], state['apps'], state['programs'], state['packagesListed']) == (3, 1, 1, 12), state
+            assert state['changeCount'] == '24 packages change', state
+            assert state['rebuilt'].startswith('7 packages are rebuilt at the same version'), state
             shot('software-update-ready.png')
+            session.trigger('updateAllPackages')
+            session.wait(lambda:session.state()['packagesListed']==20,'every other package')
+            session.trigger('updateAllPackages')
+            session.wait(lambda:session.state()['packagesListed']==12,'the short list again')
+            # A newer NixOS in which nothing on this computer changed says so.
+            ready = json.loads((session.runtime/'status.json').read_text())
+            session.status(**{**ready, 'highlights':NOTHING, 'restartRequired':False})
+            session.wait(lambda:session.state().get('changeCount')=='Nothing you use changes','an update without changes')
+            state = session.state()
+            assert (state['components'], state['programs'], state['packagesListed'], state['rebuilt']) == (1, 0, 0, None), state
+            shot('software-update-nothing.png')
+            session.status(**ready)
+            session.wait(lambda:session.state().get('changeCount')=='24 packages change','the prepared update again')
             session.trigger('updatePrimary')
-            session.wait(lambda:session.state().get('components')==3 and session.state()['apps']==1,'readable review')
+            session.wait(lambda:session.state()['sheet']=='install' and session.state().get('components')==6 and session.state()['apps']==2,'readable review')
             assert session.calls()[-1]==['stage','upstream'], session.calls()
             shot('software-update-review.png')
             session.trigger('updateSheetAccept')

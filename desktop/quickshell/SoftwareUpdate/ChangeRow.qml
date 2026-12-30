@@ -1,11 +1,15 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import "../Common"
+import "../Software" as SoftwareUi
 
 // One recognisable change: what it is, what it does, and old → new.
 Item {
     id: root
 
     property string glyph: "package-export"
+    // An app shows its own icon instead of the glyph.
+    property var app: null
     property string title: ""
     property string detail: ""
     property string component: ""
@@ -33,12 +37,27 @@ Item {
         width: Theme.scaled(34)
         height: width
         radius: Theme.chipRadius + 2
-        color: Theme.chip
+        color: root.app ? "transparent" : Theme.chip
         Sym {
             anchors.centerIn: parent
+            visible: !root.app
             name: root.glyph
             size: Theme.iconLarge
             color: Theme.textMid
+        }
+        // Software's icon: the catalogue's own, else the theme's only when it
+        // really has one, else the app's monogram. A themed lookup with a
+        // fallback name drew Qt's magenta missing-image box where neither
+        // existed (2026-11-24 review).
+        Loader {
+            anchors.fill: parent
+            active: root.app !== null
+            sourceComponent: SoftwareUi.AppIcon {
+                size: tile.width
+                app: root.app.app || Software.appsByAttribute[root.app.name || ""] || null
+                icon: (root.app.icon || "").replace(/^file:\/\//, "")
+                name: root.app.title || root.app.name || ""
+            }
         }
     }
 

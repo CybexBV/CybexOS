@@ -65,7 +65,7 @@ Item {
         id: body
         x: Theme.scaled(parent.width < Theme.scaled(480) ? 16 : 26)
         anchors.verticalCenter: parent.verticalCenter
-        width: Math.min(parent.width - 2 * x, Math.max(parent.width * 0.36, Theme.scaled(root.review ? 355 : 470)))
+        width: Math.min(parent.width - 2 * x, Math.max(parent.width * (root.review ? 0.42 : 0.36), Theme.scaled(root.review ? 355 : 470)))
         spacing: Theme.scaled(8)
         Row {
             id: statusIcon

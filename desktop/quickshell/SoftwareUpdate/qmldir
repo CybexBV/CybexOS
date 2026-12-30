@@ -1,7 +1,8 @@
 # The system review and sheets inside Software → Updates.
-AppTile AppTile.qml
+ChangeList ChangeList.qml
 ChangeRow ChangeRow.qml
 ComponentChanges ComponentChanges.qml
+ComponentRow ComponentRow.qml
 ReadyPage ReadyPage.qml
 SectionTitle SectionTitle.qml
 StatusPage StatusPage.qml

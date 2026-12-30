@@ -450,12 +450,29 @@ function summary(deployment) {
             components: (Array.isArray(value.components) || value.components instanceof Array) ? value.components : [],
             apps: (Array.isArray(value.apps) || value.apps instanceof Array) ? value.apps : [],
             tools: (Array.isArray(value.tools) || value.tools instanceof Array) ? value.tools : [],
+            packages: (Array.isArray(value.packages) || value.packages instanceof Array) ? value.packages : [],
             background: Number(value.background) || 0,
+            // null: this worker doesn't know, so nothing may be ruled out.
+            rebuilt: typeof value.rebuilt === "number" ? value.rebuilt : null,
             sizeChange: Number(value.sizeChange) || 0
         };
     const rows = ((deployment || {}).packageChanges || []).filter(row => row.kind !== "rebuilt")
         .map(row => ({ name: row.name, kind: row.kind, before: row.before, after: row.after }));
-    return { components: [], apps: [], tools: rows, background: 0, sizeChange: 0 };
+    return { components: [], apps: [], tools: rows, packages: [], background: 0, rebuilt: null, sizeChange: 0 };
+}
+
+// How many packages a review changes. The releases themselves (Cybex OS,
+// NixOS, Arch Linux) are not packages.
+function changedPackages(review) {
+    return review.components.filter(row => !["cybexos", "nixos", "arch"].includes(row.id)).length
+        + review.apps.length + review.tools.length + (review.packages.length || review.background);
+}
+
+// NixOS published a newer package set in which nothing on this computer
+// changed: only NixOS's own version number and manual do.
+function nothingChanges(review) {
+    return review.rebuilt === 0 && changedPackages(review) === 0
+        && review.components.length === 1 && review.components[0].id === "nixos";
 }
 
 // Release notes as short plain items. Each Markdown list item or paragraph is
@@ -605,5 +622,5 @@ if (typeof module !== "undefined") module.exports = {
     active, pending, statusPollInterval, validSources, validDeployment, channel, packages, scope, scopeLabel, capabilities, firmwareRestart, restartSuggested,
     overviewVisible, indicator, waitingPackages, incompatible, held, quietHold, holdTarget, repoHold, holdCleared, COMPONENTS, component, page, wentBack, personalBuilds, confirmFailed, problem, statusIcon, keptRelease,
     announce, releaseNotes, versionParts, releaseOrder, newerRelease, IDENTITY_ORDER, trialVersions,
-    summary, noteItems, sizeChange, targetKey, autoPrepare, preparedUpdate, replacement, replacementRequest, PREPARATION_LABELS, preparation, firmwareProgress, elapsed, downloadSize
+    summary, changedPackages, nothingChanges, noteItems, sizeChange, targetKey, autoPrepare, preparedUpdate, replacement, replacementRequest, PREPARATION_LABELS, preparation, firmwareProgress, elapsed, downloadSize
 };

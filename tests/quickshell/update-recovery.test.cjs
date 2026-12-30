@@ -396,6 +396,18 @@ test("the review groups components, apps and tools, falling back to package chan
     assert.equal(review.components[0].id, "kernel");
     assert.equal(review.apps[0].title, "Firefox");
     assert.equal(review.background, 213);
+    assert.equal(H.changedPackages(review), 215, "an older worker only counted the other packages");
+    assert.equal(H.nothingChanges(review), false);
+    const packages = [{ name: "openssl", kind: "updated", before: "3.6.1", after: "3.6.2" }];
+    assert.equal(H.changedPackages(H.summary({ highlights: { ...highlights, packages, background: 1 } })), 3);
+    // NixOS's own version is not a package; only a known zero of rebuilt
+    // packages lets the page say that nothing changes.
+    const nixos = { schema: 1, components: [{ id: "nixos", before: "26.11.20261227.a", after: "26.11.20261229.b" }],
+        apps: [], tools: [], packages: [], background: 0, rebuilt: 0, sizeChange: 32256 };
+    assert.equal(H.changedPackages(H.summary({ highlights: nixos })), 0);
+    assert.equal(H.nothingChanges(H.summary({ highlights: nixos })), true);
+    for (const known of [{ rebuilt: 7 }, { rebuilt: undefined }, { packages, background: 1 }, { components: [] }])
+        assert.equal(H.nothingChanges(H.summary({ highlights: { ...nixos, ...known } })), false, JSON.stringify(known));
     const older = H.summary({ packageChanges: [{ name: "hello", kind: "updated", before: "1", after: "2", oldPath: "/nix/store/x" },
         { name: "same", kind: "rebuilt", before: "1", after: "1" }] });
     assert.deepEqual(older.tools, [{ name: "hello", kind: "updated", before: "1", after: "2" }]);
