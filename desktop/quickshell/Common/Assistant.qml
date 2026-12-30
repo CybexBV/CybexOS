@@ -2109,7 +2109,7 @@ Singleton {
     function askAboutUpdate() {
         askWith(I18n.tr("Why did this update fail?"), { kind: "text",
             label: Updates.projectVersion !== "" ? I18n.format("Update · %1", [Updates.projectVersion])
-                : I18n.tr("Software Update"),
+                : I18n.tr("Updates"),
             detail: I18n.tr("failed"), text: updateFailureText() });
     }
 

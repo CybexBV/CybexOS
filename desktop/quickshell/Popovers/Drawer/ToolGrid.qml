@@ -56,7 +56,7 @@ Grid {
     }
     Tool {
         glyph: "deployed_code_update"
-        label: I18n.tr("Software Update")
+        label: I18n.tr("Updates")
         onPressed: {
             Popouts.close();
             Updates.show();

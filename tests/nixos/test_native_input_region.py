@@ -264,7 +264,7 @@ class RegionTransactions(unittest.TestCase):
         with patch.object(region.subprocess, 'run', return_value=Mock(returncode=0)) as run:
             result = self.stage(('locale', 'nl_NL.UTF-8', previous))
         self.assertTrue(result['staged'])
-        self.assertIn('Software Update', result['message'])
+        self.assertIn('Software → Updates', result['message'])
         command = run.call_args.args[0]
         self.assertEqual(command[:5], ['cybex', 'config', 'region', 'locale', 'nl_NL.UTF-8'])
         self.assertEqual(json.loads(command[5]), previous)

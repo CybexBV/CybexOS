@@ -482,7 +482,7 @@ SettingsPage {
                 // and prepares it with the same command; only the file differs,
                 // so the translated steps name it there (NixOS's stay as they are).
                 text: {
-                    const steps = I18n.tr("An administrator can add them: in /etc/nixos/machine.nix, set features.developer to true, run the command below, then install the change from Software Update. Compilers and other programming tools come with them.");
+                    const steps = I18n.tr("An administrator can add them: in /etc/nixos/machine.nix, set features.developer to true, run the command below, then install the change from Software → Updates. Compilers and other programming tools come with them.");
                     return OsBase.arch ? steps.split("/etc/nixos/machine.nix").join(OsBase.machineConfig) : steps;
                 }
             }
@@ -497,7 +497,7 @@ SettingsPage {
                     onTriggered: Quickshell.execDetached(["wl-copy", "--", "cybex update stage local"])
                 }
                 SettingsAction {
-                    text: I18n.tr("Software Update…")
+                    text: I18n.tr("Open Updates…")
                     secondary: true
                     onTriggered: Updates.show()
                 }

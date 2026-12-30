@@ -2,7 +2,7 @@ import QtQuick
 import ".."
 import "../../Common"
 
-// One indicator for confirmed available updates; it opens Software Update.
+// One indicator for confirmed available updates; it opens Software's Updates tab.
 // Errors, recovery and completed transactions stay reachable through
 // Control Center and the launcher.
 BarModule {
@@ -21,11 +21,11 @@ BarModule {
         glyphWidth: Theme.barIconSize
         label: ""
         compact: root.compact
-        tooltip: Updates.ready ? I18n.tr("Update ready to install · Open Software Update")
-            : I18n.tr("System updates available · Open Software Update")
+        tooltip: Updates.ready ? I18n.tr("Update ready to install · Open Software")
+            : I18n.tr("System updates available · Open Software")
         tooltipAlign: 1
         Accessible.role: Accessible.Button
-        Accessible.name: I18n.tr("Software Update")
+        Accessible.name: I18n.tr("Updates")
         onClicked: Updates.show()
     }
 }

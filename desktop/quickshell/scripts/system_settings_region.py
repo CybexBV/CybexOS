@@ -584,7 +584,7 @@ class RegionSettings:
         result = subprocess.run(command, capture_output=True, text=True, timeout=50)
         if result.returncode:
             raise ValueError('Regional preview could not start. Check authorization and cybex update status.')
-        return {'staged': True, 'message': 'Preparing the system change. Review it in Software Update, then restart to use it.'}
+        return {'staged': True, 'message': 'Preparing the system change. Review it in Software → Updates, then restart to use it.'}
 
     def apply_arch(self, items):
         """Apply now on Arch Linux; a new language is used from the next sign-in."""
