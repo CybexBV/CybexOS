@@ -175,6 +175,25 @@ When the clock returns, its usual controls are available again.
   each display frame. The layer keeps its size and the page keeps its
   layout during the animation. Reduced motion skips the springs.
 
+[Settings drips out of the island](measurements/island-drop-2026-12-30/README.md)
+when it opens, and the island draws it back in when it closes, wherever the
+window is by then. From an open page, the page itself becomes the window.
+Opening and closing can turn round halfway.
+
+- The shell draws the drop (`Common/IslandDrop.qml`, `IslandDropWindow.qml`
+  and `Shaders/island_drop.frag`); `Common/IslandDropHelpers.js` decides where
+  it is. The real window lies under it in its place from the start, without a
+  border, shadow or blur (`desktop/hypr/island_drop.lua`), and shows through.
+- The drop and the window are two surfaces that can be a frame apart. The
+  window shows only where the drop on the screen has room for it, and the drop
+  turns clear only where the window on the screen is.
+- One clear pixel of the drop's layer stays after its first use. When a layer
+  goes, Hyprland gives the keyboard to the window under the pointer.
+- Settings opens and closes as other windows do with **Reduce motion**, Power
+  saver or **Game mode** on, without an island in sight (another bar style, a
+  hidden bar, a full-screen app, a password prompt), and when Hyprland's
+  animations are off. Closing it on a workspace out of sight is plain too.
+
 What happens now shows in the island too. Each part has its own switch
 under **Settings → Bar & Control Center → Island**
 ([pictures](measurements/island-live-2026-12-29/README.md)).

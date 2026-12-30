@@ -111,6 +111,9 @@ Its six switches default to on. Change only the requested switch.
 - Volume and brightness use the clock's space on an open page. During
   [dictation](assistant.md#the-dynamic-island-and-dictation), an inline reply
   or a fullscreen app covering the Island, expect a separate meter.
+- Settings opens out of the Island and closes back into it. It simply appears
+  with reduced motion, Power saver or Game mode on, with another bar style and
+  while the Island is out of sight.
 - Open the `+N` count for more indicators. Software Update shows only an
   icon even when ready to install. Hover for status or click to open it.
 
