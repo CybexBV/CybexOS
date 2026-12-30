@@ -153,7 +153,7 @@ jobs:
         run: |
           set -euo pipefail
           nix eval --json .#checks.x86_64-linux \
-            --apply 'builtins.mapAttrs (_: check: { drv = check.drvPath; driver = check.driver.drvPath or null; })' \
+            --apply "builtins.mapAttrs (_: check: { drv = check.drvPath; driver = check.driver.drvPath or null; cores = if check ? nodes then builtins.foldl' builtins.add 0 (map (n: n.virtualisation.cores or 1) (builtins.attrValues check.nodes)) else null; })" \
             > "$RUNNER_TEMP/checks.json"
           python3 -I -B scripts/ci-check-groups "$RUNNER_TEMP/checks.json" >> "$GITHUB_ENV"
       # It measures Quickshell's startup time on software rendering, so nothing runs beside it.
@@ -171,7 +171,7 @@ jobs:
         if: ${{ !cancelled() && steps.choose.outcome == 'success' }}
         run: |
           read -ra checks <<< "$CHECKS_VMS"
-          scripts/run-vm-checks --jobs 3 "${checks[@]}"
+          scripts/run-vm-checks --jobs 3 --max-vcpus 16 "${checks[@]}"
       - name: Keep what this runner built
         if: ${{ !cancelled() }}
         continue-on-error: true
