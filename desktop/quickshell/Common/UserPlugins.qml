@@ -244,11 +244,11 @@ Singleton {
     Connections {
         target: Settings
         function onPanelOpenChanged() {
-            if (Settings.panelOpen && (Settings.page === "bar" || Settings.page === "plugins"))
+            if (Settings.panelOpen && ["bar", "control", "plugins"].includes(Settings.page))
                 root.refresh();
         }
         function onPageChanged() {
-            if (Settings.panelOpen && (Settings.page === "bar" || Settings.page === "plugins"))
+            if (Settings.panelOpen && ["bar", "control", "plugins"].includes(Settings.page))
                 root.refresh();
         }
     }
@@ -256,7 +256,7 @@ Singleton {
     Timer {
         // Only the pages that show plugin discovery need developer-speed
         // rescans. Registry changes still wake every page immediately.
-        interval: Settings.panelOpen && (Settings.page === "bar" || Settings.page === "plugins") ? 2000 : 300000
+        interval: Settings.panelOpen && ["bar", "control", "plugins"].includes(Settings.page) ? 2000 : 300000
         repeat: true
         running: !Activity.idle && (Settings.panelOpen || root.enabled.length > 0)
         onTriggered: root.refresh()

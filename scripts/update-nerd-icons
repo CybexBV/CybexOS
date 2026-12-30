@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Rebuild the Nerd Font icon catalogue for the Control Center button icon.
 
-Settings -> Bar & Control Center -> Control Center -> Button icon searches
+Settings -> Control Center -> Button icon searches
 these names; the bar and the fish prompt draw the chosen glyph from
 JetBrainsMono Nerd Font, which every installation has. VERSION must match the
 Nerd Fonts release in the tree's Nixpkgs (nerd-fonts.jetbrains-mono), so each

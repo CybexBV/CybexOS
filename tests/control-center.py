@@ -334,6 +334,19 @@ LOOK = """
         function output(name: string): void { Audio.setDefaultSink(Audio.fakeNodes.find(node => node.description === name)); }
         function update(kind: string): void { Updates.fake(kind); }
         function record(on: bool): void { Recorder.active = on; }
+        // A forecast without asking anyone for it: a place, and the sky there.
+        function forecast(temp: int, code: int): void {
+            Settings.setModuleOption("weather", "lat", 52.1);
+            Weather.temp = temp;
+            Weather.code = code;
+            Weather.ready = true;
+        }
+        function noWeather(): void { Settings.setModuleOption("weather", "lat", 0); }
+        function choose(id: string, show: string): void { Settings.showIslandItem(id, show); }
+        function put(id: string, before: string): void {
+            const items = Settings.islandItems;
+            Settings.moveIslandItem(id, items.findIndex(item => item.id === before) - (items.findIndex(item => item.id === id) < items.findIndex(item => item.id === before) ? 1 : 0));
+        }
     }
 """
 
@@ -886,6 +899,107 @@ def at_rest(session):
     session.until("the island at rest", island=True, open=False, playing=True, settled=True)
     time.sleep(1)
     return session.look()["depth"]
+
+
+def beside(session):
+    """What stays beside the clock is the person's choice, one item at a time."""
+    # Were this computer online, the forecast would still come from here.
+    session.script("curl", "import time\ntime.sleep(300)\n")
+    at_rest(session)
+    middle = session.pointer.width / 2
+    ask = lambda *args: session.ask("control-center", *args)  # noqa: E731
+    gone = lambda name: session.wait(lambda: not session.answer("item", name), f"{name} to be gone", timeout=10)  # noqa: E731
+
+    def row(*names):
+        """These are in the closed island, in this order, none on another and the clock in the middle."""
+        time.sleep(0.3)
+        session.until("the island to rest", settled=True, open=False)
+        places = [session.place(name) for name in names]
+        for (left, one), (right, other) in zip(zip(names, places), list(zip(names, places))[1:]):
+            assert one["x"] + one["width"] <= other["x"] + 0.5, (left, one, right, other)
+        clock = places[names.index("islandClock")]
+        assert abs(clock["x"] + clock["width"] / 2 - middle) <= 1, clock
+
+    # Without a place there is no weather, and nothing else asks to be there.
+    for name in ("islandWeather", "islandBattery", "islandVolume", "islandNetwork", "islandBluetooth"):
+        assert not session.answer("item", name), name
+    session.screenshot("beside-clock.png")
+    ask("forecast", 12, 2)
+    row("islandClock", "islandWeather")
+    assert session.place("islandWeather")["note"] == "12°"
+    session.screenshot("beside-weather.png")
+
+    # Always: with its own value, whether or not there is anything to tell.
+    for item in ("batt", "vol", "wifi", "bt"):
+        ask("choose", item, "always")
+    row("islandClock", "islandWeather", "islandVolume", "islandNetwork", "islandBluetooth", "islandBattery")
+    assert session.place("islandBattery")["note"] == "78%"
+    # What passes by doesn't push those away.
+    ask("choose", "notifications", "always")
+    row("islandBell", "islandClock", "islandWeather", "islandVolume", "islandNetwork", "islandBluetooth", "islandBattery")
+    session.screenshot("beside-everything.png")
+
+    # The order is the person's too: before the clock is left of it.
+    ask("put", "weather", "clock")
+    row("islandBell", "islandWeather", "islandClock", "islandVolume", "islandBattery")
+    ask("put", "weather", "vol")
+    row("islandClock", "islandWeather", "islandVolume")
+
+    # A click goes to what it is about.
+    session.tap("islandWeather")
+    session.until("the weather's page", open=True, shown="weather")
+    session.ask("popouts", "close")
+    session.until("closed again", open=False, settled=True)
+    session.tap("islandBattery")
+    session.until("the battery's page", open=True, page="power")
+    session.ask("popouts", "close")
+    session.until("closed once more", open=False, settled=True)
+    session.away()
+
+    # When needed: it comes and goes by itself.
+    for item in ("batt", "vol", "wifi", "bt", "notifications"):
+        ask("choose", item, "needed")
+    for name in ("islandBattery", "islandVolume", "islandNetwork", "islandBell"):
+        gone(name)
+    ask("level", 0.46, "true")
+    session.place("islandVolume")
+    ask("level", 0.46, "false")
+    gone("islandVolume")
+    ask("battery", "true", 12, "false")
+    assert session.place("islandBattery")["note"] == "12%"
+    # When open: not even then.
+    ask("choose", "batt", "open")
+    gone("islandBattery")
+    ask("battery", "true", 78, "false")
+    ask("choose", "bt", "open")
+    gone("islandBluetooth")
+
+    # The date and the time apart, and neither: something to point at stays.
+    session.place("islandDate")
+    ask("choose", "date", "open")
+    gone("islandDate")
+    session.place("islandTime")
+    row("islandClock", "islandWeather")
+    session.screenshot("beside-time.png")
+    ask("choose", "clock", "open")
+    gone("islandTime")
+    session.place("islandMark")
+    row("islandClock", "islandWeather")
+    session.screenshot("beside-mark.png")
+    ask("noWeather")
+    gone("islandWeather")
+    session.tap("islandClock")
+    session.until("the mark opens the island", open=True, settled=True)
+    session.place("islandTime")
+    session.screenshot("beside-mark-open.png")
+    session.ask("popouts", "close")
+    session.until("closed at last", open=False, settled=True)
+    session.away()
+
+    # A recording shows whatever was chosen.
+    ask("record", "true")
+    row("islandClock", "islandRecord")
+    ask("record", "false")
 
 
 def takeovers(session):
@@ -1646,7 +1760,7 @@ def authentication(session):
 
 
 # Each in a session of its own, so they run side by side (main).
-PARTS = {part.__name__: part for part in (front, pages, tiles, ending, notes, states, icons, daylight, keys, fraction, island, moments, shelf, lines, cards, widgets, spaces, narrow, takeovers, authentication)}
+PARTS = {part.__name__: part for part in (front, pages, tiles, ending, notes, states, icons, daylight, keys, fraction, island, beside, moments, shelf, lines, cards, widgets, spaces, narrow, takeovers, authentication)}
 
 
 def main(parts=PARTS, session_type=ControlCenter, script=__file__, about=__doc__):
@@ -1710,7 +1824,7 @@ def main(parts=PARTS, session_type=ControlCenter, script=__file__, about=__doc__
                           ("    PolkitAgent {", "    PolkitFixture {\n        panel: root"),
                           ('Qt.binding(() => Updates.deployment.changeKind || "")', '"update"'),
                           ('Quickshell.env("USER") || ""', '"john"'))
-        if session_type is ControlCenter and options.part not in ("island", "moments", "shelf", "lines", "cards", "widgets", "spaces", "narrow", "takeovers", "authentication"):
+        if session_type is ControlCenter and options.part not in ("island", "beside", "moments", "shelf", "lines", "cards", "widgets", "spaces", "narrow", "takeovers", "authentication"):
             # These parts drive the full bar's icons and their anchored panels.
             session.preferences.write_text(json.dumps({"v": 30, "barStyle": "hug"}) + "\n")
         if options.part == "island":

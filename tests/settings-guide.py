@@ -442,12 +442,12 @@ def main():
             # Wide again, light: a row in a widget's dialog. The ring draws
             # over the dialog, and closing the dialog ends the guide.
             ipc('guide-test', 'setValue', 'themeMode', json.dumps('light'))
-            reply = show('drawerWidth')
-            assert reply['ok'] and 'Control Center' in reply['result']['where'], reply
+            reply = show('weather-location')
+            assert reply['ok'] and reply['result']['where'] == 'Bar & island › Weather › Weather location', reply
             resize(1120, 816)
-            dialog = pointing('drawerWidth', 'in a widget dialog')
+            dialog = pointing('weather-location', 'in a widget dialog')
             assert dialog['inOverlay'], dialog
-            screenshot('03-dialog-control-center-width.png')
+            screenshot('03-dialog-weather-location.png')
             ipc('guide-test', 'closeDialogs')
             ended('gone')
 

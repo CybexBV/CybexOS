@@ -41,7 +41,20 @@ Item {
     signal visit(string panel)
 
     readonly property real dateGap: Theme.px(21)
-    implicitWidth: time.width + (dateLabel.text ? dateGap + dateLabel.implicitWidth : 0) + Theme.px(18)
+    // Open it is always whole. Closed the person can leave out the time, the
+    // date or both; a small mark then keeps a place to point at.
+    readonly property bool timeOn: expanded || Settings.islandChoices.clock !== "open"
+    readonly property bool dateOn: activity !== "" || expanded || Settings.islandChoices.date !== "open"
+    readonly property bool markOn: !timeOn && !dateOn
+    readonly property real dateRoom: dateLabel.implicitWidth
+    readonly property real fullWidth: time.width + dateGap + dateRoom + Theme.px(18)
+    readonly property real restWidth: {
+        const clock = Settings.islandChoices.clock !== "open";
+        const date = activity !== "" || Settings.islandChoices.date !== "open";
+        return Theme.px(18) + (clock ? time.width : 0) + (clock && date ? dateGap : 0) + (date ? dateRoom : 0)
+            + (clock || date ? 0 : Theme.barIconSize);
+    }
+    implicitWidth: expanded ? fullWidth : restWidth
     activeFocusOnTab: true
     Accessible.role: Accessible.Button
     Accessible.name: time.text + " " + dateLabel.text
@@ -122,6 +135,10 @@ Item {
         }
         RollingText {
             id: time
+            objectName: "islandTime"
+            opacity: root.timeOn ? 1 : 0
+            visible: opacity > 0
+            Behavior on opacity { NumberAnimation { duration: Theme.chipFadeDuration } }
             width: Math.ceil(timeSlot.advanceWidth)
             horizontalAlignment: Text.AlignHCenter
             x: Theme.px(9)
@@ -139,7 +156,7 @@ Item {
         }
 
         Rectangle {
-            visible: dateLabel.width > 0 && dateLabel.text !== ""
+            visible: root.timeOn && root.dateOn && dateLabel.width > 0 && dateLabel.text !== ""
             anchors.verticalCenter: parent.verticalCenter
             x: time.x + time.width + (root.dateGap - width) / 2
             width: Theme.px(3)
@@ -150,15 +167,28 @@ Item {
 
         Text {
             id: dateLabel
-            x: time.x + time.width + root.dateGap
+            objectName: "islandDate"
+            x: Theme.px(9) + (root.timeOn ? time.width + root.dateGap : 0)
+            opacity: root.dateOn ? 1 : 0
+            visible: opacity > 0
+            Behavior on opacity { NumberAnimation { duration: Theme.chipFadeDuration } }
             anchors.verticalCenter: parent.verticalCenter
             width: Math.max(0, face.width - x - time.x)
-            text: root.activity || (Settings.modOpts.clock.showDate ? I18n.formatDate(root.now, Settings.modOpts.clock.dateFormat) : "")
+            text: root.activity || I18n.formatDate(root.now, Settings.modOpts.clock.dateFormat)
             font.family: Theme.fontMenu
             font.pixelSize: Theme.typography.secondary
             font.weight: Theme.weightMedium
             color: root.activity ? Island.barInk : Theme.barTextMid
             elide: Text.ElideRight
+        }
+
+        ControlIconGlyph {
+            objectName: "islandMark"
+            anchors.centerIn: parent
+            opacity: root.markOn ? 1 : 0
+            visible: opacity > 0
+            highlighted: pointer.over
+            Behavior on opacity { NumberAnimation { duration: Theme.chipFadeDuration } }
         }
     }
 

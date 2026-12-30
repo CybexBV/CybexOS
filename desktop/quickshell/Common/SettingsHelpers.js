@@ -25,6 +25,99 @@ var DEFAULT_CONTROL_TILES = ["dark", "focus", "night", "awake", "screenshot", "r
 var ISLAND_CONTROL_TILES = ["dark", "night", "game", "shortcuts", "screenshot", "ocr",
     "colour", "dictate"];
 
+// What the island can keep beside its clock, from the far left to the far
+// right, with the choices each has and the one it starts with. "always" stays,
+// "needed" comes up by itself while there is something to tell, and "open"
+// waits in the open island. Settings.islandItems is such a list in the
+// person's own order: what comes before the clock is left of it. The date
+// belongs to the clock and stays right after it. Recording, dictation, the
+// camera and the microphone are not in it: those always show.
+// The full bar has its own layout (`mods`); neither changes the other.
+var ISLAND_SHOWS = ["always", "needed", "open"];
+var ISLAND_ITEMS = [
+    { id: "media", shows: ISLAND_SHOWS, start: "open" },
+    { id: "reminders", shows: ["needed", "open"], start: "needed" },
+    { id: "assistant", shows: ISLAND_SHOWS, start: "needed" },
+    { id: "shelf", shows: ["needed", "open"], start: "needed" },
+    { id: "notifications", shows: ISLAND_SHOWS, start: "needed" },
+    { id: "updates", shows: ["needed", "open"], start: "needed" },
+    { id: "clock", shows: ["always", "open"], start: "always" },
+    { id: "date", shows: ["always", "open"], start: "always" },
+    { id: "weather", shows: ["always", "open"], start: "always" },
+    { id: "vol", shows: ISLAND_SHOWS, start: "open" },
+    { id: "wifi", shows: ISLAND_SHOWS, start: "needed" },
+    { id: "bt", shows: ISLAND_SHOWS, start: "open" },
+    { id: "batt", shows: ISLAND_SHOWS, start: "needed" },
+    { id: "modes", shows: ["needed", "open"], start: "needed" }
+];
+
+function islandItem(id) {
+    return ISLAND_ITEMS.find(function(item) { return item.id === id; }) || null;
+}
+
+function islandShows(id) {
+    var item = islandItem(id);
+    return item ? item.shows : [];
+}
+
+function defaultIslandItems() {
+    return ISLAND_ITEMS.map(function(item) { return { id: item.id, show: item.start }; });
+}
+
+// Known ids once each and a choice each of them has. One the list doesn't
+// name (added by an update) takes its usual place, beside the item it comes
+// after by default.
+function normalizeIslandItems(raw) {
+    var list = [];
+    ((Array.isArray(raw) || raw instanceof Array) ? raw : []).forEach(function(entry) {
+        var item = entry ? islandItem(entry.id) : null;
+        if (item && !list.some(function(other) { return other.id === item.id; }))
+            list.push({ id: item.id, show: enumIn(entry.show, item.shows, item.start) });
+    });
+    ISLAND_ITEMS.forEach(function(item, index) {
+        if (list.some(function(other) { return other.id === item.id; }))
+            return;
+        var at = 0;
+        for (var i = index - 1; i >= 0 && at === 0; i--)
+            at = list.findIndex(function(other) { return other.id === ISLAND_ITEMS[i].id; }) + 1;
+        list.splice(at, 0, { id: item.id, show: item.start });
+    });
+    var date = list.splice(list.findIndex(function(item) { return item.id === "date"; }), 1)[0];
+    list.splice(list.findIndex(function(item) { return item.id === "clock"; }) + 1, 0, date);
+    return list;
+}
+
+// The list with one item put at another place in it.
+function moveIslandItem(items, id, to) {
+    var next = items.slice();
+    var from = next.findIndex(function(item) { return item.id === id; });
+    if (from < 0 || id === "clock" || id === "date")
+        return next;
+    var item = next.splice(from, 1)[0];
+    next.splice(Math.max(0, Math.min(next.length, to)), 0, item);
+    return normalizeIslandItems(next);
+}
+
+function showIslandItem(items, id, show) {
+    return normalizeIslandItems(items.map(function(item) {
+        return item.id === id ? { id: id, show: show } : item;
+    }));
+}
+
+// Before the list there was one switch for all live information
+// (`islandInfo`) and the clock widget's own Date. What those said becomes the
+// first list, which the next save writes in their place.
+function islandItemsFrom(parsed) {
+    if (parsed.islandItems !== undefined)
+        return normalizeIslandItems(parsed.islandItems);
+    var clock = parsed.modOpts && parsed.modOpts.clock;
+    var quiet = (parsed.islandInfo === false ? ["reminders", "shelf", "notifications", "wifi", "batt"] : [])
+        .concat(clock && clock.showDate === false ? ["date"] : []);
+    return defaultIslandItems().map(function(item) {
+        return quiet.indexOf(item.id) !== -1 ? { id: item.id, show: "open" } : item;
+    });
+}
+
 // How hovering a status glyph treats the Control Center. "open" is the
 // desktop-menu default: a click latches the session, then crossing another
 // glyph opens what that one is for.
@@ -256,7 +349,8 @@ var ASSISTANT_NOTIFY = ["closed", "always", "never"];
 // panel with none of these; a save drops them from the file. So does the
 // Control Center's tab strip and the choice between it and the compact
 // layout (`drawerTabs`, `compactControls`): it has one layout since 2026-12.
-var RETIRED_KEYS = ["drawerTabs", "compactControls",
+// `islandInfo` became the choice each island item has (islandItemsFrom).
+var RETIRED_KEYS = ["drawerTabs", "compactControls", "islandInfo",
     "assistantSize", "assistantHover", "assistantFade", "assistantTuck",
     "assistantTuckHintSeen", "assistantShown", "assistantScreen", "assistantX", "assistantY",
     "assistantWorkspace", "assistantAllWorkspaces"];
@@ -436,10 +530,10 @@ function defaults() {
         gap: 8,
         autoHide: false,
         exclusive: true,
-        // The Island style's own switches: live information beside the
-        // clock, messages and levels inside it, and new screenshots on its
-        // shelf.
-        islandInfo: true,
+        // The Island style's own choices: what stays beside its clock, and
+        // the messages, levels, songs, devices and new screenshots that take
+        // it for a moment.
+        islandItems: defaultIslandItems(),
         islandNotices: true,
         islandLevels: true,
         islandShots: true,
@@ -1143,7 +1237,7 @@ function merge(raw) {
         gap: intIn(parsed.gap, 4, 24, 1, d.gap),
         autoHide: boolIn(parsed.autoHide, d.autoHide),
         exclusive: boolIn(parsed.exclusive, d.exclusive),
-        islandInfo: boolIn(parsed.islandInfo, d.islandInfo),
+        islandItems: islandItemsFrom(parsed),
         islandNotices: boolIn(parsed.islandNotices, d.islandNotices),
         islandLevels: boolIn(parsed.islandLevels, d.islandLevels),
         islandShots: boolIn(parsed.islandShots, d.islandShots),
@@ -1276,6 +1370,9 @@ function overrideKeys(raw) {
         return Object.prototype.hasOwnProperty.call(known, key)
             && JSON.stringify(unknownFields(raw[key], schemaFor(key, known))) !== JSON.stringify(raw[key]);
     });
+    if (raw && raw.islandItems === undefined
+            && JSON.stringify(islandItemsFrom(raw)) !== JSON.stringify(known.islandItems))
+        keys.push("islandItems");
     return keys;
 }
 
@@ -1349,6 +1446,11 @@ function parse(text) { return DocumentHelpers.parse(text); }
 var exported = {
     VERSION: VERSION,
     BAR_STYLES: BAR_STYLES,
+    ISLAND_ITEMS: ISLAND_ITEMS,
+    islandShows: islandShows,
+    normalizeIslandItems: normalizeIslandItems,
+    moveIslandItem: moveIslandItem,
+    showIslandItem: showIslandItem,
     PALETTE_MODES: PALETTE_MODES,
     MODULE_IDS: MODULE_IDS,
     RETIRED_MODULE_IDS: RETIRED_MODULE_IDS,

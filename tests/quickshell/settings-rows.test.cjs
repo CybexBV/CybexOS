@@ -102,7 +102,7 @@ test("rows that cannot use settingKey still wire themselves completely", () => {
         // live writes or an explicit Apply/Cancel draft, never shell reset.
         // Backups belong to the cybexos-backup helper in the same way, and
         // keyboard shortcuts to the Keybindings draft and its Apply bar.
-        if (["ModulesPage", "PluginWidgetSettings", "SoundPage", "NetworkPage", "DisplaysPage", "AccountsPage", "IpSettings", "KeyboardPage", "TouchpadPage", "RegionPage", "BackupPage",
+        if (["ModulesPage", "PluginWidgetSettings", "PluginWidgetsGroup", "SoundPage", "NetworkPage", "DisplaysPage", "AccountsPage", "IpSettings", "KeyboardPage", "TouchpadPage", "RegionPage", "BackupPage",
             "SecurityPage", "ApplicationsPage", "StoragePage", "ShortcutsPage", "ShortcutCustomForm"]
                 .some(name => block.at.startsWith(`Settings/${name}.qml:`))) {
             assert.match(text, /on(?:Toggled|Picked|Moved|Committed):/, `${block.at}: missing write handler`);

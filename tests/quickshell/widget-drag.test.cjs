@@ -192,7 +192,7 @@ test("the old Widgets page id still routes to the Bar page", () => {
     // opens the Bar page, which holds the widget editor.
     const settings = read("Common/Settings.qml");
     assert.match(settings, /legacyPages: \(\{\s*modules: "bar", widgets: "bar"/);
-    assert.match(settings, /function openWidgetSettings\(id\) \{\s*widgetRequest = id;\s*page = "bar";/);
+    assert.match(settings, /function openWidgetSettings\(id\) \{\s*if \(id === "control"\) \{\s*selectPage\("control"\);\s*return;\s*\}\s*widgetRequest = id;\s*page = "bar";/);
     assert.match(read("Settings/SettingsView.qml"), /case "bar": return barPage;/);
 });
 

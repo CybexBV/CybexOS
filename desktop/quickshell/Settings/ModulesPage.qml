@@ -4,6 +4,7 @@ import QtQuick.Controls as Controls
 import Quickshell.Services.SystemTray
 import "../Common"
 import "../Common/LayoutHelpers.js" as LayoutHelpers
+import "../Common/SettingsHelpers.js" as SettingsHelpers
 import "../Common/WidgetCatalog.js" as WidgetCatalog
 import "../Common/WidgetEditor.js" as Editor
 
@@ -23,13 +24,16 @@ Item {
             : Object.assign({}, entry, { enabled: ids.indexOf(entry.id) !== -1 }));
     }
     readonly property bool subPageActive: subPage !== "" || presetsOpen
-    // What the header's breadcrumb names after "Bar & Control Center".
+    // What the header's breadcrumb names after "Bar & island".
     readonly property string subPageTitle: presetsOpen ? I18n.tr("Presets")
-        : subPage !== "" ? ((entries.find(entry => entry.id === subPage) || {}).name || WidgetCatalog.widgetName(subPage))
+        : subPage !== "" ? ((entries.find(entry => entry.key === subPage) || {}).name || WidgetCatalog.widgetName(subPage))
         : ""
     property var dragMod: null
     property var dropAt: null
-    readonly property bool dragActive: dragMod !== null
+    readonly property bool dragActive: dragMod !== null || islandItems.dragActive
+    // The Island has a list of its own; the lanes and the tray lay out the
+    // full bar of the other styles.
+    readonly property bool island: Settings.barStyle === "island"
     property string announcement: ""
     property string pendingFocus: ""
     property var dragRow: null
@@ -100,7 +104,7 @@ Item {
         else widgetDialog.close();
         moreAction.forceActiveFocus();
     }
-    function cancelDrag() { dragMod = null; dropAt = null; dragRow = null; }
+    function cancelDrag() { islandItems.cancelDrag(); dragMod = null; dropAt = null; dragRow = null; }
     function sectionEntries(section) { return Editor.sectionEntries(entries, section); }
     // A bar section ("left", "center", "right") by its shown name.
     function sectionTitle(section) {
@@ -121,6 +125,9 @@ Item {
         }
         return text;
     }
+    // When the island shows the widget in the sheet, "" for one that is not
+    // on its list.
+    readonly property string islandChoice: Settings.islandChoices[subPage] ?? ""
     property var pendingMembership: null
     property var undoRemoved: null
     property string notice: ""
@@ -269,7 +276,7 @@ Item {
         move(entry, entry.section, index + (delta < 0 ? -1 : 2));
     }
     function updateDrop(row, x, y) {
-        if (!dragActive || !row) return;
+        if (!dragMod || !row) return;
         dragRow = row;
         const point = row.mapToItem(arrangement, x, y);
         dragViewportPoint = point;
@@ -324,7 +331,7 @@ Item {
     Timer {
         interval: 40
         repeat: true
-        running: page.dragActive && page.dragRow !== null
+        running: page.dragMod !== null && page.dragRow !== null
         onTriggered: {
             const point = page.dragViewportPoint;
             const delta = point.y < 36 ? -12 : point.y > arrangement.height - 36 ? 12 : 0;
@@ -350,7 +357,7 @@ Item {
         readonly property int pad: narrow ? 0 : Theme.scaled(4)
         readonly property real laneX: narrow ? Theme.settingsMarkInset
             : Theme.settingsMarkInset + Theme.settingsLabelWidth
-        readonly property bool dropTarget: page.dragActive && page.dropAt !== null
+        readonly property bool dropTarget: page.dragMod !== null && page.dropAt !== null
             && page.dropAt.section === section
         width: parent ? parent.width : 0
         height: lane.y + lane.height + pad
@@ -444,7 +451,7 @@ Item {
                         height: widgetGrid.cellHeight
                         status: page.status(modelData)
                         draggable: !page.membershipBusy
-                        dragInProgress: page.dragActive && page.dragMod.key === modelData.key
+                        dragInProgress: page.dragMod !== null && page.dragMod.key === modelData.key
                         actionsEnabled: !page.membershipBusy && !page.dragActive
                         canMoveEarlier: page.canMove(modelData, -1)
                         canMoveLater: page.canMove(modelData, 1)
@@ -518,6 +525,7 @@ Item {
             entries: page.presetsOpen ? page.presetEntries : page.entries
             draggingKey: page.dragMod ? page.dragMod.key : ""
             interactive: !page.presetsOpen
+            optionsOf: islandItems.options
             // Never taller than a fifth of the page: on a short window the
             // rows it previews need the room more.
             height: Math.min(implicitHeight, Math.max(Theme.scaled(64), Math.round(page.height * 0.2)))
@@ -533,11 +541,12 @@ Item {
             Caption {
                 id: toolbarCaption
                 anchors.verticalCenter: parent.verticalCenter
-                width: parent.width - moreAction.width - Theme.controlSpacing
+                width: parent.width - (moreAction.visible ? moreAction.width + Theme.controlSpacing : 0)
                 maximumLineCount: 2
                 elide: Text.ElideRight
                 text: page.presetsOpen
                     ? I18n.format("The preview shows the %1 preset. Apply it below to use it.", [page.presetLabel(page.preset)])
+                    : page.island ? I18n.tr("This is your island as it is now.")
                     : I18n.tr("Drag widgets to reorder them or move them between sections. Select one to change it.")
             }
             SettingsAction {
@@ -547,6 +556,8 @@ Item {
                 text: I18n.tr("Widget layout actions")
                 glyph: "more_horiz"
                 compact: true
+                // Presets and the lanes' layout belong to the full bar.
+                visible: !page.island
                 enabled: !page.dragActive && !page.membershipBusy
                 onTriggered: moreMenu.popup(moreAction, 0, moreAction.height)
                 Controls.Menu {
@@ -618,65 +629,108 @@ Item {
         Column {
             width: parent.width
             spacing: Theme.settingsGroupSpacing
-            SettingsGroup {
-                width: parent.width
-                title: I18n.tr("Widgets")
-                Repeater {
-                    id: sections
-                    model: ["left", "center", "right"]
-                    delegate: ArrangementSection {}
-                    onItemAdded: page.checkBuilt()
-                }
-            }
-            // Everything that is not on the bar, built-in or from a plugin,
-            // in one tray: one click adds it where it last lived.
-            SettingsGroup {
-                width: parent.width
-                title: I18n.tr("Add widgets")
-                Flow {
-                    id: availableFlow
-                    x: Theme.settingsMarkInset
-                    width: Math.max(0, parent.width - x - Theme.chipHeight)
-                    spacing: Theme.controlSpacing
-                    visible: page.availableEntries.length > 0
-                    Repeater {
-                        id: availableRows
-                        model: page.availableEntries
-                        delegate: WidgetPill {
-                            id: trayChip
-                            required property var modelData
-                            required property int index
-                            entry: modelData
-                            width: Math.min(naturalWidth, availableFlow.width)
-                            status: page.status(modelData)
-                            // Dragged into a lane, it lands at the drop marker.
-                            draggable: !page.membershipBusy
-                            dragInProgress: page.dragActive && page.dragMod.key === modelData.key
-                            actionsEnabled: !page.membershipBusy && !page.dragActive
-                            onActivated: page.openSubPage(modelData.key)
-                            onAddRequested: page.addFromTray(modelData, index)
-                            onMoveRequested: section => page.addFromTray(modelData, index, section)
-                            onDragStarted: page.dragMod = modelData
-                            onDragMoved: (x, y) => page.updateDrop(trayChip, x, y)
-                            onDragFinished: page.commitDrag()
-                            onDragCanceled: page.cancelDrag()
-                        }
-                    }
-                }
-                SettingsHint {
-                    width: parent.width
-                    text: page.availableEntries.length > 0
-                        ? I18n.tr("Select a widget to add it to its section, drag it to a place in any section, or use ⋯ to pick one. Widgets from plugins show up here too.")
-                        : I18n.tr("Every widget is on the bar. Widgets from plugins show up here too.")
-                }
-                SettingsHint {
-                    width: parent.width
-                    text: UserPlugins.error || (UserPlugins.busy ? I18n.tr("Saving plugin changes…") : "")
-                    tone: UserPlugins.error ? "error" : "info"
-                }
-            }
             BarLayoutGroups {
                 width: parent.width
+                IslandItemsGroup {
+                    id: islandItems
+                    width: parent.width
+                    visible: page.island
+                    onOptionsRequested: widget => page.openSubPage(widget)
+                }
+                SettingsGroup {
+                    width: parent.width
+                    visible: page.island
+                    title: I18n.tr("In the open island")
+                    padY: Theme.scaled(3)
+                    rowSpacing: 0
+                    AppearanceLink {
+                        width: parent.width
+                        glyph: "view_quilt"
+                        label: I18n.tr("Workspaces")
+                        destination: "ws"
+                        onActivated: page.openSubPage("ws")
+                    }
+                    AppearanceLink {
+                        width: parent.width
+                        glyph: "coffee"
+                        label: I18n.tr("Recording, reminders and modes")
+                        destination: "indicators"
+                        onActivated: page.openSubPage("indicators")
+                    }
+                    AppearanceLink {
+                        width: parent.width
+                        glyph: "edit_note"
+                        label: I18n.tr("Notes")
+                        destination: "notes"
+                        onActivated: page.openSubPage("notes")
+                    }
+                    AppearanceLink {
+                        width: parent.width
+                        glyph: "tune"
+                        label: I18n.tr("Control Center")
+                        destination: "control"
+                        onActivated: Settings.selectPage("control")
+                    }
+                }
+                SettingsGroup {
+                    width: parent.width
+                    visible: !page.island
+                    title: I18n.tr("Widgets")
+                    Repeater {
+                        id: sections
+                        model: ["left", "center", "right"]
+                        delegate: ArrangementSection {}
+                        onItemAdded: page.checkBuilt()
+                    }
+                }
+                // Everything that is not on the bar, built-in or from a plugin,
+                // in one tray: one click adds it where it last lived.
+                SettingsGroup {
+                    width: parent.width
+                    visible: !page.island
+                    title: I18n.tr("Add widgets")
+                    Flow {
+                        id: availableFlow
+                        x: Theme.settingsMarkInset
+                        width: Math.max(0, parent.width - x - Theme.chipHeight)
+                        spacing: Theme.controlSpacing
+                        visible: page.availableEntries.length > 0
+                        Repeater {
+                            id: availableRows
+                            model: page.availableEntries
+                            delegate: WidgetPill {
+                                id: trayChip
+                                required property var modelData
+                                required property int index
+                                entry: modelData
+                                width: Math.min(naturalWidth, availableFlow.width)
+                                status: page.status(modelData)
+                                // Dragged into a lane, it lands at the drop marker.
+                                draggable: !page.membershipBusy
+                                dragInProgress: page.dragMod !== null && page.dragMod.key === modelData.key
+                                actionsEnabled: !page.membershipBusy && !page.dragActive
+                                onActivated: page.openSubPage(modelData.key)
+                                onAddRequested: page.addFromTray(modelData, index)
+                                onMoveRequested: section => page.addFromTray(modelData, index, section)
+                                onDragStarted: page.dragMod = modelData
+                                onDragMoved: (x, y) => page.updateDrop(trayChip, x, y)
+                                onDragFinished: page.commitDrag()
+                                onDragCanceled: page.cancelDrag()
+                            }
+                        }
+                    }
+                    SettingsHint {
+                        width: parent.width
+                        text: page.availableEntries.length > 0
+                            ? I18n.tr("Select a widget to add it to its section, drag it to a place in any section, or use ⋯ to pick one. Widgets from plugins show up here too.")
+                            : I18n.tr("Every widget is on the bar. Widgets from plugins show up here too.")
+                    }
+                    SettingsHint {
+                        width: parent.width
+                        text: UserPlugins.error || (UserPlugins.busy ? I18n.tr("Saving plugin changes…") : "")
+                        tone: UserPlugins.error ? "error" : "info"
+                    }
+                }
             }
         }
     }
@@ -688,7 +742,7 @@ Item {
         width: Math.min(Theme.scaled(190, Theme.typeScale), page.width)
         height: Theme.settingsControlHeight
         radius: Theme.chipRadius
-        visible: page.dragActive
+        visible: page.dragMod !== null
         color: Theme.popBg
         border.width: 1
         border.color: Theme.accentText
@@ -800,12 +854,23 @@ Item {
                             width: parent.width
                             text: page.selected ? page.selected.description : ""
                         }
+                        // Beside the island's clock, or not at all there.
+                        PickerRow {
+                            width: parent.width
+                            visible: page.island && page.islandChoice !== ""
+                            label: I18n.tr("Beside the clock")
+                            model: SettingsHelpers.islandShows(page.subPage).map(show => islandItems.choices[show])
+                            current: page.islandChoice
+                            onPicked: value => Settings.showIslandItem(page.subPage, value)
+                        }
                         // Whether it is on the bar, and whether the bar is
-                        // drawing it right now, on one row.
+                        // drawing it right now, on one row. In the island a
+                        // plugin's widget lives in Control Center.
                         SwitchRow {
                             width: parent.width
-                            label: I18n.tr("Show on bar")
-                            description: page.selected ? page.switchStatus(page.selected) : ""
+                            visible: !page.island || page.selected !== null && page.selected.plugin
+                            label: page.island ? I18n.tr("Show in Control Center") : I18n.tr("Show on bar")
+                            description: page.selected && !page.island ? page.switchStatus(page.selected) : ""
                             checked: page.selected !== null && page.selected.enabled
                             enabled: page.selected !== null && !page.membershipBusy
                             onToggled: value => page.setEnabled(page.selected, value)
@@ -831,7 +896,8 @@ Item {
             inlineMode: true
             moduleId: page.selected ? page.selected.id : "clock"
             moduleName: page.selected ? page.selected.name : ""
-            hasDetail: page.selected ? page.selected.detail : false
+            hasDetail: page.selected && !page.island ? page.selected.detail : false
+            island: page.island
         }
     }
     Component {

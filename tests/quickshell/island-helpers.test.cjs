@@ -167,6 +167,29 @@ test("lines wait their turn, and the same news waits once", () => {
     assert.deepEqual(plain(lines).map(item => item.text), ["b", "c"]);
 });
 
+test("an item's place in the list says which side of the clock it is on, and how far", () => {
+    const sides = plain(I.sides(["media", "shelf", "clock", "date", "weather", "batt"].map(id => ({ id }))));
+    assert.deepEqual(sides, { media: { side: -1, order: 20 }, shelf: { side: -1, order: 10 },
+        weather: { side: 1, order: 20 }, batt: { side: 1, order: 30 } });
+});
+
+test("a mark the person keeps never folds, keeps its words and counts for nothing", () => {
+    const kept = (key, order, text) => ({ ...mark(key, 1, order, 0, text), keep: true });
+    const row = [kept("weather", 1, 24), kept("volume", 2, 24), kept("battery", 3, 24), kept("network", 4, 0),
+        mark("bell", 1, 5, 55, 8, true), mark("update", 1, 6, 65, 40), mark("reminder", 1, 7, 70, 40)];
+    const roomy = I.rest(row, options);
+    assert.deepEqual(plain(roomy.folded), { left: [], right: [] }, "three may pass beside four that stay");
+    for (const key of ["weather", "volume", "battery", "update", "reminder"])
+        assert.equal(roomy.places[key].text, true, key);
+    const busy = I.rest([...row, mark("shelf", 1, 8, 45), mark("awake", 1, 9, 35)], options);
+    assert.deepEqual(plain(busy.folded.right).sort(), ["awake", "shelf"]);
+    for (const key of ["weather", "volume", "battery", "network"])
+        assert.ok(busy.places[key], key);
+    // Only a screen too narrow for all of it can take one away.
+    const narrow = I.rest(row.slice(0, 4), { ...options, room: 90 });
+    assert.ok(narrow.right <= 90, String(narrow.right));
+});
+
 test("a message never pushes an open page away", () => {
     const closed = { open: false, tab: "" }, list = { open: true, tab: "notifications" }, other = { open: true, tab: "overview" };
     assert.equal(P.islandRoute(closed, false, false), "toast");

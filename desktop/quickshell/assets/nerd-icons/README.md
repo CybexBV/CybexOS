@@ -1,8 +1,7 @@
 # Nerd Font icon catalogue
 
 `glyphs.json` maps Nerd Font icon names to their codepoints for the Control
-Center button's icon (Settings -> Bar & Control Center -> Control Center ->
-Button icon; `Common/ControlIconHelpers.js`). It holds names and codepoints
+Center button's icon (Settings -> Control Center -> Button icon; `Common/ControlIconHelpers.js`). It holds names and codepoints
 only; the glyphs themselves come from JetBrainsMono Nerd Font, which every
 installation has, so the bar and the fish prompt draw the same icon.
 

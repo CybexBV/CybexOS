@@ -16,7 +16,7 @@ Upstream binaries use `cache.nixos.org`; no extra cache key is implicitly truste
 
 NixOS moves its `nixos-26.11` channel forward almost every day. Machines take
 those packages between Cybex OS releases, on the schedule the person chooses in
-**Settings → Bar & Control Center → Updates → Update system packages**, or with
+**Settings → Bar & island → Updates → Update system packages**, or with
 `cybex update packages daily|weekly|release` (owner's decision, 2026-12-24):
 
 - **Every day** (default): the newest packages tested with Cybex OS.
@@ -439,7 +439,7 @@ cybex update channel stable|beta        # which Cybex OS releases to follow
 ```
 
 Each change asks for administrator authorization. **Software → Updates → Update settings**
-and **Settings → Bar & Control Center → Updates** offer all three. `cybex update status` reports them as `automatic`,
+and **Settings → Bar & island → Updates** offer all three. `cybex update status` reports them as `automatic`,
 with this account's own choice for Claude Code and Codex as `tools`.
 
 **Install app updates automatically** works while background

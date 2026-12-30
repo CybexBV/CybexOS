@@ -262,22 +262,23 @@ test("swipe between workspaces is one touchpad switch in the saved input prefere
     assert.match(row.terms, /gesture/);
 });
 
-test("the rail is Home and three labeled groups of six, and the palette searches them", () => {
+test("the rail is Home and three labeled groups, and the palette searches them", () => {
     const view = read("Settings/SettingsView.qml");
     const settings = read("Common/Settings.qml");
 
     // Pages are grouped by task (2026-09): Personalize, Devices, System;
-    // the 2026-10 redesign puts Home above them and six pages in each.
+    // the 2026-10 redesign puts Home above them and six pages in each, and
+    // Control Center left the Bar page for one of its own (2026-12-30).
     assert.match(settings, /pageGroups: \["Personalize", "Devices", "System"\]/);
     assert.match(view, /model: Settings\.pageGroups/);
     assert.match(view, /NavItem \{\s*id: homeItem\s*modelData: Settings\.pages\[0\]/);
     const entries = [...settings.matchAll(/\{ id: "([a-z]+)", (?:group: "([A-Za-z]+)", )?label: "[^"]+", glyph: /g)]
         .map(m => [m[1], m[2] || ""]);
-    assert.deepEqual(entries.map(e => e[0]), ["home", "appearance", "wallpaper", "bar", "workspaces",
+    assert.deepEqual(entries.map(e => e[0]), ["home", "appearance", "wallpaper", "bar", "control", "workspaces",
         "notifications", "plugins", "displays", "sound", "network", "touchpad", "keyboard", "power",
         "security", "accounts", "assistant", "applications", "region", "backup"]);
-    for (const group of ["Personalize", "Devices", "System"])
-        assert.equal(entries.filter(e => e[1] === group).length, 6, group);
+    for (const [group, count] of [["Personalize", 7], ["Devices", 6], ["System", 6]])
+        assert.equal(entries.filter(e => e[1] === group).length, count, group);
     const glyphs = [...settings.slice(settings.indexOf("readonly property var pages: ["),
         settings.indexOf("readonly property var pageGroups")).matchAll(/glyph: "([a-z_]+)"/g)].map(m => m[1]);
     assert.equal(new Set(glyphs).size, glyphs.length, "every page has its own glyph");
@@ -294,10 +295,10 @@ test("the rail is Home and three labeled groups of six, and the palette searches
     assert.match(view, /readonly property bool pending: SettingsChanges\.pages\.indexOf\(modelData\.id\) !== -1/);
     assert.match(view, /case "notifications": return notificationsPage;/);
     assert.doesNotMatch(view, /id: "drawer"|case "drawer"|id: drawerPage/);
-    for (const id of ["touchpad", "power", "region", "home"])
+    for (const id of ["touchpad", "power", "region", "home", "control"])
         assert.match(view, new RegExp(`case "${id}": return ${id}Page;`));
     // Old ids keep working from IPC and scripts.
-    assert.match(settings, /legacyPages: \(\{\s*modules: "bar", widgets: "bar", system: "power", drawer: "bar",\s*shortcuts: "keyboard", storage: "backup", about: "home"/);
+    assert.match(settings, /legacyPages: \(\{\s*modules: "bar", widgets: "bar", system: "power", drawer: "control",\s*shortcuts: "keyboard", storage: "backup", about: "home"/);
 
     // "/", Ctrl+K and Ctrl+F open the palette; Escape backs out of it before
     // anything else; Alt+Left goes back.
@@ -461,7 +462,7 @@ test("bar geometry reset ownership moves from Appearance to Bar", () => {
         assert.doesNotMatch(appearanceKeys, new RegExp(`"${key}"`));
         assert.match(barKeys, new RegExp(`"${key}"`));
     }
-    assert.match(settings, /\{ id: "bar", group: "Personalize", label: "Bar & Control Center"/,
+    assert.match(settings, /\{ id: "bar", group: "Personalize", label: "Bar & island"/,
         "the reset announcement uses the page's visible name");
     assert.match(settings, /pageInfo\(section\)\.label/);
 });

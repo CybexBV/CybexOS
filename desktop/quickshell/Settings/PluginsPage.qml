@@ -246,7 +246,9 @@ SettingsPage {
                 Step {
                     width: parent.width
                     number: 3
-                    text: I18n.tr("Switch it on under Installed. A bar widget then waits in the Bar page's Add widgets tray.")
+                    text: Settings.barStyle === "island"
+                        ? I18n.tr("Switch it on under Installed. A widget then shows up in Control Center.")
+                        : I18n.tr("Switch it on under Installed. A bar widget then waits in the Bar page's Add widgets tray.")
                 }
             }
 
