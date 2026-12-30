@@ -160,7 +160,11 @@ printf 'user tester\nhostname 127.0.0.1\nport %s\nproxyjump none\n' "$STUB_SSH_P
 
 class Fixture(unittest.TestCase):
     def setUp(self):
-        self.temporary = tempfile.TemporaryDirectory(prefix="cybexos-backup.")
+        # cybexos-backup refuses destinations under system folders (/dev, /run, ...),
+        # so keep the stub drive out of TMPDIR when TMPDIR lives under /dev/shm.
+        temp_root = Path(tempfile.gettempdir())
+        temp_dir = "/tmp" if len(temp_root.parts) > 1 and temp_root.parts[1] in backup.SYSTEM_FOLDERS else None
+        self.temporary = tempfile.TemporaryDirectory(prefix="cybexos-backup.", dir=temp_dir)
         self.root = Path(self.temporary.name)
         self.home = self.root / "home/tester"
         self.home.mkdir(parents=True)

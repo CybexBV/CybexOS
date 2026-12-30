@@ -47,12 +47,18 @@ def machine(modified=NOW - 20 * DAY, ref='nixos-26.11'):
 
 
 class SignedList(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        signer = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(signer.cleanup)
+        cls.key, cls.public = lifecycle.make_ed25519_keypair(signer.name)
+        cls.key.chmod(0o400)
+
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.base = Path(temp.name)
-        self.key, public = lifecycle.make_ed25519_keypair(self.base)
-        self.keys = {trust.SNAPSHOT_KEY_ID: public, trust.ARCH_CANARY_KEY_ID: public, 'test-1': public}
+        self.keys = {trust.SNAPSHOT_KEY_ID: self.public, trust.ARCH_CANARY_KEY_ID: self.public, 'test-1': self.public}
 
     def signed(self, value, key_id=trust.SNAPSHOT_KEY_ID):
         # sign_manifest checks an Arch hold's own shape; the envelope is what matters here.

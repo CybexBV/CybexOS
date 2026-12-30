@@ -6,17 +6,30 @@
 # Every check runs to the end, also after another one failed. run_checks
 # returns 1 when a check failed.
 #
-#   CYBEXOS_TESTS_RUN_JOBS=N   checks at a time (default: the CPU count)
+#   CYBEXOS_TESTS_RUN_JOBS=N   checks at a time (default: FAST_TEST_CPUS or CPU count)
 
 if ((BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1] < 501)); then
   echo "The checks need bash 5.1 or newer (the dev shell has it: nix develop)" >&2
   exit 2
 fi
 
-jobs=${CYBEXOS_TESTS_RUN_JOBS:-}
+jobs=${CYBEXOS_TESTS_RUN_JOBS:-${FAST_TEST_CPUS:-}}
 if [[ ! $jobs =~ ^[1-9][0-9]*$ ]]; then
   jobs=$(nproc 2>/dev/null) || jobs=4
 fi
+
+cleanup_dirs=()
+cleanup_registered() {
+  local dir
+  for dir in "${cleanup_dirs[@]}"; do
+    [[ -n $dir ]] && rm -rf -- "$dir"
+  done
+}
+register_cleanup_dir() {
+  cleanup_dirs+=("$1")
+  trap cleanup_registered EXIT
+  trap 'exit 130' INT TERM
+}
 
 names=() commands=()
 check() {
@@ -28,6 +41,7 @@ check() {
 run_checks() {
   local title=$1 index
   work=$(mktemp -d "${TMPDIR:-/tmp}/cybexos-tests-run.XXXXXX") || exit 2
+  cleanup_dirs+=("$work")
   # Ends the checks and what they started, when this run is told to stop.
   stop() {
     trap - INT TERM
@@ -43,10 +57,10 @@ run_checks() {
     for job in $(jobs -p); do pids+=("$job"); done
     ((${#pids[@]})) && kill "${pids[@]}" 2>/dev/null
     wait
-    rm -rf -- "$work"
+    cleanup_registered
     exit 130
   }
-  trap 'rm -rf -- "$work"' EXIT
+  trap cleanup_registered EXIT
   trap stop INT TERM
 
   now() { local time=${EPOCHREALTIME/[.,]/}; printf '%s' "$((time / 1000))"; }
