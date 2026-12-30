@@ -135,8 +135,9 @@ stay at the centre of each screen. Change or reset the style under
 **Settings → Bar & Control Center → Layout → Style**. Switching styles keeps
 your widget layout.
 
-Three things can take the place of the clock and its icons while the island
-is closed ([pictures](measurements/island-2026-12-29/README.md)).
+While the island is closed, [one action at a time](measurements/island-takeovers-2026-12-30/README.md)
+replaces the clock and its icons. The island fits the action and stays
+centred, even when one side of the clock was wider than the other.
 
 - **Dictation** shows the microphone level, elapsed time and a stop button
   on the focused screen. With **Live text** on, the latest words appear below.
@@ -166,8 +167,8 @@ When the clock returns, its usual controls are available again.
 - The header opens music, the calendar, workspaces and tools, the shelf,
   notifications and Control Center. Stay awake, Focus and recording have
   direct controls.
-  Active indicators stay beside the clock. An available update gets one
-  icon. Hovering an indicator never opens the panel.
+  Active indicators stay beside the clock. Software Update shows only an
+  icon, even when ready to install. Hover for its status or click to open it.
 - The original bar still reserves the same space. A centred layer hosts
   both the clock and the panel, and its input region covers only the
   current target. The shell moves the outline and clips the content on
@@ -184,7 +185,7 @@ under **Settings → Bar & Control Center → Island**
   words at most, and a full side folds the least important ones into "+2",
   which opens a list of all of them (`IslandHelpers.rest`). A countdown
   keeps its width while it counts.
-- **Notifications** open under the clock, one at a time and each for two
+- **Notifications** fill the island, one at a time and each for two
   seconds at least (`IslandHelpers.nextNotice`). The pointer holds one, and a
   critical one stays until it is handled. The wheel goes through the others
   that wait. Swiped aside it is gone; swiped to the edge of the screen, or
@@ -194,10 +195,10 @@ under **Settings → Bar & Control Center → Island**
 - **Reminders** stay until **Done** or a **Snooze**, also through Focus, quiet
   hours and a restart: the helper keeps the record until then
   (`quickshell-reminder`, `Common/Reminders.qml`).
-- **Volume and brightness** roll through the clock's own line while their keys
-  are pressed (`Bar/IslandLine.qml`). Nothing gets taller, so a message or an
-  open page stays where it is. The wheel over the clock then sets that level.
-  During dictation the level appears in its own display.
+- **Volume and brightness** show a continuous bar and a percentage
+  (`Bar/IslandLine.qml`). Scroll over the meter to adjust it. An open page
+  keeps its controls and shows the meter in the clock's space. During
+  dictation or an inline reply the level appears in its own display.
 - **Devices** take the same line for 2.6 seconds: headphones that connect, a
   different sound output and a charger that goes in
   (`Common/IslandEvents.qml`). What was there at login is no news.
@@ -210,9 +211,10 @@ under **Settings → Bar & Control Center → Island**
   of the day are there as well. You can also [make a copy in another format
   or put files in a ZIP](#file-actions-on-the-shelf).
 
-What goes first when two things happen at once is one list, `MOMENTS` in
-`Common/IslandHelpers.js`. A card and a line can show together. To see one
-without the device, the key or the sender:
+Changing the volume or switching workspaces pauses a message. The message
+returns with time left to read it. An inline reply or drag keeps the card
+in place. `MOMENTS` in `Common/IslandHelpers.js` sets the order within each
+group of actions. You can preview one without a device or sender.
 
 ```bash
 cybexos-runtime ipc island play headphones
@@ -377,7 +379,9 @@ holds it to these:
   Control Center, 9 in the sound's own panel. A narrow row makes the squares
   smaller, never fewer.
 
-Every other level is a thin line with a round knob that stands clear of it
+The [island](measurements/island-polish-2026-12-30/README.md) shows a
+continuous bar with a percentage.
+Other sliders use a thin line with a round knob that stands clear of it
 (`LineSlider`, and `HSlider` in Settings). The bar that answers the keys
 (`OsdWindow.qml`) sits 32 px clear of the screen's edge, the menubar or the
 dock, whichever is there, and stays away while a panel on screen carries the

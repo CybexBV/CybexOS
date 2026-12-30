@@ -22,10 +22,11 @@ Rectangle {
 
     property string label: ""
     property bool primary: false
+    property bool flat: false
     // An optional glyph before the label, such as "add".
     property string glyph: ""
     property color tint: primary ? Theme.textOnAccent : Theme.textLow
-    property color fill: primary ? Theme.accent : Theme.hoverFill
+    property color fill: flat ? "transparent" : primary ? Theme.accent : Theme.hoverFill
     // On the accent fill the ring is the accent's own ink: an accent-coloured
     // ring would vanish into a pale accent such as the Prompt theme's grey.
     property color focusColor: primary ? Theme.textOnAccent : Theme.accentText
@@ -78,7 +79,7 @@ Rectangle {
 
     // Resting frosted glass edge when the keyboard focus ring is not shown.
     Rectangle {
-        visible: root.border.width === 0
+        visible: !root.flat && root.border.width === 0
             && (root.primary ? Theme.opticalEffects : Theme.cardEdgeWidth > 0)
         anchors.fill: parent
         radius: parent.radius
@@ -91,7 +92,7 @@ Rectangle {
     // Liquid-glass specular dome gloss across primary buttons and subtle top
     // catch on secondary glass pills.
     Rectangle {
-        visible: Theme.opticalEffects && root.enabled
+        visible: !root.flat && Theme.opticalEffects && root.enabled
         anchors.fill: parent
         radius: parent.radius
         gradient: Gradient {

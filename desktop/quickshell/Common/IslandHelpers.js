@@ -1,10 +1,9 @@
 // What the clock's island shows at rest, and what it shows of what happens.
 // No Qt in here, so tests/quickshell/island-helpers.test.cjs runs it in Node.
 
-// Everything that can happen in the island, the most important first. This one
-// list decides what wins when two come at once. A card opens room under the
-// clock; a line rolls into the clock's own line and out again, so one of each
-// can show together. What stays waits for an answer; the rest goes by itself.
+// Priority within the queue of cards and within the temporary lines.
+// A line briefly replaces a card unless someone is working on it.
+// What stays waits for an answer; the rest goes by itself.
 // `lasts` is in milliseconds, where nothing else says how long.
 var MOMENTS = [
     { kind: "reminder", place: "card", stays: true },
@@ -236,7 +235,24 @@ function queued(lines, line) {
         .map(function (entry) { return entry.item; });
 }
 
+// Read the most colourful opaque pixel from the little RGBA cover sample.
+// Ignore transparent padding and keep a neutral cover neutral.
+function coverTone(pixels) {
+    var best = null, strongest = -1;
+    for (var i = 0; i + 3 < pixels.length; i += 4) {
+        if (pixels[i + 3] < 128)
+            continue;
+        var r = pixels[i], g = pixels[i + 1], b = pixels[i + 2];
+        var chroma = Math.max(r, g, b) - Math.min(r, g, b);
+        if (chroma > strongest) {
+            strongest = chroma;
+            best = [r, g, b];
+        }
+    }
+    return best;
+}
+
 if (typeof module !== "undefined" && module.exports)
     module.exports = { MOMENTS: MOMENTS, LEAST_SHOWN: LEAST_SHOWN, moment: moment, rank: rank, stays: stays,
         lasts: lasts, winner: winner, rest: rest, shape: shape, nextNotice: nextNotice, beside: beside, pile: pile,
-        group: group, playsSound: playsSound, soundLine: soundLine, queued: queued };
+        group: group, playsSound: playsSound, soundLine: soundLine, queued: queued, coverTone: coverTone };

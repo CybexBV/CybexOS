@@ -29,7 +29,7 @@ Item {
         MediaArt {
             id: art
             anchors.verticalCenter: parent.verticalCenter
-            width: Math.min(root.height - Theme.px(6), Theme.px(26))
+            width: Math.min(root.height - Theme.px(6), Theme.px(24))
             height: width
             radius: Theme.px(6)
             player: root.visible ? Media.player : null
@@ -81,14 +81,14 @@ Item {
                 running: root.visible && !Theme.reducedMotion
             }
             Repeater {
-                model: 4
+                model: 5
                 delegate: Rectangle {
                     required property int index
                     anchors.verticalCenter: parent.verticalCenter
                     width: Theme.px(2.5)
                     height: Theme.px(10) + Theme.px(6) * Math.sin(beat.elapsedTime * (7 + index) + index * 2)
                     radius: width / 2
-                    color: Theme.barLightForeground ? "#55df88" : "#09743c"
+                    color: Island.trackInk
                 }
             }
         }

@@ -1,17 +1,15 @@
 import QtQuick
 import "Format.js" as Format
 
-// What the volume and brightness keys show (owner's design, 2026-12-29): a
-// mark, twenty square blocks and the number. Muted, the blocks go quiet and
-// the number says so. The wheel over it sets the level. A window of its own
-// draws it (OsdWindow), and where the clock's island is in view the clock's
-// own line does, small enough to fit in it (Bar/IslandLine.qml).
+// Both level displays share the reading and wheel handling. The island
+// shows a continuous rail and percentage. The standalone OSD uses blocks.
 Item {
     id: root
 
     property int block: Theme.px(14)
     property int blockGap: Theme.px(3)
     property bool small: false
+    property real railWidth: 0
     // False: there is no room for the blocks.
     property bool blocks: true
     // False: there is no room for a word either. Quiet blocks still say it.
@@ -80,7 +78,7 @@ Item {
     Row {
         id: row
         anchors.verticalCenter: parent.verticalCenter
-        spacing: root.small ? Theme.px(8) : Theme.px(16)
+        spacing: root.small ? Theme.px(root.blocks ? 8 : 3) : Theme.px(16)
 
         Sym {
             anchors.verticalCenter: parent.verticalCenter
@@ -111,9 +109,29 @@ Item {
             color: Theme.textMid
         }
 
+        Rectangle {
+            objectName: "islandRail"
+            visible: root.small && root.blocks
+            anchors.verticalCenter: parent.verticalCenter
+            width: root.railWidth
+            height: Theme.px(5)
+            radius: height / 2
+            color: Theme.barChipHover
+            Rectangle {
+                height: parent.height
+                width: parent.width * Format.clamp01(root.value)
+                radius: parent.radius
+                color: root.muted ? Theme.barTextDim : Island.barInk
+                Behavior on width {
+                    enabled: !Theme.reducedMotion
+                    NumberAnimation { duration: Theme.brief; easing.type: Easing.OutCubic }
+                }
+            }
+        }
+
         LevelBlocks {
             objectName: "osdBlocks"
-            visible: root.blocks
+            visible: !root.small && root.blocks
             anchors.verticalCenter: parent.verticalCenter
             block: root.block
             gap: root.blockGap
@@ -134,7 +152,7 @@ Item {
             TextMetrics {
                 id: most
                 font: number.font
-                text: "100"
+                text: root.small ? "100%" : "100"
             }
 
             RollingText {
@@ -142,9 +160,9 @@ Item {
                 visible: !muteLabel.visible
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
-                text: root.volumeKind || root.playerKind
-                    ? String(Math.round(root.value * 100))
-                    : (SysInfo.brightness >= 0 ? String(SysInfo.brightness) : "–")
+                objectName: "levelReading"
+                text: !root.volumeKind && !root.playerKind && SysInfo.brightness < 0
+                    ? "–" : String(Math.round(root.value * 100)) + (root.small ? "%" : "")
                 font.family: Theme.fontMenu
                 font.pixelSize: root.small ? Theme.typography.secondary : Theme.type(20)
                 font.weight: root.small ? Theme.weightSemibold : Theme.weightBold

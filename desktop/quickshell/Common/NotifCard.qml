@@ -54,6 +54,8 @@ Rectangle {
     // The island takes an answer without its list: a button asks for the
     // field, which is there while the caller says so and has the keyboard.
     property bool replyOffered: false
+    property bool inIsland: false
+    readonly property bool leadWithSummary: inIsland && showApp && !!entry.displaySummary
     property bool replying: false
     // A reminder goes by its own buttons, not by a × one hits in passing.
     readonly property bool closable: !entry.reminder
@@ -175,6 +177,7 @@ Rectangle {
 
         NotifIcon {
             id: sourceIcon
+            roundMonogram: card.inIsland
             visible: card.showIcon
             width: card.iconExtent
             height: card.iconExtent
@@ -201,17 +204,35 @@ Rectangle {
                     textFormat: Text.PlainText
                     anchors.left: parent.left
                     anchors.verticalCenter: parent.verticalCenter
-                    width: parent.width - trailing.width - Theme.controlSpacing
-                    text: card.showApp ? card.entry.displayAppName
+                    readonly property real room: Math.max(0, parent.width - trailing.width - Theme.controlSpacing)
+                    width: card.leadWithSummary
+                        ? Math.min(implicitWidth, Math.max(0, room - appLabel.width - Theme.px(9))) : room
+                    text: card.leadWithSummary ? summary.text : card.showApp ? card.entry.displayAppName
                         : (card.entry.displaySummary || card.entry.displayAppName)
                     font.family: card.style.face
-                    font.pixelSize: card.showApp
+                    font.pixelSize: card.showApp && !card.inIsland
                         ? Theme.typography.metadata : card.style.header
-                    font.weight: card.showApp
+                    font.weight: card.showApp && !card.inIsland
                         ? Theme.weightMedium : Theme.weightSemibold
-                    color: card.showApp ? Theme.textLow : Theme.textHi
-                    wrapMode: card.textExpanded ? Text.Wrap : Text.NoWrap
+                    color: card.showApp && !card.inIsland ? Theme.textLow : Theme.textHi
+                    wrapMode: card.textExpanded || card.leadWithSummary ? Text.Wrap : Text.NoWrap
+                    maximumLineCount: card.leadWithSummary && !card.textExpanded ? Helpers.TITLE_LINES : 2147483647
                     elide: card.textExpanded ? Text.ElideNone : Text.ElideRight
+                }
+
+                Text {
+                    id: appLabel
+                    visible: card.leadWithSummary
+                    anchors.left: header.right
+                    anchors.leftMargin: Theme.px(9)
+                    anchors.baseline: header.baseline
+                    width: Math.min(implicitWidth, header.room * 0.38)
+                    text: card.leadWithSummary ? card.entry.displayAppName : ""
+                    textFormat: Text.PlainText
+                    font.family: card.style.face
+                    font.pixelSize: Theme.typography.secondary
+                    color: Theme.textMid
+                    elide: Text.ElideRight
                 }
 
                 // [count] [time | ×] [expand] for toasts and nested rows,
@@ -461,7 +482,7 @@ Rectangle {
             Text {
                 id: summary
                 textFormat: Text.PlainText
-                visible: card.showApp && card.entry.displaySummary !== ""
+                visible: card.showApp && !card.leadWithSummary && card.entry.displaySummary !== ""
                 width: parent.width
                 text: card.entry.displaySummary === "Verification notification"
                     ? I18n.tr("Verification notification") : card.entry.displaySummary || ""
@@ -662,12 +683,11 @@ Rectangle {
                 active: available
                 visible: active
                 width: parent.width
-                height: active ? Theme.scaled(32) : 0
+                height: active ? (card.inIsland ? Theme.px(42) : Theme.scaled(32)) : 0
 
                 sourceComponent: Rectangle {
                     id: replyBox
                     width: parent ? parent.width : 0
-                    height: Theme.scaled(32)
                     radius: Theme.chipRadius + 2
                     color: Theme.chip
                     border.width: replyInput.activeFocus ? Theme.focusWidth(true) : 1
@@ -720,10 +740,11 @@ Rectangle {
                         anchors.right: parent.right
                         anchors.rightMargin: Theme.scaled(4)
                         anchors.verticalCenter: parent.verticalCenter
-                        width: Math.max(Theme.scaled(44), sendReplyText.implicitWidth + Theme.scaled(12))
-                        height: Theme.scaled(24)
+                        width: Math.max(Theme.scaled(44), sendReplyText.implicitWidth
+                            + (card.inIsland ? Theme.px(26) : Theme.scaled(12)))
+                        height: card.inIsland ? Theme.px(32) : Theme.scaled(24)
                         radius: Theme.chipRadius
-                        color: replyInput.text.trim() !== "" ? Theme.accent : Theme.chipHover
+                        color: replyInput.text.trim() !== "" ? (card.inIsland ? Island.ink : Theme.accent) : Theme.chipHover
                         activeFocusOnTab: replyBox.visible
                         Accessible.role: Accessible.Button
                         Accessible.name: I18n.tr("Send reply")
@@ -741,7 +762,7 @@ Rectangle {
                             font.family: Theme.fontMenu
                             font.pixelSize: Theme.typography.metadata
                             font.weight: Theme.weightSemibold
-                            color: replyInput.text.trim() !== "" ? Theme.accentFg : Theme.textMid
+                            color: replyInput.text.trim() !== "" ? (card.inIsland ? Island.inkForeground : Theme.accentFg) : Theme.textMid
                             Accessible.ignored: true
                         }
 

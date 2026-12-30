@@ -62,7 +62,7 @@ PanelWindow {
     // handler below still reports that the bar itself is no longer hovered.
     readonly property bool islandMode: Settings.barStyle === "island"
     property bool islandHovered: false
-    // Something shows under its clock: a bar that hides stays until it is over.
+    // A bar that hides stays while a temporary action occupies the island.
     property bool islandBusy: false
     // Someone writes an answer in it: it has the keyboard until they are done.
     property bool islandTyping: false

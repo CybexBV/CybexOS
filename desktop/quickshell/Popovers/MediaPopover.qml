@@ -12,9 +12,8 @@ import "../Common/Format.js" as Format
 // It shows Media.player, the same player as the bar chip. Picking one of the
 // other players pins it for both until another player starts playing.
 //
-// The cover's colours wash the top of the panel. The wash is scrimmed so the
-// copy over it keeps the contrast the colour ladder was calibrated for, and
-// it ends above the seek bar, so nothing below has to know about artwork.
+// Floating panels wash the top with the cover. In the island the outer
+// shape carries that colour all the way through the header and controls.
 Surface {
     id: root
 
@@ -32,7 +31,13 @@ Surface {
     readonly property bool hasArt: player !== null && player.trackArtUrl !== ""
     property string announcement: ""
 
-    readonly property int heroSize: 104
+    readonly property bool inIsland: Island.active
+    readonly property int heroSize: inIsland ? Theme.px(112) : 104
+    readonly property color highlight: inIsland ? Island.playerInk : Theme.textHi
+    readonly property color playFill: inIsland ? Qt.tint(Theme.textHi, Qt.alpha(highlight, 0.45)) : Theme.textHi
+    readonly property int gutter: inIsland ? Theme.px(24) : Theme.panelPadding
+    implicitWidth: Math.min(availableWidth > 0 ? availableWidth : Infinity,
+        inIsland ? Theme.px(554) : Theme.popWidth)
     readonly property int headerHeight: 44
     readonly property int washHeight: headerHeight + heroSize + 46
     // How much of the artwork survives the scrim at the top of the panel. A
@@ -198,7 +203,7 @@ Surface {
         }
         color: {
             if (button.filled)
-                return button.hovered ? Qt.lighter(Theme.textHi, 1.08) : Theme.textHi;
+                return button.hovered ? Qt.lighter(root.playFill, 1.08) : root.playFill;
             return button.hovered || button.activeFocus ? Theme.chipHover : "transparent";
         }
         border.width: Theme.focusWidth(activeFocus)
@@ -225,7 +230,7 @@ Surface {
         }
 
         Rectangle {
-            visible: button.filled && Theme.opticalEffects
+            visible: button.filled && Theme.opticalEffects && !root.inIsland
             anchors.fill: parent
             anchors.margins: -4
             z: -1
@@ -235,7 +240,7 @@ Surface {
         }
 
         Rectangle {
-            visible: button.filled && Theme.opticalEffects
+            visible: button.filled && Theme.opticalEffects && !root.inIsland
             anchors.fill: parent
             radius: parent.radius
             gradient: Gradient {
@@ -360,12 +365,12 @@ Surface {
         anchors.right: parent.right
         anchors.top: parent.top
         height: root.washHeight
-        visible: root.hasArt
+        visible: !root.inIsland && root.hasArt
 
         Image {
             id: coverWash
             anchors.fill: parent
-            source: root.player ? root.player.trackArtUrl : ""
+            source: !root.inIsland && root.player ? root.player.trackArtUrl : ""
             fillMode: Image.PreserveAspectCrop
             sourceSize: Qt.size(24, 24)
             asynchronous: true
@@ -382,7 +387,7 @@ Surface {
         Loader {
             anchors.fill: parent
             z: 1
-            active: washBackdrop.livingAura
+            active: !root.inIsland && washBackdrop.livingAura
             sourceComponent: Item {
                 anchors.fill: parent
 
@@ -456,13 +461,16 @@ Surface {
 
     // ---- header: the app, its state, and a way to it ------------------------
     Item {
+        id: appHeader
         width: parent.width
-        height: root.headerHeight
+        height: root.inIsland ? Theme.px(12) : root.headerHeight
         visible: root.player !== null
 
         Row {
-            x: Theme.panelPadding
-            anchors.verticalCenter: parent.verticalCenter
+            id: appInfo
+            x: root.inIsland ? trackDetails.x : root.gutter
+            y: root.inIsland ? appHeader.height + trackDetails.y - height - Theme.px(7)
+                : (parent.height - height) / 2
             spacing: 8
 
             MediaArt {
@@ -478,11 +486,12 @@ Surface {
 
             Text {
                 anchors.verticalCenter: parent.verticalCenter
-                width: Math.min(implicitWidth, root.width - Theme.panelPadding * 2 - 170)
+                width: Math.min(implicitWidth, Math.max(0,
+                    (root.inIsland ? trackDetails.width : root.width - root.gutter * 2) - stateLabel.width - 80))
                 text: root.player ? root.player.identity : ""
                 elide: Text.ElideRight
                 font.family: Theme.fontMenu
-                font.pixelSize: Theme.typography.primary
+                font.pixelSize: root.inIsland ? Theme.typography.secondary : Theme.typography.primary
                 font.weight: Theme.weightSemibold
                 color: Theme.textHi
             }
@@ -490,9 +499,11 @@ Surface {
             LevelBars {
                 anchors.verticalCenter: parent.verticalCenter
                 active: root.playing
+                tone: root.inIsland ? root.highlight : Theme.accentText
             }
 
             Text {
+                id: stateLabel
                 anchors.verticalCenter: parent.verticalCenter
                 text: root.playing ? I18n.tr("Playing") : I18n.tr("Paused")
                 font.family: Theme.fontMenu
@@ -505,8 +516,8 @@ Surface {
         IconButton {
             id: showButton
             anchors.right: parent.right
-            anchors.rightMargin: Theme.panelPadding - 6
-            anchors.verticalCenter: parent.verticalCenter
+            anchors.rightMargin: root.gutter - 6
+            y: appInfo.y + (appInfo.height - height) / 2
             visible: root.player !== null && Media.canShow(root.player)
             glyph: "open_in_new"
             accessibleName: I18n.format("Show %1", [root.player ? root.player.identity : ""])
@@ -520,12 +531,13 @@ Surface {
     // ---- cover and track ------------------------------------------------------
     Item {
         width: parent.width
-        height: root.heroSize
+        height: root.inIsland ? Math.max(root.heroSize, trackDetails.height + trackDetails.sourceHeight) : root.heroSize
         visible: root.player !== null
 
         MediaArt {
             id: hero
-            x: Theme.panelPadding
+            x: root.gutter
+            anchors.verticalCenter: parent.verticalCenter
             width: root.heroSize
             height: root.heroSize
             radius: Theme.cardRadius + 3
@@ -534,11 +546,14 @@ Surface {
         }
 
         Item {
+            id: trackDetails
+            readonly property real sourceHeight: root.inIsland ? appInfo.height + Theme.px(7) : 0
             anchors.left: hero.right
-            anchors.leftMargin: 14
+            anchors.leftMargin: root.inIsland ? Theme.px(22) : 14
             anchors.right: parent.right
-            anchors.rightMargin: Theme.panelPadding
+            anchors.rightMargin: root.gutter
             anchors.verticalCenter: hero.verticalCenter
+            anchors.verticalCenterOffset: sourceHeight / 2
             height: trackColumn.implicitHeight
 
             Column {
@@ -552,10 +567,11 @@ Surface {
 
                 Text {
                     width: parent.width
+                    textFormat: Text.PlainText
                     text: root.player && root.player.trackTitle !== ""
                         ? root.player.trackTitle : I18n.tr("Unknown track")
                     font.family: Theme.fontMenu
-                    font.pixelSize: Theme.typography.title
+                    font.pixelSize: root.inIsland ? Theme.type(24) : Theme.typography.title
                     font.weight: Theme.weightBold
                     font.letterSpacing: -0.3
                     color: Theme.textHi
@@ -569,7 +585,10 @@ Surface {
                     width: parent.width
                     topPadding: 2
                     visible: text !== ""
-                    text: root.player ? root.player.trackArtist : ""
+                    textFormat: Text.PlainText
+                    text: !root.player ? "" : root.inIsland
+                        ? [root.player.trackArtist, root.player.trackAlbum].filter(Boolean).join("  ·  ")
+                        : root.player.trackArtist
                     font.family: Theme.fontMenu
                     font.pixelSize: Theme.typography.primary
                     font.weight: Theme.weightSemibold
@@ -579,7 +598,7 @@ Surface {
 
                 Text {
                     width: parent.width
-                    visible: text !== ""
+                    visible: !root.inIsland && text !== ""
                     text: root.player ? root.player.trackAlbum : ""
                     font.family: Theme.fontMenu
                     font.pixelSize: Theme.typography.secondary
@@ -630,8 +649,8 @@ Surface {
             return Format.clamp01(x / seekTrack.width) * root.len;
         }
 
-        width: parent.width - Theme.panelPadding * 2
-        x: Theme.panelPadding
+        width: parent.width - root.gutter * 2
+        x: root.gutter
         height: 52
         visible: root.player !== null
         Accessible.role: Accessible.Slider
@@ -656,7 +675,7 @@ Surface {
                 width: root.live ? parent.width : parent.width * seek.ratio
                 height: parent.height
                 radius: parent.radius
-                color: root.seekable ? Theme.textHi : Theme.textFaint
+                color: root.seekable ? root.highlight : Theme.textFaint
             }
 
             Rectangle {
@@ -795,10 +814,11 @@ Surface {
                 id: playButton
                 objectName: "mediaPlay"
                 anchors.verticalCenter: parent.verticalCenter
-                playGlyph: true
+                playGlyph: !root.inIsland
+                glyph: root.playing ? "pause" : "play_arrow"
                 playGlyphPlaying: root.playing
-                diameter: 54
-                glyphSize: Theme.iconHero
+                diameter: root.inIsland ? Math.max(44, Theme.px(48)) : 54
+                glyphSize: root.inIsland ? Theme.type(27) : Theme.iconHero
                 filled: true
                 available: root.player !== null && root.player.canTogglePlaying
                 accessibleName: root.playing ? I18n.tr("Pause") : I18n.tr("Play")

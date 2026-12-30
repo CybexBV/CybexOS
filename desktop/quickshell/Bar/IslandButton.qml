@@ -19,6 +19,7 @@ Item {
     required property string glyph
     required property string label
     property bool selected: false
+    property color selectionInk: Island.barInk
     property bool checkable: false
     property bool on: false
     property bool filled: false
@@ -64,20 +65,11 @@ Item {
         height: Math.min(root.height - 2, Theme.px(34))
         radius: Theme.px(10)
         color: root.filled ? Theme.barTextHi
-            : root.selected || pointer.over ? Theme.barChipHover : "transparent"
+            : root.selected ? Qt.alpha(root.selectionInk, pointer.over ? 0.24 : 0.15)
+            : pointer.over ? Theme.barChipHover : "transparent"
         border.width: Theme.focusWidth(root.activeFocus)
         border.color: Theme.focusRing
         Behavior on color { ColorAnimation { duration: Theme.chipFadeDuration } }
-
-        Rectangle {
-            visible: root.selected
-            color: Theme.barTextHi
-            anchors.horizontalCenter: parent.horizontalCenter
-            y: parent.height - height - 2
-            width: Theme.px(11)
-            height: 2
-            radius: 1
-        }
     }
 
     Item {
@@ -103,8 +95,9 @@ Item {
                 size: root.ring >= 0 ? Theme.type(12) : Theme.type(18)
                 blend: true
                 color: root.filled ? Theme.barBg
-                    : root.selected || root.on || pointer.over ? Theme.barTextHi
-                    : root.tone.a > 0 ? root.tone : Theme.barTextDim
+                    : root.selected ? root.selectionInk
+                    : pointer.over ? Theme.barTextHi
+                    : root.tone.a > 0 ? root.tone : root.on ? Theme.barTextHi : Theme.barTextMid
             }
             Loader {
                 anchors.centerIn: parent
@@ -155,6 +148,15 @@ Item {
                 height: width
                 active: root.art !== null
                 sourceComponent: root.art
+                Rectangle {
+                    anchors.fill: parent
+                    anchors.margins: -1
+                    radius: Theme.px(7)
+                    color: "transparent"
+                    visible: root.selected && root.art !== null
+                    border.width: Theme.px(2)
+                    border.color: root.selectionInk
+                }
             }
             Rectangle {
                 anchors.centerIn: parent

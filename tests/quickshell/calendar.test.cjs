@@ -464,7 +464,9 @@ test("the Day sheet is a calendar-only virtualized agenda with lazy subviews and
     assert.match(grid, /readonly property int startOffset: \(first\.getDay\(\) \+ 6\) % 7/);
     assert.match(grid, /CalendarHelpers\.monthDayDots\(root\.events, root\.first, 3\)/);
     assert.doesNotMatch(grid, /eventsInRange/);
-    assert.match(grid, /color: isToday \? Theme\.accent\s*: isSelected \? Theme\.selectedFill/);
+    assert.match(grid, /tileColor: isToday \? Theme\.accent\s*: isSelected \? Theme\.selectedFill/);
+    assert.match(grid, /color: day\.isToday \? Island\.ink : day\.tileColor/);
+    assert.match(sheet, /id: monthGrid\s*circular: root\.inIsland/);
     assert.match(grid, /: day\.inMonth \|\| day\.isSelected \? Theme\.textHi : Theme\.textFaint/);
     assert.match(grid, /property real cellHeight: Math\.max\(32, Theme\.scaled\(32\)\)/);
     assert.match(grid, /signal chosen\(var date\)/);
@@ -1099,10 +1101,11 @@ test("the Day sheet follows the popover rules: one header, two button styles, pl
 
     // The month is the popover's header, with the arrows as its actions;
     // "Schedule" stays the right pane's own heading.
-    assert.match(sheet, /PopoverHeader \{\s*id: monthHeader\s*glyph: "calendar"[\s\S]{0,900}?id: monthActions[\s\S]{0,900}?accessibleName: I18n\.tr\("Previous month"\)[\s\S]{0,300}?accessibleName: I18n\.tr\("Next month"\)/);
+    assert.match(sheet, /PopoverHeader \{\s*id: monthHeader\s*glyph: root\.inIsland \? "" : "calendar"[\s\S]{0,900}?id: monthActions[\s\S]{0,900}?accessibleName: I18n\.tr\("Previous month"\)[\s\S]{0,300}?accessibleName: I18n\.tr\("Next month"\)/);
     assert.match(sheet, /id: monthTitleMetrics\s*text: I18n\.formatDate\(root\.shownMonth, "MMMM yyyy"\)/);
     assert.match(sheet, /text: I18n\.tr\("Schedule"\)/);
-    // "Calendar ↗" is a secondary button, not a text link.
+    // The secondary button goes flat only in the island.
+    assert.match(sheet, /id: openCalendarLink\s*flat: root\.inIsland/);
     assert.match(sheet, /ActionButton \{\s*id: openCalendarLink[\s\S]{0,200}?glyph: "open_in_new"/);
     assert.doesNotMatch(sheet.slice(sheet.indexOf("id: openCalendarLink"),
         sheet.indexOf("id: openCalendarLink") + 400), /primary: true|fill:/);

@@ -11,9 +11,12 @@ Item {
     property real corner: Theme.px(16)
     property real shoulder: Theme.px(12)
     property real header: height
+    property color wash: "transparent"
     // A custom bar colour can be the opposite of the panel palette. Keep
     // the clock on its own ink and surface even in that combination.
-    readonly property bool split: Theme.barBg !== Theme.popoutBg
+    // With no clock above a card, its surface reaches the screen edge,
+    // including the shoulders. A shorter strip cannot contain their curves.
+    readonly property bool split: header >= shoulder && Theme.barBg !== Theme.popoutBg
     readonly property color fill: split ? Theme.barBg : Theme.popoutSurface
     // Of what the shape covers: all of it, or the clock's line on another surface.
     readonly property real reach: split ? Math.min(header, height) : height
@@ -21,7 +24,7 @@ Item {
     Rectangle {
         visible: root.split
         anchors.fill: parent
-        color: Theme.popoutSurface
+        color: Qt.tint(Theme.popoutSurface, Qt.alpha(root.wash, root.wash.a * 0.6))
         topLeftRadius: root.bottomEdge ? root.corner : 0
         topRightRadius: topLeftRadius
         bottomLeftRadius: root.bottomEdge ? 0 : root.corner
@@ -46,6 +49,13 @@ Item {
 
         ShapePath {
             fillColor: root.fill
+            fillGradient: root.wash.a && !root.split ? artwork : null
+            readonly property LinearGradient artwork: LinearGradient {
+                x2: shape.width
+                y2: shape.height * 0.45
+                GradientStop { position: 0; color: Qt.tint(root.fill, root.wash) }
+                GradientStop { position: 1; color: Qt.tint(root.fill, Qt.alpha(root.wash, root.wash.a * 0.12)) }
+            }
             strokeWidth: -1
             startX: 0
             startY: 0

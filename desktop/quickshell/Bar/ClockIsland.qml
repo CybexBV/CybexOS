@@ -29,10 +29,9 @@ Item {
     readonly property real step: Math.max(32, Theme.px(36))
     // The clock's own width, which an open page is laid out around.
     readonly property real clockRoom: Math.min(clock.implicitWidth, width * 0.53)
-    // While a line takes its place it gets the room that needs. Not over an
-    // open page: that would push its buttons away from under the pointer.
-    readonly property real clockWidth: open || progress > 0.01 ? clockRoom
-        : Math.max(clockRoom, Math.min(clock.lineWidth, limit - 2 * pad))
+    // The meter and device lines include their own padding. They keep the
+    // clock's gestures, and its original width only over an open page.
+    readonly property real clockWidth: !open && clock.lineOn ? Math.min(clock.lineWidth, limit) : clockRoom
     readonly property real restHeight: Theme.barHeight
     readonly property real lineHeight: Math.max(restHeight, Theme.px(48))
     readonly property real limit: Math.max(1, width - 2 * Theme.px(16))
@@ -43,11 +42,46 @@ Item {
     readonly property real panelHeight: headerHeight + (ready ? pageHeight : 0)
     readonly property real progress: unfold.value
     readonly property real centre: width / 2
-    readonly property real side: clockWidth / 2
+    readonly property real side: clockRoom / 2
     readonly property real recordWidth: 2 * step - Theme.px(8)
     readonly property bool awake: SysInfo.idleInhibitEffective
     readonly property bool focusOn: Notifs.dnd
     readonly property bool updating: Updates.showIndicator || Updates.runActive || Updates.ready
+
+    // Qt can read both local covers and web artwork. Sample only while a
+    // player or track needs it, then let go of the image. No per-frame work.
+    Canvas {
+        width: 8
+        height: 8
+        opacity: 0
+        readonly property string wanted: available && (root.changingTrack || root.host.popoutOpen("media"))
+            && Island.coverUrl !== Island.sampledUrl ? Island.coverUrl : ""
+        property string pending: ""
+        onWantedChanged: {
+            if (pending)
+                unloadImage(pending);
+            pending = wanted;
+            if (pending)
+                loadImage(pending);
+        }
+        onImageLoaded: requestPaint()
+        onPaint: {
+            if (!pending || !isImageLoaded(pending))
+                return;
+            const ctx = getContext("2d");
+            ctx.clearRect(0, 0, width, height);
+            ctx.drawImage(pending, 0, 0, width, height);
+            const pixels = ctx.getImageData(0, 0, width, height).data;
+            const rgb = Helpers.coverTone(pixels);
+            if (rgb) {
+                const tone = Qt.rgba(rgb[0] / 255, rgb[1] / 255, rgb[2] / 255, 1);
+                Island.sample = Qt.hsla(Math.max(0, tone.hslHue), tone.hslSaturation, 0.48, 1);
+            } else {
+                Island.sample = "transparent";
+            }
+            Island.sampledUrl = pending;
+        }
+    }
 
     // ---- beside the clock -------------------------------------------------
     // Everything that is on shows its mark. With live information on, the two
@@ -92,7 +126,7 @@ Item {
         void metrics.height;
         const assistant = told("assistant");
         const update = told("update");
-        add(updating, "update", -1, 1, update ? 65 : 30, words("update"));
+        add(updating, "update", -1, 1, update ? 65 : 30, "");
         add(missed > 0, "bell", -1, 2, 55, String(missed), true);
         add(told("dictation") !== null, "voice", -1, 4, 90, words("dictation"));
         add(assistant !== null, "assistant", -1, 5, !assistant ? 0 : assistant.kind === "assistant-wait" ? 95
@@ -119,24 +153,26 @@ Item {
     readonly property bool changingTrack: IslandEvents.showingTrack && IslandEvents.trackScreen === host.outputName
         && Island.inView(host.outputName)
     readonly property bool dictating: host.outputName !== "" && Island.dictationScreen === host.outputName
-    readonly property Item moment: open ? null : Helpers.winner([
+    readonly property Item moment: open || tray.working ? null : Helpers.winner([
         clock.notice,
         dictating ? { kind: "dictation", item: voice } : null,
         places.flashing ? { kind: "workspace", item: places } : null,
         changingTrack ? { kind: "track", item: track } : null
     ].filter(Boolean))?.item ?? null
     readonly property real extra: moment === voice ? voice.extra : 0
-    readonly property real halfRow: moment ? Math.min(limit, moment.implicitWidth) / 2 : 0
-    readonly property real leftSide: moment ? halfRow : side + pad + plan.left
-    readonly property real rightSide: moment ? halfRow : side + pad + plan.right
-    // While something shows under the clock, the island is as wide as that,
-    // and the same on both sides of it.
-    readonly property real spread: tray.active ? Math.max(leftSide, rightSide, tray.wantedWidth / 2) : 0
-    readonly property real restLeft: Math.max(leftSide, spread)
-    readonly property real restRight: Math.max(rightSide, spread)
+    // One centred action owns the entire closed island, including the hit
+    // region. A long label or a mark on just one side cannot move it.
+    readonly property bool cardOnly: !open && tray.active
+    readonly property bool lineOnly: !open && clock.lineOn && !cardOnly && !moment
+    readonly property real actionWidth: cardOnly ? tray.wantedWidth : moment ? Math.min(limit, moment.implicitWidth)
+        : lineOnly ? clockWidth : 0
+    readonly property real restLeft: actionWidth ? actionWidth / 2 : side + pad + plan.left
+    readonly property real restRight: actionWidth ? actionWidth / 2 : side + pad + plan.right
+    readonly property real marksOpacity: clock.opacity * (open ? 1 : 1 - clock.lineShown)
     readonly property bool settled: !unfold.moving && !depth.moving && !breadth.moving
-        && !leftWing.moving && !rightWing.moving && !traySpring.moving && !clockSpring.moving
-        && !roll.moving && !places.moving && !caption.moving
+        && !leftWing.moving && !rightWing.moving && !clockSpring.moving
+        && !traySpring.moving && traySpring.to === tray.wantedHeight
+        && !roll.moving && !places.moving && !caption.moving && !coverCard.moving && !clock.lineMoving
 
     Binding {
         target: root.host
@@ -270,10 +306,20 @@ Item {
     Spring { id: depth; to: root.panelHeight; live: root.progress > 0 }
     Spring { id: clockSpring; to: root.clockWidth; live: root.host.animationsReady }
     Spring { id: roll; to: root.moment ? 1 : 0; near: 0.002; length: Theme.steady }
-    Spring { id: traySpring; to: tray.wantedHeight; live: root.host.animationsReady }
+    Spring { id: coverCard; to: root.cardOnly ? 1 : 0; near: 0.002; live: root.host.animationsReady }
+    Spring { id: traySpring; live: root.host.animationsReady }
+    // With reduced motion the spring jumps immediately. Finish measuring the
+    // card before that jump can hide it and unload the content being measured.
+    Binding {
+        target: traySpring
+        property: "to"
+        value: tray.wantedHeight
+        delayed: true
+    }
     Spring { id: caption; to: root.extra; live: root.host.animationsReady }
-    readonly property real lineBottom: blend(restHeight, headerHeight) + caption.value
-    readonly property real drawnHeight: blend(restHeight, depth.value) + traySpring.value + caption.value
+    readonly property real remaining: restHeight * (1 - coverCard.value)
+    readonly property real lineBottom: blend(remaining, headerHeight) + caption.value
+    readonly property real drawnHeight: blend(remaining, depth.value) + traySpring.value + caption.value
     readonly property real drawnLeft: blend(leftWing.value, breadth.value / 2)
     readonly property real drawnRight: blend(rightWing.value, breadth.value / 2)
 
@@ -283,7 +329,7 @@ Item {
         x: root.centre - (root.open ? root.panelWidth / 2 : root.restLeft)
         y: root.bottomEdge ? root.height - height : 0
         width: root.open ? root.panelWidth : root.restLeft + root.restRight
-        height: root.host.hidden ? 8 : (root.open ? root.panelHeight : root.restHeight + root.extra) + tray.wantedHeight
+        height: root.host.hidden ? 8 : (root.open ? root.panelHeight : root.cardOnly ? 0 : root.restHeight + root.extra) + tray.wantedHeight
     }
 
     Item {
@@ -308,6 +354,9 @@ Item {
             height: root.drawnHeight
             bottomEdge: root.bottomEdge
             header: root.lineBottom
+            wash: root.host.popoutOpen("media") && Island.coverColor.a > 0
+                ? Qt.alpha(Island.coverColor, Media.playing ? 0.34 : 0.19) : "transparent"
+            Behavior on wash { ColorAnimation { duration: Theme.surfaceDuration } }
             corner: Theme.px(16) + Theme.px(9) * Math.max(root.progress, Math.min(1, (traySpring.value + caption.value) / Theme.px(40)))
         }
 
@@ -334,6 +383,7 @@ Item {
             id: tray
             objectName: "islandTray"
             host: root.host
+            paused: !root.open && !working && (clock.lineOn || root.moment !== null)
             limit: root.limit
             drawn: traySpring.value
             bottomEdge: root.bottomEdge
@@ -354,8 +404,8 @@ Item {
             expanded: root.open
             pinned: root.pinned
             busy: tray.active || root.moment !== null
-            enabled: !root.moment
-            opacity: 1 - roll.value
+            enabled: !root.moment && !root.cardOnly
+            opacity: (1 - roll.value) * (1 - coverCard.value)
             visible: opacity > 0
             transform: Translate { y: -roll.value * root.restHeight * 0.5 }
             onPeek: if (!root.capture.length) root.visit(true)
@@ -364,6 +414,20 @@ Item {
             onSettings: {
                 Popouts.close();
                 Settings.togglePanel(undefined, root.host.outputName);
+            }
+        }
+
+        Repeater {
+            model: [-1, 1]
+            delegate: Rectangle {
+                required property int modelData
+                visible: (modelData < 0 ? root.plan.left : root.plan.right) > 0
+                opacity: (1 - root.progress) * root.marksOpacity
+                x: root.centre + modelData * root.side
+                y: clock.y + (clock.height - height) / 2
+                width: 1
+                height: Theme.px(13)
+                color: Theme.barStroke
             }
         }
 
@@ -445,9 +509,14 @@ Item {
             // Which of the narrow header's ten columns it is in.
             readonly property real column: slot < 0 ? slot + 1.5 : slot > 3 ? slot - 1.5 : slot + 0.5
             readonly property real pitch: root.stacked ? Math.min(root.step, (root.limit - root.pad) / 10) : root.step
+            // Keep the controls in two groups at the page edges. Leave
+            // room beside the clock for updates and an active recording.
+            readonly property real edge: root.panelWidth / 2 - root.pad - pitch / 2
             readonly property real end: slot === 0 ? resting : root.stacked ? column * pitch
-                : Math.sign(slot) * (root.side + (Math.abs(slot) - 0.5) * pitch)
-                    + (timerSlot ? pitch / 2 - Theme.px(4) : 0)
+                : slot < 0 ? -edge + (6 + slot) * pitch
+                : slot === 6 ? edge
+                : edge - (4 - slot) * pitch - Theme.px(16)
+                    - (Recorder.active ? (timerSlot ? pitch / 2 : pitch) : 0)
             readonly property real insetY: root.blend(0, root.stacked ? root.lineHeight : 0)
             readonly property real reveal: Math.max(0, Math.min(1, (root.progress - 0.45) / 0.55))
             // A newly active indicator waits for the growing wing to
@@ -459,15 +528,15 @@ Item {
             Spring { id: rest; to: action.resting; live: action.persist && root.host.animationsReady }
             x: root.centre + root.blend(rest.value, end) - width / 2
             y: root.bottomEdge ? root.height - insetY - height : insetY
-            width: root.blend(persist ? kept.width : pitch, timerSlot && !root.stacked ? root.recordWidth
+            width: root.blend(persist ? kept.width : pitch, timerSlot && Recorder.active && !root.stacked ? root.recordWidth
                 : slot === 0 ? kept.width : pitch)
             height: root.blend(root.restHeight, root.stacked ? root.step : root.lineHeight)
             bottomEdge: root.bottomEdge
             noteShown: kept.text ? 1 - Math.min(1, root.progress * 1.6) : 0
             noteLimit: root.noteLimit
-            opacity: (1 - roll.value) * coverage * (persist ? (offered ? 1 : 1 - reveal) : offered ? reveal : 0)
+            opacity: root.marksOpacity * coverage * (persist ? (offered ? 1 : 1 - reveal) : offered ? reveal : 0)
             visible: opacity > 0
-            enabled: root.open ? offered && reveal > 0.65 : !root.moment && persist && root.progress < 0.25
+            enabled: root.open ? offered && reveal > 0.65 : !root.actionWidth && persist && root.progress < 0.25
             filled: checkable && on && !recording && root.open
         }
 
@@ -475,6 +544,7 @@ Item {
             objectName: "islandMusic"
             slot: -6
             glyph: "music_note"
+            selectionInk: Island.trackInk
             art: Media.hasTrack ? cover : null
             label: I18n.tr("Music")
             selected: root.host.popoutOpen("media")
@@ -552,6 +622,8 @@ Item {
             key: "bell"
             glyph: Notifs.missed.length > 0 ? "notifications_active" : "notifications"
             note: String(root.missed)
+            tone: root.missed > 0 ? Island.barInk : "transparent"
+            noteColor: Island.barInk
             dot: root.open && Notifs.missed.length > 0
             on: root.missed > 0
             label: root.missed > 0 ? I18n.format("Notifications · %1 unread", [root.missed]) : I18n.tr("Notifications")
@@ -563,7 +635,6 @@ Item {
             slot: -1
             key: "update"
             offered: root.updating
-            note: root.words("update")
             glyph: "deployed_code_update"
             label: Updates.runActive ? I18n.tr("Software Update running · Click to view")
                 : Updates.ready ? I18n.tr("Update ready to install · Open Software Update")
@@ -640,7 +711,7 @@ Item {
             height: root.step / 2
             color: Theme.hairline
             // Halfway between what it does and where the rest is set.
-            x: root.centre + root.side + 4.5 * root.step - Theme.px(4)
+            x: root.centre + root.panelWidth / 2 - root.pad - root.step - Theme.px(8)
             y: clock.y + (clock.height - height) / 2
         }
         Action {

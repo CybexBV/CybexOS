@@ -4,7 +4,7 @@ import Quickshell.Widgets
 import "../Common"
 import "../Common/ShelfHelpers.js" as ShelfHelpers
 
-// A screenshot that was just made, under the clock: it is saved and copied
+// A screenshot that was just made, in the island: it is saved and copied
 // already, and this is what one still does with it. The picture can be dragged
 // into a window; a click on it opens it. Put away, it lies on the shelf.
 Item {

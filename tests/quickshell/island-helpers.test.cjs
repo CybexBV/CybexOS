@@ -177,3 +177,10 @@ test("a message never pushes an open page away", () => {
     assert.equal(P.islandRoute(other, true, true), "banner");
     assert.equal(P.islandRoute(null, false, false), "toast");
 });
+
+test("the player and track line use the strongest cover colour, ignoring transparent pixels", () => {
+    assert.equal(I.coverTone([]), null);
+    assert.equal(I.coverTone([255, 0, 0, 0]), null);
+    assert.deepEqual(plain(I.coverTone([50, 50, 50, 255])), [50, 50, 50]);
+    assert.deepEqual(plain(I.coverTone([255, 0, 0, 0, 18, 19, 20, 255, 192, 52, 130, 255])), [192, 52, 130]);
+});

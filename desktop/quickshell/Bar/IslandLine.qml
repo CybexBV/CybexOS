@@ -24,6 +24,7 @@ Item {
     readonly property bool news: on && !level
     // 0 the time, 1 the line.
     readonly property real shown: Math.max(levelRoll.value, newsRoll.value)
+    readonly property bool moving: levelRoll.moving || newsRoll.moving
     readonly property real travel: height * 0.6
     readonly property real wanted: !on ? 0 : pad * 2 + (level ? levels.implicitWidth : words.wanted)
     readonly property real pad: Theme.px(14)
@@ -44,8 +45,7 @@ Item {
         id: levels
         objectName: "islandLevel"
         small: true
-        block: root.tight ? Theme.px(3) : Theme.px(6)
-        blockGap: root.tight ? Theme.px(1) : Theme.px(2)
+        railWidth: root.tight ? Math.min(Theme.px(76), Math.max(0, root.width - Theme.px(80))) : Theme.px(152)
         words: !root.tight
         // Without the date the clock is too narrow for more than the number.
         blocks: !root.tight || root.width >= Theme.px(130)

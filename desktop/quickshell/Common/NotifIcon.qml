@@ -22,6 +22,7 @@ Item {
     property color wellColor: Theme.chip
     property bool urgent: false
     property bool framed: false
+    property bool roundMonogram: false
     property bool primaryFailed: false
     readonly property string primarySource: brand.available
         ? "" : Notifs.iconSource(entry)
@@ -39,7 +40,7 @@ Item {
 
     Rectangle {
         anchors.fill: parent
-        radius: Theme.chipRadius
+        radius: root.roundMonogram && root.showsMonogram ? width / 2 : Theme.chipRadius
         color: root.urgent && (root.framed || root.showsMark) ? Theme.redBgSoft
             : root.showsMonogram ? root.monogramTile.fill
             : root.framed ? root.wellColor

@@ -19,11 +19,10 @@ Item {
     property int origin: 0
     property int destination: 0
     property var places: []
-    readonly property color ink: Settings.highContrast ? Theme.barWsCurrent : SettingsHelpers.ensureContrast(
-        Theme.barLightForeground ? "#96ceff" : "#14568a", Theme.barBg.toString(), 4.5)
+    readonly property color ink: Island.barInk
     readonly property color numberInk: SettingsHelpers.barPalette(ink.toString()).foreground
     readonly property real pitch: width / Math.max(1, places.length)
-    readonly property real pill: Math.min(Theme.px(35), pitch * 0.68)
+    readonly property real pill: Math.min(Theme.px(32), pitch * 0.68)
     readonly property real centre: (lead.value + tail.value) / 2
     readonly property real span: pill + Math.abs(lead.value - tail.value) * pitch * 0.8
     implicitWidth: Theme.px(52) * places.length
@@ -63,10 +62,10 @@ Item {
         objectName: "islandDeparted"
         anchors.verticalCenter: parent.verticalCenter
         x: (root.origin + 0.5) * root.pitch - width / 2
-        width: root.pill * 0.84
+        width: root.pill
         height: Math.min(root.height - Theme.px(6), Theme.px(24))
         radius: height / 2
-        color: Qt.alpha(root.ink, 0.07)
+        color: "transparent"
         border.width: 1
         border.color: Qt.alpha(root.ink, 0.7)
     }

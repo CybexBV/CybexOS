@@ -19,13 +19,14 @@ Item {
     required property bool expanded
     required property bool pinned
     property bool blocked: false
-    // A message shows under it: passing over the clock on the way to its
-    // buttons must not open a page in its place.
+    // A card or another action has the island. Don't arm a hover preview.
     property bool busy: false
     readonly property bool over: pointer.over
     // How wide the line would like the clock to be, 0 while the time shows.
     readonly property alias lineWidth: line.wanted
     readonly property bool lineOn: line.on
+    readonly property alias lineShown: line.shown
+    readonly property alias lineMoving: line.moving
     readonly property alias notice: line.line
     readonly property bool seconds: Settings.modOpts.clock.seconds
     readonly property date now: seconds ? secondClock.date : WallClock.date
@@ -38,7 +39,8 @@ Item {
     signal settings()
     signal visit(string panel)
 
-    implicitWidth: time.implicitWidth + (dateLabel.text ? Theme.px(10) + dateLabel.implicitWidth : 0) + Theme.px(18)
+    readonly property real dateGap: Theme.px(21)
+    implicitWidth: time.width + (dateLabel.text ? dateGap + dateLabel.implicitWidth : 0) + Theme.px(18)
     activeFocusOnTab: true
     Accessible.role: Accessible.Button
     Accessible.name: time.text + " " + dateLabel.text
@@ -110,8 +112,17 @@ Item {
         visible: opacity > 0
         transform: Translate { y: -line.shown * line.travel }
 
+        // Fonts without tabular digits must not move the clock or its
+        // neighbours as the minute changes.
+        TextMetrics {
+            id: timeSlot
+            font: time.font
+            text: (root.seconds ? "00:00:00" : "00:00") + (Settings.clock24 ? "" : " PM")
+        }
         RollingText {
             id: time
+            width: Math.ceil(timeSlot.advanceWidth)
+            horizontalAlignment: Text.AlignHCenter
             x: Theme.px(9)
             anchors.verticalCenter: parent.verticalCenter
             way: 1
@@ -120,22 +131,32 @@ Item {
             text: Qt.formatDateTime(root.now, root.seconds
                 ? (Settings.clock24 ? "HH:mm:ss" : "h:mm:ss AP") : Settings.timeFormat)
             font.family: Theme.fontMenu
-            font.pixelSize: Theme.typography.bar
-            font.weight: Theme.weightSemibold
+            font.pixelSize: Theme.type(15)
+            font.weight: Theme.weightBold
             font.features: Theme.tabularNumberFeatures
             color: Theme.barTextHi
         }
 
+        Rectangle {
+            visible: dateLabel.width > 0 && dateLabel.text !== ""
+            anchors.verticalCenter: parent.verticalCenter
+            x: time.x + time.width + (root.dateGap - width) / 2
+            width: Theme.px(3)
+            height: width
+            radius: width / 2
+            color: Theme.barTextDim
+        }
+
         Text {
             id: dateLabel
-            x: time.x + time.width + Theme.px(10)
+            x: time.x + time.width + root.dateGap
             anchors.verticalCenter: parent.verticalCenter
             width: Math.max(0, face.width - x - time.x)
             text: Settings.modOpts.clock.showDate ? I18n.formatDate(root.now, Settings.modOpts.clock.dateFormat) : ""
             font.family: Theme.fontMenu
             font.pixelSize: Theme.typography.secondary
             font.weight: Theme.weightMedium
-            color: Theme.barTextDim
+            color: Theme.barTextMid
             elide: Text.ElideRight
         }
     }
