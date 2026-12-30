@@ -330,6 +330,7 @@ assert medium "release.json" == payload.environment.etc."cybexos/release.json".t
 assert medium "update.json" == payload.environment.etc."cybexos/update.json".text;
 assert installer.services.resolved.enable && installer.systemd.services ? cybexos-network-defaults;
 assert builtins.elem payload.system.path installer.isoImage.storeContents;
+assert installer.isoImage.squashfsCompression == "zstd -Xcompression-level 6";
 assert builtins.all (name: builtins.elem name reserved) [ "root" "messagebus" "nobody" "wheel" ];
 assert !(builtins.elem payload.cybexos.primaryUser reserved);
 assert builtins.fromJSON installer.environment.etc."cybexos/installer-layout.json".text == installed.installation;
