@@ -127,7 +127,7 @@ Item {
         void metrics.height;
         const assistant = told("assistant");
         const update = told("update");
-        add(updating, "update", -1, 1, update ? 65 : 30, words("update"));
+        add(updating, "update", -1, 1, update ? 65 : 30, "");
         add(missed > 0, "bell", -1, 2, 55, String(missed), true);
         add(told("dictation") !== null, "voice", -1, 4, 90, words("dictation"));
         add(assistant !== null, "assistant", -1, 5, !assistant ? 0 : assistant.kind === "assistant-wait" ? 95
@@ -623,7 +623,6 @@ Item {
             slot: -1
             key: "update"
             offered: root.updating
-            note: root.words("update")
             glyph: "deployed_code_update"
             label: Updates.runActive ? I18n.tr("Software Update running · Click to view")
                 : Updates.ready ? I18n.tr("Update ready to install · Open Software Update")
