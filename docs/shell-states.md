@@ -132,8 +132,12 @@ Text on the accent is the theme's own background where that reads at 4.5:1
 
 Island is the default when you have no saved bar style. The clock and date
 stay at the centre of each screen. Change or reset the style under
-**Settings → Bar & Control Center → Layout → Style**. Switching styles keeps
+**Settings → Bar & island → Layout → Style**. Switching styles keeps
 your widget layout.
+
+What stays beside the clock is [your own choice](settings.md), one item at a
+time: always, when needed or only in the open island
+([pictures](measurements/island-items-2026-12-30/README.md)).
 
 While the island is closed, [one action at a time](measurements/island-takeovers-2026-12-30/README.md)
 replaces the clock and its icons. The island fits the action and stays
@@ -152,7 +156,7 @@ centred, even when one side of the clock was wider than the other.
   replaces the first song immediately. A pause, a seek and starting the
   desktop while music is playing leave the clock alone. To turn this off,
   clear **Show Spotify tracks in the island** under
-  **Settings → Bar & Control Center → Island**.
+  **Settings → Bar & island → For a moment**.
 
 When the clock returns, its usual controls are available again.
 
@@ -170,8 +174,8 @@ When the clock returns, its usual controls are available again.
   notifications, then Stay awake, Focus and recording, then Control Center
   ([pictures](measurements/island-control-center-2026-12-30/README.md)).
   Active indicators stay beside the clock. Click the update icon to open
-  Software. With **Live information** on, the date gives way to the current
-  step while an update runs, even after you close Software. Only a download
+  Software. Unless **Updates** is set to **When open**, the date gives way to
+  the current step while an update runs, even after you close Software. Only a download
   with a known total or firmware reporting its progress shows a percentage.
   The clock tells you when you need to restart or shut down.
 - The original bar still reserves the same space. A centred layer hosts
@@ -216,16 +220,17 @@ last check and **Check again** stay in reach as you scroll.
   hidden bar, a full-screen app, a password prompt), and when Hyprland's
   animations are off. Closing one on a workspace out of sight is plain too.
 
-What happens now shows in the island too. Each part has its own switch
-under **Settings → Bar & Control Center → Island**
+What happens now shows in the island too. Each part has its own choice
+under **Settings → Bar & island**
 ([pictures](measurements/island-live-2026-12-29/README.md)).
 
-- **Live information** sits beside the clock: an update, a reminder in its
-  last hour with a ring that empties, Ask Cybex, a low battery, unread notifications, and who uses the camera or
-  microphone. Two of them have
-  words at most, and a full side folds the least important ones into "+2",
-  which opens a list of all of them (`IslandHelpers.rest`). A countdown
-  keeps its width while it counts.
+- **Beside the clock** sits what you keep there and what comes up when
+  needed: an update, a reminder in its last hour with a ring that empties,
+  Ask Cybex, a low battery, unread notifications, and who uses the camera or
+  microphone. What you set to **Always** keeps its words and its place. Of
+  the rest two have words at most, and a full side folds the least important
+  ones into "+2", which opens a list of all of them (`IslandHelpers.rest`,
+  `Common/IslandItems.qml`). A countdown keeps its width while it counts.
 - **Notifications** fill the island, one at a time and each for two
   seconds at least (`IslandHelpers.nextNotice`). The pointer holds one, and a
   critical one stays until it is handled. The wheel goes through the others

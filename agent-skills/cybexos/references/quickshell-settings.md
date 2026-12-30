@@ -57,7 +57,7 @@ The stable top-level setting families are:
   `pointerHideTyping`, `pointerHideIdle` and `pointerShake`.
 - Notifications: the `notif*` keys: do not disturb, quiet hours, duration,
   position, density, icons, progress, body-line limit, history and grouping.
-- Composite layout: `controlTiles`, `drawerOverview`, `drawerHover`,
+- Composite layout: `islandItems`, `controlTiles`, `drawerOverview`, `drawerHover`,
   `drawerWidth`, `mods`, and `modOpts`. How often bar modules poll lives in
   their options: `modOpts.clock.pollMins`, `modOpts.weather.pollMins` and
   `modOpts.updates.pollMins`; there is no global polling cap.
@@ -76,7 +76,7 @@ not partial patches. Do not set or lower the `v` field manually.
 
 ## Dynamic Island
 
-Check `barStyle` under **Settings → Bar & Control Center → Layout → Style**.
+Check `barStyle` under **Settings → Bar & island → Layout → Style**.
 **Island** (`island`) is the default. A saved `hug`, `floating` or `attached`
 style keeps the full bar. Switching styles preserves the widget layout.
 In Island, find [personal widgets](user-widgets.md) and tray apps at the foot of
@@ -89,12 +89,31 @@ Center, which also sets how a workspace arranges its windows. Press Escape or
 click outside to close. Scroll over the clock to switch workspaces,
 middle-click to play or pause, or right-click for Settings.
 
-**Settings → Bar & Control Center → Island** appears only with this style.
-Its six switches default to on. Change only the requested switch.
+**Settings → Bar & island** shows the Island's own groups only with this style.
+**Beside the clock** is `islandItems`: a complete ordered array of
+`{ "id": …, "show": … }`, from left to right. Items before `clock` are left of
+it, and `date` always follows `clock`. Keep every other item when you change one.
+
+| `show` | Meaning |
+| --- | --- |
+| `always` | Stays beside the clock. |
+| `needed` | Comes up by itself while there is something to tell. |
+| `open` | Only in the open Island or Control Center. |
+
+| Items | Choices |
+| --- | --- |
+| `media`, `assistant`, `notifications`, `vol`, `wifi`, `bt`, `batt` | `always`, `needed`, `open` |
+| `reminders`, `shelf`, `updates`, `modes` | `needed`, `open` |
+| `clock`, `date`, `weather` | `always`, `open` |
+
+The weather also needs a location (`modOpts.weather`). With the clock and date
+off a small mark stays. A recording, dictation, the camera and the microphone
+always show. The full bar has its own layout (`mods`): neither changes the other.
+
+**For a moment** has five switches, on by default. Change only the requested one.
 
 | Key | What it shows |
 | --- | --- |
-| `islandInfo` | Live details beside the clock, including unread counts, low battery and camera or microphone use. |
 | `islandNotices` | Notifications in the Island. Turn it off for corner banners. |
 | `islandLevels` | Volume and brightness meters. Turn it off for a separate panel. |
 | `islandTracks` | The title and artist when Spotify changes tracks. |
