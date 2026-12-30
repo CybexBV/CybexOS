@@ -31,7 +31,7 @@ FOLLOW_STATE_VERSION = {'nixos-26.11': ('26.05', '26.11')}
 
 
 class _AlreadyCurrent(Exception):
-    """Internal signal: all managed apps are already at their latest versions."""
+    """Internal signal: there is nothing to install, and why."""
 
 
 class NotPrebuilt(Failure):
@@ -180,7 +180,9 @@ class StagingMixin:
                     candidate, selections, device_firmware, system, replacing, previous, app_state)
             except _AlreadyCurrent as notice:
                 self.conclude(identifier, 'current')
-                if replacing:
+                # In the background, what the last update said (What's New, a
+                # suggested restart) stays as well: nothing came after it.
+                if replacing or (previous.get('state') == 'done' and self.background(request_id)):
                     atomic(self.status_path, previous | {'updatedAt': time.time()}, 0o644)
                 else:
                     self.status(transaction=None, state='idle', changeKind=None, scope=None,
@@ -585,8 +587,13 @@ class StagingMixin:
         package_changes = review.compare(
             self.run('cat', previous_system + '/etc/cybexos/software.json', sensitive=True),
             self.run('cat', system + '/etc/cybexos/software.json', sensitive=True))
-        highlights = review.highlights(package_changes, self.components(previous_system),
-                                       self.components(system), changes, again=self.rebuilt(previous_system, system))
+        before, after = self.components(previous_system), self.components(system)
+        highlights = review.highlights(package_changes, before, after, changes, again=self.rebuilt(previous_system, system))
+        if (scope == 'upstream' and kind == 'update' and (device_firmware or {}).get('state') != 'available'
+                and self._changes_nothing(tx, previous_system, system, highlights, (before.get('nixos'), after.get('nixos')), new)):
+            snapshots.remember_unchanged(self.channel_state, inputs.resolved(new, 'nixpkgs')['locked'],
+                                         read(self.release)['version'], previous_system)
+            raise _AlreadyCurrent('Up to date. The newest NixOS packages change nothing on this computer.')
         session = self.session_restarts(previous_system, system)
         atomic(tx / 'changes.txt', changes.encode())
         app_updates = ','.join(f"{name}={pin['version']}" for name, pin in sorted(((app_state or {}).get('candidates') or {}).items()))
@@ -629,6 +636,34 @@ class StagingMixin:
             self.conclude(previous.get('transaction'), 'superseded')
             self.status(replaces=None)
         return record
+
+    def _changes_nothing(self, tx, previous, system, highlights, versions, lock):
+        """Whether new NixOS packages leave this computer as it is, but for NixOS's own version and manual.
+
+        Most package sets NixOS publishes change nothing on a given computer.
+        Those are no update to review or restart for (owner's decision,
+        2026-12-30). The lists of changes only rule out the others quickly;
+        the content of both systems decides (closure.only_nixos), so a changed
+        setting or service in NixOS itself still arrives.
+        """
+        if (any(highlights[group] for group in ('apps', 'tools', 'packages')) or highlights['rebuilt'] != 0
+                or any(row['id'] != 'nixos' for row in highlights['components'])):
+            return False
+        try:
+            sides = []
+            for path, version, locked, archive in (
+                    (previous, versions[0], read(tx / 'previous-config/flake.lock'), tx / 'previous-inputs/archive.json'),
+                    (system, versions[1], lock, tx / 'archive.json')):
+                nixpkgs = inputs.resolved(locked, 'nixpkgs')['locked']
+                sides.append({'system': path, 'source': read(archive)['inputs']['nixpkgs']['path'],
+                              'stamps': (version, nixpkgs['rev'], nixpkgs['rev'][:12], nixpkgs['rev'][:7],
+                                         nixpkgs['narHash'], str(nixpkgs['lastModified']))})
+            closure.only_nixos(self.run, *sides)
+        except (Failure, OSError, KeyError, TypeError, AttributeError) as error:
+            with (tx / 'build.log').open('a') as log:
+                log.write(f'\nThese packages list no change, but are not the same: {error}.\n')
+            return False
+        return True
 
     def replaceable(self, status):
         """A prepared, unapplied update of Nixpkgs and/or Cybex OS (operation lock held)."""

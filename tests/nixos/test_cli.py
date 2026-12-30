@@ -236,6 +236,16 @@ class ReadableOutputAndJsonParityTests(unittest.TestCase):
         self.assertIn(held, out)
         self.assertNotIn('Packages   Up to date', out)
 
+    def test_update_check_says_when_newer_packages_change_nothing(self):
+        discovery = {'cybexos': {'state': 'current', 'installed': '1.0.38', 'channel': 'beta'},
+                     'upstream': {'state': 'current', 'unchanged': 'a' * 40},
+                     'firmware': {'state': 'current', 'devices': []}}
+        with patch.object(cli, 'LIVE_MARKER', Path('/nonexistent-live-marker')), \
+             patch.object(cli, 'run_check', return_value=discovery):
+            code, out, _ = run_cli('update', 'check')
+        self.assertEqual(code, 0)
+        self.assertIn('Up to date (the newest change nothing on this computer)', out)
+
     def test_status_overview_human_and_json(self):
         sample = {
             'version': '1.0.34', 'channel': 'stable', 'nixos': '26.11',
@@ -408,9 +418,9 @@ class GuidedFlowTests(unittest.TestCase):
     def test_the_review_lists_other_packages_and_says_when_nothing_changes(self):
         nixos = {'schema': 1, 'components': [{'id': 'nixos', 'before': '26.11.20261227.a', 'after': '26.11.20261229.b'}],
                  'apps': [], 'tools': [], 'packages': [], 'background': 0, 'rebuilt': 0, 'sizeChange': 0}
-        self.assertIn('Nothing you use changes', cli_format.format_highlights(nixos))
+        self.assertIn('No package gets a new version', cli_format.format_highlights(nixos))
         for known in ({'rebuilt': 7}, {'rebuilt': None}):
-            self.assertNotIn('Nothing you use changes', cli_format.format_highlights(nixos | known))
+            self.assertNotIn('No package gets a new version', cli_format.format_highlights(nixos | known))
         self.assertIn('7 packages rebuilt at the same version', cli_format.format_highlights(nixos | {'rebuilt': 7}))
         packages = [{'name': f'lib{number}', 'kind': 'updated', 'before': '1', 'after': '2'} for number in range(17)]
         text = cli_format.format_highlights(nixos | {'packages': packages, 'background': 17})
