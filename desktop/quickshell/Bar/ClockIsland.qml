@@ -330,15 +330,6 @@ Item {
             }
         }
 
-        Rectangle {
-            anchors.horizontalCenter: parent.horizontalCenter
-            y: root.bottomEdge ? root.height - pageClip.start : pageClip.start - 1
-            width: Math.max(0, pageClip.width - root.pad * 4)
-            height: 1
-            color: Theme.hairline
-            opacity: pageClip.opacity
-        }
-
         IslandTray {
             id: tray
             objectName: "islandTray"
