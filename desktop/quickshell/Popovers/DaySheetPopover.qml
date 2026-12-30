@@ -12,9 +12,10 @@ Surface {
     id: root
 
     focus: visible
-    padding: Theme.scaled(18)
+    readonly property bool inIsland: Island.active
+    padding: inIsland ? Theme.px(20) : Theme.scaled(18)
     spacing: Theme.scaled(10)
-    readonly property real preferredWidth: Theme.daySheetWidth
+    readonly property real preferredWidth: inIsland ? Theme.px(730) : Theme.daySheetWidth
     implicitWidth: availableWidth > 0 ? Math.min(preferredWidth, availableWidth) : preferredWidth
 
     SystemClock {
@@ -105,7 +106,8 @@ Surface {
     readonly property real rightWidth: Math.max(Theme.scaled(220),
         innerWidth - leftWidth - 1 - Theme.scaled(16) * 2)
     readonly property real paneHeight: {
-        const natural = Math.max(Theme.daySheetPaneHeight, leftColumn.implicitHeight);
+        const natural = inIsland && viewMode === "agenda" ? leftColumn.implicitHeight
+            : Math.max(Theme.daySheetPaneHeight, leftColumn.implicitHeight);
         if (availableHeight <= 0)
             return natural;
         const reserve = padding * 2 + (partialWarningText.visible
@@ -114,11 +116,11 @@ Surface {
     }
 
     // Deterministic virtualized row metrics for agendaList.
-    readonly property real agendaRowGap: Theme.scaled(6)
+    readonly property real agendaRowGap: inIsland ? 0 : Theme.scaled(6)
     readonly property real agendaDayTopGap: Theme.scaled(6)
-    readonly property real agendaDayHeaderHeight: Theme.scaled(24)
+    readonly property real agendaDayHeaderHeight: inIsland ? Theme.inlineActionHeight : Theme.scaled(24)
     readonly property real agendaEmptyCardHeight: Theme.scaled(42)
-    readonly property real agendaEventCardHeight: Theme.scaled(54)
+    readonly property real agendaEventCardHeight: inIsland ? Theme.px(78) : Theme.scaled(54)
 
     function agendaRowHeight(row, rowIndex) {
         if (!row)
@@ -711,36 +713,37 @@ Surface {
             width: parent.width
             height: root.agendaDayHeaderHeight
             radius: Theme.concentricRadius(Theme.cardRadius, 1)
-            color: dayRow.isSelected ? Theme.accentBgSoft : "transparent"
+            color: dayRow.isSelected && !root.inIsland ? Theme.accentBgSoft : "transparent"
 
             Text {
                 anchors.left: parent.left
-                anchors.leftMargin: dayRow.isSelected ? Theme.scaled(8) : Theme.scaled(2)
+                anchors.leftMargin: !root.inIsland && dayRow.isSelected ? Theme.scaled(8) : Theme.scaled(2)
                 anchors.right: dayCountLabel.left
                 anchors.rightMargin: Theme.scaled(8)
                 anchors.verticalCenter: parent.verticalCenter
                 text: root.dayHeading(dayRow.rowData.dayStartMs)
                 elide: Text.ElideRight
-                font.family: Theme.fontLabel
-                font.pixelSize: Theme.typography.metadata
+                font.family: root.inIsland ? Theme.fontMenu : Theme.fontLabel
+                font.pixelSize: root.inIsland ? Theme.typography.heading : Theme.typography.metadata
                 font.weight: Theme.weightSemibold
-                font.capitalization: Font.AllUppercase
-                color: dayRow.isToday || dayRow.isSelected
+                font.capitalization: root.inIsland ? Font.MixedCase : Font.AllUppercase
+                color: root.inIsland ? (dayRow.isSelected && !dayRow.isToday ? Island.ink : Theme.textHi)
+                    : dayRow.isToday || dayRow.isSelected
                     ? Theme.accentText : Theme.textFaint
             }
 
             Text {
                 id: dayCountLabel
                 anchors.right: parent.right
-                anchors.rightMargin: dayRow.isSelected ? Theme.scaled(8) : Theme.scaled(2)
+                anchors.rightMargin: !root.inIsland && dayRow.isSelected ? Theme.scaled(8) : Theme.scaled(2)
                 anchors.verticalCenter: parent.verticalCenter
                 text: dayRow.rowData.count === 0
                     ? I18n.tr("Free")
                     : dayRow.rowData.count === 1
                         ? I18n.tr("1 event")
                         : I18n.format("%1 events", [dayRow.rowData.count])
-                font.family: Theme.fontNumeric
-                font.pixelSize: Theme.typography.metadata
+                font.family: root.inIsland ? Theme.fontMenu : Theme.fontNumeric
+                font.pixelSize: root.inIsland ? Theme.typography.secondary : Theme.typography.metadata
                 font.features: Theme.tabularNumberFeatures
                 color: Theme.textFaint
             }
@@ -812,9 +815,9 @@ Surface {
             width: parent.width
             height: root.agendaEventCardHeight
             radius: Theme.cardRadius
-            color: eventMouse.containsMouse ? Theme.chipHover : Theme.chip
+            color: eventMouse.containsMouse ? Theme.chipHover : root.inIsland ? "transparent" : Theme.chip
             border.width: Theme.focusWidth(activeFocus) > 0
-                ? Theme.focusWidth(activeFocus) : Theme.cardEdgeWidth
+                ? Theme.focusWidth(activeFocus) : root.inIsland ? 0 : Theme.cardEdgeWidth
             border.color: Theme.focusWidth(activeFocus) > 0
                 ? Theme.focusRing : Theme.cardEdge
             activeFocusOnTab: true
@@ -831,9 +834,17 @@ Surface {
             }
 
             Rectangle {
+                visible: root.inIsland && !eventMouse.containsMouse
+                width: parent.width
+                height: 1
+                color: Theme.hairlineSoft
+                anchors.bottom: parent.bottom
+            }
+
+            Rectangle {
                 id: eventAccentBar
                 anchors.left: parent.left
-                anchors.leftMargin: Theme.scaled(10)
+                anchors.leftMargin: root.inIsland ? eventTimeCol.width + Theme.px(16) : Theme.scaled(10)
                 anchors.verticalCenter: parent.verticalCenter
                 width: 3
                 height: Theme.scaled(30)
@@ -844,7 +855,7 @@ Surface {
             Column {
                 anchors.left: eventAccentBar.right
                 anchors.leftMargin: Theme.scaled(10)
-                anchors.right: eventTimeCol.left
+                anchors.right: root.inIsland ? parent.right : eventTimeCol.left
                 anchors.rightMargin: Theme.scaled(8)
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 2
@@ -862,7 +873,7 @@ Surface {
                         elide: Text.ElideRight
                         font.family: Theme.fontMenu
                         font.pixelSize: Theme.typography.primary
-                        font.weight: Theme.weightMedium
+                        font.weight: root.inIsland ? Theme.weightSemibold : Theme.weightMedium
                         color: Theme.textHi
                     }
 
@@ -899,14 +910,20 @@ Surface {
 
             Column {
                 id: eventTimeCol
-                anchors.right: parent.right
-                anchors.rightMargin: Theme.scaled(10)
+                x: root.inIsland ? Theme.px(2) : parent.width - width - Theme.scaled(10)
+                width: root.inIsland ? Math.min(parent.width * 0.38, Math.max(timeSample.advanceWidth, implicitWidth))
+                    : implicitWidth
+                TextMetrics {
+                    id: timeSample
+                    font: startTime.font
+                    text: Settings.clock24 ? "00:00" : "00:00 PM"
+                }
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 1
 
                 Text {
                     visible: eventRow.ongoing
-                    anchors.right: parent.right
+                    anchors.right: root.inIsland ? undefined : parent.right
                     text: I18n.tr("Now")
                     font.family: Theme.fontLabel
                     font.pixelSize: Theme.typography.metadata
@@ -916,13 +933,14 @@ Surface {
                 }
 
                 Text {
-                    anchors.right: parent.right
+                    id: startTime
+                    anchors.right: root.inIsland ? undefined : parent.right
                     text: eventRowShell.ev.allDay
                         ? I18n.tr("All day")
                         : Qt.formatDateTime(new Date(eventRowShell.ev.startMs),
                             Settings.timeFormat)
-                    font.family: Theme.fontNumeric
-                    font.pixelSize: Theme.typography.secondary
+                    font.family: root.inIsland ? Theme.fontMenu : Theme.fontNumeric
+                    font.pixelSize: root.inIsland ? Theme.typography.primary : Theme.typography.secondary
                     font.weight: Theme.weightSemibold
                     font.features: Theme.tabularNumberFeatures
                     color: eventRow.ongoing ? Theme.accentText : Theme.textHi
@@ -930,13 +948,13 @@ Surface {
 
                 Text {
                     visible: !eventRowShell.ev.allDay
-                    anchors.right: parent.right
+                    anchors.right: root.inIsland ? undefined : parent.right
                     text: Qt.formatDateTime(new Date(eventRowShell.ev.endMs),
                         Settings.timeFormat)
-                    font.family: Theme.fontNumeric
-                    font.pixelSize: Theme.typography.metadata
+                    font.family: root.inIsland ? Theme.fontMenu : Theme.fontNumeric
+                    font.pixelSize: root.inIsland ? Theme.typography.secondary : Theme.typography.metadata
                     font.features: Theme.tabularNumberFeatures
-                    color: Theme.textFaint
+                    color: root.inIsland ? Theme.textMid : Theme.textFaint
                 }
             }
 
@@ -971,7 +989,7 @@ Surface {
             // short name while Today is showing, rather than elide.
             PopoverHeader {
                 id: monthHeader
-                glyph: "calendar"
+                glyph: root.inIsland ? "" : "calendar"
                 title: monthTitleMetrics.advanceWidth <= monthHeader.titleRoom
                     ? monthTitleMetrics.text
                     : I18n.formatDate(root.shownMonth, "MMM yyyy")
@@ -1025,6 +1043,8 @@ Surface {
 
                 MonthGrid {
                     id: monthGrid
+                    circular: root.inIsland
+                    cellHeight: circular ? Math.max(32, Theme.px(33)) : Math.max(32, Theme.scaled(32))
                     width: parent.width
                     month: root.shownMonth
                     today: clock.date
@@ -1041,6 +1061,8 @@ Surface {
                     enabled: false
                     Accessible.ignored: true
                     sourceComponent: MonthGrid {
+                        circular: root.inIsland
+                        cellHeight: monthGrid.cellHeight
                         month: leftMonth.month
                         today: clock.date
                         events: Calendar.enabled ? Calendar.events : []
@@ -1056,6 +1078,7 @@ Surface {
             }
 
             HDivider {
+                visible: !root.inIsland
                 width: parent.width
             }
 
@@ -1103,10 +1126,12 @@ Surface {
 
                 ActionButton {
                     id: openCalendarLink
+                    flat: root.inIsland
+                    glyph: "open_in_new"
+                    tint: root.inIsland ? Island.ink : Theme.textLow
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
                     label: I18n.tr("Calendar")
-                    glyph: "open_in_new"
                     Accessible.name: I18n.tr("Open Calendar app")
                     onTriggered: {
                         Popouts.close();
@@ -1140,8 +1165,9 @@ Surface {
 
                 Item {
                     id: agendaHeader
+                    visible: !root.inIsland || newEventButton.visible || !Calendar.enabled || !Calendar.available
                     width: parent.width
-                    height: Theme.inlineActionHeight
+                    height: visible ? Theme.inlineActionHeight : 0
 
                     Text {
                         anchors.left: parent.left
@@ -1258,7 +1284,7 @@ Surface {
                 Item {
                     visible: Calendar.enabled && Calendar.available
                     width: parent.width
-                    height: Math.max(1, agendaView.height - agendaHeader.height - agendaView.spacing)
+                    height: Math.max(1, agendaView.height - (agendaHeader.visible ? agendaHeader.height + agendaView.spacing : 0))
 
                     ListView {
                         id: agendaList

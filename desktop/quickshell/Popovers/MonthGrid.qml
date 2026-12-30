@@ -20,6 +20,7 @@ Grid {
     required property var today
     // The chosen date, or null for none.
     property var selected: null
+    property bool circular: false
     // Calendar.events, or [] to draw no marks.
     property var events: []
     // Every date is a pointer target at least 32 px tall.
@@ -52,7 +53,7 @@ Grid {
             text: modelData
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
-            font.family: Theme.fontMono
+            font.family: root.circular ? Theme.fontMenu : Theme.fontMono
             font.pixelSize: Theme.typography.secondary
             font.weight: Theme.weightMedium
             color: Theme.textFaint
@@ -77,14 +78,23 @@ Grid {
             width: root.width / 7
             height: root.cellHeight
             radius: Theme.chipRadius
-            color: isToday ? Theme.accent
+            readonly property color tileColor: isToday ? Theme.accent
                 : isSelected ? Theme.selectedFill
                 : dayMouse.containsMouse ? Theme.hoverFillStrong : "transparent"
+            color: root.circular ? "transparent" : tileColor
+            Rectangle {
+                anchors.centerIn: parent
+                visible: root.circular
+                width: Math.min(parent.width, parent.height)
+                height: width
+                radius: width / 2
+                color: day.isToday ? Island.ink : day.tileColor
+            }
             // The keyboard ring replaces the selected border while it shows.
             readonly property int ringWidth: Theme.focusWidth(activeFocus)
             border.width: ringWidth > 0 ? ringWidth
                 : isSelected && !isToday ? Theme.selectedBorderWidth
-                : isToday && Theme.opticalEffects ? 1 : 0
+                : isToday && !root.circular && Theme.opticalEffects ? 1 : 0
             border.color: ringWidth > 0 ? Theme.focusRing
                 : isToday ? Qt.rgba(1, 1, 1, Theme.dark ? 0.34 : 0.45) : Theme.selectedMark
             activeFocusOnTab: true
@@ -95,7 +105,7 @@ Grid {
 
             // Luminous backlit glow + liquid-glass dome sheen on Today's pill.
             Rectangle {
-                visible: day.isToday && Theme.opticalEffects
+                visible: day.isToday && !root.circular && Theme.opticalEffects
                 anchors.fill: parent
                 anchors.margins: -3
                 z: -1
@@ -105,7 +115,7 @@ Grid {
             }
 
             Rectangle {
-                visible: day.isToday && Theme.opticalEffects
+                visible: day.isToday && !root.circular && Theme.opticalEffects
                 anchors.fill: parent
                 radius: parent.radius
                 gradient: Gradient {
@@ -128,12 +138,12 @@ Grid {
                 anchors.verticalCenter: parent.verticalCenter
                 anchors.verticalCenterOffset: day.dots.length > 0 ? -Theme.scaled(2) : 0
                 text: day.cell.getDate()
-                font.family: Theme.fontMono
+                font.family: root.circular ? Theme.fontMenu : Theme.fontMono
                 font.pixelSize: Theme.typography.primary
                 font.weight: day.isToday || day.isSelected
                     ? Theme.weightSemibold : Theme.weightRegular
                 font.features: Theme.tabularNumberFeatures
-                color: day.isToday ? Theme.accentFg
+                color: day.isToday ? (root.circular ? Island.inkForeground : Theme.accentFg)
                     : day.inMonth || day.isSelected ? Theme.textHi : Theme.textFaint
             }
 
@@ -149,7 +159,7 @@ Grid {
                     width: 3
                     height: 3
                     radius: 2
-                    color: day.isToday ? Theme.accentFg
+                    color: day.isToday ? (root.circular ? Island.inkForeground : Theme.accentFg)
                         : (day.dots.length > 0 ? day.dots[0] : "transparent")
                 }
 
@@ -158,7 +168,7 @@ Grid {
                     width: 3
                     height: 3
                     radius: 2
-                    color: day.isToday ? Theme.accentFg
+                    color: day.isToday ? (root.circular ? Island.inkForeground : Theme.accentFg)
                         : (day.dots.length > 1 ? day.dots[1] : "transparent")
                 }
 
@@ -167,7 +177,7 @@ Grid {
                     width: 3
                     height: 3
                     radius: 2
-                    color: day.isToday ? Theme.accentFg
+                    color: day.isToday ? (root.circular ? Island.inkForeground : Theme.accentFg)
                         : (day.dots.length > 2 ? day.dots[2] : "transparent")
                 }
             }
