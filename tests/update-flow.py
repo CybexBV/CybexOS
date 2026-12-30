@@ -238,6 +238,7 @@ IPC = '''
             const reviewRect = review ? review.mapToItem(null, review.width/2, review.height/2) : null;
             const content = updateTestWindow && updateTestWindow.visible ? updateTestWindow.contentItem : null;
             return JSON.stringify({loaded: Updates.statusLoaded && Updates.sourcesLoaded,
+                busy: Updates.busy, reopenLoaded: Updates.reopenLoaded,
                 indicator: Updates.showIndicator, hasUpdates: Updates.hasUpdates, upstream: (Updates.sources.upstream || {}).available,
                 state: Updates.deployment.state, error: Updates.error, failure: Updates.requestFailure,
                 page: Updates.page, sheet: Updates.sheet, tab: Software.view,
@@ -821,7 +822,7 @@ def main():
             session.start_shell('qs-announced.log')
             session.wait(lambda:session.state().get('loaded') and session.state().get('announced')=='1.0.0-beta.22'
                 and session.state().get('page')=='current', 'announcement remembered across a shell restart')
-            time.sleep(2)
+            time.sleep(0.3)
             assert session.toasts()[toasts:]==[ready], session.toasts()[toasts:]
 
             # Up to date: the automatic download choice is a machine policy.
@@ -896,9 +897,9 @@ def main():
             # the person's explicit go-ahead.
             session.fixture(sources=sources)
             session.call('update-test','refresh')
-            time.sleep(2)
-            assert ['--no-ask-password','start','--no-block','cybexos-update-auto.service'] not in session.units()
             session.wait(lambda:session.state().get('hasUpdates'),'update found')
+            time.sleep(0.3)
+            assert ['--no-ask-password','start','--no-block','cybexos-update-auto.service'] not in session.units()
             session.status(state='done',changeKind='update',automatic={'prepare':True,'confirm':True})
             session.wait(lambda:session.state().get('page')=='available','available again')
             # The desktop's own checks reuse GitHub's recent answers; one
@@ -909,7 +910,11 @@ def main():
             session.wait(lambda:['--no-ask-password','start','--no-block','cybexos-update-auto.service'] in session.units(),
                 'background preparation requested')
             for _ in range(3):
-                session.call('update-test','refresh'); time.sleep(1)
+                before_checks = len(session.checks())
+                session.call('update-test', 'refresh')
+                session.wait(lambda: len(session.checks()) > before_checks and not session.state().get('busy'),
+                             'repeated refresh completed')
+            time.sleep(0.2)
             assert session.units().count(['--no-ask-password','start','--no-block','cybexos-update-auto.service'])==1, session.units()
             # Nothing outside the page points at NixOS packages alone until
             # preparing them shows that they change something here.
@@ -1060,11 +1065,15 @@ def main():
             session.wait(lambda:not session.state().get('window'),'closed app')
             assert marker.read_text()=='', repr(marker.read_text())
             session.start_shell('qs-closed.log')
-            time.sleep(2)
+            session.wait(lambda: session.state().get('reopenLoaded') and session.state().get('loaded'),
+                         'closed app state settled')
+            time.sleep(0.2)
             assert not session.state()['open'], session.state()
             marker.write_text('another-session\n')
             session.start_shell('qs-other-session.log')
-            time.sleep(2)
+            session.wait(lambda: session.state().get('reopenLoaded') and session.state().get('loaded'),
+                         'other session state settled')
+            time.sleep(0.2)
             assert not session.state()['open'], session.state()
             for log in session.logs:
                 if log.name.startswith('qs-'):
