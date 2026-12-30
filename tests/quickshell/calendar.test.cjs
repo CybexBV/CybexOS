@@ -466,7 +466,7 @@ test("the Day sheet is a calendar-only virtualized agenda with lazy subviews and
     assert.doesNotMatch(grid, /eventsInRange/);
     assert.match(grid, /color: isToday \? Theme\.accent\s*: isSelected \? Theme\.selectedFill/);
     assert.match(grid, /: day\.inMonth \|\| day\.isSelected \? Theme\.textHi : Theme\.textFaint/);
-    assert.match(grid, /property real cellHeight: Math\.max\(32, compact \? Theme\.px\(32\) : Theme\.scaled\(32\)\)/);
+    assert.match(grid, /property real cellHeight: Math\.max\(32, Theme\.scaled\(32\)\)/);
     assert.match(grid, /signal chosen\(var date\)/);
 
     // Clock hero and weather details moved off the calendar popover.

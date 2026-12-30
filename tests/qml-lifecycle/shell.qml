@@ -231,20 +231,18 @@ ShellRoot {
         if (wx)
             wx.destroy();
 
-        // The Island shows a single day first. Only Schedule has a month
-        // of rows to scroll. Check the same first open on the full bar too.
+        // The Island opens the whole schedule at once, scrolled to today.
+        // Check the same first open on the full bar too.
         const island = calendarPopoverComponent.createObject(harness, {
             availableWidth: 700, availableHeight: 520
         });
-        root.check(island !== null && island.compact && island.isShowingToday,
-            "the Island did not open on today's compact calendar");
-        if (island)
-            island.showSchedule();
+        root.check(island !== null && island.isShowingToday,
+            "the Island did not open on today");
         Qt.callLater(() => {
             if (island) {
                 const where = agendaOnToday(island);
-                root.check(!island.compact && (where.top || where.end),
-                    "Schedule did not scroll the Island's agenda to today");
+                root.check(where.top || where.end,
+                    "the Island's first open did not scroll the agenda to today");
                 island.destroy();
             }
             Common.Settings.barStyle = "hug";
