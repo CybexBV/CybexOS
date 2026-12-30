@@ -145,7 +145,7 @@ Singleton {
     // The closed Island follows the same deployment as the Updates page.
     // Only downloads with a known total and firmware have a percentage.
     readonly property string islandStatus: {
-        if (page === "preparing") {
+        if (page === "preparing" && !unproven) {
             const work = Helpers.preparation(deployment);
             return work.fraction >= 0 ? I18n.format("Downloading · %1%", [Math.round(work.fraction * 100)])
                 : I18n.tr(work.label);
@@ -157,7 +157,7 @@ Singleton {
         }
         if (page === "restart")
             return (deployment.firmware || {}).needsShutdown ? I18n.tr("Shutdown required") : I18n.tr("Restart required");
-        if (runActive)
+        if (working)
             return I18n.tr("Updating");
         // Scheduled discovery leaves the date alone.
         return busy && (explicitCheck || checkQueuedExplicit) ? I18n.tr("Checking for updates…") : "";

@@ -924,10 +924,12 @@ def main():
             session.write_json(session.runtime/'status.json', {**quiet, 'state':'done','updatedAt':200})
             session.wait(lambda:session.state().get('page')=='current' and not session.state().get('hasUpdates'),'packages that change nothing')
             shot('software-update-nothing-new.png')
-            # Ones that do are pointed at once they are prepared.
+            # One that couldn't be prepared needs the person.
             session.fixture(sources=sources)
             session.status(state='failed',changeKind='update',scope='upstream',error='No space left',automatic={'prepare':True,'confirm':True})
             session.wait(lambda:session.state().get('indicator'),'a failed preparation is pointed at')
+            session.status(state='done',changeKind='update',automatic={'prepare':True,'confirm':True})
+            session.wait(lambda:session.state().get('state')=='done','the last result again')
 
             session.fixture(sources={'upstream':{'state':'unreachable','error':'offline'},'cybexos':{'state':'unavailable'}})
             session.call('update-test','refresh')

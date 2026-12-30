@@ -90,7 +90,7 @@ SettingsPage {
                 title: I18n.tr("A system change is ready to review"),
                 detail: I18n.tr("Review it in Software → Updates, then restart to use it."),
                 action: I18n.tr("Review…") });
-        else if (SettingsChanges.deploymentState === "preparing")
+        else if (SettingsChanges.deploymentState === "preparing" && Updates.working)
             list.push({ id: "preparing", tone: "neutral", status: I18n.tr("In progress"), needed: false,
                 title: I18n.tr("Preparing a system change"),
                 detail: Updates.runPhaseLabel || I18n.tr("You can keep working or close Settings."), action: "" });
