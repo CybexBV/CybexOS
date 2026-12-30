@@ -161,7 +161,9 @@ function barEntries(snapshot, name, live, minSlots, hideEmpty, activeId) {
                     || (!hideEmpty && (!row.guest && row.localNumber <= Math.max(1, minSlots))));
             });
     }
+    // Hyprland drops a workspace whose windows are all put away.
     var ids = values.filter(numbered).map(function(row) { return row.id; });
+    ids = ids.concat(liveIds.filter(function(id) { return ids.indexOf(id) === -1; }));
     var nativeActive = values.find(function(row) { return row.id === activeId; });
     var regularActive = regularId(activeId) && (!nativeActive || numbered(nativeActive)) ? activeId : 0;
     var count = Math.min(10000, Math.max(Number(minSlots) || 1, regularActive,

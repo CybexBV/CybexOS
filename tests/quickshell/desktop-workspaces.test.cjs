@@ -114,6 +114,13 @@ test("missing snapshots retain shared slots and leave scratchpads out", () => {
     assert.deepEqual(H.barEntries(null, "DP-1", values.slice(0, 3), 5, true, 2).map(row => row.id), [1, 2, 3]);
 });
 
+test("A workspace whose windows are all minimized keeps its place, though Hyprland drops it", () => {
+    const state = H.parseSnapshot(JSON.stringify({ v: 1, mode: "shared", workspaces: [], monitors: [],
+        minimized: [{ address: "a1", workspace: 7, monitor: "DP-1", order: 1 }] }));
+    assert.deepEqual(H.barEntries(state, "DP-1", [live(1)], 5, false, 1).map(row => row.id), [1, 2, 3, 4, 5, 6, 7]);
+    assert.deepEqual(H.barEntries(state, "DP-1", [live(1)], 5, true, 1).map(row => row.id), [1, 7]);
+});
+
 test("overview uses module IDs and labels without allocating a free ID", () => {
     const entries = O.workspaceEntries([{ id: 7, name: "7", monitor: "DP-3", active: true },
         { id: -1337, name: "music", monitor: "DP-3", active: true }],
