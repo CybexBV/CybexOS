@@ -1,5 +1,7 @@
 """Prepare and test one report-only Qt package in a clean, disposable checkout."""
 import argparse
+import datetime
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -16,6 +18,9 @@ from maintenance import upstream_change  # noqa: E402
 APPS = ('folio', 'omawrite')
 SPLIT = ('plugins', 'media', 'fileops')
 SUITES = (*SPLIT, 'ui', 'places_disks', 'theme_chooser', 'i18n')
+WORKFLOW_PATH = '.github/workflows/vendor-updates.yml'
+SKIP_WINDOW = datetime.timedelta(days=7)
+MIN_REUSE_TTL = datetime.timedelta(hours=24)
 
 
 def once(text, old, new):
@@ -117,16 +122,186 @@ def prepare(name, version, recipe):
     ]
 
 
+def run_desktop_test(driver, work):
+    """Run the Hyprland desktop VM test, retrying once on a transient failure."""
+    for attempt in (1, 2):
+        with tempfile.TemporaryDirectory(dir=work, prefix='vr.') as short:
+            try:
+                subprocess.run([driver + '/bin/nixos-test-driver', '-o', short], cwd=short, check=True,
+                               stdin=subprocess.DEVNULL, env=dict(os.environ, TMPDIR=short, XDG_RUNTIME_DIR=short),
+                               timeout=900)
+                return
+            except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+                if attempt == 2:
+                    raise
+                print(f'Hyprland desktop VM test failed (attempt {attempt}); retrying once.', flush=True)
+
+
 def verify(name, work):
     subprocess.run([sys.executable, '-B', 'scripts/check-prebuilt'], check=True)
     subprocess.run(['nix', 'build', '--no-link', '-L', f'.#packages.x86_64-linux.{name}',
                     f'.#checks.x86_64-linux.{name}'], check=True)
     driver = output('nix', 'build', '-L', '--no-link', '--print-out-paths',
                     '.#checks.x86_64-linux.hyprland-pointer.driver', timeout=5400)
-    with tempfile.TemporaryDirectory(dir=work, prefix='vr.') as short:
-        subprocess.run([driver + '/bin/nixos-test-driver', '-o', short], cwd=short, check=True,
-                       stdin=subprocess.DEVNULL, env=dict(os.environ, TMPDIR=short, XDG_RUNTIME_DIR=short),
-                       timeout=900)
+    run_desktop_test(driver, work)
+
+
+def parse_timestamp(value):
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        return datetime.datetime.strptime(value, '%Y-%m-%dT%H:%M:%SZ').replace(tzinfo=datetime.UTC)
+    except ValueError:
+        return None
+
+
+def recipe_hash(name, root=ROOT):
+    """Short fingerprint of the files that affect a review build."""
+    digest = hashlib.sha256()
+    for rel in (f'nix/packages/{name}.nix', 'release/vendor_review.py', 'flake.lock'):
+        digest.update(rel.encode() + b'\0')
+        digest.update((root / rel).read_bytes() + b'\0')
+    return digest.hexdigest()[:12]
+
+
+def review_tag(version, digest):
+    safe = version if re.fullmatch(r'[0-9A-Za-z._-]+', version) else hashlib.sha256(version.encode()).hexdigest()[:12]
+    return f'{safe}-{digest}'
+
+
+def artifact_pattern(name, tag):
+    return re.compile(rf'^review-{re.escape(name)}-{re.escape(tag)}-[0-9]+$')
+
+
+def job_label(name, tag):
+    return f'review ({name} {tag})'
+
+
+def trusted_run(run):
+    """True when a GitHub workflow run is a non-fork main run of vendor-updates.yml."""
+    if not isinstance(run, dict) or type(run.get('id')) is not int:
+        return False
+    if run.get('head_branch') != 'main' or run.get('path') != WORKFLOW_PATH:
+        return False
+    repo_id = (run.get('repository') or {}).get('id')
+    head_repo_id = (run.get('head_repository') or {}).get('id')
+    return not (repo_id is not None and head_repo_id is not None and repo_id != head_repo_id)
+
+
+def gh_api(path):
+    return json.loads(output('gh', 'api', path, timeout=60))
+
+
+def plan_candidates(rows, *, api=None, repo=None, current_run_id=None, dedupe=True, now=None, root=ROOT):
+    """Decide which report-only review candidates need a fresh run."""
+    plan = []
+    for row in rows:
+        if row['name'] in APPS and row.get('behind'):
+            version = str(row['latest'])
+            tag = review_tag(version, recipe_hash(row['name'], root))
+            plan.append({'name': row['name'], 'version': version, 'tag': tag, 'action': 'run'})
+    if not plan or not dedupe or not api or not repo:
+        return plan
+    now = now or datetime.datetime.now(datetime.UTC)
+    cutoff = now - SKIP_WINDOW
+    try:
+        listed = api(f'repos/{repo}/actions/workflows/vendor-updates.yml/runs?branch=main&per_page=15')
+    except Exception as error:
+        print(f'::warning::Could not inspect prior review runs: {error}', file=sys.stderr)
+        return plan
+    runs = []
+    for run in listed.get('workflow_runs') or ():
+        created = parse_timestamp(run.get('created_at'))
+        if trusted_run(run) and run['id'] != current_run_id and created is not None and created >= cutoff:
+            runs.append((created, run))
+    runs.sort(key=lambda item: item[0], reverse=True)
+    decided = set()
+    for _, run in runs[:10]:
+        remaining = [item for item in plan if item['name'] not in decided]
+        if not remaining:
+            break
+        run_id = run['id']
+        try:
+            artifacts = api(f'repos/{repo}/actions/runs/{run_id}/artifacts?per_page=100').get('artifacts') or []
+        except Exception as error:
+            print(f'::warning::Could not inspect artifacts for run {run_id}: {error}', file=sys.stderr)
+            continue
+        for item in remaining:
+            pattern = artifact_pattern(item['name'], item['tag'])
+            for artifact in artifacts:
+                expires = parse_timestamp(artifact.get('expires_at'))
+                if (not artifact.get('expired') and type(artifact.get('id')) is int
+                        and pattern.fullmatch(artifact.get('name') or '')
+                        and expires is not None and expires >= now + MIN_REUSE_TTL):
+                    item['action'] = 'reuse'
+                    item['run_id'] = run_id
+                    decided.add(item['name'])
+                    break
+        remaining = [item for item in plan if item['name'] not in decided]
+        if not remaining:
+            break
+        try:
+            jobs = api(f'repos/{repo}/actions/runs/{run_id}/jobs?per_page=100').get('jobs') or []
+        except Exception as error:
+            print(f'::warning::Could not inspect jobs for run {run_id}: {error}', file=sys.stderr)
+            continue
+        for item in remaining:
+            label = job_label(item['name'], item['tag'])
+            for job in jobs:
+                if job.get('name') != label or job.get('status') != 'completed':
+                    continue
+                conclusion = job.get('conclusion')
+                if conclusion == 'failure':
+                    item['action'] = 'skip_failed'
+                    decided.add(item['name'])
+                elif conclusion == 'success':
+                    # Most recent completed review succeeded, but its artifact is expiring
+                    # or gone: refresh it rather than falling back to an older failure.
+                    decided.add(item['name'])
+                break
+    return plan
+
+
+def resolve_links(plan, *, server, repo, run_id, attempt, current_artifacts, api=None):
+    """Return verified markdown links for passing, unexpired review artifacts."""
+    links = []
+    for item in plan:
+        name = item.get('name')
+        tag = item.get('tag')
+        action = item.get('action')
+        if name not in APPS or not isinstance(tag, str) or not tag:
+            continue
+        if action == 'run':
+            expected = f'review-{name}-{tag}-{attempt}'
+            for artifact in current_artifacts:
+                if (artifact.get('name') == expected and not artifact.get('expired')
+                        and type(artifact.get('id')) is int):
+                    links.append(f'- [{name.title()} patch and test results]'
+                                 f'({server}/{repo}/actions/runs/{run_id}/artifacts/{artifact["id"]})')
+                    break
+        elif action == 'reuse':
+            prior_run_id = item.get('run_id')
+            if type(prior_run_id) is not int or api is None:
+                continue
+            try:
+                prior_run = api(f'repos/{repo}/actions/runs/{prior_run_id}')
+                if not trusted_run(prior_run):
+                    continue
+                prior_artifacts = api(
+                    f'repos/{repo}/actions/runs/{prior_run_id}/artifacts?per_page=100'
+                ).get('artifacts') or []
+            except Exception as error:
+                print(f'::warning::Could not verify reused review artifact from run {prior_run_id}: {error}',
+                      file=sys.stderr)
+                continue
+            pattern = artifact_pattern(name, tag)
+            for artifact in prior_artifacts:
+                if (not artifact.get('expired') and type(artifact.get('id')) is int
+                        and pattern.fullmatch(artifact.get('name') or '')):
+                    links.append(f'- [{name.title()} patch and test results]'
+                                 f'({server}/{repo}/actions/runs/{prior_run_id}/artifacts/{artifact["id"]})')
+                    break
+    return links
 
 
 def review(name, version, work, destination):
@@ -152,11 +327,63 @@ def review(name, version, work, destination):
         path.write_text(original)
 
 
-if __name__ == '__main__':
+def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv[:1] == ['plan']:
+        parser = argparse.ArgumentParser(prog='vendor_review.py plan')
+        parser.add_argument('--status', type=Path, required=True)
+        parser.add_argument('--out', type=Path, required=True)
+        parser.add_argument('--dedupe', action='store_true')
+        options = parser.parse_args(argv[1:])
+        rows = json.loads(options.status.read_text())
+        run_id_raw = os.environ.get('GITHUB_RUN_ID') or ''
+        current_run_id = int(run_id_raw) if run_id_raw.isdigit() else None
+        plan = plan_candidates(
+            rows,
+            api=gh_api if options.dedupe else None,
+            repo=os.environ.get('GITHUB_REPOSITORY'),
+            current_run_id=current_run_id,
+            dedupe=options.dedupe,
+        )
+        for item in plan:
+            if item['action'] == 'reuse':
+                print(f"Skipping {item['name']} review ({item['tag']}): reusing passing artifact from run {item['run_id']}",
+                      file=sys.stderr)
+            elif item['action'] == 'skip_failed':
+                print(f"Skipping {item['name']} review ({item['tag']}): already failed within the last 7 days",
+                      file=sys.stderr)
+        options.out.write_text(json.dumps(plan, indent=2) + '\n')
+        return
+    if argv[:1] == ['links']:
+        parser = argparse.ArgumentParser(prog='vendor_review.py links')
+        parser.add_argument('--plan', type=Path, required=True)
+        parser.add_argument('--artifacts', type=Path, required=True)
+        parser.add_argument('--server', required=True)
+        parser.add_argument('--repo', required=True)
+        parser.add_argument('--run-id', required=True)
+        parser.add_argument('--attempt', required=True)
+        options = parser.parse_args(argv[1:])
+        plan = json.loads(options.plan.read_text())
+        artifacts = json.loads(options.artifacts.read_text()).get('artifacts') or []
+        for line in resolve_links(
+            plan,
+            server=options.server,
+            repo=options.repo,
+            run_id=options.run_id,
+            attempt=options.attempt,
+            current_artifacts=artifacts,
+            api=gh_api,
+        ):
+            print(line)
+        return
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('app', choices=APPS)
     parser.add_argument('version')
     parser.add_argument('--work', type=Path, required=True)
     parser.add_argument('--destination', type=Path, required=True)
-    options = parser.parse_args()
+    options = parser.parse_args(argv)
     review(options.app, options.version, options.work, options.destination)
+
+
+if __name__ == '__main__':
+    main()

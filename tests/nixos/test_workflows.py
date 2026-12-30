@@ -102,19 +102,99 @@ class NixpkgsUpdateTests(unittest.TestCase):
 
 
 class VendorReportTests(unittest.TestCase):
-    def test_only_this_attempts_live_review_artifacts_get_a_download_link(self):
+    def test_only_verified_live_review_artifacts_get_a_download_link(self):
         script = step_script('vendor-updates.yml', 'Report pins that need review')
-        start = script.index('python3 -I - "$RUNNER_TEMP/artifacts.json"')
-        snippet = script[start:script.index('\nPY\n', start) + len('\nPY\n')]
-        with tempfile.TemporaryDirectory() as temporary:
-            artifacts = [{'id': 42, 'name': 'review-folio-2', 'expired': False},
-                         {'id': 43, 'name': 'review-omawrite-1', 'expired': False},
-                         {'id': 44, 'name': 'review-omawrite-2', 'expired': True},
-                         {'id': 45, 'name': 'pins', 'expired': False}]
-            (Path(temporary) / 'artifacts.json').write_text(json.dumps({'artifacts': artifacts}))
-            env = dict(os.environ, RUNNER_TEMP=temporary, run='https://example.invalid/runs/7', GITHUB_RUN_ATTEMPT='2')
-            result = subprocess.run(['bash', '-e', '-c', snippet], env=env, check=True, capture_output=True, text=True)
-            self.assertEqual(result.stdout, '- [Folio patch and test results](https://example.invalid/runs/7/artifacts/42)\n')
+        with tempfile.TemporaryDirectory(prefix='cybexos-workflow-') as temporary:
+            temp = Path(temporary)
+            pins_dir, tools = temp / 'pins', temp / 'bin'
+            pins_dir.mkdir()
+            tools.mkdir()
+            (pins_dir / 'report.md').write_text('| Package | Pinned |\n')
+            (pins_dir / 'review-plan.json').write_text(json.dumps([
+                {'name': 'folio', 'version': '0.8.7', 'tag': '0.8.7-aaaaaaaaaaaa', 'action': 'run'},
+                {'name': 'omawrite', 'version': '0.7.9', 'tag': '0.7.9-bbbbbbbbbbbb', 'action': 'reuse', 'run_id': 5},
+            ]))
+            responses = {
+                'repos/CybexBV/CybexOS/actions/runs/7/artifacts?per_page=100': {
+                    'artifacts': [
+                        {'id': 42, 'name': 'review-folio-0.8.7-aaaaaaaaaaaa-2', 'expired': False},
+                        {'id': 43, 'name': 'review-folio-0.8.7-aaaaaaaaaaaa-1', 'expired': False},
+                        {'id': 45, 'name': 'pins', 'expired': False},
+                    ]
+                },
+                'repos/CybexBV/CybexOS/actions/runs/5': {
+                    'id': 5, 'head_branch': 'main', 'path': '.github/workflows/vendor-updates.yml',
+                    'repository': {'id': 1}, 'head_repository': {'id': 1},
+                },
+                'repos/CybexBV/CybexOS/actions/runs/5/artifacts?per_page=100': {
+                    'artifacts': [
+                        {'id': 99, 'name': 'review-omawrite-0.7.9-bbbbbbbbbbbb-1', 'expired': False},
+                    ]
+                },
+            }
+            (temp / 'api.json').write_text(json.dumps(responses))
+            (tools / 'gh').write_text(
+                '#!/bin/sh\n'
+                'if [ "$1" = api ]; then\n'
+                '  exec python3 -c "import json, os, sys; print(json.dumps(json.load(open(os.environ[\'API_JSON\']))[sys.argv[1]]))" "$2"\n'
+                'fi\nexit 0\n'
+            )
+            (tools / 'gh').chmod(0o755)
+            # Only verify the link-generation portion without calling scripts/github-issue.
+            cut = script.index('python3 -I -B scripts/github-issue open')
+            env = dict(os.environ, PATH=f'{tools}:{os.environ["PATH"]}', API_JSON=str(temp / 'api.json'),
+                       RUNNER_TEMP=temporary, REVIEW='yes', GITHUB_SERVER_URL='https://example.invalid',
+                       GITHUB_REPOSITORY='CybexBV/CybexOS', GITHUB_RUN_ID='7', GITHUB_RUN_ATTEMPT='2')
+            subprocess.run(['bash', '-e', '-c', script[:cut]], cwd=ROOT, env=env, check=True,
+                           capture_output=True, text=True)
+            body = (temp / 'review.md').read_text()
+            self.assertIn('- [Folio patch and test results](https://example.invalid/CybexBV/CybexOS/actions/runs/7/artifacts/42)', body)
+            self.assertIn('- [Omawrite patch and test results](https://example.invalid/CybexBV/CybexOS/actions/runs/5/artifacts/99)', body)
+            self.assertNotIn('/artifacts/43', body)
+
+    def test_source_checks_evaluates_targeted_outputs_and_runs_tests(self):
+        script = step_script('vendor-updates.yml', 'Source checks')
+        with tempfile.TemporaryDirectory(prefix='cybexos-workflow-') as temporary:
+            temp = Path(temporary)
+            tools = temp / 'bin'
+            tools.mkdir()
+            log = temp / 'nix.log'
+            (tools / 'nix').write_text(f'#!/bin/sh\nprintf "%s\\n" "$*" >> "{log}"\n')
+            (tools / 'nix').chmod(0o755)
+            env = dict(os.environ, PATH=f'{tools}:{os.environ["PATH"]}',
+                       CHECKS='.#packages.x86_64-linux.codex .#checks.x86_64-linux.agent-clis')
+            result = subprocess.run(['bash', '-e', '-c', script], env=env, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            calls = log.read_text().splitlines()
+        self.assertEqual(calls, [
+            'eval --raw .#packages.x86_64-linux.codex.drvPath',
+            'eval --raw .#checks.x86_64-linux.agent-clis.drvPath',
+            'eval --raw .#packages.x86_64-linux.iso.drvPath',
+            'eval --raw .#checks.x86_64-linux.system.drvPath',
+            'eval --raw .#checks.x86_64-linux.product.drvPath',
+            'eval --raw .#checks.x86_64-linux.parity.drvPath',
+            'eval --raw .#checks.x86_64-linux.kernel-policy.drvPath',
+            'eval --raw .#devShells.x86_64-linux.default.drvPath',
+            'develop -c tests/run',
+        ])
+
+    def test_hosted_workflows_background_cleanup_and_restore_built_packages_safely(self):
+        vendor = (WORKFLOWS / 'vendor-updates.yml').read_text()
+        snapshots = (WORKFLOWS / 'nixpkgs-snapshots.yml').read_text()
+        self.assertNotIn('fallocate -l 16G /evaluation.swap', vendor)
+        self.assertNotIn('nix flake check --no-build', vendor)
+        review_block = vendor[vendor.index('\n  review:\n'):vendor.index('\n  proposals:\n')]
+        self.assertIn('nohup sudo rm -rf', review_block)
+        self.assertIn('actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25', review_block)
+        self.assertIn('extra-substituters = file://${{ runner.temp }}/built-packages?trusted=true&priority=10', review_block)
+        self.assertNotIn('actions/cache/save', review_block)
+        self.assertIn('permissions:\n      contents: read\n', review_block)
+        self.assertNotIn('write', review_block.split('strategy:', 1)[0])
+        test_block = snapshots[snapshots.index('\n  test:\n'):snapshots.index('\n  publish:\n')]
+        self.assertIn('nohup sudo rm -rf', test_block)
+        self.assertIn('actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25', test_block)
+        self.assertIn('extra-substituters = file://${{ runner.temp }}/built-packages?trusted=true&priority=10', test_block)
+        self.assertNotIn('actions/cache/save', test_block)
 
     def test_the_branch_report_lists_each_update(self):
         script = step_script('vendor-updates.yml', 'Push the update branch')
