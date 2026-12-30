@@ -28,7 +28,8 @@ read it before implementing behavior. In a checkout, read the same contract at
 5. Set preferences with `cybex plugin set <id> <key> '<JSON value>'`.
    This merges one key under a lock. Never replace the whole registry or edit
    built-in `shell.json` module lists to register a plugin.
-6. Verify the widget in the bar and run `cybex plugin list` again.
+6. [Find the widget](#where-to-find-a-widget) on screen and run
+   `cybex plugin list` again.
    API/manifest problems appear there; QML load errors appear on the widget's
    error tooltip. Use `cybex plugin disable <id>` to recover without
    deleting code, preferences, or data. An Omarchy package marked "needs
@@ -36,13 +37,20 @@ read it before implementing behavior. In a checkout, read the same contract at
    them. Disable and remove do not stop programs a plugin started;
    `cybex plugin remove <id> --stop-processes` does.
 
+## Where to find a widget
+
+With the [Dynamic Island](quickshell-settings.md#dynamic-island), click the
+clock and open **Workspaces and tools**. Enabled widgets start at login on
+each screen. They keep running, including their timers, when the panel closes
+or the bar style changes. Check here before trying to reload a missing widget.
+
 API 1 supports left, center and right plugin sections. Native widgets default
-to the right section; move them with `cybex plugin move-widget <id> left|center|right <index>`
-or drag them in the bar. Width is 24–320 pixels; lower order comes first within
-a section, with IDs breaking ties. Widgets that exceed
-the available space are hidden with a count and tooltip. Each output gets its
-own widget instance; settings and state are shared. Run shared background
-services separately rather than starting one daemon per output.
+to the right section. Move them with `cybex plugin move-widget <id> left|center|right <index>`
+or, on the full bar, drag them between sections. Width is 24–320 pixels.
+Lower order comes first within a section, with IDs breaking ties. A count
+and tooltip identify widgets that don't fit. Each screen gets its own widget
+instance. Settings and state are shared. Run shared background services
+separately so each screen doesn't start another daemon.
 
 For a live check, source the installed
 `/run/current-system/sw/share/cybexos/lib/quickshell-live` and run
