@@ -6,20 +6,83 @@
 # The container is a bare Nix image run as root, not a desktop host, so first it gets what the tests take from one:
 # the interpreters the scripts' first lines name (/usr/bin/python3, /bin/bash), and a copy that the tests which run
 # themselves as nobody can read. Its copy of the repository is one commit deep, which Nix accepts only when told.
+#
+# Multiple beast-nix steps run inside the same container, so the locked Nix binary path and the evaluated devShell
+# script (nix print-dev-env) are cached in /tmp keyed by flake.lock, flake.nix, working directory and architecture.
 set -eu
 [ "${WHOMBAT_CHECK:-}" = 1 ] || { echo "fast-test-container: only for fast-test's container on The Beast" >&2; exit 2; }
 [ $# -gt 0 ] || { echo "usage: tests/fast-test-container <command>..." >&2; exit 2; }
 chmod go+rx .
 flake="git+file://$PWD?shallow=1"
+
+cache_dir=${CYBEXOS_FAST_TEST_CACHE:-/tmp/cybexos-fast-test-env}
+mkdir -p "$cache_dir"
+hashes=$(sha256sum flake.lock flake.nix)
+key=$(printf '%s\n%s\n%s\n' "$(uname -m)" "$PWD" "$hashes" | sha256sum | cut -d' ' -f1)
+nix_cache="$cache_dir/nix-path.$key"
+env_cache="$cache_dir/dev-env.$key"
+
+tmp_nix=
+tmp_env=
+cleanup() {
+  [ -z "$tmp_nix" ] || rm -f "$tmp_nix"
+  [ -z "$tmp_env" ] || rm -f "$tmp_env"
+}
+trap cleanup EXIT INT TERM HUP
+
 # The image's Nix (2.26) can't build some of this Nixpkgs' derivations (the
 # desktop's fontconfig tree: "/setup: No such file or directory"), so the
 # locked Nixpkgs' own Nix runs here, prebuilt. Each run has a store of its own.
-nix=$(nix --extra-experimental-features 'nix-command flakes' build --no-link --print-out-paths \
-  --inputs-from "$flake" 'nixpkgs#nix^out')
+nix=
+if [ -f "$nix_cache" ]; then
+  IFS= read -r cached_nix < "$nix_cache" || cached_nix=
+  if [ -n "$cached_nix" ] && [ -x "$cached_nix/bin/nix" ]; then
+    nix=$cached_nix
+  fi
+fi
+if [ -z "$nix" ]; then
+  nix=$(nix --extra-experimental-features 'nix-command flakes' build --no-link --print-out-paths \
+    --inputs-from "$flake" 'nixpkgs#nix^out')
+  [ -x "$nix/bin/nix" ] || { echo "fast-test-container: resolved nix is not executable: $nix" >&2; exit 1; }
+  tmp_nix="$nix_cache.tmp.$$"
+  printf '%s\n' "$nix" > "$tmp_nix"
+  mv -f "$tmp_nix" "$nix_cache"
+  tmp_nix=
+fi
 PATH="$nix/bin:$PATH"
+export PATH
+
+if [ ! -s "$env_cache" ]; then
+  tmp_env="$env_cache.tmp.$$"
+  "$nix/bin/nix" --extra-experimental-features 'nix-command flakes' print-dev-env "$flake" > "$tmp_env"
+  if [ ! -s "$tmp_env" ]; then
+    echo "fast-test-container: print-dev-env produced an empty environment" >&2
+    exit 1
+  fi
+  mv -f "$tmp_env" "$env_cache"
+  tmp_env=
+fi
+
+trap - EXIT INT TERM HUP
+
+# print-dev-env emits a Bash script (arrays, declare -x, hooks), so source it in Bash.
 # shellcheck disable=SC2016 # the inner shell expands them
-exec nix --extra-experimental-features 'nix-command flakes' develop "$flake" --command sh -c '
+exec bash -c '
+  env_file=$1
+  shift
+  __cybexos_cmd=("$@")
+  set --
+  source "$env_file" || exit 1
+  set -e
   mkdir -p /usr/bin
-  [ -e /usr/bin/python3 ] || ln -s "$(command -v python3)" /usr/bin/python3
-  [ -e /bin/bash ] || ln -s "$(command -v bash)" /bin/bash
-  exec "$@"' sh "$@"
+  if [ ! -e /usr/bin/python3 ]; then
+    py=$(command -v python3)
+    ln -s "$py" /usr/bin/python3
+  fi
+  if [ ! -e /bin/bash ]; then
+    sh_bash=$(command -v bash)
+    ln -s "$sh_bash" /bin/bash
+  fi
+  set -- "${__cybexos_cmd[@]}"
+  unset env_file __cybexos_cmd py sh_bash
+  exec "$@"' bash "$env_cache" "$@"
