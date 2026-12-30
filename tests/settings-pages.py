@@ -325,6 +325,7 @@ TEST_IPC = '''
         }
         // What stays beside the island's clock, and one item's choice pressed.
         function beside(): string { return JSON.stringify(Settings.islandItems.map(item => item.id + ":" + item.show)); }
+        function resetBeside(): void { Settings.resetKeys(["islandItems"], "Beside the clock"); }
         function chooseBeside(id: string, label: string): bool {
             const choice = shell.visibleControl(shell.findNamed(shell.settingsView(), "islandShow-" + id), label);
             if (choice) choice.Accessible.pressAction();
@@ -625,8 +626,7 @@ def main():
             time.sleep(1)
             screenshot('25-control-center-full.png')
             ipc('settings-test', 'setValue', 'barStyle', json.dumps('island'))
-            ipc('settings-test', 'setValue', 'islandItems',
-                json.dumps([dict(zip(('id', 'show'), item.split(':'))) for item in usual]))
+            ipc('settings-test', 'resetBeside')
             wait(lambda: beside() == usual, 'the usual list again')
 
             # The page whose name the pointer rests on is made out of sight,
