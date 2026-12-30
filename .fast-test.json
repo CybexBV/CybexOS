@@ -77,10 +77,10 @@
     },
     {
       "name": "lint",
-      "about": "A quick run of the linters here before anything else, for the workflows and scripts; the regression step runs them too.",
+      "about": "A quick run of the linters here before anything else, in the lightweight lint devShell; the regression step runs them too.",
       "first": true,
-      "when": [".github/**", "assets/**", "arch/**", "tests/arch/**", "lifecycle/cybexos/backends/**"],
-      "run": "nix --extra-experimental-features 'nix-command flakes' develop --command tests/lint",
+      "when": ["*.nix", "*.py", "*.sh", "*.bash", "scripts/**", "release/**", "desktop/**", "installer/**", "lifecycle/**", "lifecycle/cybexos/backends/**", "nix/**", "tests/**", "tests/arch/**", ".github/**", "assets/**", "arch/**"],
+      "run": "nix --extra-experimental-features 'nix-command flakes' develop .#lint --command tests/lint",
       "retry": false
     },
     {
@@ -93,9 +93,10 @@
     },
     {
       "name": "qml-lint",
-      "about": "QML lint here (about 20 seconds), beside the shell step that runs it too: a failure stops The Beast's runs instead of waiting for their end.",
-      "when": ["desktop/quickshell/**", "tests/qml-lint", "tests/shell_native.py"],
-      "run": "nix --extra-experimental-features 'nix-command flakes' develop --command tests/qml-lint",
+      "about": "QML lint here before anything else, in the lightweight qml-lint devShell (a few seconds cached), before queuing on The Beast.",
+      "first": true,
+      "when": ["desktop/quickshell/**", "desktop/notification-images/**", "tests/qml-lint", "tests/shell_native.py"],
+      "run": "nix --extra-experimental-features 'nix-command flakes' develop .#qml-lint --command tests/qml-lint",
       "retry": false
     },
     {
