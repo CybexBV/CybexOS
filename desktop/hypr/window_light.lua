@@ -68,6 +68,9 @@ end
 
 function M.opened(window)
   if rawget(_G, "__cybexos_optical_effects") == false or not suits(window) then return false end
+  -- One that comes out of the clock's island gets it as it arrives.
+  local drop = package.loaded["island_drop"]
+  if type(drop) == "table" and drop.bare(window) then return false end
   local play = light()
   if not play then return false end
   local edge, glow = M.colors()

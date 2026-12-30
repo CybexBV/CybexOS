@@ -118,7 +118,12 @@ bind(mainMod .. " + SHIFT + V", hl.dsp.exec_cmd("clipboard-image-to-file"),
 bind(mainMod .. " + CTRL + V", hl.dsp.global("quickshell:clipboardHistory"),
   { description = "Clipboard: Clipboard history" }, "clipboard.history")
 
-bind(mainMod .. " + Q", hl.dsp.window.close(), { description = "Windows: Close window" }, "windows.close")
+-- Settings goes back into the clock's island by itself (island_drop.lua).
+local function close_window()
+  local ok, drop = pcall(require, "island_drop")
+  if ok and type(drop) == "table" then drop.close() else hl.dispatch(hl.dsp.window.close()) end
+end
+bind(mainMod .. " + Q", close_window, { description = "Windows: Close window" }, "windows.close")
 bind(mainMod .. " + F", function() require("workspaces").toggle_floating() end, { description = "Windows: Toggle floating" }, "windows.toggle-floating")
 bind(mainMod .. " + J", hl.dsp.layout("togglesplit"), { description = "Windows: Toggle split" }, "windows.toggle-split")
 bind(mainMod .. " + BACKSPACE", hl.dsp.window.set_prop({ prop = "alpha", value = "0.85 toggle" }),

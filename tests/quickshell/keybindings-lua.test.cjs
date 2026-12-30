@@ -49,7 +49,8 @@ test('defaults preserve the baseline with the reviewed dictation changes, includ
         // Super+Shift+arrow swaps tiles. A window moved to a workspace now
         // takes you along; Super+Shift+Alt+number sends it alone. Super+arrow
         // goes through tile_marks.lua, which shows where the focus went
-        // (2026-12-22).
+        // (2026-12-22). Super+Q goes through island_drop.lua, which leaves
+        // Settings to the shell and closes any other window (2026-12-30).
         const announced = {'Hardware keys: Volume up': 'cybexos-volume-up',
             'Hardware keys: Volume down': 'cybexos-volume-down'};
         const renamed = {'Shell: Control Panel': 'Shell: Control Center'};
@@ -66,6 +67,7 @@ test('defaults preserve the baseline with the reviewed dictation changes, includ
         const expected = old.flatMap(row => {
             if (removed.has(row.options.description)) return [];
             if (row.options.description === 'Apps: 1Password') return [];
+            if (row.options.description === 'Windows: Close window') return [{...row, dispatcher: [row.dispatcher]}];
             if (row.options.description === 'Apps: Spotify')
                 return [...(proprietary ? [row] : []), {
                     keys: 'SUPER + SHIFT + SLASH',
