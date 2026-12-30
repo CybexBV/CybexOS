@@ -59,7 +59,22 @@ with step("a group has one mark, on the tab in front"):
     # Three as wide as the window, with the gaps between them; the mark on the last.
     assert abs(now["x"] + now["w"] - (left + wide)) < 2 and abs(now["w"] - (wide - 8) / 3) < 2 and top - 40 < now["y"] < top - 20, now
 
-with step("the mark glides, and the new window covers the old one before that goes"):
+def bring_tab(name):
+    lua('hl.dispatch(hl.dsp.focus({ window = wm.window("wm-third") }))')
+    for _ in range(4):
+        if front() == name:
+            break
+        lua('hl.dispatch(hl.dsp.group.next())')
+        time.sleep(0.5)
+    assert wait(rested, 4) and front() == name, (front(), tabs())
+    away(0.5)
+
+
+tabs_second: Path = out / "tabs-second.ppm"
+
+
+def step_tabs_glide():
+    global tabs_second
     dump("tabs-third")
     # Once to warm up: the processor that draws here takes its time over every shader it sees for the first time.
     lua('wm.tabbing("tabs-cold", 600, "wm-third", function() hl.dispatch(hl.dsp.group.prev()) end)')
@@ -70,7 +85,7 @@ with step("the mark glides, and the new window covers the old one before that go
     film("tabs-next", 34, 0.02)
     rows = tabbed("tabs-next")
     away()
-    second = dump("tabs-second")
+    tabs_second = dump("tabs-second")
     moving = [r for r in rows if 1.02 < r["mark"] < 1.98]
     results["tabs-next"] = {"first": rows[1], "last": rows[-1], "steps between": len(moving), "faintest old": min((r["under"] for r in rows if r["fade"] < 0.99), default=1),
                             "first frame, ms": [round(r[2]["at"] - r[1]["at"]) for r in (cold, rows)]}
@@ -84,12 +99,16 @@ with step("the mark glides, and the new window covers the old one before that go
     left, top, wide, high = box("wm-third")
     spot = (left + 60, top + high - 200, wide - 120, 120)
     lights = {path.name: light(path, *spot) for path in sorted(out.glob("tabs-next-*.ppm"))}
-    settled = max(light(out / "tabs-third.ppm", *spot), light(second, *spot))
+    settled = max(light(out / "tabs-third.ppm", *spot), light(tabs_second, *spot))
     results["tabs-light"] = {"settled": round(settled, 1), "brightest": round(max(lights.values()), 1)}
     machine.log(f"tabs: {results['tabs-light']}")
     assert max(lights.values()) < settled + 3, lights
 
-with step("a click on a tab goes there, and back round the end"):
+
+filmed_step("the mark glides, and the new window covers the old one before that goes", step_tabs_glide, reset=lambda: bring_tab("wm-flown"))
+
+
+def step_tabs_click():
     now = tabs()
     move(now["x"] - now["w"] / 2, now["y"] + now["h"] / 2, 0.3)
     button(True)
@@ -100,6 +119,9 @@ with step("a click on a tab goes there, and back round the end"):
     assert wait(lambda: front() == "wm-flown", 3) and wait(lambda: tabs()["mark"] == 2, 3), (front(), tabs())
     away(0.1)
 
+
+filmed_step("a click on a tab goes there, and back round the end", step_tabs_click, reset=lambda: bring_tab("wm-third"))
+
 with step("the mark goes out when the group isn't in use"):
     lua('hl.dispatch(hl.dsp.focus({ window = wm.window("wm-first") }))')
     assert wait(lambda: tabs()["lit"] == 0, 3), tabs()
@@ -107,7 +129,8 @@ with step("the mark goes out when the group isn't in use"):
     lua('hl.dispatch(hl.dsp.focus({ window = wm.window("wm-flown") }))')
     assert wait(lambda: tabs()["lit"] == 1, 3), tabs()
 
-with step("quickly on and back it ends right, with one window there"):
+
+def step_tabs_quick():
     for _ in range(3):
         lua('hl.dispatch(hl.dsp.group.next()); wm.later(40, function() hl.dispatch(hl.dsp.group.next()) end); wm.later(90, function() hl.dispatch(hl.dsp.group.prev()) end)')
         time.sleep(0.4)
@@ -117,15 +140,30 @@ with step("quickly on and back it ends right, with one window there"):
         lua('hl.dispatch(hl.dsp.group.next())')
         time.sleep(0.9)
     away()
-    assert differs(second, dump("tabs-again")) < NOISE, "it doesn't look as it did"
+    assert differs(tabs_second, dump("tabs-again")) < NOISE, "it doesn't look as it did"
 
-with step("without movement it is the same row"):
-    lua('cybexos_reduced_motion(true); hl.dispatch(hl.dsp.group.prev())')
-    now = tabs()
-    assert (now["mark"], now["current"], now["shift"], now["fade"]) == (0, 0, 0, 1), now
-    lua('hl.dispatch(hl.dsp.group.next()); cybexos_reduced_motion(false)')
-    away(0.6)
-    assert differs(second, dump("tabs-still")) < NOISE, "it looks different without movement"
+
+filmed_step("quickly on and back it ends right, with one window there", step_tabs_quick, reset=lambda: bring_tab("wm-flown"))
+
+
+def reset_tabs_reduced():
+    lua('cybexos_reduced_motion(false)')
+    bring_tab("wm-third")
+
+
+def step_tabs_reduced():
+    try:
+        lua('cybexos_reduced_motion(true); hl.dispatch(hl.dsp.group.prev())')
+        now = tabs()
+        assert (now["mark"], now["current"], now["shift"], now["fade"]) == (0, 0, 0, 1), now
+        lua('hl.dispatch(hl.dsp.group.next()); cybexos_reduced_motion(false)')
+        away(0.6)
+        assert differs(tabs_second, dump("tabs-still")) < NOISE, "it looks different without movement"
+    finally:
+        lua('cybexos_reduced_motion(false)')
+
+
+filmed_step("without movement it is the same row", step_tabs_reduced, reset=reset_tabs_reduced)
 
 with step("it survives a tab that closes, and a plugin that goes, halfway"):
     lua('hl.dispatch(hl.dsp.group.next()); hl.dispatch(hl.dsp.window.close({ window = wm.window("wm-flown") }))')
@@ -138,7 +176,6 @@ with step("it survives a tab that closes, and a plugin that goes, halfway"):
     dump("tabs-hyprlands-own")
     lua('hl.dispatch(hl.dsp.group.next())')
     user(f"hyprctl -i 0 plugin load {PLUGIN}")
-    time.sleep(1.5)
     load(layout="dwindle")
     assert hypr("clients") and len(client("wm-third")["grouped"]) == 2, hypr("clients")
 fresh()

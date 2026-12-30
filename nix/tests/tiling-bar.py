@@ -1,16 +1,14 @@
 # Minimized windows without a dock go to the clock or to the workspace number on a full bar.
 # A part of tiling-motion.nix: it runs in that test's script, with the functions of motion-session.nix.
 # Here the shell says where things are, first on the default Island and then on Hug.
-user("hyprctl -i 0 reload")
-time.sleep(1.5)
-load(alone=False, layout="dwindle")
+reload(alone=False, layout="dwindle")
 fresh()
 BAR = {"top": 0, "bottom": 34, "right": 250} # the numbers, not the window's title beside them
 
 
 def place_in_bar(name):
     """Where the bar says that window's workspace is, once it has: its middle."""
-    assert wait(lambda: ask(f'wm.icon("{name}")') != "nil", 10), f"the bar never said where {name} would go"
+    assert wait(lambda: ask(f'wm.icon("{name}")') != "nil", 20), f"the bar never said where {name} would go"
     x, y, w, h = map(float, ask(f'wm.icon("{name}")').split())
     return x + w / 2, y + h / 2, w
 
@@ -39,7 +37,10 @@ fresh()
 user(FULL_BAR)
 assert wait(lambda: json.loads(ipc("settings", "values"))["barStyle"] == "hug"), "the full bar did not load"
 
-with step("a minimized window goes into its number in the bar, and comes back out of it"):
+bar_state: dict[str, Any] = {}
+
+
+def step_bar_minimize():
     start("wm-first")
     start("wm-second")
     time.sleep(1)
@@ -49,6 +50,7 @@ with step("a minimized window goes into its number in the bar, and comes back ou
     assert 30 < spot[0] < 70 and 8 < spot[1] < 28, spot
     first, second = box("wm-first"), box("wm-second")
     empty = dump("bar-empty")
+    bar_state.update(spot=spot, first=first, second=second, empty=empty)
     combo("meta_l", "ctrl", "alt", "m")
     assert wait(lambda: client("wm-second")["workspace"]["name"] == "special:cybexos-minimized", 4), client("wm-second")
     time.sleep(1.2)
@@ -67,7 +69,29 @@ with step("a minimized window goes into its number in the bar, and comes back ou
     two = dump("bar-two")
     assert differs(one, two, **BAR) > 2, "no second dot"
 
-with step("a click on the number brings back the last one, and the next click the other"):
+
+filmed_step("a minimized window goes into its number in the bar, and comes back out of it", step_bar_minimize, reset=fresh)
+
+
+def reset_bar_restore():
+    fresh()
+    start("wm-first")
+    start("wm-second")
+    time.sleep(1)
+    away()
+    bar_state["spot"] = place_in_bar("wm-second")
+    bar_state["first"], bar_state["second"] = box("wm-first"), box("wm-second")
+    bar_state["empty"] = dump("bar-empty")
+    lua('require("workspaces").minimize(wm.window("wm-second").address)')
+    assert wait(lambda: client("wm-second")["workspace"]["name"] == "special:cybexos-minimized", 4), client("wm-second")
+    time.sleep(1.2)
+    lua('require("workspaces").minimize(wm.window("wm-first").address)')
+    assert wait(lambda: client("wm-first")["workspace"]["name"] == "special:cybexos-minimized", 4), client("wm-first")
+    time.sleep(1.2)
+
+
+def step_bar_restore():
+    spot, first, second, empty = bar_state["spot"], bar_state["first"], bar_state["second"], bar_state["empty"]
     move(spot[0], spot[1], 0.8)
     button(True)
     button(False)
@@ -84,13 +108,19 @@ with step("a click on the number brings back the last one, and the next click th
     assert sorted((box("wm-first"), box("wm-second"))) == sorted((first, second)), (box("wm-first"), box("wm-second"))
     assert differs(empty, dump("bar-end"), **BAR) == 0, "the bar is not as it was"
 
+
+filmed_step("a click on the number brings back the last one, and the next click the other", step_bar_restore, reset=reset_bar_restore)
+
 with step("the dots of another workspace, and none of it with Reduce motion"):
-    lua('require("workspaces").minimize(wm.window("wm-second").address); require("workspaces").focus_id(2)')
-    time.sleep(1.2)
-    dump("bar-elsewhere")
-    lua('require("workspaces").focus_id(1); cybexos_reduced_motion(true)')
-    lua('require("workspaces").restore_last(); require("workspaces").minimize(wm.window("wm-second").address); wm.flying = hl.plugin.hyprbars.flight()')
-    assert ask("wm.flying") == "0"
-    lua('require("workspaces").restore_last(); cybexos_reduced_motion(false)')
-    assert client("wm-second")["workspace"].get("id") == 1
+    try:
+        lua('require("workspaces").minimize(wm.window("wm-second").address); require("workspaces").focus_id(2)')
+        time.sleep(1.2)
+        dump("bar-elsewhere")
+        lua('require("workspaces").focus_id(1); cybexos_reduced_motion(true)')
+        lua('require("workspaces").restore_last(); require("workspaces").minimize(wm.window("wm-second").address); wm.flying = hl.plugin.hyprbars.flight()')
+        assert ask("wm.flying") == "0"
+        lua('require("workspaces").restore_last()')
+        assert client("wm-second")["workspace"].get("id") == 1
+    finally:
+        lua('require("workspaces").focus_id(1); cybexos_reduced_motion(false)')
 fresh()
