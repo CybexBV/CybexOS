@@ -3,8 +3,8 @@
 The 2026-11 UI review (a two-round design council over real-engine
 screenshots) settled one vocabulary for how the shell shows where you are,
 where the keyboard is, what is on, and what to do next. Every native surface
-— the menubar, the Control Center, notifications, Settings, Software,
-Software Update and the welcome guide — uses it. Plugins keep their own API
+— the menubar, the Control Center, notifications, Settings, Software and
+the welcome guide — uses it. Plugins keep their own API
 (`Ui/`, `Style`) unchanged.
 
 ## Selected, hovered and focused
@@ -167,7 +167,7 @@ When the clock returns, its usual controls are available again.
 - The header opens music, the calendar, workspaces and tools, the shelf,
   notifications and Control Center. Stay awake, Focus and recording have
   direct controls.
-  Active indicators stay beside the clock. Software Update shows only an
+  Active indicators stay beside the clock. The update indicator shows only an
   icon, even when ready to install. Hover for its status or click to open it.
 - The original bar still reserves the same space. A centred layer hosts
   both the clock and the panel, and its input region covers only the

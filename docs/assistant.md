@@ -64,7 +64,7 @@ opens when asked and goes again when closed.
 - **Suggestions that fit.** A new question offers a few plain suggestions
   for what is in front of you, and none of them changes anything until you
   say so: an update that failed ("Why did the update fail?", with what
-  Software Update knows attached), a Cybex OS update that was kept ("What's
+  Software knows attached), a Cybex OS update that was kept ("What's
   new in 1.0.10?"), a warning repeated three times in an hour ("Why does
   "Wi-Fi disconnected" keep happening?"), the latest notification that is not
   the assistant's own (in the last hour), the focused app, **Check this
@@ -119,7 +119,7 @@ opens when asked and goes again when closed.
   what went wrong in plain words and offers the fix that matches it:
   **Sign in again** when the agent's sign-in expired, **Open Software** when
   the agent is missing, **Try again** after a crash or a network error,
-  **Open Software Update** for a staged change that failed, and **Edit** to
+  **Open Updates** for a staged change that failed, and **Edit** to
   change the question. Each failure names whose answer failed (Claude Code
   or Codex) and keeps the agent's own message under it.
 - **Replies.** The header says who answered and how long it took; your
@@ -200,7 +200,7 @@ opens when asked and goes again when closed.
   button; the conversation goes at once and **Undo** brings it back until the
   panel closes or another is deleted. **Clear history…** asks once, inside
   the panel, and removes every conversation, stopping one still running (a
-  change it already staged stays in Software Update). Only the assistant's
+  change it already staged stays in Software → Updates). Only the assistant's
   history is cleared: Claude Code's and Codex's own session files stay, so
   their own `--resume` lists are untouched. Settings → Assistant →
   Conversations shows the count and opens or clears the history too.
@@ -383,7 +383,7 @@ in `shell.json` becomes one entry per key, by its value rather than its
 bytes, so the shell rewriting the file does not stop Undo; a widget is one
 entry for its folder; other files one entry each, with the earlier version
 kept on disk (0600) so Undo survives a restart of the service. Apps, routines
-and staged system changes (which Software Update owns and undoes) are entries
+and staged system changes (which Software owns and undoes) are entries
 too. Settings → Assistant → **Changes Ask Cybex made** lists them by day, links each
 to its conversation, and offers Undo, Remove or Delete while it can still be
 undone. The log follows **Keep conversations**: 30 days, forever, or nothing

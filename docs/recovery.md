@@ -63,7 +63,7 @@ menu with **The last start didn't finish** and starts the default after 30
 seconds, unless an earlier version is chosen. Turning the computer off at the
 disk passphrase also leaves the mark, so the notice then appears once without
 anything being wrong. An unconfirmed update trial still returns to the previous
-version by itself, and Software Update explains that after sign-in.
+version by itself, and Software explains that after sign-in.
 
 System health requires what a person needs to use and repair the computer: the
 boot target, NetworkManager, the login manager and, in an authenticated

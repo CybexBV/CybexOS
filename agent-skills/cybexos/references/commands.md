@@ -88,8 +88,8 @@ These commands target NixOS. [Arch Linux](arch.md) describes the retired base.
 - `cybex update rollback [ID] [--json]` *(admin)*: restore the pending or
   selected deployment's previous system and configuration. No automatic reboot
   or application-data rollback is implied. The person's decision.
-- `cybexos-software-update`: open the Software Update app, which also prepares
-  and installs device firmware.
+- `cybexos-software-update` opens **Software → Updates** for system changes,
+  device firmware and this account's Flathub updates.
 
 ## Apps
 

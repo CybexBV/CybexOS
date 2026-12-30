@@ -32,7 +32,7 @@ The machine's configuration declares its channel
 (`cybexos.updates.channel`; the installer writes the medium's, stable for a
 final ISO). An administrator can choose the other one at runtime with
 `cybex update channel stable|beta` or **Get beta releases** in Settings →
-Bar & Control Center → Updates; Software Update itself offers no channel
+Bar & Control Center → Updates; Software itself offers no channel
 choice. The choice is kept in
 `/var/lib/cybexos/update-channel.json`, so it needs no rebuild and survives a
 generation rollback; choosing the declared channel again removes it.
@@ -43,7 +43,7 @@ A machine is never moved back to an older version. After moving from beta to
 stable, or when its release is withdrawn, it can run a newer version than its
 channel's newest release. Discovery then reports the neutral state `ahead`
 (`installed`, and the channel's newest as `available`): no error, no update
-indicator, and Software Update's up-to-date page says that Cybex OS updates
+indicator, and Software's up-to-date page says that Cybex OS updates
 resume with the channel's next release, and so do NixOS package updates, which
 releases pin. A Cybex OS update
 prepared on beta becomes stale when the machine moves to stable, and
@@ -504,7 +504,7 @@ tarball, goes on to GitHub unchanged, so the job needs the pushed commit.
 
 In the guest, `cybex update check` must offer the release, then the updater
 prepares it as people would: 1.0.25 and 1.0.26 the release alone (`cybex
-update stage cybexos`), later ones what Software Update offers, and on an
+update stage cybexos`), later ones what Software offers, and on an
 updater before 1.0.32 the release alone again when that fails. It applies
 the update. When the boot changed, it trial-boots, signs in and the desktop
 confirms it; when it didn't, the updater activates it at once and makes it

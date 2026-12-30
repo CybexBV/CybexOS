@@ -170,7 +170,7 @@ Neither reads a real battery.
 
 ## Log out, restart and shut down
 
-The Control Center, Software Update and Super+Shift+M all end the session
+The Control Center, Software → Updates and Super+Shift+M all end the session
 through `cybexos-session-action`. Before it logs out, restarts or shuts down,
 it sends SIGTERM to the apps that own a window (`hyprctl clients`) and to tray
 apps (the StatusNotifierWatcher's items), and waits up to five seconds for them
