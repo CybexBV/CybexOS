@@ -446,6 +446,8 @@ var MESSAGES = {
     "Applying…": "Toepassen…",
     "Apply…": "Toepassen…",
     "Approve as": "Goedkeuren als",
+    "Approve as %1": "Goedkeuren als %1",
+    "Approved": "Goedgekeurd",
     "Apps": "Apps",
     "Apps and setup": "Apps en instellen",
     "Apps can be installed once Cybex OS is installed on this computer.": "Apps kunnen worden geïnstalleerd zodra Cybex OS op deze computer is geïnstalleerd.",

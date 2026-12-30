@@ -21,7 +21,8 @@ PanelWindow {
     // Map immediately on open intent so the first Loader can incubate. Once
     // Popouts.open drops, `presented` keeps the surface alive through the
     // closing animation.
-    visible: bar.visible && (bar.islandMode || (live && (Popouts.open || popout.presented)))
+    readonly property bool covered: Island.authenticating(bar.outputName)
+    visible: bar.visible && !covered && (bar.islandMode || (live && (Popouts.open || popout.presented)))
     anchors {
         top: Settings.position === "top"
         bottom: Settings.position === "bottom"
@@ -51,7 +52,7 @@ PanelWindow {
     // when it folds, just as an unmapped detached panel would.
     // An answer under the clock takes it at once, and shares it from there on
     // so a click beside it still reaches the grab (LauncherWindow.qml).
-    WlrLayershell.keyboardFocus: !root.visible ? WlrKeyboardFocus.None
+    WlrLayershell.keyboardFocus: !root.visible || NetworkOverlayState.authenticationActive ? WlrKeyboardFocus.None
         : root.bar.islandTyping && !root.typingReady ? WlrKeyboardFocus.Exclusive
         : !root.island || root.bar.popoutActive || root.bar.islandTyping ? WlrKeyboardFocus.OnDemand
         : WlrKeyboardFocus.None
@@ -68,10 +69,12 @@ PanelWindow {
     }
 
     HyprlandFocusGrab {
-        active: root.typingReady
-            || root.live && Popouts.open && (!root.island || root.island.pinned && !Shelf.dragging)
+        active: !NetworkOverlayState.authenticationActive && !root.covered && (root.typingReady
+            || root.live && Popouts.open && (!root.island || root.island.pinned && !Shelf.dragging))
         windows: [root.bar, root]
         onCleared: {
+            if (NetworkOverlayState.authenticationActive || root.covered)
+                return;
             // Deactivating the old output during an intentional handoff is
             // not an outside click. The newly live host takes over the grab.
             root.bar.islandTyping = false;

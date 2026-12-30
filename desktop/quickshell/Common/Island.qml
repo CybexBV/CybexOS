@@ -13,6 +13,13 @@ Singleton {
 
     readonly property bool active: Settings.barStyle === "island"
 
+    // The Polkit overlay draws the island itself on this output. No part of
+    // the conversation or its input belongs to the bar.
+    property string authenticationScreen: ""
+    function authenticating(screenName) {
+        return authenticationScreen !== "" && authenticationScreen === screenName;
+    }
+
     // Use the workspace blue throughout the island. A custom bar can be
     // light while the page is dark, so resolve the two inks independently.
     function blue(background: color): color {

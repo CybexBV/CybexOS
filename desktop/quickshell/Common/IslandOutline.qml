@@ -17,14 +17,15 @@ Item {
     // With no clock above a card, its surface reaches the screen edge,
     // including the shoulders. A shorter strip cannot contain their curves.
     readonly property bool split: header >= shoulder && Theme.barBg !== Theme.popoutBg
-    readonly property color fill: split ? Theme.barBg : Theme.popoutSurface
+    property color surface: Theme.popoutSurface
+    readonly property color fill: split ? Theme.barBg : surface
     // Of what the shape covers: all of it, or the clock's line on another surface.
     readonly property real reach: split ? Math.min(header, height) : height
 
     Rectangle {
         visible: root.split
         anchors.fill: parent
-        color: Qt.tint(Theme.popoutSurface, Qt.alpha(root.wash, root.wash.a * 0.6))
+        color: Qt.tint(root.surface, Qt.alpha(root.wash, root.wash.a * 0.6))
         topLeftRadius: root.bottomEdge ? root.corner : 0
         topRightRadius: topLeftRadius
         bottomLeftRadius: root.bottomEdge ? 0 : root.corner
