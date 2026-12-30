@@ -383,7 +383,8 @@ Item {
             id: tray
             objectName: "islandTray"
             host: root.host
-            paused: !root.open && !working && (clock.lineOn || root.moment !== null)
+            paused: Island.authenticating(root.host.outputName)
+                || !root.open && !working && (clock.lineOn || root.moment !== null)
             limit: root.limit
             drawn: traySpring.value
             bottomEdge: root.bottomEdge

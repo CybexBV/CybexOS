@@ -270,6 +270,7 @@ LOOK = """
         function look(): string {
             const panel = host.panelRoot;
             return JSON.stringify({ open: Popouts.open && panel !== null, name: Popouts.currentName,
+                authenticating: Island.authenticating(host.bar.outputName),
                 island: !!host.island, pinned: !!host.island && host.island.pinned,
                 shown: host.frontSlot < 0 ? "" : host.nameFor(host.frontSlot),
                 phase: Dictation.phase, voice: Island.dictationScreen,
@@ -1448,8 +1449,88 @@ def widgets(session):
     assert session.log().count(marker) == 1
 
 
+def authentication(session):
+    def step(name):
+        session.ask("test-request", "step", name)
+
+    def state():
+        return json.loads(session.ask("test-request", "state"))
+
+    def focused():
+        return json.loads(session.ask("polkit", "status"))["responseFocused"]
+
+    session.ask("control-center", "set", "wallDir", json.dumps(str(session.shell / "assets/alpine")))
+    session.ask("control-center", "set", "wall", '"aurora.jpg"')
+    # Keep a keyboard on the seat between wtype calls so Sway does not
+    # withdraw focus as soon as the virtual keyboard disconnects.
+    session.start(["wtype", "-s", "600000"], "seat-keyboard.log")
+    session.until("the clock", island=True, settled=True)
+    step("start")
+    session.until("the request to take the clock's place", authenticating=True)
+    session.wait(lambda: 0 < state()["top"] < 35, "the prompt at the top")
+    assert state()["cue"] == "fingerprint" and not focused()
+    session.screenshot("fingerprint.png")
+    prompt_height = state()["height"]
+    step("retry")
+    assert state()["retry"] and not focused()
+    session.screenshot("retry.png")
+    step("key")
+    assert state()["cue"] == "securityKey" and not state()["retry"] and not focused()
+    session.screenshot("key.png")
+    step("password")
+    session.wait(focused, "password focus")
+    session.press("wrong", "-k", "Return")
+    session.wait(lambda: state()["failed"] and focused(), "another try after a wrong password")
+    session.screenshot("wrong.png")
+    session.press("-k", "Escape")
+    assert state()["cancelled"] and not state()["visible"] and not focused()
+
+    step("start")
+    step("password")
+    session.wait(focused, "a fresh password request")
+    session.screenshot("password.png")
+    session.press("example", "-k", "Return")
+    confirmation = state()
+    assert confirmation["visible"] and not confirmation["prompt"] and not focused(), confirmation
+    session.screenshot("approved.png")
+    session.until("the clock after success", authenticating=False)
+    assert not state()["visible"]
+
+    # A new request interrupts the confirmation, even when the previous
+    # conversation disappeared immediately. No timeout may dismiss it.
+    session.ask("control-center", "set", "position", '"bottom"')
+    step("start")
+    step("success")
+    assert state()["visible"] and not state()["active"]
+    step("start")
+    session.wait(lambda: state()["top"] > state()["screen"] / 2, "the prompt at the bottom")
+    session.screenshot("bottom.png")
+    # This message normally disappears after four seconds. Its time
+    # shouldn't start until the authentication prompt leaves.
+    session.ask("control-center", "set", "notifDuration", "4")
+    session.ask("island", "play", "message")
+    session.until("a waiting message", toasts=1)
+    time.sleep(4.5)
+    bottom = state()
+    assert bottom["prompt"] and abs(bottom["height"] - prompt_height) < 2, bottom
+    assert session.look()["toasts"] == 1
+    step("cancel")
+    assert not state()["visible"]
+    session.until("the message coming back", authenticating=False, toasts=1, settled=True, depth=lambda n: n > 60)
+    session.until("the message timing out", toasts=0)
+
+    session.ask("control-center", "set", "barStyle", '"hug"')
+    session.until("the full bar", island=False)
+    step("start")
+    session.wait(lambda: state()["prompt"] and state()["height"] > 0, "the normal dialog")
+    centered = state()
+    assert abs(centered["top"] * 2 + centered["height"] - centered["screen"]) < 3, centered
+    step("success")
+    assert not state()["visible"]
+
+
 # Each in a session of its own, so they run side by side (main).
-PARTS = {part.__name__: part for part in (front, pages, tiles, ending, notes, states, icons, daylight, keys, fraction, island, moments, shelf, lines, cards, widgets, takeovers)}
+PARTS = {part.__name__: part for part in (front, pages, tiles, ending, notes, states, icons, daylight, keys, fraction, island, moments, shelf, lines, cards, widgets, takeovers, authentication)}
 
 
 def main(parts=PARTS, session_type=ControlCenter, script=__file__, about=__doc__):
@@ -1501,7 +1582,15 @@ def main(parts=PARTS, session_type=ControlCenter, script=__file__, about=__doc__
             session.script("cybexos-runtime", f"import os, sys\nif sys.argv[1:2] == ['ipc']:\n    os.execvp('qs', ['qs', 'ipc', '-p', {str(session.shell)!r}, 'call', *sys.argv[2:]])\nsys.exit(1)\n")
             session.script("omasnap", f"import sys\nopen({str(session.done)!r}, 'a').write('omasnap ' + ' '.join(sys.argv[1:]) + '\\n')\n")
             session.script("gio", "import os, sys\nif sys.argv[1:3] == ['trash', '--']:\n    os.unlink(sys.argv[3])\n")
-        if session_type is ControlCenter and options.part not in ("island", "moments", "shelf", "lines", "cards", "widgets", "takeovers"):
+        if options.part == "authentication":
+            shutil.copyfile(ROOT / "tests/fixtures/control-center/PolkitFixture.qml", session.shell / "PolkitFixture.qml")
+            with (session.shell / "qmldir").open("a") as types:
+                types.write("\nPolkitFixture PolkitFixture.qml\n")
+            session.patch(session.shell / "PolkitWindow.qml",
+                          ("    PolkitAgent {", "    PolkitFixture {\n        panel: root"),
+                          ('Qt.binding(() => Updates.deployment.changeKind || "")', '"update"'),
+                          ('Quickshell.env("USER") || ""', '"john"'))
+        if session_type is ControlCenter and options.part not in ("island", "moments", "shelf", "lines", "cards", "widgets", "takeovers", "authentication"):
             # These parts drive the full bar's icons and their anchored panels.
             session.preferences.write_text(json.dumps({"v": 30, "barStyle": "hug"}) + "\n")
         if options.part == "island":

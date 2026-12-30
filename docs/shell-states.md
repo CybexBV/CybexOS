@@ -333,10 +333,17 @@ made and reopen it to cancel.
 
 ## The password box
 
-`PolkitPrompt.qml` in `PolkitWindow.qml`, whenever something needs an
-administrator (before and after:
-[before](measurements/password-box-before-2026-12-27.png),
-[after](measurements/password-box-after-2026-12-27.png)).
+Desktop requests for permission use `PolkitPrompt.qml` in `PolkitWindow.qml`.
+With the Island bar, the [request takes the clock's place](measurements/island-authentication-2026-12-30/README.md)
+on the focused screen, at the top or bottom. It stays there even over a
+fullscreen app or a hidden bar. A notification waits its turn. Other bar
+styles keep the [centred dialog](measurements/password-box-after-2026-12-27.png).
+
+Polkit's own window keeps the keyboard until the request ends. Escape or
+**Cancel** stops it. Clicking outside leaves it open. On success, the
+island briefly says **Approved** after returning the keyboard and pointer
+to the app. A new request takes its place immediately. The bar never sees
+the password. Login, the lock screen and terminal `sudo` keep their own prompts.
 
 - **The title says what happens and the button does it:** "Install the
   update", **Install**. The words come from polkit's name for the request
@@ -350,8 +357,8 @@ administrator (before and after:
   app's own sentence under it.
 - **Details** holds that sentence, polkit's name for the request and the
   account. Nothing technical stands outside it.
-- **One field:** no name while there is one administrator to answer. With
-  more, **Approve as** chooses; someone else's password is named. A question
+- **One field:** the island shows the account beside the lock. With more
+  than one account, **Approve as** lets you choose. A question
   from PAM that is not the password (a code) keeps its own words above it.
 - **Touch first:** a fingerprint reader or security key takes the field's
   place until it hands over to the password.

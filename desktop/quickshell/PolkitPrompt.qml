@@ -11,6 +11,7 @@ FocusScope {
     id: root
 
     required property var flow
+    property bool island: false
     // What the prepared deployment changes and who is signed in, from the window.
     property string changeKind: ""
     property string user: ""
@@ -42,7 +43,9 @@ FocusScope {
     // password, so it only speaks while no response is requested.
     readonly property string feedbackCue: PolkitHelpers.authenticationCue(feedback)
     readonly property bool cueActive: feedbackCue !== "" && !responseRequired && !finished
+    readonly property color touchInk: cueRetry ? Theme.redText : Island.ink
     property bool cueRetry: false
+    onFeedbackCueChanged: if (feedbackCue !== "fingerprint") cueRetry = false
     readonly property bool gpuReady: GraphicsInfo.api !== GraphicsInfo.Software
         && GraphicsInfo.api !== GraphicsInfo.Unknown
     readonly property bool waitingHalo: cueActive
@@ -53,7 +56,7 @@ FocusScope {
     property real shake: 0
 
     readonly property int blockRadius: Theme.assistantBlockRadius
-    readonly property int blockSpacing: Theme.scaled(18)
+    readonly property int blockSpacing: island ? Theme.px(18) : Theme.scaled(18)
 
     function detailText() {
         if (ask.message !== "")
@@ -240,9 +243,76 @@ FocusScope {
         color: Theme.chip
     }
 
+    component TouchMark: Item {
+        anchors.verticalCenter: parent.verticalCenter
+        width: Theme.scaled(34)
+        height: width
+
+        // Concentric breathing halos while the reader waits,
+        // and a red pulse for a finger it doesn't know.
+        Loader {
+            anchors.centerIn: parent
+            width: parent.width * 1.9
+            height: width
+            active: visible && root.haloActive
+            sourceComponent: ShaderEffect {
+                id: haloShader
+                readonly property color u_accent: root.island ? root.touchInk : Theme.accent
+                readonly property color u_ok: Theme.ok
+                readonly property color u_error: Theme.redText
+                property real u_time: 0.0
+                readonly property real u_waiting: root.waitingHalo ? 1.0 : 0.0
+                readonly property real u_success: 0.0
+                readonly property real u_fail: root.failProgress
+                readonly property real u_dark: Theme.dark ? 1.0 : 0.0
+
+                fragmentShader: Qt.resolvedUrl("Shaders/biometric_halo.frag.qsb")
+
+                UniformAnimator {
+                    target: haloShader
+                    uniform: "u_time"
+                    from: 0.0
+                    to: 1.0
+                    duration: Theme.seconds(2.4)
+                    loops: Animation.Infinite
+                    running: root.waitingHalo && root.visible && Theme.opticalEffects
+                }
+            }
+        }
+        Sym {
+            anchors.centerIn: parent
+            name: root.feedbackCue === "securityKey" ? "passkey" : "fingerprint"
+            size: parent.width
+            color: root.island ? root.touchInk : Theme.accentText
+        }
+    }
+
+    component TouchCue: Column {
+        spacing: root.island ? Theme.px(3) : 0
+        Text {
+            objectName: parent.visible ? "polkitCue" : ""
+            width: parent.width
+            text: root.cueActive ? I18n.tr(PolkitHelpers.cueText(root.feedbackCue, root.cueRetry)) : ""
+            textFormat: Text.PlainText
+            font.family: Theme.fontMenu
+            font.pixelSize: Theme.typography.primary
+            font.weight: Theme.weightMedium
+            color: root.island && root.cueRetry ? Theme.redText : Theme.textHi
+            wrapMode: Text.Wrap
+        }
+        Text {
+            width: parent.width
+            text: I18n.tr(PolkitHelpers.CUE_NOTE)
+            font.family: Theme.fontMenu
+            font.pixelSize: Theme.typography.secondary
+            color: Theme.textMid
+            wrapMode: Text.Wrap
+        }
+    }
+
     component DialogAction: SettingsUi.SettingsAction {
         flat: true
-        height: Theme.scaled(36)
+        height: root.island ? Math.max(Theme.px(36), Theme.inlineActionHeight) : Theme.scaled(36)
         radius: Theme.chipRadius + 1
         sidePadding: filled ? Theme.scaled(16) : 8
     }
@@ -264,17 +334,95 @@ FocusScope {
         width: root.width
         spacing: root.blockSpacing
 
+        Item {
+            visible: root.island
+            width: parent.width
+            height: Math.max(brand.implicitHeight, identity.implicitHeight)
+
+            Row {
+                id: brand
+                spacing: Theme.px(6)
+                anchors.verticalCenter: parent.verticalCenter
+                Rectangle {
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: Theme.px(21)
+                    height: width
+                    radius: Theme.px(5)
+                    color: Theme.dark ? "transparent" : Theme.darkMenuBg
+                    Image {
+                        anchors.fill: parent
+                        sourceSize: Qt.size(width * 2, height * 2)
+                        source: "assets/cybexos.svg"
+                    }
+                }
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "Cybex OS" // i18n: untranslated (brand)
+                    font.family: Theme.fontMenu
+                    font.pixelSize: Theme.typography.secondary
+                    font.weight: Theme.weightMedium
+                    color: Theme.textHi
+                }
+            }
+            Row {
+                id: identity
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: Theme.px(6)
+                Sym {
+                    anchors.verticalCenter: parent.verticalCenter
+                    name: "lock"
+                    size: Theme.iconMedium
+                    color: Theme.textMid
+                }
+                Text {
+                    visible: !accountSelect.visible && root.person !== ""
+                    width: Math.min(implicitWidth, Math.max(1, content.width - brand.width - Theme.iconMedium - Theme.px(18)))
+                    text: I18n.format("Approve as %1", [root.person])
+                    textFormat: Text.PlainText
+                    font.family: Theme.fontMenu
+                    font.pixelSize: Theme.typography.secondary
+                    color: Theme.textMid
+                    wrapMode: Text.Wrap
+                    horizontalAlignment: Text.AlignRight
+                }
+            }
+        }
+
         Row {
             width: parent.width
-            spacing: Theme.scaled(14)
+            spacing: root.island && root.cueActive ? Theme.px(22) : Theme.scaled(14)
+            transform: Translate { x: root.island ? root.shake : 0 }
 
             Item {
                 id: tile
-                width: Theme.scaled(48)
+                width: root.island ? Theme.px(root.cueActive ? 62 : 46) : Theme.scaled(48)
                 height: width
                 anchors.verticalCenter: parent.verticalCenter
 
                 Rectangle {
+                    visible: root.island
+                    anchors.fill: parent
+                    radius: width / 2
+                    color: root.cueActive ? Qt.alpha(root.touchInk, 0.12) : Theme.chip
+                    border.width: root.cueActive ? 1 : 0
+                    border.color: Qt.alpha(root.touchInk, 0.45)
+                    TouchMark {
+                        visible: root.cueActive
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        width: Theme.px(40)
+                    }
+                    Sym {
+                        visible: !root.cueActive
+                        anchors.centerIn: parent
+                        name: root.ask.warn ? "warning" : "lock"
+                        size: Theme.iconHero
+                        color: root.ask.warn ? Theme.amber : Theme.textHi
+                    }
+                }
+
+                Rectangle {
+                    visible: !root.island
                     anchors.fill: parent
                     radius: root.blockRadius
                     color: root.ask.brand ? Theme.darkMenuBg : root.ask.warn ? Theme.amberBg : Theme.chip
@@ -300,6 +448,7 @@ FocusScope {
 
                 // The lock on the corner, in a ring of the card's own colour.
                 Rectangle {
+                    visible: !root.island
                     anchors.horizontalCenter: badge.horizontalCenter
                     anchors.verticalCenter: badge.verticalCenter
                     width: badge.width + 6
@@ -309,6 +458,7 @@ FocusScope {
                 }
                 Rectangle {
                     id: badge
+                    visible: !root.island
                     x: tile.width - width + 5
                     y: tile.height - height + 5
                     width: Theme.scaled(22)
@@ -335,13 +485,14 @@ FocusScope {
                     text: root.title
                     textFormat: Text.PlainText
                     font.family: Theme.fontMenu
-                    font.pixelSize: Theme.typography.heading
+                    font.pixelSize: root.island ? Theme.type(21) : Theme.typography.heading
                     font.weight: Theme.weightSemibold
                     color: Theme.textHi
                     wrapMode: Text.Wrap
                 }
                 Text {
                     objectName: "polkitDetail"
+                    visible: !root.island || !root.cueActive || root.ask.message !== "" || root.ask.detail !== ""
                     width: parent.width
                     text: root.detailText()
                     textFormat: Text.PlainText
@@ -350,12 +501,19 @@ FocusScope {
                     color: Theme.textMid
                     wrapMode: Text.Wrap
                 }
+                TouchCue {
+                    visible: root.island && root.cueActive
+                    width: parent.width
+                }
             }
         }
 
         Column {
             width: parent.width
             spacing: Theme.controlSpacing
+            // With a single identity the island already has the entire
+            // touch step beside the title. Leave no empty row below it.
+            visible: !root.island || !root.cueActive || accountSelect.model.length > 1 || root.statusText() !== ""
 
             SettingsUi.SettingsSelect {
                 id: accountSelect
@@ -396,7 +554,7 @@ FocusScope {
             // Touch first: the reader waits, then hands over to the password.
             Block {
                 objectName: "polkitTouch"
-                visible: root.cueActive
+                visible: !root.island && root.cueActive
                 width: parent.width
                 height: touchRow.implicitHeight + Theme.scaled(26)
 
@@ -407,72 +565,10 @@ FocusScope {
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: Theme.scaled(14)
 
-                    Item {
-                        id: touchMark
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: Theme.scaled(34)
-                        height: width
-
-                        // Concentric breathing halos while the reader waits,
-                        // and a red pulse for a finger it doesn't know.
-                        Loader {
-                            anchors.centerIn: parent
-                            width: parent.width * 1.9
-                            height: width
-                            active: root.haloActive
-                            sourceComponent: ShaderEffect {
-                                id: haloShader
-                                readonly property color u_accent: Theme.accent
-                                readonly property color u_ok: Theme.ok
-                                readonly property color u_error: Theme.redText
-                                property real u_time: 0.0
-                                readonly property real u_waiting: root.waitingHalo ? 1.0 : 0.0
-                                readonly property real u_success: 0.0
-                                readonly property real u_fail: root.failProgress
-                                readonly property real u_dark: Theme.dark ? 1.0 : 0.0
-
-                                fragmentShader: Qt.resolvedUrl("Shaders/biometric_halo.frag.qsb")
-
-                                UniformAnimator {
-                                    target: haloShader
-                                    uniform: "u_time"
-                                    from: 0.0
-                                    to: 1.0
-                                    duration: Theme.seconds(2.4)
-                                    loops: Animation.Infinite
-                                    running: root.waitingHalo && root.visible && Theme.opticalEffects
-                                }
-                            }
-                        }
-                        Sym {
-                            anchors.centerIn: parent
-                            name: root.feedbackCue === "securityKey" ? "passkey" : "fingerprint"
-                            size: parent.width
-                            color: Theme.accentText
-                        }
-                    }
-                    Column {
+                    TouchMark { id: touchMark }
+                    TouchCue {
                         anchors.verticalCenter: parent.verticalCenter
                         width: parent.width - touchMark.width - parent.spacing
-                        Text {
-                            objectName: "polkitCue"
-                            width: parent.width
-                            text: root.cueActive ? I18n.tr(PolkitHelpers.cueText(root.feedbackCue, root.cueRetry)) : ""
-                            textFormat: Text.PlainText
-                            font.family: Theme.fontMenu
-                            font.pixelSize: Theme.typography.primary
-                            font.weight: Theme.weightMedium
-                            color: Theme.textHi
-                            wrapMode: Text.Wrap
-                        }
-                        Text {
-                            width: parent.width
-                            text: I18n.tr(PolkitHelpers.CUE_NOTE)
-                            font.family: Theme.fontMenu
-                            font.pixelSize: Theme.typography.secondary
-                            color: Theme.textMid
-                            wrapMode: Text.Wrap
-                        }
                     }
                 }
             }
@@ -512,7 +608,7 @@ FocusScope {
                     color: root.responseRequired ? Theme.chipHover : Theme.chip
                     border.width: 1
                     border.color: response.invalid ? Theme.redText
-                        : response.activeFocus ? Theme.accentText : Theme.stroke
+                        : response.activeFocus ? (root.island ? Island.ink : Theme.accentText) : Theme.stroke
                 }
                 Accessible.name: root.prompt
                 KeyNavigation.priority: KeyNavigation.BeforeItem
@@ -575,7 +671,8 @@ FocusScope {
 
         Item {
             width: parent.width
-            height: cancelButton.height
+            readonly property bool stacked: detailsButton.width + actions.width + Theme.controlSpacing > width
+            height: actions.height + (stacked ? detailsButton.height + Theme.controlSpacing : 0)
 
             DialogAction {
                 id: detailsButton
@@ -594,7 +691,9 @@ FocusScope {
             }
 
             Row {
+                id: actions
                 anchors.right: parent.right
+                anchors.bottom: parent.bottom
                 spacing: Theme.controlSpacing
 
                 DialogAction {
@@ -617,7 +716,9 @@ FocusScope {
                     visible: !root.cueActive
                     text: root.checking ? I18n.tr("Checking…") : I18n.tr(root.ask.verb)
                     glyph: root.checking ? "progress_activity" : ""
-                    labelInk: enabled ? Theme.textOnAccent : root.checking ? Theme.textMid : Theme.textDisabled
+                    color: enabled ? (root.island ? Island.ink : Theme.accent) : Theme.chip
+                    labelInk: enabled ? (root.island ? Island.inkForeground : Theme.textOnAccent)
+                        : root.checking ? Theme.textMid : Theme.textDisabled
                     primary: true
                     enabled: root.responseRequired
                     KeyNavigation.priority: KeyNavigation.BeforeItem

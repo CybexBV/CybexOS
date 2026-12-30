@@ -417,7 +417,8 @@ ShellRoot {
         runWallClock();
         runNetworkGroups();
         runCalendarPopovers();
-        runPolkitLifecycle();
+        runPolkitLifecycle(false);
+        runPolkitLifecycle(true);
         root.revealer = revealerComponent.createObject(harness, { reveal: false });
         root.toggle = toggleComponent.createObject(harness);
         root.action = actionComponent.createObject(harness);
@@ -846,10 +847,10 @@ ShellRoot {
 
     // Drive the shipped view with a PAM-like conversation: these fixtures
     // never register an agent or authenticate against the host system.
-    function runPolkitLifecycle() {
+    function runPolkitLifecycle(island) {
         const conversation = polkitFlow.createObject(harness);
         const next = polkitFlow.createObject(harness);
-        const view = polkitView.createObject(harness, { flow: conversation });
+        const view = polkitView.createObject(harness, { flow: conversation, island: island });
         root.check(view !== null, "Polkit prompt did not construct");
         if (!view) return;
         const field = descendant(view, "polkitResponse");
