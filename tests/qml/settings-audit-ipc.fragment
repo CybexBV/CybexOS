@@ -7,6 +7,14 @@
         return result;
     }
     function auditItems() { return shell.auditWalk(auditSettingsWindow.contentItem.parent || auditSettingsWindow.contentItem); }
+    function auditPageReady(kind) {
+        const view = shell.auditItems().find(item => item.objectName === "settingsView");
+        if (!view || view.turning || !view.front || !view.front.item || view.front.arriving)
+            return false;
+        if (view.spare && (view.spare.leaving || view.spare.item))
+            return false;
+        return String(view.front.item).startsWith(kind + "_");
+    }
     function auditPage() {
         return shell.auditItems().find(item => (item.pageReset !== undefined && item.contentY !== undefined) || /^ModulesPage_/.test(String(item)));
     }
@@ -86,10 +94,46 @@
             return info;
         });
     }
+    function auditEvaluate(expression) {
+        try { return {success: true, value: eval(expression) ?? null}; }
+        catch (error) { return {success: false, error: String(error)}; }
+    }
     IpcHandler {
         target: "settings-audit"
         function evaluate(expression: string): string {
-            try { return JSON.stringify({success: true, value: eval(expression) ?? null}); }
-            catch (error) { return JSON.stringify({success: false, error: String(error)}); }
+            return JSON.stringify(shell.auditEvaluate(expression));
+        }
+    }
+    // Persistent test-only Unix socket inside $XDG_RUNTIME_DIR (mode 0700) so
+    // settings-runtime.py and omarchy-runtime.py avoid per-call runuser + qs ipc
+    // process storms while keeping every evaluation strictly sequential.
+    SocketServer {
+        id: auditSocketServer
+        active: path !== ""
+        path: Quickshell.env("XDG_RUNTIME_DIR") ? (Quickshell.env("XDG_RUNTIME_DIR") + "/cybexos-test-eval.sock") : ""
+        handler: Socket {
+            id: auditSocketClient
+            parser: SplitParser {
+                onRead: line => {
+                    if (!line) return;
+                    let reqId = null;
+                    try {
+                        const req = JSON.parse(line);
+                        reqId = req && req.id !== undefined ? req.id : null;
+                        if (!req || req.fn !== "evaluate" || !Array.isArray(req.args) || req.args.length !== 1) {
+                            auditSocketClient.write(JSON.stringify({id: reqId, error: "Unsupported request"}) + "\n");
+                        } else {
+                            const out = shell.auditEvaluate(String(req.args[0]));
+                            if (out.success)
+                                auditSocketClient.write(JSON.stringify({id: reqId, result: out.value}) + "\n");
+                            else
+                                auditSocketClient.write(JSON.stringify({id: reqId, error: out.error}) + "\n");
+                        }
+                    } catch (error) {
+                        auditSocketClient.write(JSON.stringify({id: reqId, error: String(error)}) + "\n");
+                    }
+                    auditSocketClient.flush();
+                }
+            }
         }
     }

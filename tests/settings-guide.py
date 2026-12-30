@@ -29,7 +29,9 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import select
 import shutil
+import socket
 import subprocess
 import shell_native
 import tempfile
@@ -71,6 +73,7 @@ TEST_IPC = '''
     }
     property var toolAnswer: null
     IpcHandler {
+        id: guideTestIpc
         target: "guide-test"
         function point(row: string): void {
             shell.toolAnswer = null;
@@ -122,6 +125,48 @@ TEST_IPC = '''
             view.handleEscape();
         }
         function mark(text: string): void { console.log("TEST-MARK " + text); }
+    }
+    function guideDispatch(fn, args) {
+        switch (fn) {
+        case "point": guideTestIpc.point(String(args[0])); return "";
+        case "answer": return guideTestIpc.answer();
+        case "state": return guideTestIpc.state();
+        case "keyboard": guideTestIpc.keyboard(args[0] === true || args[0] === "true"); return "";
+        case "setValue": guideTestIpc.setValue(String(args[0]), String(args[1])); return "";
+        case "toggle": guideTestIpc.toggle(String(args[0])); return "";
+        case "showPage": guideTestIpc.showPage(String(args[0])); return "";
+        case "showTab": guideTestIpc.showTab(String(args[0]), String(args[1])); return "";
+        case "close": guideTestIpc.close(); return "";
+        case "highlight": guideTestIpc.highlight(String(args[0])); return "";
+        case "timeout": guideTestIpc.timeout(Number(args[0])); return "";
+        case "scrollPage": guideTestIpc.scrollPage(Number(args[0])); return "";
+        case "closeDialogs": guideTestIpc.closeDialogs(); return "";
+        case "mark": guideTestIpc.mark(String(args[0])); return "";
+        default: throw new Error("Unknown guide-test method: " + fn);
+        }
+    }
+    SocketServer {
+        id: guideTestSocketServer
+        active: path !== ""
+        path: Quickshell.env("XDG_RUNTIME_DIR") ? (Quickshell.env("XDG_RUNTIME_DIR") + "/cybexos-test-eval.sock") : ""
+        handler: Socket {
+            id: guideTestSocketClient
+            parser: SplitParser {
+                onRead: line => {
+                    if (!line) return;
+                    let reqId = null;
+                    try {
+                        const req = JSON.parse(line);
+                        reqId = req && req.id !== undefined ? req.id : null;
+                        const result = shell.guideDispatch(String(req.fn), Array.isArray(req.args) ? req.args : []);
+                        guideTestSocketClient.write(JSON.stringify({ id: reqId, result: result }) + "\\n");
+                    } catch (error) {
+                        guideTestSocketClient.write(JSON.stringify({ id: reqId, error: String(error) }) + "\\n");
+                    }
+                    guideTestSocketClient.flush();
+                }
+            }
+        }
     }'''
 
 
@@ -212,7 +257,63 @@ def main():
             processes.append(proc)
             return proc
 
+        sock_path = runtime / 'cybexos-test-eval.sock'
+        sock_state = {'sock': None, 'file': None, 'id': 0}
+
+        def close_socket():
+            if sock_state['file'] is not None:
+                try:
+                    sock_state['file'].close()
+                except OSError:
+                    pass
+                sock_state['file'] = None
+            if sock_state['sock'] is not None:
+                try:
+                    sock_state['sock'].close()
+                except OSError:
+                    pass
+                sock_state['sock'] = None
+
+        def socket_ipc(method, *args):
+            if sock_state['sock'] is not None:
+                try:
+                    if select.select([sock_state['sock']], [], [], 0)[0]:
+                        close_socket()
+                except OSError:
+                    close_socket()
+            if sock_state['sock'] is None:
+                client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+                client.settimeout(10)
+                try:
+                    client.connect(str(sock_path))
+                except OSError:
+                    client.close()
+                    return 'ipc-unavailable'
+                sock_state['sock'] = client
+                sock_state['file'] = client.makefile('rwb', buffering=0)
+            sock_state['id'] += 1
+            req_id = sock_state['id']
+            payload = (json.dumps({'id': req_id, 'fn': method, 'args': list(args)}) + '\n').encode('utf-8')
+            try:
+                sock_state['sock'].sendall(payload)
+                line = sock_state['file'].readline()
+            except TimeoutError:
+                close_socket()
+                return 'ipc-timeout'
+            except OSError:
+                close_socket()
+                return 'ipc-unavailable'
+            if not line:
+                close_socket()
+                return 'ipc-unavailable'
+            reply = json.loads(line.decode('utf-8'))
+            if reply.get('id') != req_id or 'error' in reply:
+                return 'ipc-unavailable'
+            return str(reply.get('result', '')).strip()
+
         def ipc(target, method, *args):
+            if target == 'guide-test':
+                return socket_ipc(method, *args)
             try:
                 result = subprocess.run(['qs', 'ipc', '-p', str(shell), 'call', target, method, *args],
                                         env=env, capture_output=True, text=True, timeout=10)
@@ -232,7 +333,7 @@ def main():
                 value = predicate()
                 if value:
                     return value
-                time.sleep(0.15)
+                time.sleep(0.025)
             raise AssertionError(f'Timeout: {label}\n{json.dumps(state(), indent=1)[:4000]}')
 
         def answer():
@@ -501,6 +602,7 @@ def main():
                     print(f'--- {name}\n' + path.read_text()[-12000:])
             raise
         finally:
+            close_socket()
             for proc in reversed(processes):
                 try:
                     os.killpg(proc.pid, 15)
