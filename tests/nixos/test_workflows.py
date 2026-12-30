@@ -211,5 +211,99 @@ class VendorReportTests(unittest.TestCase):
         self.assertEqual(result.stdout, '- Codex 0.167.0 → 0.167.2\n- Brave Origin 1.99.55 → 1.99.57\n')
 
 
+class SourceJobTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory(prefix='cybexos-source-step-')
+        self.addCleanup(directory.cleanup)
+        self.base = base = Path(directory.name)
+        self.work, tools = base / 'work', base / 'bin'
+        (self.work / 'tests').mkdir(parents=True)
+        (self.work / 'scripts').mkdir(parents=True)
+        tools.mkdir()
+        # Copy the real parallel runner and retry helper.
+        for rel in ('tests/checks.bash', 'scripts/once-more'):
+            target = self.work / rel
+            target.write_text((ROOT / rel).read_text())
+            target.chmod((ROOT / rel).stat().st_mode)
+        # Stand-in shell_fonts.py that records how many times installed_fonts_etc() runs.
+        (self.work / 'tests/shell_fonts.py').write_text(
+            'import os\nfrom pathlib import Path\n'
+            'def installed_fonts_etc():\n'
+            '    with open(os.environ["FONT_LOG"], "a") as fh: fh.write("fonts\\n")\n'
+            '    return Path("/fake/etc/fonts")\n')
+        # Stand-in nix: records invocation and executes `nix develop -c ...`.
+        (tools / 'nix').write_text(
+            '#!/usr/bin/env bash\n'
+            'echo "$@" >> "$NIX_LOG"\n'
+            'shift 2\n'
+            'exec "$@"\n')
+        (tools / 'nix').chmod(0o755)
+        self.script = step_script('nixos.yml', 'Run standalone desktop and native checks')
+        self.env = {k: v for k, v in os.environ.items() if k != 'CYBEXOS_TEST_FONTS_ETC'} | {
+            'PATH': f'{tools}:{os.environ["PATH"]}',
+            'FONT_LOG': str(base / 'fonts.log'),
+            'NIX_LOG': str(base / 'nix.log'),
+            'CALL_LOG': str(base / 'calls.log'),
+        }
+
+    def write_checks(self, outcomes):
+        """Create stand-in scripts for the 4 standalone checks with per-run exit codes."""
+        state = self.base / 'state'
+        state.mkdir(exist_ok=True)
+        for name, codes in outcomes.items():
+            (state / f'{name}.json').write_text(json.dumps(codes))
+            script = self.work / 'tests' / name
+            script.write_text(
+                'import json, os, sys, time\n'
+                'from pathlib import Path\n'
+                f'state = Path({str(state / (name + ".json"))!r})\n'
+                'codes = json.loads(state.read_text())\n'
+                'code = codes.pop(0)\n'
+                'state.write_text(json.dumps(codes))\n'
+                'with open(os.environ["CALL_LOG"], "a") as fh:\n'
+                f'    fh.write({name!r} + " " + os.environ.get("CYBEXOS_TEST_FONTS_ETC", "") + "\\n")\n'
+                'sys.exit(code)\n')
+
+    def test_single_flake_retries_only_that_check_under_one_dev_shell(self):
+        self.write_checks({
+            'assistant-overlay.py': [0],
+            'assistant-reply-views.py': [1, 0],
+            'launcher.py': [0],
+            'nixos-native': [0],
+        })
+        result = subprocess.run(['bash', '-e', '-c', self.script], cwd=self.work, env=self.env,
+                                capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        # Single nix develop invocation and single fonts build.
+        self.assertEqual(len((self.base / 'nix.log').read_text().splitlines()), 1)
+        self.assertEqual((self.base / 'fonts.log').read_text().splitlines(), ['fonts'])
+        calls = (self.base / 'calls.log').read_text().splitlines()
+        self.assertEqual(calls.count('assistant-overlay.py /fake/etc/fonts'), 1)
+        self.assertEqual(calls.count('assistant-reply-views.py /fake/etc/fonts'), 2)
+        self.assertEqual(calls.count('launcher.py /fake/etc/fonts'), 1)
+        self.assertEqual(calls.count('nixos-native /fake/etc/fonts'), 1)
+        self.assertIn('::warning title=Step retried::python3 -B tests/assistant-reply-views.py failed and runs once more',
+                      result.stdout)
+
+    def test_permanent_failures_report_all_failing_checks(self):
+        self.write_checks({
+            'assistant-overlay.py': [1, 1],
+            'assistant-reply-views.py': [0],
+            'launcher.py': [1, 1],
+            'nixos-native': [0],
+        })
+        result = subprocess.run(['bash', '-e', '-c', self.script], cwd=self.work, env=self.env,
+                                capture_output=True, text=True)
+        self.assertEqual(result.returncode, 1)
+        calls = (self.base / 'calls.log').read_text().splitlines()
+        self.assertEqual(calls.count('assistant-overlay.py /fake/etc/fonts'), 2)
+        self.assertEqual(calls.count('launcher.py /fake/etc/fonts'), 2)
+        self.assertEqual(calls.count('assistant-reply-views.py /fake/etc/fonts'), 1)
+        self.assertEqual(calls.count('nixos-native /fake/etc/fonts'), 1)
+        self.assertIn('FAILED, 2 of 4 checks:', result.stdout)
+        self.assertIn('tests/assistant-overlay.py (exit 1)', result.stdout)
+        self.assertIn('tests/launcher.py (exit 1)', result.stdout)
+
+
 if __name__ == '__main__':
     unittest.main()

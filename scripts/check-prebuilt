@@ -31,14 +31,17 @@ package it would compile is still reported.
     scripts/check-prebuilt --catalogue           # plus every Software profile app
     scripts/check-prebuilt --xps                 # the XPS stack (checks.xps-system)
     scripts/check-prebuilt --profile ID          # an approved hardware profile
+    scripts/check-prebuilt --all                 # default, NVIDIA, catalogue and every approved profile
 """
 import argparse
 import http.client
 import json
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -58,35 +61,201 @@ def nix(*arguments):
     return result.stdout
 
 
-def evaluate(nvidia, packages, profile=None, xps=False, hardware=None):
+def catalogue_packages():
+    catalogue = json.loads((ROOT / 'desktop/software/catalogue.json').read_text())
+    apps = {app['id']: app for app in catalogue['apps']}
+    return sorted({apps[i]['attribute'] for p in catalogue['profiles'] for i in p['apps']})
+
+
+def approved_profiles():
+    catalogue = json.loads((ROOT / 'lifecycle/cybexos/hardware-profiles.json').read_text())
+    return [p for p in catalogue['profiles'] if p.get('approved')]
+
+
+def all_variants():
+    profiles = approved_profiles()
+    if not profiles:
+        sys.exit('no approved hardware profiles found in lifecycle/cybexos/hardware-profiles.json')
+    variants = [
+        {'name': 'default', 'nvidia': False, 'packages': [], 'profile': None, 'xps': False, 'hardware': {}},
+        {'name': 'nvidia', 'nvidia': True, 'packages': [], 'profile': None, 'xps': False, 'hardware': {}},
+        {'name': 'catalogue', 'nvidia': False, 'packages': catalogue_packages(), 'profile': None, 'xps': False, 'hardware': {}},
+    ]
+    for profile in profiles:
+        # What the installer sets with the profile: a profile alone doesn't
+        # enable the XPS or ZBook stacks it was written for.
+        hardware = (profile.get('configuration') or {}).get('existingOptions') or {}
+        variants.append({'name': profile['id'], 'nvidia': False, 'packages': [],
+                         'profile': profile['id'], 'xps': False, 'hardware': hardware})
+    return variants
+
+
+def evaluate_all(variants):
+    """Evaluate one or more system variants in a single Nix invocation.
+
+    The first variant evaluates Nixpkgs through the normal module path so its
+    assertions run unchanged; any remaining variants reuse that `pkgs` instance
+    so Nixpkgs is imported once across the batch.
+    """
+    if not variants:
+        return []
     expression = '''
       let
         flake = builtins.getFlake (toString %(root)s);
-        system = flake.inputs.nixpkgs.lib.nixosSystem {
+        specs = builtins.fromJSON %(specs)s;
+        mkSystem = sharedPkgs: spec: flake.inputs.nixpkgs.lib.nixosSystem {
           system = "x86_64-linux";
-          modules = [ flake.nixosModules.default (%(root)s + "/nix/tests/machine.nix") ({ lib, ... }: {
-            cybexos.features = { proprietary = lib.mkForce true; steam = lib.mkForce true; docker = lib.mkForce true; };
-            cybexos.hardware.nvidia = %(nvidia)s;
-            cybexos.hardware.profile = builtins.fromJSON %(profile)s;
-            cybexos.software.packages = builtins.fromJSON %(packages)s;
-          }) { cybexos.hardware = builtins.fromJSON %(hardware)s; } ]
-            ++ (if %(xps)s then [ { cybexos.hardware.xps = { enable = true; sku = "0DB9"; camera = false; }; } ] else [ ]);
+          modules =
+            (if sharedPkgs != null then [ ({ lib, ... }: {
+              nixpkgs.pkgs = sharedPkgs;
+              nixpkgs.config = lib.mkForce { };
+            }) ] else [ ])
+            ++ [
+              flake.nixosModules.default
+              (%(root)s + "/nix/tests/machine.nix")
+              ({ lib, ... }: {
+                cybexos.features = { proprietary = lib.mkForce true; steam = lib.mkForce true; docker = lib.mkForce true; };
+                cybexos.hardware.nvidia = spec.nvidia;
+                cybexos.hardware.profile = spec.profile;
+                cybexos.software.packages = spec.packages;
+              })
+              { cybexos.hardware = spec.hardware; }
+            ]
+            ++ (if spec.xps then [ { cybexos.hardware.xps = { enable = true; sku = "0DB9"; camera = false; }; } ] else [ ]);
         };
-      in { root = system.config.system.build.toplevel.drvPath;
-           expected = system.config.system.build.cybexosExpectedBuilds;
-           vendor = system.config.system.build.cybexosVendorBuilds;
-           declared = system.config.system.build.cybexosDeclaredBuilds;
-           pointers = system.config.system.build.cybexosPointerDownloads; }
-    ''' % {'root': json.dumps(str(ROOT)), 'nvidia': 'true' if nvidia else 'false',
-           'packages': json.dumps(json.dumps(packages)), 'profile': json.dumps(json.dumps(profile)),
-           'xps': 'true' if xps else 'false', 'hardware': json.dumps(json.dumps(hardware or {}))}
+        first = mkSystem null (builtins.head specs);
+        summarize = spec: system: {
+          name = spec.name;
+          root = system.config.system.build.toplevel.drvPath;
+          expected = system.config.system.build.cybexosExpectedBuilds;
+          vendor = system.config.system.build.cybexosVendorBuilds;
+          declared = system.config.system.build.cybexosDeclaredBuilds;
+          pointers = system.config.system.build.cybexosPointerDownloads;
+        };
+      in [ (summarize (builtins.head specs) first) ]
+         ++ map (spec: summarize spec (mkSystem first.pkgs spec)) (builtins.tail specs)
+    ''' % {'root': json.dumps(str(ROOT)), 'specs': json.dumps(json.dumps(variants))}
     return json.loads(nix('eval', '--impure', '--json', '--expr', expression))
+
+
+def evaluate(nvidia, packages, profile=None, xps=False, hardware=None):
+    label = profile or ('nvidia' if nvidia else 'catalogue' if packages else 'xps' if xps else 'default')
+    return evaluate_all([{'name': label, 'nvidia': bool(nvidia), 'packages': list(packages),
+                          'profile': profile, 'xps': bool(xps), 'hardware': hardware or {}}])[0]
 
 
 CACHE = 'https://cache.nixos.org'
 ATTEMPTS = 4
 # Seconds before asking again about packages the cache seems not to have.
 ASK_AGAIN = (10, 30)
+
+_DEFAULT_URLOPEN = urllib.request.urlopen
+_THREAD_LOCAL = threading.local()
+_CONNECTIONS_LOCK = threading.Lock()
+_CONNECTIONS = []
+_CONNECTION_GENERATION = 0
+_RECONNECT_ERRORS = (
+    http.client.RemoteDisconnected,
+    http.client.BadStatusLine,
+    http.client.CannotSendRequest,
+    http.client.ResponseNotReady,
+    ConnectionResetError,
+    BrokenPipeError,
+)
+
+
+def close_connections():
+    """Close all thread-local keep-alive HTTP connections."""
+    global _CONNECTION_GENERATION
+    with _CONNECTIONS_LOCK:
+        _CONNECTION_GENERATION += 1
+        connections, _CONNECTIONS[:] = list(_CONNECTIONS), []
+    for conn in connections:
+        try:
+            conn.close()
+        except OSError:
+            pass
+
+
+def _open_connection(scheme, host, port):
+    cls = http.client.HTTPSConnection if scheme == 'https' else http.client.HTTPConnection
+    conn = cls(host, port, timeout=30)
+    with _CONNECTIONS_LOCK:
+        generation = _CONNECTION_GENERATION
+        _CONNECTIONS.append(conn)
+    return generation, conn
+
+
+def _drop_connection(conn):
+    with _CONNECTIONS_LOCK:
+        try:
+            _CONNECTIONS.remove(conn)
+        except ValueError:
+            pass
+    try:
+        conn.close()
+    except OSError:
+        pass
+
+
+def _use_keepalive(parsed):
+    if urllib.request.urlopen is not _DEFAULT_URLOPEN:
+        return False
+    if parsed.scheme not in ('http', 'https') or not parsed.hostname:
+        return False
+    return parsed.scheme not in urllib.request.getproxies()
+
+
+def _head_keepalive(url, parsed):
+    """Send a HEAD request over a thread-local keep-alive connection.
+
+    Returns True for 2xx, False for 404, None for 3xx redirects (falling back
+    to urlopen), or raises urllib.error.HTTPError for other status codes.
+    """
+    key = (parsed.scheme, parsed.hostname, parsed.port)
+    target = parsed.path or '/'
+    if parsed.query:
+        target += '?' + parsed.query
+    for reconnect in (True, False):
+        cached_entry = getattr(_THREAD_LOCAL, 'entry', None)
+        with _CONNECTIONS_LOCK:
+            current_generation = _CONNECTION_GENERATION
+        reused = (cached_entry is not None
+                  and cached_entry[0] == current_generation
+                  and cached_entry[1] == key)
+        if reused:
+            generation, _, conn = cached_entry
+        else:
+            if cached_entry is not None:
+                _drop_connection(cached_entry[2])
+                _THREAD_LOCAL.entry = None
+            generation, conn = _open_connection(*key)
+            _THREAD_LOCAL.entry = (generation, key, conn)
+        try:
+            conn.request('HEAD', target, headers={'Connection': 'keep-alive'})
+            response = conn.getresponse()
+            response.read()
+            status, reason, headers = response.status, response.reason, response.headers
+            if response.will_close:
+                _drop_connection(conn)
+                _THREAD_LOCAL.entry = None
+        except _RECONNECT_ERRORS:
+            _drop_connection(conn)
+            _THREAD_LOCAL.entry = None
+            if reused and reconnect:
+                continue
+            raise
+        except BaseException:
+            _drop_connection(conn)
+            _THREAD_LOCAL.entry = None
+            raise
+        if 200 <= status < 300:
+            return True
+        if status == 404:
+            return False
+        if status in (301, 302, 303, 307, 308) and headers.get('Location'):
+            return None
+        raise urllib.error.HTTPError(url, status, reason, headers, None)
 
 
 def cached(path):
@@ -99,9 +268,16 @@ def cached(path):
     cost a full check its run.
     """
     digest = Path(path).name.split('-', 1)[0]
-    request = urllib.request.Request(f'{CACHE}/{digest}.narinfo', method='HEAD')
+    url = f"{CACHE.rstrip('/')}/{digest}.narinfo"
+    parsed = urllib.parse.urlsplit(url)
+    use_keepalive = _use_keepalive(parsed)
     for attempt in range(ATTEMPTS):
         try:
+            if use_keepalive:
+                hit = _head_keepalive(url, parsed)
+                if hit is not None:
+                    return hit
+            request = urllib.request.Request(url, method='HEAD')
             with urllib.request.urlopen(request, timeout=30):
                 return True
         except urllib.error.HTTPError as error:
@@ -153,19 +329,7 @@ def plan(graph, root, check, pool, known=None):
     return missing
 
 
-def walk(root, expected, vendor, declared):
-    graph = derivation_graph(json.loads(nix('derivation', 'show', '-r', root)))
-    known = {}
-    for wait in (*ASK_AGAIN, None):
-        with ThreadPoolExecutor(32) as pool:
-            missing = plan(graph, root, cached, pool, known)
-        found = compiles(lambda *arguments, **options: json.dumps({d: graph[d] for d in arguments[3:]}),
-                         sorted(missing), root=root, expected=expected, vendor=vendor, declared=declared)
-        if not found or wait is None:
-            break
-        print('Not in the cache, asking again: ' + ', '.join(found), file=sys.stderr)
-        time.sleep(wait)
-        known = {path: hit for path, hit in known.items() if hit}
+def configured_builds(graph, missing, vendor, declared):
     # Configuration a declared build needs is part of that build.
     covered, frontier = set(), [d for d in declared if d in missing and d not in vendor]
     while frontier:
@@ -173,47 +337,116 @@ def walk(root, expected, vendor, declared):
         if drv not in covered:
             covered.add(drv)
             frontier.extend(d for d in graph[drv].get('inputDrvs') or {} if d in missing)
-    configured = sorted({name(d) for d in missing - covered if kind(graph[d]) == 'configuration'})
-    return found, configured, len(missing)
+    return sorted({name(d) for d in missing - covered if kind(graph[d]) == 'configuration'})
 
 
-def main():
+def walk_all(infos, known=None):
+    if not infos:
+        return []
+    roots = list(dict.fromkeys(info['root'] for info in infos))
+    graph = derivation_graph(json.loads(nix('derivation', 'show', '-r', *roots)))
+    known = {} if known is None else known
+    results = [None] * len(infos)
+    remaining = list(range(len(infos)))
+    show = lambda *arguments, **options: json.dumps({d: graph[d] for d in arguments[3:]})
+    for wait in (*ASK_AGAIN, None):
+        still_failing = []
+        with ThreadPoolExecutor(32) as pool:
+            for index in remaining:
+                info = infos[index]
+                missing = plan(graph, info['root'], cached, pool, known)
+                found = compiles(show, sorted(missing), root=info['root'], expected=info['expected'],
+                                 vendor=info['vendor'], declared=info['declared'])
+                results[index] = (found, missing)
+                if found:
+                    still_failing.append(index)
+        if not still_failing or wait is None:
+            break
+        retry_names = sorted({item for index in still_failing for item in results[index][0]})
+        print('Not in the cache, asking again: ' + ', '.join(retry_names), file=sys.stderr)
+        time.sleep(wait)
+        for path in [p for p, hit in known.items() if not hit]:
+            del known[path]
+        remaining = still_failing
+    return [
+        (found, configured_builds(graph, missing, info['vendor'], info['declared']), len(missing))
+        for info, (found, missing) in zip(infos, results)
+    ]
+
+
+def walk(root, expected, vendor, declared):
+    return walk_all([{'root': root, 'expected': expected, 'vendor': vendor, 'declared': declared}])[0]
+
+
+def check_pointers(paths, known=None):
+    unique = list(dict.fromkeys(paths))
+    known = {} if known is None else known
+    missing = [path for path in unique if not known.get(path)]
+    with ThreadPoolExecutor(8) as pool:
+        for wait in (*ASK_AGAIN, None):
+            unknown = [path for path in missing if path not in known]
+            if unknown:
+                known.update(zip(unknown, pool.map(cached, unknown)))
+            missing = [path for path in missing if not known[path]]
+            if not missing or wait is None:
+                break
+            time.sleep(wait)
+            for path in missing:
+                known.pop(path, None)
+    return missing, len(unique)
+
+
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument('--all', action='store_true',
+                        help='check default, NVIDIA, catalogue and every approved hardware profile in one batch')
     parser.add_argument('--nvidia', action='store_true', help='include NVIDIA drivers')
     parser.add_argument('--catalogue', action='store_true', help='add every Software profile app')
     parser.add_argument('--profile', metavar='ID', help='an approved hardware profile (lifecycle/cybexos/hardware-profiles.json)')
     parser.add_argument('--xps', action='store_true', help='the XPS stack, as checks.xps-system builds it')
-    arguments = parser.parse_args()
-    packages = []
-    if arguments.catalogue:
-        catalogue = json.loads((ROOT / 'desktop/software/catalogue.json').read_text())
-        apps = {app['id']: app for app in catalogue['apps']}
-        packages = sorted({apps[i]['attribute'] for p in catalogue['profiles'] for i in p['apps']})
-    hardware = {}
-    if arguments.profile:
-        # What the installer sets with the profile: a profile alone doesn't
-        # enable the XPS or ZBook stacks it was written for.
-        catalogue = json.loads((ROOT / 'lifecycle/cybexos/hardware-profiles.json').read_text())
-        found = next((p for p in catalogue['profiles'] if p['id'] == arguments.profile and p.get('approved')), None)
-        if not found:
-            sys.exit(f'{arguments.profile} is not an approved hardware profile')
-        hardware = (found.get('configuration') or {}).get('existingOptions') or {}
-    info = evaluate(arguments.nvidia, packages, arguments.profile, arguments.xps, hardware)
-    found, configured, local = walk(info['root'], info['expected'], info['vendor'], info['declared'])
-    print(f'{local} derivations build locally; {len(info["expected"])} expected local builds allowed.', file=sys.stderr)
-    if configured:
-        print(f'{len(configured)} configuration builds: ' + ', '.join(configured), file=sys.stderr)
-    with ThreadPoolExecutor(8) as pool:
-        missing = info['pointers']
-        for wait in (*ASK_AGAIN, None):
-            missing = [path for path, hit in zip(missing, pool.map(cached, missing)) if not hit]
-            if not missing or wait is None:
-                break
-            time.sleep(wait)
-    print(f'{len(info["pointers"])} pointer theme downloads checked.', file=sys.stderr)
-    for item in found + ['pointer theme: ' + path for path in missing]:
-        print(item)
-    return 1 if found or missing else 0
+    arguments = parser.parse_args(argv)
+    if arguments.all and (arguments.nvidia or arguments.catalogue or arguments.profile or arguments.xps):
+        parser.error('--all cannot be combined with --nvidia, --catalogue, --profile or --xps')
+    if arguments.all:
+        variants = all_variants()
+    else:
+        packages = catalogue_packages() if arguments.catalogue else []
+        hardware = {}
+        if arguments.profile:
+            # What the installer sets with the profile: a profile alone doesn't
+            # enable the XPS or ZBook stacks it was written for.
+            found = next((p for p in approved_profiles() if p['id'] == arguments.profile), None)
+            if not found:
+                sys.exit(f'{arguments.profile} is not an approved hardware profile')
+            hardware = (found.get('configuration') or {}).get('existingOptions') or {}
+        label = (arguments.profile or ('nvidia' if arguments.nvidia else
+                 'catalogue' if arguments.catalogue else 'xps' if arguments.xps else 'default'))
+        variants = [{'name': label, 'nvidia': arguments.nvidia, 'packages': packages,
+                     'profile': arguments.profile, 'xps': arguments.xps, 'hardware': hardware}]
+    try:
+        infos = evaluate_all(variants)
+        known = {}
+        outcomes = walk_all(infos, known=known)
+        failed = False
+        for info, (found, configured, local) in zip(infos, outcomes):
+            if arguments.all:
+                print(f'== {info["name"]}', file=sys.stderr)
+            print(f'{local} derivations build locally; {len(info["expected"])} expected local builds allowed.', file=sys.stderr)
+            if configured:
+                print(f'{len(configured)} configuration builds: ' + ', '.join(configured), file=sys.stderr)
+            if found:
+                failed = True
+                if arguments.all:
+                    print(f'== {info["name"]}')
+                for item in found:
+                    print(item)
+        missing, checked = check_pointers([path for info in infos for path in info['pointers']], known=known)
+        print(f'{checked} pointer theme downloads checked.', file=sys.stderr)
+        for path in missing:
+            print('pointer theme: ' + path)
+        return 1 if failed or missing else 0
+    finally:
+        close_connections()
 
 
 if __name__ == '__main__':
