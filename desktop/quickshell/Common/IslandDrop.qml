@@ -135,6 +135,8 @@ Singleton {
         const from = screen ? seen(screen.name) : null;
         if (!from)
             return false;
+        // The island may still be rocking from the last one.
+        const last = state;
         clear();
         window = item;
         output = screen.name;
@@ -145,6 +147,10 @@ Singleton {
         place = Drops.placeOf((screen.width - wide) / 2, top + (screen.height - Theme.barHeight - tall) / 2, wide, tall,
             screen.height, bottom);
         begin("out", from, screen);
+        if (last) {
+            state.pace = last.pace;
+            sway = state.sway = last.sway;
+        }
         bring(item);
         return true;
     }
@@ -245,9 +251,11 @@ Singleton {
         Drops.advance(state, from, place, seconds);
         picture = Drops.picture(state, from, place);
         sway = state.sway;
-        if (state.way === "in" && onScreen.reveal <= 0) {
+        if (state.way === "in" && onScreen.reveal <= 0 && (window.visible || state.mapped)) {
             window.visible = false;
             state.mapped = false;
+            // Turned round from here, it has to be painted anew.
+            nothingDrawn();
         }
         if (!state.done)
             return;
@@ -294,10 +302,13 @@ Singleton {
         picture = null;
         sway = 0;
         onScreen = null;
-        drawn = Qt.rect(0, 0, 0, 0);
         shapes = [];
-        cuts = [];
         shapeSent = null;
+        nothingDrawn();
+    }
+    function nothingDrawn() {
+        drawn = Qt.rect(0, 0, 0, 0);
+        cuts = [];
         cutSent = null;
     }
 
