@@ -77,6 +77,7 @@ Column {
         height: items.implicitHeight
         radius: Theme.chipRadius + 6
         color: Island.styled ? "transparent" : Theme.cardFill
+        border.width: Island.styled ? 0 : 1
         border.color: Theme.hairlineSoft
         Column {
             id: items
