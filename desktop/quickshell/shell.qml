@@ -28,6 +28,7 @@ ShellRoot {
     }
 
     SettingsWindow {}
+    IslandDropWindow {}
     SoftwareWindow {}
     SoftwareUpdateWindow {}
 

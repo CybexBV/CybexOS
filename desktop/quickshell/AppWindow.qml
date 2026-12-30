@@ -29,6 +29,11 @@ FloatingWindow {
     // The output to open on, read each time the window is mapped.
     property var openScreen: Screens.focused
 
+    // Whether it drips out of the clock's island and goes back into it, where
+    // there is one in sight. That shows and hides the window by itself.
+    property bool fromIsland: false
+    readonly property bool dropping: fromIsland && IslandDrop.window === window && IslandDrop.cutting
+
     visible: false
     onOpenChanged: window.sync()
     Component.onCompleted: window.sync()
@@ -37,6 +42,10 @@ FloatingWindow {
     readonly property bool mapped: visible && Screens.hasBar(screen)
 
     function sync() {
+        const underway = window.fromIsland && IslandDrop.window === window;
+        if (window.fromIsland && (underway || window.open !== window.mapped)
+                && (window.open ? IslandDrop.out(window) : IslandDrop.back(window)))
+            return;
         if (!window.open)
             window.visible = false;
         else if (!window.mapped)
@@ -58,7 +67,7 @@ FloatingWindow {
     // it again when it is gone. Hyprland focuses a window as it maps, so only
     // one already there is focused by title.
     function present() {
-        if (!window.open)
+        if (!window.open || IslandDrop.window === window && !window.mapped)
             return;
         if (!window.mapped) {
             window.remap();

@@ -159,6 +159,10 @@ Singleton {
 
     // ---- Runtime state (not persisted) -----------------------------------
     property bool panelOpen: false
+    // Its window takes a moment to go back into the island (IslandDrop.qml).
+    // Pictures stay till it has; whatever watches or measures stops at once.
+    property bool panelVisible: false
+    readonly property bool panelInSight: panelOpen || panelVisible
     property string page: "home"
     property bool loaded: false
     property bool firstRun: false
