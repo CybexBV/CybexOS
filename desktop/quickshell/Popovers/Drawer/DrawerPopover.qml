@@ -470,7 +470,12 @@ Surface {
                                 objectName: "controlReadings"
                                 visible: Settings.drawerOverview.processes === true
                                 open: root.busiest
-                                onPressed: DrawerViewState.busiest = !DrawerViewState.busiest
+                                onPressed: {
+                                    if (root.wide)
+                                        root.show("activity");
+                                    else
+                                        DrawerViewState.busiest = !DrawerViewState.busiest;
+                                }
                             }
 
                             Item {
@@ -481,7 +486,7 @@ Surface {
 
                             DrawerProcesses {
                                 id: processes
-                                visible: Settings.drawerOverview.processes === true && root.busiest
+                                visible: Settings.drawerOverview.processes === true && root.busiest && !root.wide
                             }
 
                             // ---- the apps in the tray, personal widgets -----
@@ -664,7 +669,7 @@ Surface {
                         glyph: Media.glyph
                         label: Media.player ? [Media.player.trackTitle, Media.player.trackArtist].filter(Boolean).join(" · ") : ""
                         compact: true
-                        onPressed: Popouts.openPanel("media")
+                        onPressed: Popouts.toggle("media", "left", undefined, Popouts.hostScreenName)
                     }
                     RoundButton {
                         id: pause
@@ -757,12 +762,12 @@ Surface {
                         readonly property var titles: ({
                             sound: I18n.tr("Sound"), network: I18n.tr("Wi-Fi"), bluetooth: I18n.tr("Bluetooth"),
                             power: Battery.isLaptop ? I18n.tr("Battery") : I18n.tr("Power mode"),
-                            display: I18n.tr("Display"), session: I18n.tr("Power")
+                            display: I18n.tr("Display"), activity: I18n.tr("Activity"), session: I18n.tr("Power")
                         })
                         x: root.inset
                         width: pageFlick.width - 2 * x
                         active: sub.visible && root.visible
-                        sourceComponent: shown === "display" ? displayPage : shown === "network" ? networkPage : shown === "bluetooth" ? bluetoothPage
+                        sourceComponent: shown === "activity" ? activityPage : shown === "display" ? displayPage : shown === "network" ? networkPage : shown === "bluetooth" ? bluetoothPage
                             : shown === "power" ? powerPage : shown === "session" ? sessionPage : soundPage
 
                         Binding on shown {
@@ -814,6 +819,14 @@ Surface {
     }
 
     Component { id: displayPage; DrawerDisplay {} }
+    Component {
+        id: activityPage
+        IslandPanes {
+            leading: ControlReadings { vertical: true }
+            trailing: DrawerProcesses { maxRows: 5 }
+        }
+    }
+
     Component { id: soundPage; DrawerSound {} }
     Component { id: networkPage; DrawerNetwork {} }
     Component { id: bluetoothPage; DrawerBluetooth {} }

@@ -26,13 +26,14 @@ Rectangle {
     signal pressed()
 
     property bool compact: false
+    property bool tile: false
     property real reach: Theme.px(12)
 
     x: -reach
     width: (parent ? parent.width : 0) + reach * 2
-    height: Math.max(Theme.px(40), names.implicitHeight + Theme.px(note === "" ? 18 : 16))
+    implicitHeight: Math.max(Theme.px(40), names.implicitHeight + Theme.px(note === "" ? 18 : 16))
     radius: Theme.px(12)
-    color: selected ? selectedColor : mouse.containsMouse ? Theme.hairlineSoft : "transparent"
+    color: selected ? selectedColor : mouse.containsMouse ? Theme.hairlineSoft : tile ? Theme.tile : "transparent"
     border.width: Theme.focusWidth(activeFocus)
     border.color: Theme.focusRing
     activeFocusOnTab: pressable
@@ -63,11 +64,12 @@ Rectangle {
     Sym {
         id: mark
         visible: root.glyph !== ""
-        x: root.reach
+        x: root.tile ? (parent.width - width) / 2 : root.reach
         anchors.verticalCenter: parent.verticalCenter
+        anchors.verticalCenterOffset: root.tile ? -Theme.px(16) : 0
         name: root.spinning ? "progress_activity" : root.glyph
-        size: Theme.type(18)
-        color: Theme.textHi
+        size: Theme.type(root.tile ? 30 : 18)
+        color: root.tile ? Island.ink : Theme.textHi
 
         RotationAnimator on rotation {
             running: root.spinning && mark.visible && !Theme.reducedMotion
@@ -81,14 +83,16 @@ Rectangle {
 
     Column {
         id: names
-        anchors.left: mark.visible ? mark.right : mark.left
-        anchors.leftMargin: mark.visible ? Theme.px(root.compact ? 7 : 12) : 0
-        anchors.right: detailText.left
-        anchors.rightMargin: Theme.controlSpacing
+        anchors.left: !root.tile && mark.visible ? mark.right : mark.left
+        anchors.leftMargin: root.tile ? Theme.px(6) : mark.visible ? Theme.px(root.compact ? 7 : 12) : 0
+        anchors.right: root.tile ? parent.right : detailText.left
+        anchors.rightMargin: root.tile ? Theme.px(6) : Theme.controlSpacing
         anchors.verticalCenter: parent.verticalCenter
+        anchors.verticalCenterOffset: root.tile ? Theme.px(18) : 0
 
         Text {
             width: parent.width
+            horizontalAlignment: root.tile ? Text.AlignHCenter : Text.AlignLeft
             text: root.label
             textFormat: Text.PlainText
             elide: Text.ElideRight
@@ -102,6 +106,7 @@ Rectangle {
         Text {
             width: parent.width
             visible: text !== ""
+            horizontalAlignment: root.tile ? Text.AlignHCenter : Text.AlignLeft
             text: root.note
             textFormat: Text.PlainText
             elide: Text.ElideRight

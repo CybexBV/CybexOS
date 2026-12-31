@@ -25,7 +25,7 @@ Surface {
     implicitHeight: headRoom + headGap + viewport.height + padding * 2 + arrivalRoom
 
     // The battery's number says what the panel is about; the rest have a name.
-    readonly property bool named: page !== "power" || !Battery.isLaptop
+    readonly property bool named: page !== "power" || !Battery.isLaptop || Island.active
     readonly property real headGap: named ? Theme.px(10) : 0
     readonly property real headRoom: named ? head.height : 0
     readonly property real arrivalRoom: arrival.showing ? arrival.height + Theme.px(12) : 0

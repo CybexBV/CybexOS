@@ -4,6 +4,7 @@
 ConnectionHalf ConnectionHalf.qml
 ControlNotice ControlNotice.qml
 ControlReadings ControlReadings.qml
+DeviceHeading DeviceHeading.qml
 DrawerArrival DrawerArrival.qml
 DrawerBluetooth DrawerBluetooth.qml
 DrawerDisplay DrawerDisplay.qml

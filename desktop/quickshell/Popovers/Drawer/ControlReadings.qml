@@ -12,6 +12,7 @@ Item {
     id: root
 
     property bool open: false
+    property bool vertical: false
     readonly property var shown: [
         { label: I18n.tr("Processor"), value: SysInfo.cpuUsageKnown ? Math.round(SysInfo.cpuUsage) + "%" : "–", severity: 0 },
         { label: I18n.tr("Memory"), value: SysInfo.memKnown ? SysInfoHelpers.formatIecBytes(SysInfo.memUsedBytes) : "–",
@@ -23,7 +24,7 @@ Item {
             severity: SysInfo.cpuTempKnown ? ControlHelpers.severity(SysInfo.cpuTemp, 90, 97) : 0 }
     ]
     signal pressed()
-    readonly property bool charts: Island.active && width >= Theme.px(620)
+    readonly property bool charts: vertical || (Island.active && width >= Theme.px(620))
     // Only keep readings observed while visible. There is no background sampler.
     property var samples: [[], [], [], []]
     Timer {
@@ -42,9 +43,9 @@ Item {
 
     width: parent ? parent.width : 0
     height: row.implicitHeight + Theme.px(charts ? 20 : 14)
-    activeFocusOnTab: visible
-    Accessible.role: Accessible.Button
-    Accessible.name: open ? I18n.tr("Hide the busiest apps") : I18n.tr("Show the busiest apps")
+    activeFocusOnTab: visible && !vertical
+    Accessible.role: vertical ? Accessible.StaticText : Accessible.Button
+    Accessible.name: vertical ? I18n.tr("System readings") : open ? I18n.tr("Hide the busiest apps") : I18n.tr("Show the busiest apps")
     Accessible.description: shown.filter(item => item.value !== "").map(item => item.label + " " + item.value).join(", ")
     Accessible.onPressAction: root.pressed()
 
@@ -55,8 +56,10 @@ Item {
         }
     }
 
-    Row {
+    Grid {
         id: row
+        columns: root.vertical ? 1 : 4
+        spacing: root.vertical ? Theme.px(16) : 0
         y: Theme.px(12)
         width: parent.width
 
@@ -69,13 +72,13 @@ Item {
                 readonly property var reading: root.shown[index]
                 readonly property color ink: reading.severity === 2 ? Theme.redText
                     : reading.severity === 1 ? Theme.amber : Theme.textHi
-                width: row.width / 4
+                width: row.width / row.columns
                 opacity: reading.value === "" ? 0 : 1
 
                 height: number.height + label.height + Theme.px(3)
-                readonly property real inset: root.charts && index > 0 ? Theme.px(14) : 0
+                readonly property real inset: root.charts && !root.vertical && index > 0 ? Theme.px(14) : 0
                 Rectangle {
-                    visible: root.charts && cell.index > 0
+                    visible: root.charts && !root.vertical && cell.index > 0
                     width: 1
                     height: parent.height
                     color: Theme.hairlineSoft
@@ -168,6 +171,7 @@ Item {
 
     MouseArea {
         id: mouse
+        enabled: !root.vertical
         anchors.fill: parent
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor

@@ -1558,6 +1558,28 @@ def lines(session):
     over_with()
 
 
+def details(session):
+    at_rest(session)
+    for name in ("wifi", "bluetooth", "audio", "battery", "control"):
+        session.open(name)
+        session.away()
+        time.sleep(0.6)
+        session.screenshot(f"{name}.png")
+    for button, page in (("displayMore", "display"), ("controlReadings", "activity"), ("footSession", "session")):
+        session.click(button)
+        session.until(page, page=page, settled=True)
+        session.away()
+        time.sleep(0.4)
+        session.screenshot(f"{page}.png")
+        if page == "session":
+            session.click("session-logout")
+            session.place("sessionCancel")
+            session.click("sessionCancel")
+            assert not session.answer("item", "sessionQuestion")
+        session.click("pageBack")
+        session.until("back to controls", page="main", settled=True)
+
+
 def screen_samples(session):
     state = session.home / ".local/state/cybexos/shell"
     reminders = state / "reminders"
@@ -2165,7 +2187,7 @@ def calendar(session):
 
 
 # Each in a session of its own, so they run side by side (main).
-PARTS = {part.__name__: part for part in (front, pages, tiles, ending, notes, states, icons, daylight, keys, fraction, island, beside, weather, calendar, moments, shelf, lines, screens, cards, widgets, spaces, narrow, takeovers, authentication)}
+PARTS = {part.__name__: part for part in (front, pages, tiles, ending, notes, states, icons, daylight, keys, fraction, island, beside, weather, calendar, moments, shelf, lines, details, screens, cards, widgets, spaces, narrow, takeovers, authentication)}
 
 
 def _worker_limit():
@@ -2262,7 +2284,7 @@ def main(parts=PARTS, session_type=ControlCenter, script=__file__, about=__doc__
                           ("    PolkitAgent {", "    PolkitFixture {\n        panel: root"),
                           ('Qt.binding(() => Updates.deployment.changeKind || "")', '"update"'),
                           ('Quickshell.env("USER") || ""', '"john"'))
-        if session_type is ControlCenter and options.part not in ("island", "beside", "weather", "calendar", "moments", "shelf", "lines", "screens", "cards", "widgets", "spaces", "narrow", "takeovers", "authentication"):
+        if session_type is ControlCenter and options.part not in ("island", "beside", "weather", "calendar", "moments", "shelf", "lines", "details", "screens", "cards", "widgets", "spaces", "narrow", "takeovers", "authentication"):
             # These parts drive the full bar's icons and their anchored panels.
             session.preferences.write_text(json.dumps({"v": 37, "barStyle": "hug"}) + "\n")
         if options.part == "calendar":

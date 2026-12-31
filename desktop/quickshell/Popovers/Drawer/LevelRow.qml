@@ -148,7 +148,7 @@ Item {
 
         Item {
             id: more
-            objectName: root.moreName === "" ? "" : "levelMore"
+            objectName: root.moreName === "" ? "" : root.objectName === "levelBrightness" ? "displayMore" : "levelMore"
             visible: root.moreName !== ""
             anchors.verticalCenter: parent.verticalCenter
             width: root.moreWidth
