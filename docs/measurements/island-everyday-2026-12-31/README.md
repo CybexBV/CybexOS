@@ -49,3 +49,17 @@ to keep it open. Choose **Click only** to keep hover previews off.
 ![Before, pointing at Music shows its tooltip](music-hover-before.webp)
 
 ![After, the same hover opens the player](music-hover-after.webp)
+
+## Opening the Island while music plays
+
+In both captures, a song is playing and **Music** is set to **When open**,
+so the cover is hidden until the Island expands. The pointer rests on
+the date. Use the calendar button in the header to see your schedule
+without pausing the song.
+
+![Before, the date opens the calendar during playback](playing-date-before.webp)
+
+![After, the date opens the player during playback](playing-date-after.webp)
+
+Run the `beside` part of `tests/control-center.py` with `--screenshots` to
+capture the closed clock and the player.
