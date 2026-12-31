@@ -1913,8 +1913,129 @@ def authentication(session):
     assert not state()["visible"]
 
 
+# The morning of the calendar part: always the same one, whenever it runs.
+CALENDAR_NOW = "new Date(2026, 11, 31, 8, 29)"
+CALENDAR_EVENTS = """
+        const at = (day, hour, minute) => new Date(2026, 11, day, hour || 0, minute || 0).getTime();
+        const sources = { family: ["Family", "#ffd75e"], own: ["Personal", "#92e1e0"], work: ["Work", "#c3a6ff"],
+            birthdays: ["Birthdays", "#ffb26b"], en: ["Holidays in the Netherlands", "#16a765"], nl: ["Feestdagen in Nederland", "#16a765"] };
+        calendars = Object.keys(sources).map(uid => CalendarHelpers.normalizeCalendar({ uid: uid, name: sources[uid][0], color: sources[uid][1],
+            readonly: !["family", "own", "work"].includes(uid), isDefault: uid === "own",
+            holidayLanguage: uid.length === 2 ? uid : "", holidayRegion: uid.length === 2 ? "dutch" : "" }));
+        const all = [];
+        const add = (uid, summary, start, end, more) => all.push(CalendarHelpers.normalizeEvent(Object.assign({ id: summary + start, uid: summary,
+            calendarUid: uid, calendar: sources[uid][0], color: sources[uid][1], summary: summary, startMs: start, endMs: end }, more)));
+        const whole = (uid, summary, day, days) => add(uid, summary, at(day), at(day + (days || 1)), { allDay: true, readonly: uid.length === 2 });
+        const timed = (uid, summary, day, from, to, location, more) => add(uid, summary, at(day, ...from), at(day, ...to), Object.assign({ location: location }, more));
+        whole("family", "School holiday", 19, 16);
+        whole("family", "Weekend in Ghent", 12, 2);
+        for (let day = 1; day <= 41; day++)
+            timed("own", "Vitamins", day, [8, 0], [8, 5], "", { recurrenceRule: "FREQ=DAILY" });
+        for (const [english, dutch, day] of [["Sinterklaas", "Sinterklaasavond", 5], ["Christmas Eve", "Kerstavond", 24], ["Christmas Day", "Eerste kerstdag", 25],
+                ["Second Day of Christmas", "Tweede kerstdag", 26], ["New Year’s Eve", "Oudejaarsavond", 31], ["New Year’s Day", "Nieuwjaarsdag", 32]]) {
+            whole("en", english, day);
+            whole("nl", dutch, day);
+        }
+        whole("birthdays", "Noor’s birthday", 10);
+        for (const day of [2, 9, 16])
+            timed("family", "Swimming lesson", day, [16, 0], [16, 45], "Pool");
+        timed("work", "Design review", 3, [14, 0], [15, 0], "Room 2");
+        timed("work", "Quarter planning", 8, [10, 0], [12, 0], "Room 1");
+        timed("own", "Dentist", 15, [9, 20], [9, 50], "Station Road 12");
+        timed("work", "Team lunch", 17, [12, 30], [13, 30], "Canteen");
+        timed("own", "Run with Sam", 29, [9, 30], [10, 30], "City park");
+        timed("family", "Pick up oliebollen", 31, [10, 0], [10, 30], "Bakery on Main Street");
+        timed("own", "Call with Sam", 31, [11, 30], [12, 0], "", { conference: "https://meet.google.com/abc-defg-hij" });
+        timed("family", "Dinner with friends", 31, [19, 0], [25, 0], "Home");
+        timed("own", "New Year’s dive", 32, [12, 0], [13, 0], "Scheveningen beach");
+        timed("family", "Brunch", 33, [11, 0], [13, 0], "Grandma’s");
+        timed("work", "Week planning", 36, [9, 0], [9, 30], "Room 1");
+        events = all;
+        rangeStartMs = requestStartMs;
+        rangeEndMs = requestEndMs;
+        loading = false;
+        ready = true;"""
+
+
+def fixed_calendar(session):
+    """The calendar on New Year's Eve with made-up events, without Evolution Data Server."""
+    calendar = session.shell / "Common/Calendar.qml"
+    session.patch(calendar, ("        fetchProc.running = true;", CALENDAR_EVENTS))
+    sheet = session.shell / "Popovers/DaySheetPopover.qml"
+    text, count = re.subn(r"SystemClock \{\n        id: clock\n[^}]*\}", f"QtObject {{ id: clock; property date date: {CALENDAR_NOW} }}", sheet.read_text())
+    assert count == 1
+    sheet.write_text(text)
+    for path in (calendar, sheet):
+        path.write_text(path.read_text().replace("new Date()", CALENDAR_NOW).replace("WallClock.resync(clock);", ""))
+
+
+def calendar(session):
+    """New Year's Eve: the month and the schedule of the day, and how they move together."""
+    at_rest(session)
+
+    def show():
+        session.ask("popouts", "open", "calendar")
+        session.until("the calendar", open=True, shown="calendar", settled=True)
+        session.away()
+        session.still()
+
+    def reads(name, value):
+        session.wait(lambda: session.place(name)["text"] == value, f"{name} to read {value}, not {session.place(name)['text']}", timeout=10)
+
+    show()
+    session.screenshot("today.png")
+    reads("calendarDayName", "Today")
+    reads("calendarCountdown", "in 1 h 31 min")
+    today = session.place("calendarAgendaList")
+    now = session.place("calendarNow")
+    assert today["y"] < now["y"] < session.place("calendarCountdown")["y"], now
+
+    # Reading on moves the name above the list, and Today comes back to it.
+    for _ in range(12):
+        session.wheel("calendarAgendaList", -1)
+        time.sleep(0.3)
+        if session.place("calendarDayName")["text"] == "Tomorrow":
+            break
+    reads("calendarDayName", "Tomorrow")
+    session.away()
+    time.sleep(0.5)
+    session.screenshot("tomorrow.png")
+    session.click("calendarToday")
+    reads("calendarDayName", "Today")
+    session.click("calendarNextMonth")
+    reads("calendarDayName", "Tomorrow")
+    session.away()
+    session.still()
+    session.screenshot("january.png")
+    session.click("calendarToday")
+    reads("calendarDayName", "Today")
+
+    # Something long opens from the day it was read on, and goes back to it.
+    session.click("calendarChip")
+    session.place("calendarDetailLoader")
+    session.press("-k", "Escape")
+    reads("calendarDayName", "Today")
+    session.click("calendarNewEvent")
+    session.place("calendarEditorLoader")
+    session.away()
+    session.still()
+    session.screenshot("new-event.png")
+    session.press("-k", "Escape")
+    reads("calendarDayName", "Today")
+
+    session.ask("control-center", "set", "themeMode", '"light"')
+    session.until("the light theme", dark=False)
+    session.away()
+    time.sleep(1)
+    session.screenshot("light.png")
+    session.ask("control-center", "set", "themeMode", '"dark"')
+    session.click("calendarJoin")
+    session.until("closed for the call", open=False)
+    session.ran("launch https://meet.google.com/abc-defg-hij")
+
+
 # Each in a session of its own, so they run side by side (main).
-PARTS = {part.__name__: part for part in (front, pages, tiles, ending, notes, states, icons, daylight, keys, fraction, island, beside, weather, moments, shelf, lines, cards, widgets, spaces, narrow, takeovers, authentication)}
+PARTS = {part.__name__: part for part in (front, pages, tiles, ending, notes, states, icons, daylight, keys, fraction, island, beside, weather, calendar, moments, shelf, lines, cards, widgets, spaces, narrow, takeovers, authentication)}
 
 
 def _worker_limit():
@@ -2009,9 +2130,13 @@ def main(parts=PARTS, session_type=ControlCenter, script=__file__, about=__doc__
                           ("    PolkitAgent {", "    PolkitFixture {\n        panel: root"),
                           ('Qt.binding(() => Updates.deployment.changeKind || "")', '"update"'),
                           ('Quickshell.env("USER") || ""', '"john"'))
-        if session_type is ControlCenter and options.part not in ("island", "beside", "weather", "moments", "shelf", "lines", "cards", "widgets", "spaces", "narrow", "takeovers", "authentication"):
+        if session_type is ControlCenter and options.part not in ("island", "beside", "weather", "calendar", "moments", "shelf", "lines", "cards", "widgets", "spaces", "narrow", "takeovers", "authentication"):
             # These parts drive the full bar's icons and their anchored panels.
             session.preferences.write_text(json.dumps({"v": 37, "barStyle": "hug"}) + "\n")
+        if options.part == "calendar":
+            fixed_calendar(session)
+            # What the shell would start, here only written down.
+            session.script("cybexos-launch", f"import sys\nopen({str(session.done)!r}, 'a').write('launch ' + sys.argv[-1] + '\\n')\n")
         if options.part == "island":
             # Use local events in place of GNOME Online Accounts in the private home.
             session.patch(session.shell / "Common/Calendar.qml", ("        fetchProc.running = true;", """
