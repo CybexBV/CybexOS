@@ -240,8 +240,7 @@ ShellRoot {
             "the Island did not open on today");
         Qt.callLater(() => {
             if (island) {
-                const where = agendaOnToday(island);
-                root.check(where.top || where.end,
+                root.check(agendaOnToday(island),
                     "the Island's first open did not scroll the agenda to today");
                 island.destroy();
             }
@@ -253,31 +252,26 @@ ShellRoot {
     function runFullBarAgenda(now, sampleEvents) {
         // The first open after the host loads the panel: it is visible from
         // the start, so no visibility change runs the open-on-today reset.
-        // The agenda must still be scrolled to today, not the month's start:
-        // today's row at the top or, when the rest of the month has too few
-        // rows to scroll that far (from about the 15th: the sample events
-        // fill the month's first days), the list at its end with today in
-        // view.
+        // The agenda must still be scrolled to today, not the month's start.
         const fresh = calendarPopoverComponent.createObject(harness, {
             availableWidth: 700, availableHeight: 520
         });
         root.check(fresh !== null, "visible DaySheetPopover did not construct");
         Qt.callLater(() => {
             if (fresh) {
-                const where = agendaOnToday(fresh);
-                root.check(where.top || where.end, "calendar's first open did not scroll the agenda to today");
+                root.check(agendaOnToday(fresh), "calendar's first open did not scroll the agenda to today");
                 fresh.destroy();
             }
             // Nothing after today, as on a month's last day, whatever today
-            // is: the list can't put today at the top and stops at its end.
+            // is: the room under the last day still lets it reach the top.
             const tomorrowMs = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime();
             Common.Calendar.events = sampleEvents.filter(event => event.startMs < tomorrowMs);
             const lastDay = calendarPopoverComponent.createObject(harness, {
                 availableWidth: 700, availableHeight: 520
             });
             Qt.callLater(() => {
-                root.check(lastDay !== null && agendaOnToday(lastDay).end,
-                    "with nothing after today, the agenda's first open did not end with today in view");
+                root.check(lastDay !== null && agendaOnToday(lastDay),
+                    "with nothing after today, the agenda's first open did not put today at the top");
                 if (lastDay)
                     lastDay.destroy();
                 Common.Settings.barStyle = Common.Settings.defaults.barStyle;
@@ -287,25 +281,14 @@ ShellRoot {
         });
     }
 
-    // Where a popover's agenda stands: today's row at the top (top), or the
-    // list at its end with today's row in view (end).
+    // Whether today's first event is at the top of a popover's agenda, under
+    // the header that names the day.
     function agendaOnToday(popover) {
         const list = descendant(popover, "calendarAgendaList");
         const todayIndex = popover.agendaRows.findIndex(row => row.kind === "day"
             && row.dayStartMs === popover.todayDayMs);
-        if (list === null || todayIndex < 0)
-            return { top: false, end: false };
-        const todayRow = list.itemAtIndex(todayIndex);
-        // Rows of different heights: the list only estimates its extent
-        // (atYEnd), so its end is where its last row's bottom is in view.
-        const lastRow = list.itemAtIndex(list.count - 1);
-        const bottom = list.contentY + list.height;
-        return {
-            top: list.indexAt(10, list.contentY + 1) === todayIndex,
-            end: todayRow !== null && lastRow !== null
-                && lastRow.y + lastRow.height <= bottom + list.bottomMargin + 1
-                && todayRow.y >= list.contentY && todayRow.y + todayRow.height <= bottom
-        };
+        return list !== null && todayIndex >= 0
+            && list.indexAt(20, list.contentY + 1) === todayIndex + 1;
     }
 
     Component {

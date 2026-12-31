@@ -26,6 +26,7 @@ Rectangle {
     // An optional glyph before the label, such as "add".
     property string glyph: ""
     property color tint: primary ? Theme.textOnAccent : Theme.textLow
+    property color glyphTint: tint
     property color fill: flat ? "transparent" : primary ? Theme.accent : Theme.hoverFill
     // On the accent fill the ring is the accent's own ink: an accent-coloured
     // ring would vanish into a pale accent such as the Prompt theme's grey.
@@ -146,7 +147,7 @@ Rectangle {
             anchors.verticalCenter: parent.verticalCenter
             name: root.glyph
             size: Theme.iconMedium
-            color: root.tint
+            color: root.glyphTint
         }
 
         Text {

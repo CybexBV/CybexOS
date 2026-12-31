@@ -851,7 +851,7 @@ FocusScope {
         CalendarDatePicker {
             selectedDate: root.sheet.draftStartDateObj
             today: root.sheet.clockDate
-            events: Calendar.enabled ? Calendar.events : []
+            events: root.sheet.events
             onPicked: date => root.sheet.pickStartDate(date)
         }
     }
@@ -871,7 +871,7 @@ FocusScope {
         CalendarDatePicker {
             selectedDate: root.sheet.draftEndDateObj
             today: root.sheet.clockDate
-            events: Calendar.enabled ? Calendar.events : []
+            events: root.sheet.events
             onPicked: date => root.sheet.pickEndDate(date)
         }
     }
