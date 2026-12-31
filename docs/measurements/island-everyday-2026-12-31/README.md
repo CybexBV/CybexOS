@@ -63,3 +63,22 @@ without pausing the song.
 
 Run the `beside` part of `tests/control-center.py` with `--screenshots` to
 capture the closed clock and the player.
+
+## Switching pages on hover
+
+With the Island open, move between Music, Calendar and Weather to see
+each page immediately. The delay applies only to opening the Island.
+A preview closes when you leave. A pinned Island stays open. If you have
+an event form or a city search in progress, moving across the header
+leaves it in place.
+
+![Before, hovering over Calendar leaves the player open](hover-calendar-before.webp)
+
+![After, the same hover shows the calendar](hover-calendar-after.webp)
+
+![Before, hovering over Weather leaves the player open](hover-weather-before.webp)
+
+![After, the same hover shows the forecast](hover-weather-after.webp)
+
+The `weather` part of `tests/control-center.py` captures the new views
+with `--screenshots` using a sample forecast.
