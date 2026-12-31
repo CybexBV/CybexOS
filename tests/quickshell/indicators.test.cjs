@@ -273,10 +273,10 @@ test("the reminders popover follows the shared popover rules", () => {
     const manager = read("Popovers/ReminderPopover.qml");
     // One header, Clear all on its right.
     assert.match(manager,
-        /PopoverHeader \{\s*glyph: "notifications_active"\s*glyphColor: Reminders\.count > 0 \? Theme\.accentText : Theme\.textMid\s*title: "Reminders"\s*ActionButton \{\s*id: clearAction\s*visible: Reminders\.count > 0/);
+        /PopoverHeader \{\s*id: head\s*glyph: "notifications_active"\s*glyphColor: panes\.split \? Theme\.ok : Reminders\.count > 0 \? Theme\.accentText : Theme\.textMid\s*title: "Reminders"\s*ActionButton \{\s*id: clearAction\s*visible: Reminders\.count > 0/);
     // The chosen time is a raised segment, never an accent fill, and the
     // group is a radio group the arrow keys move through.
-    const preset = manager.match(/delegate: Rectangle \{\s*id: preset[\s\S]*?\n {20}\}\n/)[0];
+    const preset = manager.match(/delegate: Rectangle \{\s*id: preset[\s\S]*?\n {24}\}\n/)[0];
     assert.match(preset, /color: on \? Theme\.segmentSelected : "transparent"/);
     assert.doesNotMatch(preset, /Theme\.accent\b/);
     assert.match(preset, /Accessible\.role: Accessible\.RadioButton/);

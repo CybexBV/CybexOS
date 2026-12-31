@@ -129,7 +129,7 @@ Item {
                     objectName: "calendarHeroDate"
                     text: I18n.formatDate(root.date, "d")
                     font.family: Theme.fontMenu
-                    font.pixelSize: Math.min(Theme.type(69), root.height * 0.61)
+                    font.pixelSize: Theme.type(64)
                     font.weight: Theme.weightBold
                     color: "white"
                 }
