@@ -174,8 +174,9 @@ centred, even when one side of the clock was wider than the other.
 
 When the clock returns, its usual controls are available again.
 
-- Point at the date for the calendar. The time opens the player while music
-  plays and the calendar otherwise. Point at the weather for the forecast
+- Point at the date for the calendar or the [music icon](measurements/island-everyday-2026-12-31/README.md#hovering-over-music)
+  for the player. The time opens the player while music plays and the
+  calendar otherwise. Point at the weather for the forecast
   once you have chosen a city. The default delay is 215 ms. Change it or
   choose **Click only** under **Settings → Bar & island**.
 - Press **Super+Shift+N** to open the Island. Use **Ctrl+Tab** and

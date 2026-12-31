@@ -39,3 +39,13 @@ and verifies that Escape returns input to the app.
 ![Before the shortcut the clock is folded](folded.webp)
 
 ![After the shortcut the player stays open](expanded.webp)
+
+## Hovering over Music
+
+With Music set to **When needed** and a song playing, point at the album
+cover beside the clock to open the player. Move away to close it or click
+to keep it open. Choose **Click only** to keep hover previews off.
+
+![Before, pointing at Music shows its tooltip](music-hover-before.webp)
+
+![After, the same hover opens the player](music-hover-after.webp)

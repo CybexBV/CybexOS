@@ -722,7 +722,9 @@ Item {
         }
 
         Action {
+            id: musicButton
             objectName: "islandMusic"
+            onPointed: over => root.pointAt(musicButton, "media", over)
             slot: -3
             key: "media"
             glyph: "music_note"
