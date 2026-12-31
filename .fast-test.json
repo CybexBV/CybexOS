@@ -51,6 +51,7 @@
         "desktop/quickshell/OsdWindow.qml", "desktop/quickshell/Common/Osd.qml", "desktop/quickshell/Common/LevelBlocks.*", "desktop/quickshell/Common/LineSlider.qml",
         "desktop/quickshell/Common/ControlTiles.js", "desktop/quickshell/Common/PanelRegistryData.js", "desktop/quickshell/Common/Popouts.qml",
         "desktop/quickshell/Common/Notifs.qml", "desktop/quickshell/Common/SysInfo.qml", "desktop/quickshell/Common/Media.qml",
+        "desktop/quickshell/Popovers/Media*.qml",
         "tests/control-center.py", "tests/fixtures/control-center/**", "tests/fixtures/tray-app.py", "tests/assistant-overlay.py", "tests/shell_fonts.py", "tests/fast-test-container"],
       "run": "tests/fast-test-container python3 -B tests/control-center.py",
       "timeout": 10,
