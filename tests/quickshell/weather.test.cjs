@@ -244,44 +244,43 @@ test("Weather.qml asks for the hours and the week in the place's time", () => {
     assert.match(weather, /function describe\(code\) \{[\s\S]{0,80}return "Clear sky";/);
 });
 
-test("the weather popover takes the calendar's size and the design's two panes", () => {
+test("the chart breaks at absent chances and doesn't overshoot a peak or flatten a degree", () => {
+    const rain = W.chartPoints([100, 50, 0, 60, null, 30].map(rain => ({ rain })), false);
+    assert.equal(rain[0].y, 0);
+    assert.equal(rain[1].y, 0.5);
+    assert.equal(rain[2].y, 1);
+    assert.equal(rain[2].slope, 0);
+    assert.equal(rain[4], null);
+    assert.equal(rain[5].start, 5);
+    assert.equal(rain[5].slope, 0);
+    const cold = W.chartPoints([-2, -2, -2].map(temp => ({ temp })), true);
+    assert.ok(cold.every(p => p.y === 0.5 && p.slope === 0));
+    const mild = W.chartPoints([5, 6].map(temp => ({ temp })), true);
+    assert.equal(mild[0].y - mild[1].y, 0.25);
+});
+
+test("the weather page keeps a local selection, shares the calendar width and stacks on narrow screens", () => {
     const sheet = read("Popovers/WeatherPopover.qml");
-    const day = read("Popovers/DaySheetPopover.qml");
-
-    // Two panes at the Day sheet's width, its pane floor and divider
-    // geometry; one column at the popover width with no location.
+    const hours = read("Popovers/WeatherHours.qml");
+    const week = read("Popovers/WeatherWeek.qml");
+    const button = read("Popovers/WeatherButton.qml");
     assert.match(sheet, /readonly property real preferredWidth: Weather\.locationSet \? Theme\.daySheetWidth : Theme\.popWidth/);
-    assert.match(sheet, /readonly property real leftWidth: Math\.min\(Theme\.scaled\(266\), Math\.round\(innerWidth \* 0\.43\)\)/);
-    assert.match(day, /readonly property real leftWidth: Math\.min\(Theme\.scaled\(266\),\s*Math\.round\(innerWidth \* 0\.43\)\)/,
-        "the two panels split their panes alike");
-    assert.match(sheet, /paneHeight: Math\.max\(Theme\.daySheetPaneHeight,\s*nowPane\.naturalHeight/,
-        "the weather pane has the shared height floor");
-    assert.match(day, /Math\.max\(Theme\.daySheetPaneHeight, leftColumn\.implicitHeight\)/,
-        "the Day sheet has the shared height floor");
-    assert.match(sheet, /Rectangle \{\s*width: 1\s*height: root\.paneHeight\s*color: Theme\.stroke/);
-
-    // One header, a large reading with the degree drawn against the
-    // number's ink, six tiles and a secondary "Change place".
-    assert.match(sheet, /PopoverHeader \{\s*glyph: "place"\s*title: Weather\.place !== "" \? Weather\.place : "Weather"\s*detail: root\.freshness/);
+    assert.match(sheet, /width: root\.narrow \|\| !weekList.visible \? parent.width/);
+    assert.match(sheet, /interactive: contentHeight > height/);
     assert.match(sheet, /"Offline · updated %1"/);
-    assert.match(sheet, /font\.pixelSize: Theme\.typography\.clock/);
-    assert.match(sheet, /TextMetrics \{\s*id: numberInk[\s\S]*?TextMetrics \{\s*id: degreeInk/);
-    for (const glyph of ["temperature", "droplet", "wind", "umbrella", "sunrise", "sunset"])
-        assert.match(sheet, new RegExp(`DetailTile \\{[^}]*glyph: "${glyph}"`), glyph);
-    assert.match(sheet, /ActionButton \{\s*id: changePlace[\s\S]{0,200}?glyph: "place"\s*label: "Change place"[\s\S]{0,80}?onTriggered: root\.setLocation\(\)/);
-    assert.doesNotMatch(sheet, /ActionButton \{\s*id: changePlace[\s\S]{0,200}?primary: true/,
-        "Change place is a secondary action");
-
-    // Hours and days read out loud, at the thresholds the design shows.
-    assert.match(sheet, /model: hoursTile\.empty[\s\S]*?Accessible\.name: \(now \? "Now"/);
-    assert.match(sheet, /model: root\.week[\s\S]*?Accessible\.name: I18n\.formatDate\(date, "dddd"\)/);
+    assert.match(sheet, /Forecast\.degrees\(root\.reading\.temp\)/);
+    assert.match(sheet, /label: "Change place"[\s\S]{0,250}?onClicked: root\.setLocation\(\)/);
+    assert.match(sheet, /id: locationPrompt[\s\S]{0,300}?PopoverHeader \{[\s\S]{0,800}?ActionButton \{\s*primary: true\s*label: "Set location"/);
+    for (const glyph of ["wind", "droplet", "sunrise", "sunset"])
+        assert.ok(sheet.includes('glyph: "' + glyph + '"'));
+    assert.match(button, /Accessible\.name: label/);
+    assert.match(button, /Accessible\.selected: selected/);
+    assert.match(hours, /label: time .*Weather\.describe/);
+    assert.match(week, /label: I18n\.formatDate.*"dddd"\)/);
+    assert.match(week, /Forecast\.weekRange\(week, Weather\.temp\)/);
+    assert.match(sheet, /Weather\.byDate\[chosenDate\]/);
     assert.equal(W.HOUR_RAIN_SHOWN_AT, 30);
     assert.equal(W.DAY_RAIN_SHOWN_AT, 20);
     assert.equal(W.RAIN_SUMMARY_AT, 40);
-
-    // The no-location prompt sits under the header with the primary button.
-    assert.match(sheet, /id: locationPrompt[\s\S]{0,300}?PopoverHeader \{[\s\S]{0,800}?ActionButton \{\s*primary: true\s*label: "Set location"/);
-
-    // Every time shown is the forecast's own; nothing ticks while it is open.
-    assert.doesNotMatch(sheet, /SystemClock|WallClock/);
+    assert.doesNotMatch(sheet + week + hours, /SystemClock|WallClock|Weather\.refresh/);
 });

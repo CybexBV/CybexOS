@@ -18,6 +18,7 @@ Item {
     }
     required property string glyph
     required property string label
+    property bool tooltipEnabled: true
     property bool selected: false
     property color selectionInk: Island.barInk
     property bool checkable: false
@@ -214,7 +215,7 @@ Item {
         onWheel: wheel => root.turned(wheel.angleDelta.y ? wheel.angleDelta.y / 120 : wheel.pixelDelta.y / 40)
     }
     Controls.ToolTip {
-        visible: pointer.over && root.visible && root.enabled && root.label !== ""
+        visible: root.tooltipEnabled && pointer.over && root.visible && root.enabled && root.label !== ""
         delay: 440
         timeout: 1750
         text: root.label

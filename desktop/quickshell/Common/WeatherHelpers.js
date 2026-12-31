@@ -252,6 +252,34 @@ function rainSummary(hours, threshold) {
     return null;
 }
 
+// Normalized vertical positions and monotone cubic tangents. The curve
+// stays between readings, including at a flat peak or a missing value.
+function chartPoints(hours, temperature) {
+    var values = hours.map(h => temperature ? h.temp : h.rain);
+    var lo = 0, hi = 100;
+    if (temperature && values.length) {
+        lo = Math.min.apply(null, values);
+        hi = Math.max.apply(null, values);
+        var pad = Math.max(0, (4 - (hi - lo)) / 2);
+        lo -= pad;
+        hi += pad;
+    }
+    var ys = values.map(v => finite(v) ? 1 - (v - lo) / (hi - lo) : null);
+    var start = 0;
+    return ys.map(function(y, i) {
+        if (y === null)
+            return null;
+        var left = finite(ys[i - 1]);
+        var right = finite(ys[i + 1]);
+        if (!left)
+            start = i;
+        var a = left ? y - ys[i - 1] : 0;
+        var b = right ? ys[i + 1] - y : 0;
+        var slope = !left ? b : !right ? a : a * b > 0 ? 2 * a * b / (a + b) : 0;
+        return { y: y, start: start, slope: slope };
+    });
+}
+
 // A single lull, a gap or the end of the window isn't enough evidence.
 function easing(hours) {
     if (!hours.length || !finite(hours[0].rain) || hours[0].rain < RAIN_SUMMARY_AT)
@@ -280,6 +308,7 @@ function landscape(code, isDay, time, day) {
 }
 
 var exported = {
+    chartPoints: chartPoints,
     degrees: degrees,
     easing: easing,
     landscape: landscape,

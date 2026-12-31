@@ -26,4 +26,7 @@ SectionLabel SectionLabel.qml
 Surface Surface.qml
 TrayMenuList TrayMenuList.qml
 TrayMenuPopover TrayMenuPopover.qml
+WeatherButton WeatherButton.qml
+WeatherHours WeatherHours.qml
 WeatherPopover WeatherPopover.qml
+WeatherWeek WeatherWeek.qml

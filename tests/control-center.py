@@ -342,6 +342,10 @@ LOOK = """
             Weather.ready = true;
         }
         function noWeather(): void { Settings.setModuleOption("weather", "lat", 0); }
+        function weatherReport(text: string): void {
+            Settings.setModuleOptions("weather", { place: "Erica", lat: 52.7, lon: 6.9 });
+            Weather.settle(0, text, "");
+        }
         function choose(id: string, show: string): void { Settings.showIslandItem(id, show); }
         function put(id: string, before: string): void {
             const items = Settings.islandItems;
@@ -899,6 +903,64 @@ def at_rest(session):
     session.until("the island at rest", island=True, open=False, playing=True, settled=True)
     time.sleep(1)
     return session.look()["depth"]
+
+
+def weather(session):
+    """A winter morning. Drive the real weather page with a local Open-Meteo reply."""
+    session.script("curl", "import time\ntime.sleep(300)\n")
+    at_rest(session)
+    dates = ["2026-12-31"] + [f"2027-01-0{d}" for d in range(1, 7)]
+    hourly = {
+        "time": [f"{date}T{h:02d}:00" for date in dates for h in range(24)],
+        "temperature_2m": [6] * 7 + [6, 6, 6, 5, 5, 5, 5, 6] + [4] * 9 + [3, 2, 1, 2, 4, 4, 3, 2] * 3 + [-2] * 120,
+        "weather_code": [51] * 12 + [3, 3, 0] + [3] * 9 + [61] * 24 + [45] * 120,
+        "is_day": [int(9 <= h < 17) for _ in dates for h in range(24)],
+        "precipitation_probability": [90] * 8 + [86, 73, 59, 40, 18, 12, 6] + [5] * 9 + [86] * 24 + [20] * 120,
+        "wind_speed_10m": [13] * 168, "wind_direction_10m": [225] * 168,
+        "relative_humidity_2m": [78] * 168, "apparent_temperature": [3] * 168,
+    }
+    report = {
+        "current": {"time": dates[0] + "T07:30", "temperature_2m": 6, "apparent_temperature": 2,
+                    "relative_humidity_2m": 95, "wind_speed_10m": 19, "wind_direction_10m": 225,
+                    "weather_code": 51, "is_day": 0},
+        "hourly": hourly,
+        "daily": {"time": dates, "temperature_2m_min": [3, 2, 0, 0, -2, -3, -4],
+                  "temperature_2m_max": [7, 4, 4, 5, 1, 2, 3], "weather_code": [51, 61, 61, 3, 45, 3, 61],
+                  "precipitation_probability_max": [90, 86, 69, 20, 5, 37, 45],
+                  "sunrise": [d + "T08:44" for d in dates], "sunset": [d + "T16:26" for d in dates]},
+    }
+    session.ask("control-center", "weatherReport", json.dumps(report))
+    session.tap("islandWeather")
+    session.until("weather open", open=True, shown="weather", settled=True)
+    home = session.place("weatherReading")
+    session.travel(home["x"], home["y"])
+    session.still()
+    session.screenshot("weather.png")
+
+    def expect(name, value):
+        session.wait(lambda: session.place(name)["text"] == value, f"{name} to read {value}")
+
+    expect("weatherReading", "6°")
+    expect("weatherLow4", "−2°")
+    expect("weatherStat2", "08:44")
+    expect("weatherPlotValue0", "90%")
+    session.over("weatherHour5")
+    expect("weatherReading", "5°")
+    expect("weatherStat0", "13")
+    session.click("weatherHour5")
+    session.travel(home["x"], home["y"])
+    expect("weatherReading", "5°")
+    session.click("weatherTemp")
+    expect("weatherPlotValue5", "5°")
+    session.click("weatherDay4")
+    expect("weatherReading", "−2°")
+    expect("weatherPlotValue4", "−2°")
+    session.screenshot("weather-monday.png")
+    session.click("weatherDay0")
+    expect("weatherReading", "6°")
+    expect("weatherStat0", "19")
+    session.click("weatherRain")
+    expect("weatherPlotValue0", "90%")
 
 
 def beside(session):
@@ -1760,7 +1822,7 @@ def authentication(session):
 
 
 # Each in a session of its own, so they run side by side (main).
-PARTS = {part.__name__: part for part in (front, pages, tiles, ending, notes, states, icons, daylight, keys, fraction, island, beside, moments, shelf, lines, cards, widgets, spaces, narrow, takeovers, authentication)}
+PARTS = {part.__name__: part for part in (front, pages, tiles, ending, notes, states, icons, daylight, keys, fraction, island, beside, weather, moments, shelf, lines, cards, widgets, spaces, narrow, takeovers, authentication)}
 
 
 def _worker_limit():
@@ -1810,7 +1872,7 @@ def main(parts=PARTS, session_type=ControlCenter, script=__file__, about=__doc__
         cover = Path(temporary) / "cover.svg"
         shutil.copyfile(ROOT / "tests/fixtures/control-center/cover.svg", cover)
         session = session_type(Path(temporary), cover)
-        if options.part == "shelf":
+        if options.part in ("shelf", "weather"):
             # The installed wrapper provides Qt's WebP decoder.
             session.env["QT_PLUGIN_PATH"] = os.environ.get("CYBEXOS_QT_PLUGIN_PATH", "")
         if options.part == "widgets":
@@ -1842,7 +1904,7 @@ def main(parts=PARTS, session_type=ControlCenter, script=__file__, about=__doc__
                           ("    PolkitAgent {", "    PolkitFixture {\n        panel: root"),
                           ('Qt.binding(() => Updates.deployment.changeKind || "")', '"update"'),
                           ('Quickshell.env("USER") || ""', '"john"'))
-        if session_type is ControlCenter and options.part not in ("island", "beside", "moments", "shelf", "lines", "cards", "widgets", "spaces", "narrow", "takeovers", "authentication"):
+        if session_type is ControlCenter and options.part not in ("island", "beside", "weather", "moments", "shelf", "lines", "cards", "widgets", "spaces", "narrow", "takeovers", "authentication"):
             # These parts drive the full bar's icons and their anchored panels.
             session.preferences.write_text(json.dumps({"v": 37, "barStyle": "hug"}) + "\n")
         if options.part == "island":
