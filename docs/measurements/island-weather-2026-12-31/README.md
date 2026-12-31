@@ -15,3 +15,13 @@ see it in three-hour steps. Choose **Today** or press Escape to return to now.
 `tests/control-center.py --part weather` checks the displayed readings,
 including the minus and degree signs, with the real Island and forecast page.
 The images show the fixture data for comparison.
+
+## Hovering over the clock
+
+The top strip shows the calendar and the bottom strip shows the player.
+Clicking the weather icon in either preview opens the forecast and keeps
+it open when the pointer leaves.
+
+| Before | After |
+| --- | --- |
+| ![Weather disappears in both previews](hover-before.webp) | ![The rain icon and 6° stay next to the clock](hover-after.webp) |
