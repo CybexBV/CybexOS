@@ -1,6 +1,9 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Shapes
+import Quickshell
+import Quickshell.Io
+import "../Common/SysInfoHelpers.js" as Units
 import "../Common"
 import "../Common/ShelfHelpers.js" as Helpers
 
@@ -14,6 +17,31 @@ Surface {
     spacing: Theme.px(12)
     readonly property bool wide: Island.active && width >= Theme.px(620) && Shelf.count > 0 && availableHeight >= Theme.px(350)
     implicitWidth: Island.active && availableWidth > 0 ? availableWidth : Math.min(availableWidth || Theme.px(500), Theme.px(500))
+    // A single batch while open, with no change to the stored file list.
+    readonly property var paths: visible && wide ? Shelf.items.map(item => item.path) : []
+    property var metadata: ({})
+    onPathsChanged: Qt.callLater(describe)
+    function describe() {
+        if (inspector.running || !paths.length)
+            return;
+        inspector.batch = JSON.stringify(paths);
+        inspector.command = ["python3", "-B", Quickshell.shellDir + "/scripts/shelf-actions.py", "details"].concat(paths);
+        inspector.running = true;
+    }
+    Process {
+        id: inspector
+        property string batch: ""
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    root.metadata = JSON.parse(text);
+                } catch (error) {
+                    root.metadata = {};
+                }
+            }
+        }
+        onRunningChanged: if (!running && batch !== JSON.stringify(root.paths)) Qt.callLater(root.describe)
+    }
     // Something hangs over it, about to be dropped.
     readonly property bool offered: Shelf.offered
 
@@ -38,6 +66,7 @@ Surface {
         id: header
         glyph: "inbox"
         title: I18n.tr("Shelf")
+        detail: !root.wide ? "" : Shelf.count === 1 ? I18n.tr("1 file") : I18n.format("%1 files", [Shelf.count])
         ActionButton {
             objectName: "shelfClear"
             visible: Shelf.count > 0
@@ -310,13 +339,28 @@ Surface {
             anchors.margins: Theme.px(7)
             anchors.leftMargin: root.wide ? Theme.px(78) : Theme.px(7)
             anchors.rightMargin: root.wide ? Theme.px(31) : Theme.px(7)
-            anchors.bottomMargin: root.wide ? (parent.height - height) / 2 : Theme.px(7)
+            anchors.bottomMargin: root.wide ? (parent.height - height) / 2 + (facts.visible ? Theme.px(10) : 0) : Theme.px(7)
             text: Helpers.name(tile.path)
             textFormat: Text.PlainText
             elide: Text.ElideMiddle
             horizontalAlignment: root.wide ? Text.AlignLeft : Text.AlignHCenter
             font.family: Theme.fontMenu
             font.pixelSize: root.wide ? Theme.typography.secondary : Theme.typography.metadata
+            color: Theme.textMid
+        }
+        Text {
+            id: facts
+            objectName: "shelfFacts" + tile.index
+            readonly property var info: root.metadata[tile.path]
+            visible: root.wide && text !== ""
+            anchors.left: words.left
+            anchors.right: words.right
+            anchors.top: words.bottom
+            anchors.topMargin: Theme.px(3)
+            text: info?.bytes !== undefined ? [info.dimensions, Units.formatStorageBytes(info.bytes)].filter(Boolean).join(" · ") : ""
+            elide: Text.ElideRight
+            font.family: Theme.fontMenu
+            font.pixelSize: Theme.typography.metadata
             color: Theme.textMid
         }
         MouseArea {

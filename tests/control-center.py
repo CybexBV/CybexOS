@@ -1430,6 +1430,8 @@ def shelf(session):
 
     session.tap("shelfSelect1")
     target(first.name)
+    session.wait(lambda: "×" in session.answer("item", "shelfFacts1").get("text", ""), "file dimensions")
+    session.place("shelfDetail")
     session.place("shelfAction-strip")
     assert not session.answer("item", "shelfAction-jpg")
     session.over("shelfFile1")
@@ -1638,6 +1640,13 @@ def screens(session):
     session.away()
     time.sleep(0.5)
     session.screenshot("notifications.png")
+    session.tap("replyField")
+    session.press("A draft")
+    session.wait(lambda: session.place("replyField")["text"] == "A draft", "a private draft")
+    session.tap("inboxRow1")
+    session.wait(lambda: not session.answer("item", "replyField"), "a sender without replies")
+    session.tap("inboxRow0")
+    assert session.place("replyField")["text"] == "", "changing recipient leaves the previous draft behind"
     session.tap("inboxMark")
     box = session.place("inboxFilter")
     session.pointer.move(round(box["x"] + box["width"] * 0.75), round(box["y"] + box["height"] / 2))

@@ -96,6 +96,7 @@ IslandPanes {
         // new notification that takes the previous one's place.
         Loader {
             id: detail
+            active: false
             width: parent.width
             property string key: root.selection?.key ?? ""
             onKeyChanged: {

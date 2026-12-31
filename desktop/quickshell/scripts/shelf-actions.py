@@ -148,6 +148,24 @@ def make(action, paths):
             return target
 
 
+def details(path):
+    """Only inspect regular files on an open shelf. Leave missing or unreadable files alone."""
+    try:
+        info = path.stat()
+        if not stat.S_ISREG(info.st_mode):
+            return {}
+    except OSError:
+        return {}
+    result = {"bytes": info.st_size}
+    if path.suffix.lower() in {".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp", ".avif"}:
+        try:
+            with Image.open(path) as image:
+                result["dimensions"] = f"{image.width} × {image.height}"
+        except (OSError, ValueError, Image.DecompressionBombError):
+            pass
+    return result
+
+
 def cancel(signum, frame):
     # Unwind subprocess.run and TemporaryDirectory together.
     raise Failure("cancelled")
@@ -156,6 +174,9 @@ def cancel(signum, frame):
 def main():
     if len(sys.argv) < 3:
         return 2
+    if sys.argv[1] == "details":
+        print(json.dumps({name: details(Path(name)) for name in sys.argv[2:]}))
+        return 0
     signal.signal(signal.SIGTERM, cancel)
     os.umask(0o077)
     try:
