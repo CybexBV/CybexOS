@@ -450,6 +450,7 @@ ShellRoot {
     IpcHandler {
         target: "island"
         function keyboard(): void { Island.keyboard(); }
+        function masking(): bool { return Privacy.masking; }
 
         function play(what: string): string {
             return Island.play(what);

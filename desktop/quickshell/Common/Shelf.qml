@@ -225,6 +225,8 @@ Singleton {
             return;
         }
         keep(Helpers.add(items, found, "shot", Date.now()));
+        if (Privacy.masking)
+            return;
         fresh = found[0];
         moment.restart();
         present(found[0]);
@@ -239,6 +241,13 @@ Singleton {
     // "" | "reading" | "copied" | "none" | "failed" | "kept"
     property string answer: ""
 
+    Connections {
+        target: Privacy
+        function onMaskingChanged() {
+            if (Privacy.masking)
+                root.fresh = root.card = "";
+        }
+    }
     function present(path) {
         answer = "";
         cardScreen = Screens.focused ? Screens.focused.name : "";

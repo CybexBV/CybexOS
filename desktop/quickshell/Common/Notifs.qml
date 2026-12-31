@@ -210,7 +210,9 @@ Singleton {
 
     function routeToDrawer(entry, route) {
         if (route === "list") {
-            handled(entry.key);
+            // An open inbox may have a different message selected.
+            if (typeof Island === "undefined" || !Island.active)
+                handled(entry.key);
             return;
         }
         unreadKeys = Policy.markKey(unreadKeys, entry.key);
@@ -824,11 +826,17 @@ Singleton {
             // Qt.callLater collapses them into a single rebuild.
             const refresh = () => {
                 const current = root.entries.find(item => item.key === entry.key);
-                if (!open || !current || current.notif !== notif)
+                const removed = !current && typeof InboxSession !== "undefined"
+                    ? InboxSession.pending.find(item => item.notif === notif) : null;
+                if (!open || (!removed && (!current || current.notif !== notif)))
                     return;
                 const changes = Object.assign({ actions: notif.actions, read: notif.urgency === NotificationUrgency.Low || notif.transient,
-                    revision: (current.revision || 0) + 1, lastArrived: Date.now() },
+                    revision: ((current || removed).revision || 0) + 1, lastArrived: Date.now() },
                     root.describe(root.remoteSource(notif)));
+                if (removed) {
+                    InboxSession.replace(notif, changes);
+                    return;
+                }
                 root.updateEntry(entry.key, changes);
                 const updated = root.entries.find(item => item.key === entry.key);
                 if (Policy.quietReason(root.dnd, root.quietActive, root.snoozes,

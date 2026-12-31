@@ -48,12 +48,22 @@ Singleton {
     // Only send the irreversible dismissal after Undo expires. Restore
     // into the inbox, never as a second banner.
     function dismiss(items) {
+        // Reminders go through their own answer protocol immediately.
+        for (const item of items.filter(item => item.reminder))
+            Notifs.dismiss(item);
+        const messages = items.filter(item => !item.reminder);
+        if (!messages.length)
+            return;
         commit();
-        pending = items.filter(item => !item.reminder);
+        pending = messages;
         for (const item of pending)
             Notifs.removeEntry(item.key);
         if (pending.length)
             timeout.restart();
+    }
+    function replace(notif, changes) {
+        pending = pending.map(item => item.notif === notif ? Object.assign({}, item, changes) : item);
+        prune();
     }
     function withdraw(notif) {
         if (pending.length) {

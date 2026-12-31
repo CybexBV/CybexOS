@@ -22,9 +22,16 @@ mode=${1:-region}
 # counts: the island replaced it. Options of one's own say what has to happen.
 settings=$HOME/.config/cybexos/shell.json
 output=()
-if (($# == 0)) && { [[ ! -e $settings ]] ||
-    jq -e '((.v // 0) < 37 or (.barStyle // "island") == "island") and .islandShots != false' "$settings" >/dev/null 2>&1; }; then
-  output=(--copy --save)
+if (($# == 0)) && [[ $mode == region || $mode == window ]]; then
+  if [[ ! -e $settings ]] ||
+    jq -e '((.v // 0) < 37 or (.barStyle // "island") == "island") and
+        (.islandShots != false or .islandPrivacy == "always")' "$settings" >/dev/null 2>&1; then
+    output=(--copy --save)
+  elif [[ $(cybexos-runtime ipc island masking 2>/dev/null) == true ]]; then
+    # The Island is hiding previews. Keep the corner preview off too,
+    # even when the person normally prefers that one.
+    output=(--copy --save)
+  fi
 fi
 case $mode in
   region) exec omasnap smart "${output[@]}" "$@" ;;
