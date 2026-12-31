@@ -666,9 +666,8 @@ Surface {
                         Accessible.role: interactive ? Accessible.Button : Accessible.StaticText
                         Accessible.expandable: root.multiple
                         Accessible.expanded: root.sourcesOpen
-                        accessibleName: root.multiple ? I18n.tr("Other players")
+                        Accessible.name: root.multiple ? sourceLabel.text + " · " + I18n.tr("Other players")
                             : raiseable ? launch.accessibleName : sourceLabel.text
-                        Accessible.description: sourceLabel.text
                         onTriggered: {
                             if (root.multiple) {
                                 root.sourcesOpen = !root.sourcesOpen;
