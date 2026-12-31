@@ -29,6 +29,9 @@ FocusScope {
     // two do not stack.
     property bool drawBackground: true
 
+    // A passing pointer must not dismiss a form in progress.
+    property bool blockHoverSwitch: false
+
     // The usable envelope of the output the host is drawn on. The host has
     // already taken off the side margins, the bar and a shadow budget, so a
     // panel must not subtract them again.

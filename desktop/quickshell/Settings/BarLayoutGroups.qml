@@ -193,7 +193,7 @@ Column {
             width: parent.width
             label: I18n.tr("Open on hover")
             settingKey: "islandHoverMs"
-            hint: I18n.tr("Point at the date for your calendar or the time for the player while music plays.")
+            hint: I18n.tr("Point at the time or date to see the player while music plays, or the calendar otherwise.")
             model: [
                 { value: 0, label: I18n.tr("Click only") },
                 { value: 215, label: I18n.tr("Quick") },

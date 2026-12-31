@@ -49,3 +49,36 @@ to keep it open. Choose **Click only** to keep hover previews off.
 ![Before, pointing at Music shows its tooltip](music-hover-before.webp)
 
 ![After, the same hover opens the player](music-hover-after.webp)
+
+## Opening the Island while music plays
+
+In both captures, a song is playing and **Music** is set to **When open**,
+so the cover is hidden until the Island expands. The pointer rests on
+the date. Use the calendar button in the header to see your schedule
+without pausing the song.
+
+![Before, the date opens the calendar during playback](playing-date-before.webp)
+
+![After, the date opens the player during playback](playing-date-after.webp)
+
+Run the `beside` part of `tests/control-center.py` with `--screenshots` to
+capture the closed clock and the player.
+
+## Switching pages on hover
+
+With the Island open, move between Music, Calendar and Weather to see
+each page immediately. The delay applies only to opening the Island.
+A preview closes when you leave. A pinned Island stays open. If you have
+an event form or a city search in progress, moving across the header
+leaves it in place.
+
+![Before, hovering over Calendar leaves the player open](hover-calendar-before.webp)
+
+![After, the same hover shows the calendar](hover-calendar-after.webp)
+
+![Before, hovering over Weather leaves the player open](hover-weather-before.webp)
+
+![After, the same hover shows the forecast](hover-weather-after.webp)
+
+The `weather` part of `tests/control-center.py` captures the new views
+with `--screenshots` using a sample forecast.

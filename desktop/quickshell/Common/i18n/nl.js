@@ -2346,7 +2346,7 @@ var MESSAGES = {
     "Plugins run as your desktop user. Install only packages you trust. New packages start disabled.": "Plug-ins draaien als je bureaubladgebruiker. Installeer alleen pakketten die je vertrouwt. Nieuwe pakketten starten uitgeschakeld.",
     "Plugins that use the shared components take the shell's size, borders and corners": "Plug-ins die de gedeelde componenten gebruiken, nemen de grootte, randen en hoeken van de shell over",
     "Plugins you install appear here, switched off until you turn them on.": "Plug-ins die je installeert, verschijnen hier en blijven uit totdat je ze aanzet.",
-    "Point at the date for your calendar or the time for the player while music plays.": "Wijs naar de datum voor je agenda of naar de tijd voor de speler als er muziek speelt.",
+    "Point at the time or date to see the player while music plays, or the calendar otherwise.": "Wijs naar de tijd of datum voor de speler als er muziek speelt, anders voor je agenda.",
     "Pointer": "Aanwijzer",
     "Pointer sensitivity": "Aanwijzergevoeligheid",
     "Pointer size": "Grootte van de aanwijzer",

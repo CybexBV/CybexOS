@@ -133,9 +133,10 @@ pointer download's Nix error, a keybindings parser error) waits behind a
 **Details** disclosure under it, in the mono face.
 
 The default [Island](shell-states.md#island) shows the clock and date.
-Hover to see music or the calendar. Desktops that had another style move to
-it once with the update. Choose another under **Bar & island → Layout →
-Style**, and that stays.
+Hover over either to see the player while music plays, even if the music
+icon is hidden. Otherwise you see the calendar. Desktops that had another
+style move to the Island once with the update. Choose another under
+**Bar & island → Layout → Style**, and that stays.
 
 **Bar & island** starts with the style, and the rest of the page follows it
 ([pictures](measurements/island-items-2026-12-30/README.md)). With Island,
