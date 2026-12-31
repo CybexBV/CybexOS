@@ -35,7 +35,7 @@ Item {
     property point settled: Qt.point(0, 0)
     property real wheelSum: 0
 
-    signal peek(string panel)
+    signal peek()
     signal activate()
     signal settings()
     signal visit(string panel)
@@ -209,11 +209,7 @@ Item {
         interval: Settings.islandHoverMs
         onTriggered: if (Settings.islandHoverMs && pointer.over && !mouse.pressed && !root.blocked && !root.busy && !line.on
             && !Popouts.open)
-            root.peek(root.destination(mouse.mouseX))
-    }
-    function destination(x) {
-        const date = dateOn && !activity && (!timeOn || x >= Math.max(width / 2 + 1, dateLabel.x));
-        return date || !Media.playing ? "calendar" : "media";
+            root.peek()
     }
     function turn(wheel) {
         dismiss();
@@ -255,8 +251,6 @@ Item {
                 root.settings();
             } else if (line.on && line.panel !== "") {
                 root.visit(line.panel);
-            } else if (!root.expanded) {
-                root.visit(root.destination(event.x));
             } else {
                 root.activate();
             }

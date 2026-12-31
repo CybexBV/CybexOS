@@ -550,7 +550,7 @@ Item {
             opacity: (1 - roll.value) * (1 - coverCard.value)
             visible: opacity > 0
             transform: Translate { y: -roll.value * root.restHeight * 0.5 }
-            onPeek: panel => { if (!root.capture.length) root.visit(true, panel); }
+            onPeek: if (!root.capture.length) root.visit(true)
             onActivate: root.pinOrDismiss()
             onVisit: panel => root.page(panel)
             onSettings: {

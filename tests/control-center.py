@@ -1238,6 +1238,17 @@ def beside(session):
         assert not session.answer("item", name), name
     session.screenshot("beside-clock.png")
 
+    # Playback decides what the whole clock opens, even without the cover.
+    gone("islandMusic")
+    session.over("islandDate")
+    session.until("date without cover", open=True, shown="media", pinned=False, settled=True)
+    session.screenshot("playing-date.png")
+    session.click("islandCalendar")
+    session.until("calendar still available", shown="calendar", pinned=True, playing=True, settled=True)
+    session.away()
+    session.ask("popouts", "close")
+    session.until("calendar closed", open=False, settled=True)
+
     # The cover beside the clock previews the player on its own.
     ask("choose", "media", "needed")
     row("islandMusic", "islandClock", "islandWeather")
@@ -1257,6 +1268,11 @@ def beside(session):
     session.until("click keeps music open", open=True, shown="media", pinned=True, settled=True)
     session.ask("popouts", "close")
     session.until("player closed", open=False, settled=True)
+    session.tap("islandDate")
+    session.until("date with cover", open=True, shown="media", pinned=True, settled=True)
+    session.away()
+    session.ask("popouts", "close")
+    session.until("closed after date click", open=False, settled=True)
     ask("choose", "media", "open")
     ask("set", "islandHoverMs", "215")
     gone("islandMusic")
@@ -1328,7 +1344,7 @@ def beside(session):
     ask("choose", "weather", "open")
     gone("islandWeather")
     session.tap("islandClock")
-    session.until("the mark opens the island", open=True, settled=True)
+    session.until("the mark opens the player", open=True, shown="media", settled=True)
     session.place("islandWeather")
     session.place("islandTime")
     session.screenshot("beside-mark-open.png")
