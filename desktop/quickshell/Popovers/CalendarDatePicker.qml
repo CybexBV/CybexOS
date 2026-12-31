@@ -115,7 +115,6 @@ Rectangle {
             today: root.today
             selected: root.selectedDate
             events: root.events
-            cellHeight: Math.max(32, Theme.scaled(32))
             onChosen: date => root.picked(date)
         }
 

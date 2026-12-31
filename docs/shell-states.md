@@ -101,6 +101,16 @@ Prompt theme, whose pale accent made every accent fill look like a button):
   hour over a landscape. The chart and week stack on narrow screens. The clock
   keeps the current reading when there is room, even while previewing another day.
   Click the place name to search for a different city.
+- **The calendar's two panes move together:** choosing a date scrolls the
+  schedule to it, and scrolling the schedule moves the ring in the month and the
+  day named above it. In the month a dot is something that isn't there every day;
+  what repeats daily or every working day gets none, and what lasts longer than a
+  day is a bar. In the schedule, what has no time of its own that day is a row of
+  chips. Something long is listed today, on its first and last day and on a day
+  you choose. A line marks now, and the next event counts down. Links to known
+  video call services get a **Join** button. With Google's holiday calendar of
+  one country in two languages, each holiday shows once, in the shell's language
+  ([pictures](measurements/island-calendar-2026-12-31/README.md)).
 - **Two button styles:** `ActionButton { primary: true }` for the one action
   a panel exists for (accent fill, `textOnAccent`, 14 px either side, an
   optional glyph before the label), and the chip fill alone for everything

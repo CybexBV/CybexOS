@@ -10,6 +10,8 @@ Item {
     required property Flickable target
     property int orientation: Qt.Vertical
     property real fadeSize: 24
+    // False under a header that stays: what is scrolled to its edge is read there.
+    property bool fadeStart: true
     property color edgeColor: Theme.panelSurface
     property color thumbColor: Theme.accent
 
@@ -34,7 +36,7 @@ Item {
         anchors.left: parent.left
         width: root.vertical ? parent.width : root.fadeSize
         height: root.vertical ? root.fadeSize : parent.height
-        opacity: root.atStart ? 0 : 1
+        opacity: root.atStart || !root.fadeStart ? 0 : 1
         gradient: Gradient {
             orientation: root.vertical ? Gradient.Vertical : Gradient.Horizontal
             GradientStop { position: 0; color: root.edgeColor }

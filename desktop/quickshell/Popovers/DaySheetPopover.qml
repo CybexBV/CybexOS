@@ -5,9 +5,11 @@ import "../Common"
 import "../Common/CalendarHelpers.js" as CalendarHelpers
 
 // Calendar popover opened by the clock pill: a Monday-first month grid on the
-// left and a virtualized vertical schedule on the right. Event details and the
-// create/edit form are lazy-loaded on demand so cold opens stay lightweight and
-// warm-latched reopens are instant.
+// left and a virtualized vertical schedule on the right, which move together:
+// a chosen date scrolls the schedule, and scrolling the schedule moves the ring
+// in the month and the name above it. Event details and the create/edit form
+// are lazy-loaded on demand so cold opens stay lightweight and warm-latched
+// reopens are instant.
 Surface {
     id: root
 
@@ -34,6 +36,9 @@ Surface {
     }
 
     readonly property var clockDate: clock.date
+    readonly property color ink: inIsland ? Island.ink : Theme.accentText
+    readonly property var events: Calendar.enabled
+        ? CalendarHelpers.withoutTwinHolidays(Calendar.events, Calendar.calendars, I18n.language) : []
 
     // The month shown, as an offset from this one. Every open starts on
     // today's month; browsing asks the calendar for that month's events.
@@ -45,8 +50,8 @@ Surface {
         clock.date.getMonth(), clock.date.getDate())
     readonly property double selectedDayMs: Calendar.dayStart(selectedDate)
     readonly property var monthBounds: Calendar.monthWindow(shownMonth)
-    // Only set when the user explicitly clicks a day that has no events (and is
-    // not today), so clicking days with events never rebuilds agendaRows.
+    // A clicked day the schedule has no row for, or lists only in part (the
+    // middle of something long). Clicking any other day never rebuilds agendaRows.
     property double emptyAnchorDayMs: -1
 
     // Right-pane state: "agenda" | "detail" | "edit" | "new"
@@ -55,7 +60,6 @@ Surface {
     property bool deleteConfirming: false
     property string recurScope: "this"
     property string formError: ""
-    property bool pendingScrollToSelected: false
     // Which inline editor picker is expanded: "" | "startDate" | "startTime" | "endDate" | "endTime"
     property string activePicker: ""
     // Incremented whenever a new create/edit draft starts so a live editor
@@ -93,9 +97,11 @@ Surface {
     }
     readonly property bool isShowingToday: monthOffset === 0 && selectedDayMs === todayDayMs
     readonly property var agendaRows: Calendar.enabled
-        ? CalendarHelpers.agendaRows(Calendar.events, monthBounds.start, monthBounds.end,
+        ? CalendarHelpers.agendaRows(events, monthBounds.start, monthBounds.end,
             todayDayMs, emptyAnchorDayMs)
         : []
+    // New rows put the list back at its start.
+    onAgendaRowsChanged: Qt.callLater(root.scrollToSelected)
     readonly property string activeMeetingUrl: activeEvent
         ? CalendarHelpers.extractMeetingUrl(activeEvent) : ""
     readonly property string effectiveFormError: formError !== ""
@@ -105,31 +111,82 @@ Surface {
         Math.round(innerWidth * 0.43))
     readonly property real rightWidth: Math.max(Theme.scaled(220),
         innerWidth - leftWidth - 1 - Theme.scaled(16) * 2)
-    readonly property real paneHeight: {
-        const natural = inIsland && viewMode === "agenda" ? leftColumn.implicitHeight
-            : Math.max(Theme.daySheetPaneHeight, leftColumn.implicitHeight);
+    // The month and the schedule are equally tall. Details and the form take
+    // more where there is room; the month then keeps its own height.
+    function fitHeight(natural) {
         if (availableHeight <= 0)
             return natural;
         const reserve = padding * 2 + (partialWarningText.visible
             ? partialWarningText.implicitHeight + spacing : 0);
         return Math.max(Theme.scaled(240), Math.min(natural, availableHeight - reserve));
     }
+    readonly property real monthHeight: fitHeight(Theme.px(344))
+    readonly property real paneHeight: viewMode === "agenda" ? monthHeight
+        : fitHeight(Math.max(Theme.daySheetPaneHeight, Theme.px(344)))
 
-    // Deterministic virtualized row metrics for agendaList.
-    readonly property real agendaRowGap: inIsland ? 0 : Theme.scaled(6)
-    readonly property real agendaDayTopGap: Theme.scaled(6)
-    readonly property real agendaDayHeaderHeight: inIsland ? Theme.inlineActionHeight : Theme.scaled(24)
-    readonly property real agendaEmptyCardHeight: Theme.scaled(42)
-    readonly property real agendaEventCardHeight: inIsland ? Theme.px(78) : Theme.scaled(54)
+    // Deterministic virtualized row metrics for agendaList. A row's own fill
+    // reaches a little past the text on both sides.
+    readonly property real rowInset: Theme.px(8)
+    readonly property real chipHeight: Theme.px(28)
+    readonly property real chipGap: Theme.px(6)
+
+    FontMetrics {
+        id: chipTitleFont
+        font.family: Theme.fontMenu
+        font.pixelSize: Theme.typography.secondary
+        font.weight: Theme.weightSemibold
+    }
+    FontMetrics {
+        id: chipNoteFont
+        font.family: Theme.fontMenu
+        font.pixelSize: Theme.typography.secondary
+    }
+    TextMetrics {
+        id: timeSample
+        font.family: Theme.fontMenu
+        font.pixelSize: Theme.typography.primary
+        font.weight: Theme.weightSemibold
+        font.features: Theme.tabularNumberFeatures
+        text: Settings.clock24 ? "00:00" : "00:00 PM"
+    }
+    readonly property real timeWidth: Math.ceil(timeSample.advanceWidth)
+
+    function chipWidth(chip) {
+        const note = chipNote(chip);
+        return Math.min(rightWidth, Math.ceil(Theme.px(34) + chipTitleFont.advanceWidth(chip.event.summary)
+            + (note !== "" ? Theme.px(7) + chipNoteFont.advanceWidth(note) : 0)));
+    }
+
+    function chipLines(chips) {
+        let lines = 1;
+        let used = 0;
+        for (const chip of chips) {
+            const wide = chipWidth(chip);
+            if (used > 0 && used + chipGap + wide > rightWidth) {
+                lines++;
+                used = 0;
+            }
+            used += (used > 0 ? chipGap : 0) + wide;
+        }
+        return lines;
+    }
 
     function agendaRowHeight(row, rowIndex) {
-        if (!row)
-            return agendaEventCardHeight + agendaRowGap;
-        if (row.kind === "day")
-            return (rowIndex > 0 ? agendaDayTopGap : 0) + agendaDayHeaderHeight + agendaRowGap;
-        if (row.kind === "empty")
-            return agendaEmptyCardHeight + agendaRowGap;
-        return agendaEventCardHeight + agendaRowGap;
+        switch (row ? row.kind : "") {
+        // The first day's name is in the header alone.
+        case "day": return rowIndex > 0 ? Theme.px(40) : 0;
+        case "chips": return chipLines(row.chips) * (chipHeight + chipGap);
+        case "empty": return Theme.px(34);
+        default: return row && row.habit ? Theme.px(30) : Theme.px(46);
+        }
+    }
+
+    // Room under the last day, so that one can be scrolled to the top as well.
+    readonly property real agendaTail: {
+        let day = 0;
+        for (let i = agendaRows.length - 1; i >= 0 && agendaRows[i].kind !== "day"; i--)
+            day += agendaRowHeight(agendaRows[i], i);
+        return Math.max(0, agendaList.height - day);
     }
 
     // Every open starts on today: this month, today selected and the agenda
@@ -149,8 +206,7 @@ Surface {
         activePicker = "";
         formError = "";
         Calendar.clearMutationError();
-        pendingScrollToSelected = true;
-        Qt.callLater(() => root.scrollToDay(root.todayDayMs, false));
+        Qt.callLater(root.scrollToSelected);
     }
 
     Component.onCompleted: {
@@ -189,8 +245,11 @@ Surface {
             Calendar.ensureMonth(shownMonth, false);
     }
 
+    // Another month starts on its first date, this one on today.
     function turnMonth(direction) {
         monthOffset += direction;
+        if (viewMode === "agenda")
+            chooseDay(monthOffset === 0 ? clock.date : shownMonth);
     }
 
     function monthOffsetForDate(date) {
@@ -199,13 +258,10 @@ Surface {
     }
 
     function updateEmptyAnchor(targetDayMs) {
-        const existingIndex = CalendarHelpers.dayRowIndex(agendaRows, targetDayMs);
-        if (existingIndex >= 0 && targetDayMs !== emptyAnchorDayMs) {
-            if (emptyAnchorDayMs >= 0)
-                emptyAnchorDayMs = -1;
-        } else if (existingIndex < 0) {
-            emptyAnchorDayMs = targetDayMs;
-        }
+        if (targetDayMs === emptyAnchorDayMs)
+            return;
+        const row = agendaRows[CalendarHelpers.dayRowIndex(agendaRows, targetDayMs)];
+        emptyAnchorDayMs = row && row.hidden === 0 ? -1 : targetDayMs;
     }
 
     function chooseDay(date) {
@@ -229,7 +285,6 @@ Surface {
         updateEmptyAnchor(targetMs);
         viewMode = "agenda";
         deleteConfirming = false;
-        pendingScrollToSelected = true;
         Qt.callLater(() => root.scrollToDay(targetMs, true));
     }
 
@@ -242,9 +297,18 @@ Surface {
         if (!editing) {
             viewMode = "agenda";
             deleteConfirming = false;
-            pendingScrollToSelected = true;
             Qt.callLater(() => root.scrollToDay(root.todayDayMs, true));
         }
+    }
+
+    // The day being read is the one whose events are at the top.
+    function followList() {
+        const at = agendaList.indexAt(rowInset * 2, agendaList.contentY + Theme.px(6));
+        if (at < 0)
+            return;
+        const row = agendaRows[at].kind === "day" && at > 0 ? agendaRows[at - 1] : agendaRows[at];
+        if (row.dayStartMs !== selectedDayMs)
+            selectedDate = new Date(row.dayStartMs);
     }
 
     // The rows differ in height, so the list only estimates where rows it
@@ -260,9 +324,11 @@ Surface {
     function scrollToDay(targetDayMs, animate) {
         if (viewMode !== "agenda" || !agendaList.visible)
             return;
-        const targetIndex = CalendarHelpers.dayRowIndex(agendaRows, targetDayMs);
-        if (targetIndex < 0)
+        const dayIndex = CalendarHelpers.dayRowIndex(agendaRows, targetDayMs);
+        if (dayIndex < 0)
             return;
+        // Its name is in the header, so its first row goes to the top.
+        const targetIndex = dayIndex + 1;
         agendaScrollAnim.stop();
         if (!animate || Theme.reducedMotion) {
             placeAtTop(targetIndex);
@@ -281,18 +347,22 @@ Surface {
         agendaScrollAnim.start();
     }
 
+    function scrollToSelected() {
+        scrollToDay(selectedDayMs, false);
+    }
+
     function returnToAgenda() {
         deleteConfirming = false;
         viewMode = "agenda";
-        Qt.callLater(() => root.scrollToDay(root.selectedDayMs, false));
+        Qt.callLater(root.scrollToSelected);
     }
 
-    function openDetail(event) {
+    // From the day it was opened on: something long starts on another one.
+    function openDetail(event, dayStartMs) {
         if (!event)
             return;
         activeEvent = event;
-        const start = new Date(event.startMs);
-        selectedDate = new Date(start.getFullYear(), start.getMonth(), start.getDate());
+        selectedDate = new Date(dayStartMs || Calendar.dayStart(event.startMs));
         deleteConfirming = false;
         formError = "";
         Calendar.clearMutationError();
@@ -463,7 +533,7 @@ Surface {
         Calendar.clearMutationError();
         viewMode = viewMode === "edit" && activeEvent ? "detail" : "agenda";
         if (viewMode === "agenda")
-            Qt.callLater(() => root.scrollToDay(root.selectedDayMs, false));
+            Qt.callLater(root.scrollToSelected);
     }
 
     function validationMessage(key) {
@@ -523,16 +593,46 @@ Surface {
         );
     }
 
-    function dayHeading(dayStartMs) {
-        const date = new Date(dayStartMs);
-        const formatted = I18n.formatDate(date, "ddd d MMM");
+    // "Today" and "Tomorrow" have their date beside them; any other day is it.
+    function dayName(dayStartMs) {
         const tomorrowMs = Calendar.dayStart(new Date(clock.date.getFullYear(),
             clock.date.getMonth(), clock.date.getDate() + 1));
-        if (dayStartMs === todayDayMs)
-            return I18n.format("Today · %1", [formatted]);
-        if (dayStartMs === tomorrowMs)
-            return I18n.format("Tomorrow · %1", [formatted]);
-        return formatted;
+        return dayStartMs === todayDayMs ? I18n.tr("Today")
+            : dayStartMs === tomorrowMs ? I18n.tr("Tomorrow")
+            : I18n.formatDate(new Date(dayStartMs), "ddd d MMM");
+    }
+
+    function dayDate(dayStartMs) {
+        const date = I18n.formatDate(new Date(dayStartMs), "ddd d MMM");
+        return dayName(dayStartMs) === date ? "" : date;
+    }
+
+    function timeText(ms) {
+        return Qt.formatDateTime(new Date(ms), Settings.timeFormat);
+    }
+
+    // When something that isn't over this day ends.
+    function chipNote(chip) {
+        if (!chip.spans)
+            return "";
+        if (!chip.event.allDay && chip.last)
+            return I18n.format("ends at %1", [timeText(chip.event.endMs)]);
+        return chip.last ? I18n.tr("last day")
+            : I18n.format("until %1", [I18n.formatDate(new Date(chip.event.endMs - 1), "d MMM")]);
+    }
+
+    // An end more than a day later is a date, not a time.
+    function endText(event) {
+        return CalendarHelpers.isLong(event) ? I18n.formatDate(new Date(event.endMs), "d MMM")
+            : timeText(event.endMs);
+    }
+
+    function countdown(startMs) {
+        const minutes = Math.max(1, Math.round((startMs - clock.date.getTime()) / 60000));
+        const hours = Math.floor(minutes / 60);
+        return hours === 0 ? I18n.format("in %1 min", [minutes])
+            : minutes % 60 === 0 ? I18n.format("in %1 h", [hours])
+            : I18n.format("in %1 h %2 min", [hours, minutes % 60]);
     }
 
     function recurrenceLabel(event) {
@@ -645,11 +745,6 @@ Surface {
                 if (match)
                     root.activeEvent = match;
             }
-            if (root.pendingScrollToSelected && root.viewMode === "agenda") {
-                Qt.callLater(() => root.scrollToDay(root.selectedDayMs, false));
-                if (!Calendar.loading)
-                    root.pendingScrollToSelected = false;
-            }
         }
 
         function onMutationSucceeded(action, uid, calendarUid) {
@@ -670,7 +765,6 @@ Surface {
                 root.activeEvent = null;
             }
             root.viewMode = "agenda";
-            root.pendingScrollToSelected = true;
             Qt.callLater(() => root.scrollToDay(root.selectedDayMs, true));
         }
     }
@@ -683,290 +777,319 @@ Surface {
         easing.type: Easing.OutCubic
     }
 
-    Component {
-        id: repeatIconComp
-        Sym {
-            name: "repeat"
-            size: Theme.iconTiny
-            color: Theme.textFaint
-        }
-    }
-
-    Component {
-        id: lockIconComp
-        Sym {
-            name: "lock"
-            size: Theme.iconTiny
-            color: Theme.textFaint
-        }
-    }
-
     component AgendaDayRow: Item {
         id: dayRow
         required property var rowData
         required property int rowIndex
-        readonly property bool isToday: rowData.dayStartMs === root.todayDayMs
-        readonly property bool isSelected: rowData.dayStartMs === root.selectedDayMs
 
-        Rectangle {
-            y: dayRow.rowIndex > 0 ? root.agendaDayTopGap : 0
-            width: parent.width
-            height: root.agendaDayHeaderHeight
-            radius: Theme.concentricRadius(Theme.cardRadius, 1)
-            color: dayRow.isSelected && !root.inIsland ? Theme.accentBgSoft : "transparent"
+        Row {
+            visible: dayRow.rowIndex > 0
+            x: root.rowInset
+            y: Theme.px(14)
+            spacing: Theme.px(7)
 
             Text {
-                anchors.left: parent.left
-                anchors.leftMargin: !root.inIsland && dayRow.isSelected ? Theme.scaled(8) : Theme.scaled(2)
-                anchors.right: dayCountLabel.left
-                anchors.rightMargin: Theme.scaled(8)
-                anchors.verticalCenter: parent.verticalCenter
-                text: root.dayHeading(dayRow.rowData.dayStartMs)
-                elide: Text.ElideRight
-                font.family: root.inIsland ? Theme.fontMenu : Theme.fontLabel
-                font.pixelSize: root.inIsland ? Theme.typography.heading : Theme.typography.metadata
-                font.weight: Theme.weightSemibold
-                font.capitalization: root.inIsland ? Font.MixedCase : Font.AllUppercase
-                color: root.inIsland ? (dayRow.isSelected && !dayRow.isToday ? Island.ink : Theme.textHi)
-                    : dayRow.isToday || dayRow.isSelected
-                    ? Theme.accentText : Theme.textFaint
+                text: root.dayName(dayRow.rowData.dayStartMs)
+                font.family: Theme.fontMenu
+                font.pixelSize: Theme.typography.primary
+                font.weight: Theme.weightBold
+                color: Theme.textHi
+                Accessible.role: Accessible.Heading
+                Accessible.name: text
             }
 
             Text {
-                id: dayCountLabel
-                anchors.right: parent.right
-                anchors.rightMargin: !root.inIsland && dayRow.isSelected ? Theme.scaled(8) : Theme.scaled(2)
-                anchors.verticalCenter: parent.verticalCenter
-                text: dayRow.rowData.count === 0
-                    ? I18n.tr("Free")
-                    : dayRow.rowData.count === 1
-                        ? I18n.tr("1 event")
-                        : I18n.format("%1 events", [dayRow.rowData.count])
-                font.family: root.inIsland ? Theme.fontMenu : Theme.fontNumeric
-                font.pixelSize: root.inIsland ? Theme.typography.secondary : Theme.typography.metadata
+                text: root.dayDate(dayRow.rowData.dayStartMs)
+                font.family: Theme.fontMenu
+                font.pixelSize: Theme.typography.primary
+                color: Theme.textFaint
+            }
+        }
+    }
+
+    component AgendaEmptyRow: Text {
+        x: root.rowInset
+        verticalAlignment: Text.AlignVCenter
+        text: Calendar.loading && !Calendar.ready
+            ? I18n.tr("Loading events…")
+            : I18n.tr("No events on this day")
+        font.family: Theme.fontMenu
+        font.pixelSize: Theme.typography.primary
+        color: Theme.textFaint
+    }
+
+    // What has no time of its own on this day.
+    component AgendaChipsRow: Flow {
+        id: chipsRow
+        required property var rowData
+        x: root.rowInset
+        width: root.rightWidth
+        spacing: root.chipGap
+
+        Repeater {
+            model: chipsRow.rowData.chips
+
+            delegate: Rectangle {
+                id: chip
+                required property var modelData
+                readonly property var ev: modelData.event
+                readonly property bool over: ev.endMs <= clock.date.getTime()
+                readonly property string note: root.chipNote(modelData)
+
+                objectName: "calendarChip"
+                width: root.chipWidth(modelData)
+                height: root.chipHeight
+                radius: Theme.chipRadius
+                color: Qt.alpha(ev.color, chipMouse.containsMouse ? 0.27 : 0.17)
+                border.width: Theme.focusWidth(activeFocus)
+                border.color: Theme.focusRing
+                activeFocusOnTab: true
+                Accessible.role: Accessible.Button
+                Accessible.name: note !== "" ? ev.summary + ", " + note : ev.summary
+                Accessible.onPressAction: root.openDetail(ev, chipsRow.rowData.dayStartMs)
+                Keys.onPressed: event => {
+                    if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter
+                            || event.key === Qt.Key_Space) {
+                        root.openDetail(chip.ev, chipsRow.rowData.dayStartMs);
+                        event.accepted = true;
+                    }
+                }
+
+                Rectangle {
+                    id: chipDot
+                    x: Theme.px(10)
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: Theme.px(7)
+                    height: width
+                    radius: width / 2
+                    color: chip.ev.color
+                }
+
+                Text {
+                    id: chipTitle
+                    anchors.left: chipDot.right
+                    anchors.leftMargin: Theme.px(7)
+                    anchors.right: chipNoteText.left
+                    anchors.rightMargin: chip.note !== "" ? Theme.px(7) : 0
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: chip.ev.summary
+                    elide: Text.ElideRight
+                    font: chipTitleFont.font
+                    color: chip.over ? Theme.textFaint : Theme.textHi
+                }
+
+                Text {
+                    id: chipNoteText
+                    anchors.right: parent.right
+                    anchors.rightMargin: Theme.px(10)
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: chip.note
+                    font: chipNoteFont.font
+                    color: chip.over ? Theme.textFaint : Theme.textMid
+                }
+
+                MouseArea {
+                    id: chipMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: {
+                        chip.forceActiveFocus();
+                        root.openDetail(chip.ev, chipsRow.rowData.dayStartMs);
+                    }
+                }
+            }
+        }
+    }
+
+    component AgendaEventRow: Rectangle {
+        id: eventRow
+        required property var rowData
+        readonly property var ev: rowData.event
+        readonly property bool habit: rowData.habit
+        readonly property double now: clock.date.getTime()
+        readonly property bool isToday: rowData.dayStartMs === root.todayDayMs
+        readonly property bool over: ev.endMs <= now
+        // Between what has begun and what hasn't.
+        readonly property bool nowAbove: isToday && rowData.previousMs <= now && now < ev.startMs
+        readonly property bool nowBelow: isToday && rowData.last && ev.startMs <= now
+        readonly property bool isNext: isToday && !habit
+            && rowData.previousPlanMs <= now && now < ev.startMs
+        readonly property string callUrl: isToday && !over ? CalendarHelpers.videoCallUrl(ev) : ""
+        readonly property string place: {
+            const link = /^https?:\/\//i.test(ev.location);
+            return callUrl !== "" && (link || ev.location === "") ? I18n.tr("Video call")
+                : link || ev.location === "" ? ev.calendar : ev.location;
+        }
+
+        function open() {
+            forceActiveFocus();
+            root.openDetail(ev, rowData.dayStartMs);
+        }
+
+        radius: Theme.rowRadius
+        color: rowHover.hovered ? Theme.hoverFill : "transparent"
+        border.width: Theme.focusWidth(activeFocus)
+        border.color: Theme.focusRing
+        activeFocusOnTab: true
+        Accessible.role: Accessible.Button
+        Accessible.name: ev.summary + ", " + root.timeText(ev.startMs)
+        Accessible.onPressAction: open()
+        Keys.onPressed: event => {
+            if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter
+                    || event.key === Qt.Key_Space) {
+                open();
+                event.accepted = true;
+            }
+        }
+
+        HoverHandler {
+            id: rowHover
+            cursorShape: Qt.PointingHandCursor
+        }
+        MouseArea {
+            anchors.fill: parent
+            onClicked: eventRow.open()
+        }
+
+        Column {
+            x: root.rowInset
+            anchors.verticalCenter: parent.verticalCenter
+            width: root.timeWidth
+
+            Text {
+                text: root.timeText(eventRow.ev.startMs)
+                font: timeSample.font
+                color: eventRow.over ? Theme.textFaint : Theme.textHi
+            }
+
+            Text {
+                visible: !eventRow.habit
+                text: root.endText(eventRow.ev)
+                font.family: Theme.fontMenu
+                font.pixelSize: Theme.typography.secondary
                 font.features: Theme.tabularNumberFeatures
                 color: Theme.textFaint
             }
         }
-    }
-
-    component AgendaEmptyRow: Item {
-        id: emptyRow
-        required property var rowData
 
         Rectangle {
-            width: parent.width
-            height: root.agendaEmptyCardHeight
-            radius: Theme.cardRadius
-            color: Theme.tile
-            border.width: Theme.cardEdgeWidth
-            border.color: Theme.cardEdge
-
-            Text {
-                anchors.left: parent.left
-                anchors.leftMargin: Theme.scaled(12)
-                anchors.right: quickAddButton.visible
-                    ? quickAddButton.left : parent.right
-                anchors.rightMargin: Theme.scaled(8)
-                anchors.verticalCenter: parent.verticalCenter
-                text: Calendar.loading && !Calendar.ready
-                    ? I18n.tr("Loading events…")
-                    : I18n.tr("No events on this day")
-                elide: Text.ElideRight
-                font.family: Theme.fontMenu
-                font.pixelSize: Theme.typography.secondary
-                color: Theme.textFaint
-            }
-
-            ActionButton {
-                id: quickAddButton
-                visible: Calendar.writableCalendars.length > 0
-                    && !(Calendar.loading && !Calendar.ready)
-                anchors.right: parent.right
-                anchors.rightMargin: Theme.scaled(6)
-                anchors.verticalCenter: parent.verticalCenter
-                label: I18n.tr("Add")
-                onTriggered: root.beginCreate(emptyRow.rowData.dayStartMs)
-            }
+            id: colorBar
+            x: root.rowInset + root.timeWidth + Theme.px(11)
+            anchors.verticalCenter: parent.verticalCenter
+            width: 3
+            height: eventRow.habit ? Theme.px(16) : Theme.px(32)
+            radius: 2
+            color: eventRow.ev.color
+            opacity: eventRow.over ? 0.5 : 1
         }
-    }
 
-    component AgendaEventRow: Item {
-        id: eventRowShell
-        required property var rowData
-        readonly property var ev: rowData.event
+        Column {
+            anchors.left: colorBar.right
+            anchors.leftMargin: Theme.px(11)
+            anchors.right: side.left
+            anchors.rightMargin: side.width > 0 ? Theme.px(10) : 0
+            anchors.verticalCenter: parent.verticalCenter
 
-        Rectangle {
-            id: eventRow
-            readonly property bool ongoing: {
-                void clock.date;
-                const now = Date.now();
-                return eventRowShell.ev.startMs <= now && now < eventRowShell.ev.endMs;
-            }
-            readonly property string subtitle: {
-                const parts = [];
-                if (eventRowShell.ev.location !== "")
-                    parts.push(eventRowShell.ev.location);
-                if (eventRowShell.ev.calendar !== "")
-                    parts.push(eventRowShell.ev.calendar);
-                return parts.join(" · ");
-            }
+            Row {
+                width: parent.width
+                spacing: Theme.px(7)
 
-            width: parent.width
-            height: root.agendaEventCardHeight
-            radius: Theme.cardRadius
-            color: eventMouse.containsMouse ? Theme.chipHover : root.inIsland ? "transparent" : Theme.chip
-            border.width: Theme.focusWidth(activeFocus) > 0
-                ? Theme.focusWidth(activeFocus) : root.inIsland ? 0 : Theme.cardEdgeWidth
-            border.color: Theme.focusWidth(activeFocus) > 0
-                ? Theme.focusRing : Theme.cardEdge
-            activeFocusOnTab: true
-            Accessible.role: Accessible.Button
-            Accessible.name: eventRowShell.ev.summary
-            Accessible.onPressAction: root.openDetail(eventRowShell.ev)
+                Text {
+                    width: Math.min(implicitWidth, parent.width
+                        - (eventRow.habit ? Theme.iconSmall + parent.spacing : 0))
+                    text: eventRow.ev.summary
+                    elide: Text.ElideRight
+                    font.family: Theme.fontMenu
+                    font.pixelSize: Theme.typography.primary
+                    font.weight: eventRow.habit ? Theme.weightMedium : Theme.weightSemibold
+                    color: eventRow.over ? Theme.textFaint : Theme.textHi
+                }
 
-            Keys.onPressed: event => {
-                if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter
-                        || event.key === Qt.Key_Space) {
-                    root.openDetail(eventRowShell.ev);
-                    event.accepted = true;
+                Sym {
+                    visible: eventRow.habit
+                    anchors.verticalCenter: parent.verticalCenter
+                    name: "repeat"
+                    size: Theme.iconSmall
+                    color: Theme.textFaint
                 }
             }
 
-            Rectangle {
-                visible: root.inIsland && !eventMouse.containsMouse
+            Row {
+                visible: !eventRow.habit
                 width: parent.width
-                height: 1
-                color: Theme.hairlineSoft
-                anchors.bottom: parent.bottom
-            }
+                spacing: Theme.px(6)
 
-            Rectangle {
-                id: eventAccentBar
-                anchors.left: parent.left
-                anchors.leftMargin: root.inIsland ? eventTimeCol.width + Theme.px(16) : Theme.scaled(10)
-                anchors.verticalCenter: parent.verticalCenter
-                width: 3
-                height: Theme.scaled(30)
-                radius: 2
-                color: eventRowShell.ev.color
-            }
-
-            Column {
-                anchors.left: eventAccentBar.right
-                anchors.leftMargin: Theme.scaled(10)
-                anchors.right: root.inIsland ? parent.right : eventTimeCol.left
-                anchors.rightMargin: Theme.scaled(8)
-                anchors.verticalCenter: parent.verticalCenter
-                spacing: 2
-
-                Row {
-                    width: parent.width
-                    spacing: Theme.scaled(5)
-
-                    Text {
-                        width: Math.min(implicitWidth,
-                            parent.width
-                            - (repeatIconLoader.active ? Theme.iconTiny + Theme.scaled(5) : 0)
-                            - (lockIconLoader.active ? Theme.iconTiny + Theme.scaled(5) : 0))
-                        text: eventRowShell.ev.summary
-                        elide: Text.ElideRight
-                        font.family: Theme.fontMenu
-                        font.pixelSize: Theme.typography.primary
-                        font.weight: root.inIsland ? Theme.weightSemibold : Theme.weightMedium
-                        color: Theme.textHi
-                    }
-
-                    Loader {
-                        id: repeatIconLoader
-                        active: eventRowShell.ev.recurring === true
-                        visible: active
-                        width: active ? Theme.iconTiny : 0
-                        height: active ? Theme.iconTiny : 0
-                        anchors.verticalCenter: parent.verticalCenter
-                        sourceComponent: repeatIconComp
-                    }
-
-                    Loader {
-                        id: lockIconLoader
-                        active: eventRowShell.ev.readonly === true
-                        visible: active
-                        width: active ? Theme.iconTiny : 0
-                        height: active ? Theme.iconTiny : 0
-                        anchors.verticalCenter: parent.verticalCenter
-                        sourceComponent: lockIconComp
-                    }
+                // Beside a Join button there is no room for it at the end.
+                Text {
+                    id: joinCountdown
+                    visible: eventRow.isNext && eventRow.callUrl !== ""
+                    text: visible ? root.countdown(eventRow.ev.startMs) : ""
+                    font.family: Theme.fontMenu
+                    font.pixelSize: Theme.typography.secondary
+                    color: root.ink
                 }
 
                 Text {
-                    width: parent.width
-                    text: eventRow.subtitle
+                    width: parent.width - (joinCountdown.visible ? joinCountdown.width + parent.spacing : 0)
+                    text: eventRow.place
                     elide: Text.ElideRight
                     font.family: Theme.fontMenu
                     font.pixelSize: Theme.typography.secondary
                     color: Theme.textFaint
                 }
             }
+        }
 
-            Column {
-                id: eventTimeCol
-                x: root.inIsland ? Theme.px(2) : parent.width - width - Theme.scaled(10)
-                width: root.inIsland ? Math.min(parent.width * 0.38, Math.max(timeSample.advanceWidth, implicitWidth))
-                    : implicitWidth
-                TextMetrics {
-                    id: timeSample
-                    font: startTime.font
-                    text: Settings.clock24 ? "00:00" : "00:00 PM"
-                }
-                anchors.verticalCenter: parent.verticalCenter
-                spacing: 1
+        Row {
+            id: side
+            anchors.right: parent.right
+            anchors.rightMargin: root.rowInset
+            anchors.verticalCenter: parent.verticalCenter
 
-                Text {
-                    visible: eventRow.ongoing
-                    anchors.right: root.inIsland ? undefined : parent.right
-                    text: I18n.tr("Now")
-                    font.family: Theme.fontLabel
-                    font.pixelSize: Theme.typography.metadata
-                    font.weight: Theme.weightBold
-                    font.capitalization: Font.AllUppercase
-                    color: Theme.accentText
-                }
-
-                Text {
-                    id: startTime
-                    anchors.right: root.inIsland ? undefined : parent.right
-                    text: eventRowShell.ev.allDay
-                        ? I18n.tr("All day")
-                        : Qt.formatDateTime(new Date(eventRowShell.ev.startMs),
-                            Settings.timeFormat)
-                    font.family: root.inIsland ? Theme.fontMenu : Theme.fontNumeric
-                    font.pixelSize: root.inIsland ? Theme.typography.primary : Theme.typography.secondary
-                    font.weight: Theme.weightSemibold
-                    font.features: Theme.tabularNumberFeatures
-                    color: eventRow.ongoing ? Theme.accentText : Theme.textHi
-                }
-
-                Text {
-                    visible: !eventRowShell.ev.allDay
-                    anchors.right: root.inIsland ? undefined : parent.right
-                    text: Qt.formatDateTime(new Date(eventRowShell.ev.endMs),
-                        Settings.timeFormat)
-                    font.family: root.inIsland ? Theme.fontMenu : Theme.fontNumeric
-                    font.pixelSize: root.inIsland ? Theme.typography.secondary : Theme.typography.metadata
-                    font.features: Theme.tabularNumberFeatures
-                    color: root.inIsland ? Theme.textMid : Theme.textFaint
-                }
+            Text {
+                objectName: "calendarCountdown"
+                visible: eventRow.isNext && eventRow.callUrl === ""
+                text: visible ? root.countdown(eventRow.ev.startMs) : ""
+                font.family: Theme.fontMenu
+                font.pixelSize: Theme.typography.secondary
+                font.weight: Theme.weightMedium
+                color: root.ink
             }
 
-            MouseArea {
-                id: eventMouse
-                anchors.fill: parent
-                hoverEnabled: true
-                cursorShape: Qt.PointingHandCursor
-                onClicked: {
-                    eventRow.forceActiveFocus();
-                    root.openDetail(eventRowShell.ev);
+            ActionButton {
+                objectName: "calendarJoin"
+                visible: eventRow.callUrl !== ""
+                height: Theme.px(28)
+                label: I18n.tr("Join")
+                glyph: "videocam"
+                tint: root.ink
+                fill: Qt.alpha(root.ink, 0.17)
+                onTriggered: {
+                    Popouts.close();
+                    AppEnvironment.openDefault(eventRow.callUrl);
                 }
+            }
+        }
+
+        Rectangle {
+            objectName: "calendarNow"
+            visible: eventRow.nowAbove || eventRow.nowBelow
+            x: root.rowInset
+            y: eventRow.nowAbove ? 0 : parent.height - height
+            width: root.rightWidth
+            height: 1.5
+            color: root.ink
+            Accessible.role: Accessible.Separator
+            Accessible.name: I18n.tr("Now")
+
+            Rectangle {
+                x: -Theme.px(3)
+                anchors.verticalCenter: parent.verticalCenter
+                width: Theme.px(7)
+                height: width
+                radius: width / 2
+                color: parent.color
             }
         }
     }
@@ -1008,12 +1131,12 @@ Surface {
                     id: monthActions
                     spacing: 2
 
-                    IconButton {
+                    ActionButton {
+                        objectName: "calendarToday"
                         visible: !root.isShowingToday
-                        symbol: "today"
-                        tint: Theme.textLow
-                        controlSize: Theme.inlineActionHeight
-                        accessibleName: I18n.tr("Today")
+                        flat: true
+                        tint: root.ink
+                        label: I18n.tr("Today")
                         onTriggered: root.jumpToToday()
                     }
 
@@ -1026,6 +1149,7 @@ Surface {
                     }
 
                     IconButton {
+                        objectName: "calendarNextMonth"
                         symbol: "chevron_right"
                         tint: Theme.textLow
                         controlSize: Theme.inlineActionHeight
@@ -1039,33 +1163,30 @@ Surface {
             // the left, as the one before it leaves (Common/PageEnter.qml).
             Item {
                 width: parent.width
-                height: monthGrid.height
+                height: root.monthHeight - monthHeader.height - leftColumn.spacing
 
                 MonthGrid {
                     id: monthGrid
-                    circular: root.inIsland
-                    cellHeight: circular ? Math.max(32, Theme.px(33)) : Math.max(32, Theme.scaled(32))
                     width: parent.width
+                    height: parent.height
                     month: root.shownMonth
                     today: clock.date
                     selected: root.selectedDate
-                    events: Calendar.enabled ? Calendar.events : []
+                    events: root.events
                     onChosen: date => root.chooseDay(date)
                 }
 
                 Loader {
                     id: leftMonth
                     property var month: null
-                    width: parent.width
+                    anchors.fill: parent
                     active: month !== null
                     enabled: false
                     Accessible.ignored: true
                     sourceComponent: MonthGrid {
-                        circular: root.inIsland
-                        cellHeight: monthGrid.cellHeight
                         month: leftMonth.month
                         today: clock.date
-                        events: Calendar.enabled ? Calendar.events : []
+                        events: root.events
                     }
                 }
 
@@ -1074,69 +1195,6 @@ Surface {
                     id: monthLeave
                     page: leftMonth
                     onLeft: leftMonth.month = null
-                }
-            }
-
-            HDivider {
-                visible: !root.inIsland
-                width: parent.width
-            }
-
-            Item {
-                width: parent.width
-                height: Theme.inlineActionHeight
-
-                Row {
-                    anchors.left: parent.left
-                    anchors.right: openCalendarLink.left
-                    anchors.rightMargin: Theme.scaled(8)
-                    anchors.verticalCenter: parent.verticalCenter
-                    spacing: Theme.scaled(8)
-                    clip: true
-
-                    Repeater {
-                        model: Calendar.calendars.slice(0, 3)
-
-                        delegate: Row {
-                            id: legendItem
-                            required property var modelData
-                            spacing: Theme.scaled(4)
-                            anchors.verticalCenter: parent.verticalCenter
-
-                            Rectangle {
-                                width: Theme.scaled(7)
-                                height: Theme.scaled(7)
-                                radius: width / 2
-                                color: legendItem.modelData.color
-                                anchors.verticalCenter: parent.verticalCenter
-                            }
-
-                            Text {
-                                text: legendItem.modelData.name
-                                font.family: Theme.fontMenu
-                                font.pixelSize: Theme.typography.metadata
-                                color: Theme.textFaint
-                                elide: Text.ElideRight
-                                width: Math.min(implicitWidth, Theme.scaled(64))
-                                anchors.verticalCenter: parent.verticalCenter
-                            }
-                        }
-                    }
-                }
-
-                ActionButton {
-                    id: openCalendarLink
-                    flat: root.inIsland
-                    glyph: "open_in_new"
-                    tint: root.inIsland ? Island.ink : Theme.textLow
-                    anchors.right: parent.right
-                    anchors.verticalCenter: parent.verticalCenter
-                    label: I18n.tr("Calendar")
-                    Accessible.name: I18n.tr("Open Calendar app")
-                    onTriggered: {
-                        Popouts.close();
-                        Calendar.openCalendar(root.selectedDate);
-                    }
                 }
             }
         }
@@ -1161,37 +1219,72 @@ Surface {
                 id: agendaView
                 visible: root.viewMode === "agenda"
                 anchors.fill: parent
-                spacing: Theme.scaled(10)
+                spacing: Theme.px(8)
 
+                // The day at the top of the schedule, and what can be done here.
                 Item {
                     id: agendaHeader
-                    visible: !root.inIsland || newEventButton.visible || !Calendar.enabled || !Calendar.available
                     width: parent.width
-                    height: visible ? Theme.inlineActionHeight : 0
+                    height: monthHeader.height
 
                     Text {
-                        anchors.left: parent.left
-                        anchors.right: newEventButton.left
-                        anchors.rightMargin: Theme.scaled(8)
+                        id: dayNameText
+                        objectName: "calendarDayName"
                         anchors.verticalCenter: parent.verticalCenter
-                        text: I18n.tr("Schedule")
+                        width: Math.min(implicitWidth, agendaActions.x - Theme.controlSpacing)
+                        text: root.dayName(root.selectedDayMs)
                         elide: Text.ElideRight
                         font.family: Theme.fontMenu
-                        font.pixelSize: Theme.typography.primary
-                        font.weight: Theme.weightSemibold
+                        font.pixelSize: Theme.typography.heading
+                        font.weight: Theme.weightBold
                         color: Theme.textHi
+                        Accessible.role: Accessible.Heading
+                        Accessible.name: text
                     }
 
-                    ActionButton {
-                        id: newEventButton
-                        visible: Calendar.enabled && Calendar.writableCalendars.length > 0
+                    Text {
+                        anchors.left: dayNameText.right
+                        anchors.leftMargin: Theme.px(8)
+                        anchors.right: agendaActions.left
+                        anchors.rightMargin: Theme.controlSpacing
+                        anchors.baseline: dayNameText.baseline
+                        // Half a date is worse than none.
+                        visible: implicitWidth <= width
+                        text: root.dayDate(root.selectedDayMs)
+                        font.family: Theme.fontMenu
+                        font.pixelSize: Theme.typography.primary
+                        color: Theme.textFaint
+                    }
+
+                    Row {
+                        id: agendaActions
                         anchors.right: parent.right
                         anchors.verticalCenter: parent.verticalCenter
-                        label: I18n.tr("New event")
-                        primary: true
-                        glyph: "add"
-                        enabled: !Calendar.mutating
-                        onTriggered: root.beginCreate(root.selectedDate)
+                        spacing: Theme.px(4)
+
+                        IconButton {
+                            id: openCalendarButton
+                            objectName: "calendarOpenApp"
+                            symbol: "open_in_new"
+                            tint: Theme.textLow
+                            controlSize: Theme.inlineActionHeight
+                            accessibleName: I18n.tr("Open Calendar app")
+                            onTriggered: {
+                                Popouts.close();
+                                Calendar.openCalendar(root.selectedDate);
+                            }
+                        }
+
+                        ActionButton {
+                            objectName: "calendarNewEvent"
+                            visible: Calendar.enabled && Calendar.writableCalendars.length > 0
+                            label: I18n.tr("New event")
+                            glyph: "add"
+                            tint: Theme.textHi
+                            glyphTint: root.ink
+                            enabled: !Calendar.mutating
+                            onTriggered: root.beginCreate(root.selectedDate)
+                        }
                     }
                 }
 
@@ -1283,8 +1376,9 @@ Surface {
                 // Virtualized day-grouped vertical schedule
                 Item {
                     visible: Calendar.enabled && Calendar.available
-                    width: parent.width
-                    height: Math.max(1, agendaView.height - (agendaHeader.visible ? agendaHeader.height + agendaView.spacing : 0))
+                    x: -root.rowInset
+                    width: parent.width + root.rowInset + Theme.px(14)
+                    height: Math.max(1, agendaView.height - agendaHeader.height - agendaView.spacing)
 
                     ListView {
                         id: agendaList
@@ -1295,23 +1389,34 @@ Surface {
                         boundsBehavior: Flickable.StopAtBounds
                         interactive: contentHeight > height
                         cacheBuffer: Theme.scaled(120)
-                        bottomMargin: Theme.scaled(2)
+                        // A day read by scrolling, not one the list is taken to.
+                        onContentYChanged: {
+                            if (moving)
+                                root.followList();
+                        }
+                        footer: Item {
+                            width: 1
+                            height: root.agendaTail
+                        }
 
                         delegate: Item {
                             id: agendaRowShell
                             required property var modelData
                             required property int index
 
-                            width: Math.max(0, agendaList.width - Theme.scaled(10))
+                            width: root.rightWidth + root.rowInset * 2
                             height: root.agendaRowHeight(modelData, index)
 
                             Loader {
                                 anchors.fill: parent
-                                sourceComponent: agendaRowShell.modelData.kind === "day"
-                                    ? dayRowComp
-                                    : agendaRowShell.modelData.kind === "empty"
-                                        ? emptyRowComp
-                                        : eventRowComp
+                                sourceComponent: {
+                                    switch (agendaRowShell.modelData.kind) {
+                                    case "day": return dayRowComp;
+                                    case "chips": return chipsRowComp;
+                                    case "empty": return emptyRowComp;
+                                    default: return eventRowComp;
+                                    }
+                                }
 
                                 Component {
                                     id: dayRowComp
@@ -1322,9 +1427,20 @@ Surface {
                                 }
 
                                 Component {
+                                    id: chipsRowComp
+                                    Item {
+                                        AgendaChipsRow {
+                                            rowData: agendaRowShell.modelData
+                                        }
+                                    }
+                                }
+
+                                Component {
                                     id: emptyRowComp
-                                    AgendaEmptyRow {
-                                        rowData: agendaRowShell.modelData
+                                    Item {
+                                        AgendaEmptyRow {
+                                            height: parent.height
+                                        }
                                     }
                                 }
 
@@ -1341,6 +1457,7 @@ Surface {
                     ScrollChrome {
                         anchors.fill: agendaList
                         target: agendaList
+                        fadeStart: false
                         edgeColor: root.surfaceColor
                         thumbColor: Theme.accent
                     }

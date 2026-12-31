@@ -49,7 +49,8 @@ test("calendar payloads are bounded, sorted and deduplicated", () => {
     assert.deepEqual(payload.events.map(item => item.summary), ["First", "Later"]);
     assert.equal(payload.events[1].color, Calendar.DEFAULT_COLOR);
     assert.deepEqual(payload.calendars, [
-        { uid: "work", name: "Work", color: "#abc123", isOnline: true, readonly: false, isDefault: false }
+        { uid: "work", name: "Work", color: "#abc123", isOnline: true, readonly: false, isDefault: false,
+            holidayLanguage: "", holidayRegion: "" }
     ]);
     assert.deepEqual(payload.sourceErrors,
         [{ calendar: "Private", message: "offline" }]);
@@ -151,6 +152,10 @@ class _Prop:
         return self.value
     def get_first_parameter(self, kind):
         return _Param(self.params[kind]) if kind in self.params else None
+    def get_x_name(self):
+        return self.kind
+    def get_x(self):
+        return self.value
 
 
 class _Component:
@@ -175,6 +180,8 @@ class _Component:
             return [_Prop("URL", self.spec["url"])]
         if kind == "RRULE" and self.spec.get("rrule"):
             return [_Prop("RRULE", self.spec["rrule"])]
+        if kind == "X":
+            return [_Prop(name, value) for name, value in self.spec.get("x", {}).items()]
         if kind == "ATTENDEE":
             return [
                 _Prop("ATTENDEE", f"mailto:{a['email']}", {"CN": a.get("name", ""), "PARTSTAT": a.get("status", "ACCEPTED")})
@@ -218,6 +225,8 @@ class _Extension:
         return "#123456"
     def get_backend_name(self):
         return self.spec.get("backend", "local")
+    def get_resource_path(self):
+        return self.spec["path"]
 
 
 class _Source:
@@ -228,7 +237,7 @@ class _Source:
     def get_extension(self, name):
         return _Extension(self.spec)
     def has_extension(self, name):
-        return False
+        return name == "WebDAV Backend" and "path" in self.spec
     def get_uid(self):
         return self.spec["uid"]
     def get_display_name(self):
@@ -266,6 +275,7 @@ class ICalGLib:
         RDATE_PROPERTY = "RDATE"
         ORGANIZER_PROPERTY = "ORGANIZER"
         ATTENDEE_PROPERTY = "ATTENDEE"
+        X_PROPERTY = "X"
     class ParameterKind:
         CN_PARAMETER = "CN"
         PARTSTAT_PARAMETER = "PARTSTAT"
@@ -293,6 +303,7 @@ class EDataServer:
     SOURCE_EXTENSION_CALENDAR = "Calendar"
     SOURCE_EXTENSION_GOA = "GNOME Online Accounts"
     SOURCE_EXTENSION_COLLECTION = "Collection"
+    SOURCE_EXTENSION_WEBDAV_BACKEND = "WebDAV Backend"
     class SourceRegistry:
         @staticmethod
         def new_sync(cancellable):
@@ -457,18 +468,18 @@ test("the Day sheet is a calendar-only virtualized agenda with lazy subviews and
     assert.match(qmldir, /^CalendarDatePicker CalendarDatePicker\.qml$/m);
     assert.match(qmldir, /^CalendarTimePicker CalendarTimePicker\.qml$/m);
 
-    // Six Monday-first weeks; single O(N) dot-bucketing pass instead of 42
-    // per-cell scans or nested Repeaters; today is the accent pill and a
-    // chosen date a selected tile.
+    // Monday-first weeks; a single O(N) pass over the events instead of 42
+    // per-cell scans or nested Repeaters; today is a filled circle and a
+    // chosen date a ring.
     assert.match(grid, /model: 42/);
     assert.match(grid, /readonly property int startOffset: \(first\.getDay\(\) \+ 6\) % 7/);
-    assert.match(grid, /CalendarHelpers\.monthDayDots\(root\.events, root\.first, 3\)/);
+    assert.match(grid, /CalendarHelpers\.monthMarks\(events, first, laneLimit\)/);
     assert.doesNotMatch(grid, /eventsInRange/);
-    assert.match(grid, /tileColor: isToday \? Theme\.accent\s*: isSelected \? Theme\.selectedFill/);
-    assert.match(grid, /color: day\.isToday \? Island\.ink : day\.tileColor/);
-    assert.match(sheet, /id: monthGrid\s*circular: root\.inIsland/);
+    assert.match(grid, /todayFill: Island\.active \? Island\.ink : Theme\.accent/);
+    assert.match(grid, /color: day\.isToday \? root\.todayFill/);
+    assert.match(grid, /day\.isSelected && !day\.isToday \? 1\.5 : 0/);
     assert.match(grid, /: day\.inMonth \|\| day\.isSelected \? Theme\.textHi : Theme\.textFaint/);
-    assert.match(grid, /property real cellHeight: Math\.max\(32, Theme\.scaled\(32\)\)/);
+    assert.match(grid, /property real leastHeight: weekdaysHeight \+ 6 \* Math\.max\(32, Theme\.scaled\(32\)\)/);
     assert.match(grid, /signal chosen\(var date\)/);
 
     // Clock hero and weather details moved off the calendar popover.
@@ -480,7 +491,7 @@ test("the Day sheet is a calendar-only virtualized agenda with lazy subviews and
     // ListView schedule to that day rather than closing the popover.
     assert.match(sheet, /MonthGrid \{[\s\S]*?month: root\.shownMonth[\s\S]*?selected: root\.selectedDate[\s\S]*?onChosen: date => root\.chooseDay\(date\)/);
     // Every open, warm or the first after the panel loads, starts on today.
-    assert.match(sheet, /function openOnToday\(\) \{\s*monthTurns = false;\s*monthOffset = 0;[\s\S]{0,600}?scrollToDay\(root\.todayDayMs, false\)/);
+    assert.match(sheet, /function openOnToday\(\) \{\s*monthTurns = false;\s*monthOffset = 0;[\s\S]{0,600}?Qt\.callLater\(root\.scrollToSelected\);/);
     assert.match(sheet, /Component\.onCompleted: \{\s*if \(visible\)\s*openOnToday\(\);/);
     assert.match(sheet, /onVisibleChanged: \{\s*if \(visible\) \{\s*openOnToday\(\);/);
     assert.match(sheet, /Calendar\.ensureMonth\(shownMonth, false\)/);
@@ -512,7 +523,7 @@ test("the Day sheet is a calendar-only virtualized agenda with lazy subviews and
     ]) {
         assert.doesNotMatch(src, /\bScrollBar\b|\bScrollView\b/, `${label} must not use Qt ScrollBar/ScrollView`);
     }
-    assert.match(sheet, /ScrollChrome \{\s*anchors\.fill: agendaList\s*target: agendaList\s*edgeColor: root\.surfaceColor\s*thumbColor: Theme\.accent/);
+    assert.match(sheet, /ScrollChrome \{\s*anchors\.fill: agendaList\s*target: agendaList\s*fadeStart: false\s*edgeColor: root\.surfaceColor\s*thumbColor: Theme\.accent/);
     assert.match(detail, /ScrollChrome \{\s*anchors\.fill: detailFlick\s*target: detailFlick\s*edgeColor: root\.sheet\.surfaceColor\s*thumbColor: Theme\.accent/);
     assert.match(editor, /ScrollChrome \{\s*anchors\.fill: formFlick\s*target: formFlick\s*edgeColor: root\.sheet\.surfaceColor\s*thumbColor: Theme\.accent/);
     assert.match(timePicker, /ListView \{\s*id: slotList/);
@@ -592,38 +603,136 @@ test("CalendarHelpers groups days, expands multi-day events, and keeps empty sel
     const noAnchor = Calendar.dayGroups(list, dec1, dec10, dec7, -1);
     assert.deepEqual(noAnchor.map(g => g.dateIso), ["2026-12-07", "2026-12-08"]);
 
-    // Flat virtualized agendaRows + dayRowIndex lookup.
+    // Flat virtualized agendaRows + dayRowIndex lookup. The trip is a chip on
+    // each of its two days, before what has a time.
     const rows = Calendar.agendaRows(list, dec1, dec10, dec7, dec5);
     assert.deepEqual(rows.map(r => `${r.kind}:${r.dateIso}`), [
         "day:2026-12-05",
         "empty:2026-12-05",
         "day:2026-12-07",
-        "event:2026-12-07",
+        "chips:2026-12-07",
         "event:2026-12-07",
         "day:2026-12-08",
-        "event:2026-12-08",
+        "chips:2026-12-08",
         "event:2026-12-08"
     ]);
     assert.equal(Calendar.dayRowIndex(rows, dec5), 0);
     assert.equal(Calendar.dayRowIndex(rows, dec7), 2);
     assert.equal(Calendar.dayRowIndex(rows, dec8), 5);
     assert.equal(Calendar.dayRowIndex(rows, dec9), -1);
+});
 
-    // Single-pass monthDayDots buckets at most 3 colors across all 42 cells.
-    const dec2026First = new Date(2026, 11, 1); // Tuesday -> startOffset 1 (Nov 30 is cell 0)
-    const dense = [
-        event("A", new Date(2026, 11, 7, 8, 0).getTime(), new Date(2026, 11, 7, 9, 0).getTime(), { color: "#111111" }),
-        event("B", new Date(2026, 11, 7, 10, 0).getTime(), new Date(2026, 11, 7, 11, 0).getTime(), { color: "#222222" }),
-        event("C", new Date(2026, 11, 7, 12, 0).getTime(), new Date(2026, 11, 7, 13, 0).getTime(), { color: "#333333" }),
-        event("D", new Date(2026, 11, 7, 14, 0).getTime(), new Date(2026, 11, 7, 15, 0).getTime(), { color: "#444444" }),
-        event("Span", dec7, dec9, { allDay: true, color: "#555555" })
+const at = (day, hour, minute) => new Date(2026, 11, day, hour || 0, minute || 0).getTime();
+
+test("a month marks what is special: dots for a date, bars for what is long, nothing for a daily habit", () => {
+    const december = new Date(2026, 11, 1); // Tuesday: 30 November is cell 0, and 7 December cell 7.
+    const marks = Calendar.monthMarks([
+        event("A", at(7, 8), at(7, 9), { color: "#111111" }),
+        event("B", at(7, 10), at(7, 11), { color: "#222222" }),
+        event("C", at(7, 12), at(7, 13), { color: "#333333" }),
+        event("D", at(7, 14), at(7, 15), { color: "#444444" }),
+        event("Vitamins", at(8, 8), at(8, 9), { recurrenceRule: "FREQ=DAILY" }),
+        event("Stand-up", at(9, 9), at(9, 10), { recurrenceRule: "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR" }),
+        event("Course", at(10, 9), at(10, 10), { recurrenceRule: "FREQ=DAILY;COUNT=3", color: "#555555" }),
+        event("Weekend", at(12), at(14), { allDay: true, color: "#666666" }),
+        event("Holiday", at(19), at(35), { allDay: true, color: "#777777" }),
+        event("Visit", at(21), at(23), { allDay: true, color: "#888888" }),
+        event("Third at once", at(22), at(24), { allDay: true, color: "#999999" })
+    ], december, 2);
+    assert.equal(marks.dots.length, 42);
+    // At most three; the habits leave their dates empty, a short course doesn't.
+    assert.deepEqual(marks.dots[7], ["#111111", "#222222", "#333333"]);
+    assert.deepEqual([marks.dots[8], marks.dots[9], marks.dots[10]], [[], [], ["#555555"]]);
+    // A bar per week, open where it goes on. The date after the last is free again.
+    const bars = color => marks.bars.filter(bar => bar.color === color)
+        .map(bar => [bar.week, bar.from, bar.days, bar.lane, bar.begins, bar.ends]);
+    assert.deepEqual(bars("#666666"), [[1, 5, 2, 0, true, true]]);
+    assert.deepEqual(bars("#777777"), [[2, 5, 2, 0, true, false], [3, 0, 7, 0, false, false], [4, 0, 7, 0, false, true]]);
+    assert.deepEqual(bars("#888888"), [[3, 0, 2, 1, true, true]]);
+    assert.deepEqual([marks.lanes[18], marks.lanes[19], marks.lanes[21], marks.lanes[23], marks.lanes[35]], [0, 1, 2, 1, 0]);
+    // No lane left for the third: it gets dots.
+    assert.deepEqual(bars("#999999"), []);
+    assert.deepEqual([marks.dots[22], marks.dots[23]], [["#999999"], ["#999999"]]);
+    // What began before the first date shown is open at the left.
+    assert.equal(Calendar.monthMarks([event("Long", at(-20), at(3), { allDay: true })], december, 1).bars[0].begins, false);
+});
+
+test("a month shows only the weeks it needs, and the week of a date read past its end", () => {
+    assert.equal(Calendar.monthWeeks(new Date(2027, 1, 1)), 4); // Monday 1 to Sunday 28 February.
+    assert.equal(Calendar.monthWeeks(new Date(2026, 11, 1)), 5);
+    assert.equal(Calendar.monthWeeks(new Date(2026, 7, 1)), 6); // Saturday 1 August.
+    assert.equal(Calendar.monthWeeks(new Date(2026, 11, 1), new Date(2027, 0, 3)), 5);
+    assert.equal(Calendar.monthWeeks(new Date(2026, 11, 1), new Date(2027, 0, 4)), 6);
+    // A date the six weeks can't hold, or one before the month, changes nothing.
+    assert.equal(Calendar.monthWeeks(new Date(2026, 11, 1), new Date(2027, 2, 1)), 5);
+    assert.equal(Calendar.monthWeeks(new Date(2026, 11, 1), new Date(2026, 10, 30)), 5);
+});
+
+test("the schedule lists something long today, on its first and last day and on a day asked for", () => {
+    const list = [
+        event("Holiday", at(19), at(35), { allDay: true }),
+        event("Dinner", at(31, 19), at(32, 1)),
+        event("Vitamins", at(31, 8), at(31, 9), { recurrenceRule: "FREQ=DAILY" }),
+        event("Bakery", at(31, 10), at(31, 11))
     ];
-    const dots = Calendar.monthDayDots(dense, dec2026First, 3);
-    assert.equal(dots.length, 42);
-    // Dec 7 is offset 1 + 6 = cell 7; Dec 8 is cell 8; Dec 9 (exclusive end) is cell 9.
-    assert.deepEqual(dots[7], ["#111111", "#222222", "#333333"]);
-    assert.deepEqual(dots[8], ["#555555"]);
-    assert.deepEqual(dots[9], []);
+    const days = (today, asked) => Calendar.agendaRows(list, at(1), at(42), today, asked);
+    const chips = rows => rows.filter(row => row.kind === "chips")
+        .map(row => [row.dateIso, row.chips.map(chip => `${chip.event.summary}${chip.last ? " ends" : ""}`).join()]);
+    const rows = days(at(31), -1);
+    assert.deepEqual(chips(rows), [
+        ["2026-12-19", "Holiday"],
+        ["2026-12-31", "Holiday"],
+        ["2027-01-01", "Dinner ends"],
+        ["2027-01-03", "Holiday ends"]
+    ]);
+    assert.equal(Calendar.dayRowIndex(rows, at(25)), -1, "a day in its middle has nothing to say");
+    assert.deepEqual(chips(days(at(31), at(25)))[1], ["2026-12-25", "Holiday"]);
+    // The heading counts what the day leaves out, so choosing it asks for it.
+    assert.equal(rows[Calendar.dayRowIndex(rows, at(32))].hidden, 1);
+    assert.equal(rows[Calendar.dayRowIndex(rows, at(31))].hidden, 0);
+
+    // Each timed event knows what came before it: now and the countdown go there.
+    assert.deepEqual(rows.filter(row => row.kind === "event")
+        .map(row => [row.event.summary, row.habit, row.previousMs, row.previousPlanMs, row.last]), [
+        ["Vitamins", true, 0, 0, false],
+        ["Bakery", false, at(31, 8), 0, false],
+        ["Dinner", false, at(31, 10), at(31, 10), true]
+    ]);
+    // Nothing planned today still says so.
+    assert.deepEqual(Calendar.agendaRows([], at(1), at(42), at(31), -1).map(row => row.kind), ["day", "empty"]);
+});
+
+test("the holidays of one country show once, in the shell's language", () => {
+    const calendars = [
+        { uid: "nl", holidayLanguage: "nl", holidayRegion: "dutch" },
+        { uid: "en", holidayLanguage: "en", holidayRegion: "dutch" },
+        { uid: "de", holidayLanguage: "en", holidayRegion: "german" },
+        { uid: "own", holidayLanguage: "", holidayRegion: "" }
+    ];
+    const holiday = (summary, calendarUid, day) => event(summary, at(day), at(day + 1), { calendarUid: calendarUid, allDay: true });
+    const events = [
+        holiday("Oudejaarsavond", "nl", 31), holiday("New Year's Eve", "en", 31),
+        holiday("Silvester", "de", 31), holiday("Day off", "own", 31),
+        holiday("Only in Dutch", "nl", 5)
+    ];
+    const shown = language => Calendar.withoutTwinHolidays(events, calendars, language).map(item => item.summary);
+    // Another country's stay, and so does a day the kept calendar doesn't have.
+    assert.deepEqual(shown("en"), ["New Year's Eve", "Silvester", "Day off", "Only in Dutch"]);
+    assert.deepEqual(shown("nl"), ["Oudejaarsavond", "Silvester", "Day off", "Only in Dutch"]);
+    assert.deepEqual(shown("fr"), shown("en"));
+    assert.equal(Calendar.withoutTwinHolidays(events, calendars.slice(1), "en"), events, "nothing to drop");
+});
+
+test("only a link that opens a call gets a Join button", () => {
+    const call = fields => Calendar.videoCallUrl(event("Call", 1, 2, fields));
+    assert.equal(call({ conference: "https://meet.google.com/abc-defg-hij" }), "https://meet.google.com/abc-defg-hij");
+    assert.equal(call({ description: "Agenda: https://example.com/a. Join: https://us02web.zoom.us/j/1?pwd=x." }), "https://us02web.zoom.us/j/1?pwd=x");
+    assert.equal(call({ location: "https://teams.microsoft.com/l/meetup-join/1" }), "https://teams.microsoft.com/l/meetup-join/1");
+    assert.equal(call({ url: "https://example.com/zoom.us" }), "");
+    assert.equal(call({ url: "https://zoom.us.example.com/j/1" }), "");
+    assert.equal(call({ location: "Room 4" }), "");
+    // Qt escapes the slashes of a pattern's `source` twice: never build one from it.
+    assert.doesNotMatch(read("Common/CalendarHelpers.js"), /_RE\.source/);
 });
 
 test("CalendarHelpers validates drafts, parses 12h/24h times, and extracts meeting URLs", () => {
@@ -713,6 +822,22 @@ test("calendar-events.py reports readonly, default calendar, notes, recurrence, 
     ]);
     const bday = payload.events.find(e => e.uid === "b1");
     assert.equal(bday.readonly, true);
+});
+
+test("calendar-events.py names public holiday calendars and the link of a video call", () => {
+    const { run, payload } = runFakeEds([
+        // Google names a calendar someone subscribed to by its id in base32hex.
+        { uid: "en", name: "Holidays", path: "/caldav/v2/cln2sp3lehhmg8r8dtm6ip31f506esjfelo2sthecdgmopbechgn4bj7dtnmer355phmur8%40virtual/events/" },
+        { uid: "nl", name: "Feestdagen", path: "/caldav/v2/nl.dutch.official%23holiday%40group.v.calendar.google.com/events/" },
+        { uid: "mine", name: "Mine", path: "/caldav/v2/someone%40example.com/events/", events: [
+            { uid: "call", summary: "Call", start: 3000, end: 4800, x: { "X-OTHER": "1", "X-GOOGLE-CONFERENCE": "https://meet.google.com/abc" } }
+        ] },
+        { uid: "odd", name: "Odd", path: "/dav/not-base32!%40virtual/" }
+    ], 10);
+    assert.equal(run.status, 0, run.stderr);
+    const named = Object.fromEntries(payload.calendars.map(c => [c.uid, [c.holidayLanguage, c.holidayRegion]]));
+    assert.deepEqual(named, { en: ["en", "dutch"], nl: ["nl", "dutch"], mine: ["", ""], odd: ["", ""] });
+    assert.equal(payload.events[0].conference, "https://meet.google.com/abc");
 });
 
 const FAKE_MUTATE_GI = String.raw`
@@ -1099,17 +1224,16 @@ test("the Day sheet follows the popover rules: one header, two button styles, pl
     const detail = read("Popovers/CalendarEventDetail.qml");
     const editor = read("Popovers/CalendarEventEditor.qml");
 
-    // The month is the popover's header, with the arrows as its actions;
-    // "Schedule" stays the right pane's own heading.
-    assert.match(sheet, /PopoverHeader \{\s*id: monthHeader\s*glyph: root\.inIsland \? "" : "calendar"[\s\S]{0,900}?id: monthActions[\s\S]{0,900}?accessibleName: I18n\.tr\("Previous month"\)[\s\S]{0,300}?accessibleName: I18n\.tr\("Next month"\)/);
+    // The month is the popover's header, with the arrows as its actions; the
+    // day being read is the right pane's own heading.
+    assert.match(sheet, /PopoverHeader \{\s*id: monthHeader\s*glyph: root\.inIsland \? "" : "calendar"[\s\S]{0,900}?id: monthActions[\s\S]{0,1000}?accessibleName: I18n\.tr\("Previous month"\)[\s\S]{0,350}?accessibleName: I18n\.tr\("Next month"\)/);
     assert.match(sheet, /id: monthTitleMetrics\s*text: I18n\.formatDate\(root\.shownMonth, "MMMM yyyy"\)/);
-    assert.match(sheet, /text: I18n\.tr\("Schedule"\)/);
-    // The secondary button goes flat only in the island.
-    assert.match(sheet, /id: openCalendarLink\s*flat: root\.inIsland/);
-    assert.match(sheet, /ActionButton \{\s*id: openCalendarLink[\s\S]{0,200}?glyph: "open_in_new"/);
-    assert.doesNotMatch(sheet.slice(sheet.indexOf("id: openCalendarLink"),
-        sheet.indexOf("id: openCalendarLink") + 400), /primary: true|fill:/);
-    assert.match(sheet, /label: I18n\.tr\("New event"\)\s*primary: true\s*glyph: "add"/);
+    assert.match(sheet, /id: dayNameText[\s\S]{0,300}?text: root\.dayName\(root\.selectedDayMs\)/);
+    assert.match(sheet, /IconButton \{\s*id: openCalendarButton[\s\S]{0,120}?symbol: "open_in_new"/);
+    assert.match(sheet, /visible: Calendar\.enabled && Calendar\.writableCalendars\.length > 0\s*label: I18n\.tr\("New event"\)\s*glyph: "add"/);
+    // A row that shows only while its own button does never shows either.
+    const header = sheet.slice(sheet.indexOf("id: agendaHeader"), sheet.indexOf("id: dayNameText"));
+    assert.doesNotMatch(header, /visible:/);
 
     // Unavailable: plain words first, the helper's reason second and quieter,
     // and the one way out is the primary button.
