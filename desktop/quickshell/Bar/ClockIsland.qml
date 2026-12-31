@@ -320,7 +320,9 @@ Item {
                 preview.stop();
             return;
         }
-        if (!open && Settings.islandHoverMs && !actionWidth) {
+        // An icon can slide back under the pointer as the page folds.
+        // Only a new visit to the resting row may start another preview.
+        if (!open && !unfold.moving && Settings.islandHoverMs && !actionWidth) {
             preview.button = button;
             preview.panel = name;
             preview.restart();
@@ -346,6 +348,7 @@ Item {
 
     onOpenChanged: {
         leave.stop();
+        preview.stop();
         if (!open) {
             host.islandKeyboard = false;
             peeking = false;

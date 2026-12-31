@@ -4,8 +4,8 @@ import QtQuick.Controls as Controls
 import QtQuick.Shapes
 import "../Common"
 
-// One hit target per action for its entire life. Only the clock can open
-// on hover, so an active indicator is safe to point at for as long as needed.
+// One hit target per action for its entire life. The Island chooses which
+// resting controls can open a preview after the pointer settles.
 Item {
     id: root
 
