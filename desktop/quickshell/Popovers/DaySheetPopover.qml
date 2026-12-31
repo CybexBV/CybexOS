@@ -17,7 +17,9 @@ Surface {
     readonly property bool inIsland: Island.active
     padding: inIsland ? Theme.px(20) : Theme.scaled(18)
     spacing: Theme.scaled(10)
-    readonly property real preferredWidth: inIsland ? Theme.px(730) : Theme.daySheetWidth
+    readonly property real preferredWidth: inIsland ? (availableWidth || Theme.px(730)) : Theme.daySheetWidth
+    readonly property real sceneHeight: inIsland && viewMode === "agenda" && !Settings.highContrast
+        ? Math.min(Theme.px(139), Math.max(0, availableHeight - Theme.px(384))) : 0
     implicitWidth: availableWidth > 0 ? Math.min(preferredWidth, availableWidth) : preferredWidth
 
     SystemClock {
@@ -107,8 +109,8 @@ Surface {
     readonly property string effectiveFormError: formError !== ""
         ? formError : Calendar.mutationError
     readonly property real innerWidth: Math.max(Theme.scaled(300), width - padding * 2)
-    readonly property real leftWidth: Math.min(Theme.scaled(266),
-        Math.round(innerWidth * 0.43))
+    readonly property real leftWidth: inIsland ? Math.round(innerWidth * 0.44)
+        : Math.min(Theme.scaled(266), Math.round(innerWidth * 0.43))
     readonly property real rightWidth: Math.max(Theme.scaled(220),
         innerWidth - leftWidth - 1 - Theme.scaled(16) * 2)
     // The month and the schedule are equally tall. Details and the form take
@@ -116,11 +118,11 @@ Surface {
     function fitHeight(natural) {
         if (availableHeight <= 0)
             return natural;
-        const reserve = padding * 2 + (partialWarningText.visible
+        const reserve = padding * 2 + (scene.visible ? scene.height + spacing : 0) + (partialWarningText.visible
             ? partialWarningText.implicitHeight + spacing : 0);
         return Math.max(Theme.scaled(240), Math.min(natural, availableHeight - reserve));
     }
-    readonly property real monthHeight: fitHeight(Theme.px(344))
+    readonly property real monthHeight: fitHeight(Theme.px(inIsland ? 307 : 344))
     readonly property real paneHeight: viewMode === "agenda" ? monthHeight
         : fitHeight(Math.max(Theme.daySheetPaneHeight, Theme.px(344)))
 
@@ -1094,6 +1096,17 @@ Surface {
         }
     }
 
+    CalendarScene {
+        id: scene
+        visible: root.sceneHeight >= Theme.px(95)
+        x: -root.padding
+        width: root.width
+        height: root.sceneHeight - root.padding
+        date: root.selectedDate
+        events: root.events
+        inset: root.padding
+    }
+
     // ---- main two-column body ---------------------------------------------
     Grid {
         id: bodyRow
@@ -1249,7 +1262,7 @@ Surface {
                         anchors.rightMargin: Theme.controlSpacing
                         anchors.baseline: dayNameText.baseline
                         // Half a date is worse than none.
-                        visible: implicitWidth <= width
+                        visible: !scene.visible && implicitWidth <= width
                         text: root.dayDate(root.selectedDayMs)
                         font.family: Theme.fontMenu
                         font.pixelSize: Theme.typography.primary
