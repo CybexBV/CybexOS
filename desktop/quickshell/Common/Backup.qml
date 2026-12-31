@@ -214,7 +214,7 @@ Singleton {
                 if (next.running) {
                     root.sawProgress = true;
                     IslandJobs.progress("backup", next.progress?.percent ?? -1,
-                        BackupHelpers.progressLabel(next.progress));
+                        BackupHelpers.progressLabel(next.progress) || I18n.tr("Backup"));
                 } else if (root.sawProgress || next.lastAttempt !== root.previousAttempt) {
                     root.starting = false;
                     IslandJobs.finish("backup", next.lastResult === "ok");

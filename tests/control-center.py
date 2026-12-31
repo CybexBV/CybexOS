@@ -338,10 +338,7 @@ LOOK = """
                 Calendar.todayEvents = [{uid: "one", summary: "Call with Sam", location: "Office",
                     startMs: now + 240000, endMs: now + 1800000, conference: "https://meet.google.com/abc-defg-hij"}];
             } else if (what === "start") {
-                IslandJobs.start("sample", "Backup");
-                IslandJobs.progress("sample", 0.62, "Writing");
-            } else {
-                IslandJobs.finish("sample", what === "done");
+                Backup.backupNow();
             }
         }
         function sing(on: bool): void { Media.someoneSings = on; }
@@ -990,9 +987,24 @@ def everyday(session):
     def exercise(what):
         session.ask("control-center", "exercise", what)
 
+    # Drive the actual manual backup owner while Settings stays closed.
+    status = session.base / "backup.json"
+    session.script("systemd-run", "import sys\nassert 'cybexos-backup' in sys.argv and 'now' in sys.argv\n")
+    session.script("cybexos-backup", f"import sys\nassert sys.argv[1:] == ['status', '--json']\nprint(open({str(status)!r}).read())\n")
+
+    def backup(result):
+        temporary = status.with_suffix(".tmp")
+        temporary.write_text(json.dumps({"configured": True, "running": result == "running",
+                                         "progress": {"percent": 0.62}, "lastResult": result}))
+        temporary.replace(status)
+        if result == "running":
+            exercise("start")
+        label = {"running": "62%", "ok": "Done", "failed": "Failed"}[result]
+        session.wait(lambda: label in session.place("islandJobs")["note"], f"backup shows {label}")
+
     session.ask("control-center", "set", "islandHoverMs", "0")
     exercise("agenda")
-    exercise("start")
+    backup("running")
     session.until("the clock with a countdown", settled=True)
     assert session.place("islandJobs")["note"] == "62%"
     assert "Sam" in session.place("islandUpcoming")["note"]
@@ -1013,11 +1025,9 @@ def everyday(session):
         session.press("-k", "Escape")
     session.until("closed after event dismissal", open=False, settled=True)
     assert not session.answer("item", "islandUpcoming")
-    exercise("fail")
-    assert "Failed" in session.place("islandJobs")["note"]
-    exercise("start")
-    exercise("done")
-    assert "Done" in session.place("islandJobs")["note"]
+    backup("failed")
+    backup("running")
+    backup("ok")
     session.wait(lambda: not session.answer("item", "islandJobs"), "success to go away")
     exercise("share")
     session.until("capture indicators", settled=True)
