@@ -43,9 +43,11 @@ test("weather is fetched only for a set location someone is shown", () => {
 
     assert.match(sheet, /onClaimed: \{[^}]*Weather\.acquire\(\);/);
     assert.match(sheet, /onReleased: \{[^}]*Weather\.release\(\);/);
-    assert.match(sheet,
-        /id: locationPrompt\s*visible: !Weather\.locationSet[\s\S]{0,2000}?label: "Set location"[\s\S]{0,400}?Settings\.openWidgetSettings\("weather"\);\s*Settings\.showPanel\("bar"/,
-        "the sheet's no-location prompt opens where the location is set");
+    assert.match(sheet, /id: locationPrompt\s*visible: !Weather\.locationSet[\s\S]{0,300}?WeatherPlacePicker \{\s*setup: true/,
+        "the first city can be set directly in the sheet");
+    assert.match(read("Popovers/WeatherPlacePicker.qml"),
+        /Settings\.openWidgetSettings\("weather"\);\s*Settings\.showPanel\("bar"/,
+        "manual coordinates are still reachable from the city prompt");
 });
 
 test("an enabled weather widget with no location stays on the bar and says so", () => {
@@ -69,7 +71,7 @@ test("an enabled weather widget with no location stays on the bar and says so", 
     assert.match(chip, /visible: Weather\.locationSet\s*anchors\.verticalCenter: parent\.verticalCenter\s*\/\/ Weather\.temp/,
         "compact, the location mark stands alone");
     assert.match(chip, /text: !Weather\.locationSet \? "Set location"/);
-    assert.match(chip, /tooltip: !Weather\.locationSet \? "Weather · set a location in Settings"/);
+    assert.match(chip, /tooltip: !Weather\.locationSet \? "Weather · enter your city"/);
 
     const weather = { key: "weather", id: "weather", enabled: true, plugin: false };
     assert.equal(E.status(weather, { weather: true, weatherLocation: false }),

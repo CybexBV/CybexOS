@@ -50,23 +50,19 @@ PanelWindow {
     WlrLayershell.layer: WlrLayer.Top
     // A folded island stays mapped. Release the keyboard back to the app
     // when it folds, just as an unmapped detached panel would.
-    // An answer under the clock takes it at once, and shares it from there on
+    // An answer or the first weather search takes it at once, and shares it from there on
     // so a click beside it still reaches the grab (LauncherWindow.qml).
     WlrLayershell.keyboardFocus: !root.visible || NetworkOverlayState.authenticationActive ? WlrKeyboardFocus.None
-        : root.bar.islandTyping && !root.typingReady ? WlrKeyboardFocus.Exclusive
+        : root.typing && !root.typingReady ? WlrKeyboardFocus.Exclusive
         : !root.island || root.bar.popoutActive || root.bar.islandTyping ? WlrKeyboardFocus.OnDemand
         : WlrKeyboardFocus.None
     WlrLayershell.namespace: "qs-bar-popout"
 
     readonly property bool keyboardActive: root.contentItem.Window.active
+    readonly property bool typing: bar.islandTyping || (live && bar.popoutOpen("weather") && !Weather.locationSet)
     property bool typingReady: false
-    onKeyboardActiveChanged: if (keyboardActive && root.bar.islandTyping) typingReady = true
-    Connections {
-        target: root.bar
-        function onIslandTypingChanged() {
-            root.typingReady = root.bar.islandTyping && root.keyboardActive;
-        }
-    }
+    onKeyboardActiveChanged: if (keyboardActive && typing) typingReady = true
+    onTypingChanged: typingReady = typing && keyboardActive
 
     HyprlandFocusGrab {
         active: !NetworkOverlayState.authenticationActive && !root.covered && (root.typingReady

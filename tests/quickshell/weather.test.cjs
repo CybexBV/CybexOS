@@ -270,7 +270,11 @@ test("the weather page keeps a local selection, shares the calendar width and st
     assert.match(sheet, /"Offline · updated %1"/);
     assert.match(sheet, /Forecast\.degrees\(root\.reading\.temp\)/);
     assert.match(sheet, /label: "Change place"[\s\S]{0,250}?onClicked: root\.setLocation\(\)/);
-    assert.match(sheet, /id: locationPrompt[\s\S]{0,300}?PopoverHeader \{[\s\S]{0,800}?ActionButton \{\s*primary: true\s*label: "Set location"/);
+    assert.match(sheet, /id: locationPrompt\s*visible: !Weather\.locationSet\s*active: !Weather\.locationSet[\s\S]{0,200}?WeatherPlacePicker \{\s*setup: true/);
+    const search = read("Popovers/WeatherPlacePicker.qml");
+    assert.match(search, /LocationSearch \{[\s\S]*?onChosen: location => \{\s*Settings\.setModuleOptions\("weather", \{\s*place: location\.name, lat: location\.lat, lon: location\.lon/);
+    assert.match(search, /onTextEdited: lookup\.edit\(text\)/);
+    assert.match(search, /onInUseChanged: \{[\s\S]{0,200}?lookup\.edit\(""\)/);
     for (const glyph of ["wind", "droplet", "sunrise", "sunset"])
         assert.ok(sheet.includes('glyph: "' + glyph + '"'));
     assert.match(button, /Accessible\.name: label/);

@@ -342,8 +342,10 @@ LOOK = """
             Weather.ready = true;
         }
         function noWeather(): void { Settings.setModuleOption("weather", "lat", 0); }
+        function weatherLocation(): string {
+            return JSON.stringify(Weather.locationSet ? [Weather.place, Number(Weather.latitude), Number(Weather.longitude)] : []);
+        }
         function weatherReport(text: string): void {
-            Settings.setModuleOptions("weather", { place: "Erica", lat: 52.7, lon: 6.9 });
             Weather.fetchedUrl = Weather.url;
             Weather.settle(0, text, "");
         }
@@ -910,6 +912,38 @@ def weather(session):
     """A winter morning. Drive the real weather page with a local Open-Meteo reply."""
     session.script("curl", "import time\ntime.sleep(300)\n")
     at_rest(session)
+
+    def expect(name, value):
+        session.wait(lambda: session.place(name)["text"] == value, f"{name} to read {value}")
+
+    # First use. The cloud opens a focused city search without leaving the Island.
+    assert session.place("islandWeather")["note"] == ""
+    session.tap("islandWeather")
+    session.until("city prompt", open=True, shown="weather", pinned=True, settled=True)
+    session.away()
+    session.still()
+    session.screenshot("weather-setup.png")
+    assert session.place("weatherSearch")["focus"]
+    session.press("A")
+    session.press("-k", "Escape")
+    session.until("cancel setup", open=False, settled=True, settings=False)
+    assert session.answer("weatherLocation") == []
+    session.tap("islandWeather")
+    session.until("restart setup", open=True, shown="weather", settled=True)
+    expect("weatherSearch", "")
+    session.press("Erica")
+    expect("weatherSearch", "Erica")
+    session.place("weatherMatch1")
+    session.press("-k", "Down")
+    session.still()
+    session.screenshot("weather-results.png")
+    assert session.answer("weatherLocation") == []
+    session.press("-k", "Return")
+    expect("weatherCity", "Erica")
+    assert session.answer("weatherLocation") == ["Erica", 52.7, 6.9]
+    expect("weatherReading", "—")
+    session.until("loading the forecast in place", open=True, shown="weather", settings=False)
+
     dates = ["2026-12-31"] + [f"2027-01-0{d}" for d in range(1, 7)]
     hourly = {
         "time": [f"{date}T{h:02d}:00" for date in dates for h in range(24)],
@@ -931,6 +965,11 @@ def weather(session):
                   "sunrise": [d + "T08:44" for d in dates], "sunset": [d + "T16:26" for d in dates]},
     }
     session.ask("control-center", "weatherReport", json.dumps(report))
+    expect("weatherReading", "6°")
+    expect("weatherCity", "Erica")
+    session.ask("popouts", "close")
+    session.until("close after setup", open=False, settled=True)
+    session.away()
 
     def beside_clock():
         clock = session.place("islandClock")
@@ -966,9 +1005,6 @@ def weather(session):
     session.travel(home["x"], home["y"])
     session.still()
     session.screenshot("weather.png")
-
-    def expect(name, value):
-        session.wait(lambda: session.place(name)["text"] == value, f"{name} to read {value}")
 
     expect("weatherReading", "6°")
     expect("weatherLow4", "−2°")
@@ -1033,8 +1069,10 @@ def beside(session):
         clock = places[names.index("islandClock")]
         assert abs(clock["x"] + clock["width"] / 2 - middle) <= 1, clock
 
-    # Without a place there is no weather, and nothing else asks to be there.
-    for name in ("islandWeather", "islandBattery", "islandVolume", "islandNetwork", "islandBluetooth"):
+    # Without a place the cloud leads to setup. There is no invented reading.
+    row("islandClock", "islandWeather")
+    assert session.place("islandWeather")["note"] == ""
+    for name in ("islandBattery", "islandVolume", "islandNetwork", "islandBluetooth"):
         assert not session.answer("item", name), name
     session.screenshot("beside-clock.png")
     ask("forecast", 12, 2)
@@ -1100,9 +1138,12 @@ def beside(session):
     row("islandClock", "islandWeather")
     session.screenshot("beside-mark.png")
     ask("noWeather")
+    assert session.place("islandWeather")["note"] == ""
+    ask("choose", "weather", "open")
     gone("islandWeather")
     session.tap("islandClock")
     session.until("the mark opens the island", open=True, settled=True)
+    session.place("islandWeather")
     session.place("islandTime")
     session.screenshot("beside-mark-open.png")
     session.ask("popouts", "close")
@@ -1923,14 +1964,17 @@ def main(parts=PARTS, session_type=ControlCenter, script=__file__, about=__doc__
         cover = Path(temporary) / "cover.svg"
         shutil.copyfile(ROOT / "tests/fixtures/control-center/cover.svg", cover)
         session = session_type(Path(temporary), cover)
-        if options.part in ("shelf", "weather"):
+        if options.part in ("shelf", "weather", "spaces", "narrow", "beside"):
             # The installed wrapper provides Qt's WebP decoder.
             session.env["QT_PLUGIN_PATH"] = os.environ.get("CYBEXOS_QT_PLUGIN_PATH", "")
         if options.part == "weather":
             # Run the real city search and parser without using the network.
             session.patch(session.shell / "Common/Location/LocationSearch.qml", ("new XMLHttpRequest()", """({
                 open: () => {}, abort: () => {}, readyState: 4, status: 200,
-                responseText: JSON.stringify({ results: [
+                responseText: JSON.stringify({ results: root.query === "Erica" ? [
+                    { name: "Erica", latitude: 52.7, longitude: 6.9, admin1: "Drenthe", country: "Netherlands" },
+                    { name: "Erica", latitude: -37.98, longitude: 146.37, admin1: "Victoria", country: "Australia" }
+                ] : [
                     { name: "Assen", latitude: 52.99, longitude: 6.56, admin1: "Drenthe", country: "Netherlands" },
                     { name: "Assenheim", latitude: 50.3, longitude: 8.8, country: "Germany" }
                 ] }),
