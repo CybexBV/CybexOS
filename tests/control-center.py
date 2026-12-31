@@ -1237,6 +1237,30 @@ def beside(session):
     for name in ("islandBattery", "islandVolume", "islandNetwork", "islandBluetooth"):
         assert not session.answer("item", name), name
     session.screenshot("beside-clock.png")
+
+    # The cover beside the clock previews the player on its own.
+    ask("choose", "media", "needed")
+    row("islandMusic", "islandClock", "islandWeather")
+    session.over("islandMusic")
+    session.until("hover on music", open=True, shown="media", pinned=False, settled=True)
+    session.place("mediaPlay")
+    session.away()
+    session.until("leave music preview", open=False, settled=True)
+
+    # A click-only setup still opens the player on a deliberate click.
+    ask("set", "islandHoverMs", "0")
+    session.over("islandMusic")
+    time.sleep(0.45)
+    assert not session.look()["open"], "click-only music opened on hover"
+    session.tap("islandMusic")
+    session.away()
+    session.until("click keeps music open", open=True, shown="media", pinned=True, settled=True)
+    session.ask("popouts", "close")
+    session.until("player closed", open=False, settled=True)
+    ask("choose", "media", "open")
+    ask("set", "islandHoverMs", "215")
+    gone("islandMusic")
+
     ask("forecast", 12, 2)
     row("islandClock", "islandWeather")
     assert session.place("islandWeather")["note"] == "12°"
