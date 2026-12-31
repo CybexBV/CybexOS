@@ -78,6 +78,10 @@ Surface {
     }
 
     function handleEscape(): bool {
+        if (picker.active) {
+            picker.dismiss();
+            return true;
+        }
         if (!chosenDate && pinned < 0)
             return false;
         chooseDate("");
@@ -85,6 +89,7 @@ Surface {
     }
 
     function syncTarget(name: string): void {
+        picker.active = false;
         chooseDate("");
         timeline.temperature = false;
         scroll.contentY = 0;
@@ -119,9 +124,26 @@ Surface {
         return "";
     }
     function setLocation() {
-        Settings.openWidgetSettings("weather");
-        Settings.showPanel("bar", Popouts.hostScreenName);
+        picker.active = true;
     }
+
+    Loader {
+        id: picker
+        parent: root
+        anchors.fill: parent
+        z: 1
+        active: false
+        focus: active
+        function dismiss() {
+            active = false;
+            changePlace.forceActiveFocus();
+        }
+        sourceComponent: WeatherPlacePicker {
+            onDismissed: picker.dismiss()
+        }
+    }
+
+    onVisibleChanged: if (!visible) picker.active = false
     // Maps Open-Meteo WMO codes to the atmospheric sky shader's six regimes:
     // 0 clear, 1 clouds, 2 fog, 3 rain, 4 snow, 5 thunderstorm.
     readonly property real weatherSkyKind: {
@@ -147,6 +169,7 @@ Surface {
     Flickable {
         id: scroll
         visible: Weather.locationSet
+        enabled: !picker.active
         width: parent.width
         height: root.availableHeight > 0 ? Math.min(contentHeight, root.availableHeight) : contentHeight
         contentWidth: width
@@ -276,6 +299,7 @@ Surface {
                             elide: Text.ElideRight
                             textFormat: Text.PlainText
                             text: Weather.place || I18n.tr("Weather")
+                            objectName: "weatherCity"
                             font.family: Theme.fontMenu
                             font.pixelSize: Theme.typography.heading
                             font.weight: Theme.weightBold

@@ -160,11 +160,18 @@ Singleton {
             refresh();
     }
 
-    // Coordinates cleared back to the default: the old sky belongs to a
-    // place that is no longer configured, so it goes rather than lingers.
+    // Keep an offline reading only for the same coordinates and units.
+    onUrlChanged: {
+        if (fetchedUrl && fetchedUrl !== url)
+            clearForecast();
+    }
+
     onLocationSetChanged: {
-        if (locationSet)
-            return;
+        if (!locationSet)
+            clearForecast();
+    }
+
+    function clearForecast() {
         if (fetchProc.running) {
             fetchProc.staleRuns++;
             fetchProc.running = false;

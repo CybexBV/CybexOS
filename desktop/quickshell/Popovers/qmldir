@@ -28,5 +28,6 @@ TrayMenuList TrayMenuList.qml
 TrayMenuPopover TrayMenuPopover.qml
 WeatherButton WeatherButton.qml
 WeatherHours WeatherHours.qml
+WeatherPlacePicker WeatherPlacePicker.qml
 WeatherPopover WeatherPopover.qml
 WeatherWeek WeatherWeek.qml

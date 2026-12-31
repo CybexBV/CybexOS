@@ -344,6 +344,7 @@ LOOK = """
         function noWeather(): void { Settings.setModuleOption("weather", "lat", 0); }
         function weatherReport(text: string): void {
             Settings.setModuleOptions("weather", { place: "Erica", lat: 52.7, lon: 6.9 });
+            Weather.fetchedUrl = Weather.url;
             Weather.settle(0, text, "");
         }
         function choose(id: string, show: string): void { Settings.showIslandItem(id, show); }
@@ -950,6 +951,11 @@ def weather(session):
     session.click("weatherHour5")
     session.travel(home["x"], home["y"])
     expect("weatherReading", "5°")
+    session.press("-k", "End")
+    expect("weatherReading", "6°")
+    expect("weatherStat0", "13")
+    session.press("-k", "Escape")
+    expect("weatherStat0", "19")
     session.click("weatherTemp")
     expect("weatherPlotValue5", "5°")
     session.click("weatherDay4")
@@ -961,6 +967,22 @@ def weather(session):
     expect("weatherStat0", "19")
     session.click("weatherRain")
     expect("weatherPlotValue0", "90%")
+    session.click("weatherPlace")
+    session.place("weatherSearch")
+    session.press("-k", "Escape")
+    expect("weatherCity", "Erica")
+    session.ask("control-center", "set", "themeMode", '"light"')
+    session.until("light weather", dark=False)
+    session.click("weatherPlace")
+    session.place("weatherSearch")
+    session.press("Assen")
+    expect("weatherSearch", "Assen")
+    session.place("weatherMatch0")
+    session.screenshot("weather-search.png")
+    session.press("-k", "Down", "-k", "Return")
+    expect("weatherCity", "Assen")
+    # The next fetch hasn't returned, so Erica's reading must be gone.
+    expect("weatherReading", "—")
 
 
 def beside(session):
@@ -1875,6 +1897,16 @@ def main(parts=PARTS, session_type=ControlCenter, script=__file__, about=__doc__
         if options.part in ("shelf", "weather"):
             # The installed wrapper provides Qt's WebP decoder.
             session.env["QT_PLUGIN_PATH"] = os.environ.get("CYBEXOS_QT_PLUGIN_PATH", "")
+        if options.part == "weather":
+            # Run the real city search and parser without using the network.
+            session.patch(session.shell / "Common/Location/LocationSearch.qml", ("new XMLHttpRequest()", """({
+                open: () => {}, abort: () => {}, readyState: 4, status: 200,
+                responseText: JSON.stringify({ results: [
+                    { name: "Assen", latitude: 52.99, longitude: 6.56, admin1: "Drenthe", country: "Netherlands" },
+                    { name: "Assenheim", latitude: 50.3, longitude: 8.8, country: "Germany" }
+                ] }),
+                send: function() { this.onreadystatechange(); }
+            })"""))
         if options.part == "widgets":
             install_widget(session)
         if options.part in ("spaces", "narrow"):
