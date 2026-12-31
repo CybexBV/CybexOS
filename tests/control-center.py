@@ -1558,6 +1558,56 @@ def lines(session):
     over_with()
 
 
+def screen_samples(session):
+    state = session.home / ".local/state/cybexos/shell"
+    reminders = state / "reminders"
+    reminders.mkdir(parents=True, exist_ok=True)
+    now = int(time.time())
+    for name, message, minutes in (("oven", "Check the oven", 15), ("bread", "Leave for the bakery", 33),
+                                   ("call", "Prepare for Sam’s call", 128), ("table", "Set the table", 513)):
+        (reminders / f"{name}.json").write_text(json.dumps({
+            "id": name, "minutes": minutes + 15, "message": message,
+            "created": now - 900, "due": now + minutes * 60,
+        }))
+    notes = []
+    for name, title, body, age in (
+        ("party", "New Year’s Eve", "Dinner at home · 19:00\n\nShopping list\n– Oliebollen and powdered sugar\n– Sparkling apple juice\n– Fresh bread and olives\n\nMeet Mila by the bridge at eight.", 480),
+        ("walk", "Walk around the lake", "Start at the old boathouse.", 86400),
+        ("ideas", "Island ideas", "Use the width we already have.", 172800),
+        ("music", "Studio playlist", "Slow Harbour – Nordlys", 259200),
+    ):
+        notes.append({"id": name, "title": title, "body": body, "createdAt": (now - age) * 1000, "updatedAt": (now - age) * 1000})
+    (state / "notes.json").write_text(json.dumps({"v": 2, "notes": notes}))
+
+
+def screens(session):
+    """The Island keeps the list and the item being worked on in view together."""
+    at_rest(session)
+    session.open("notes")
+    session.place("noteCard3")
+    session.tap("notePin")
+    session.away()
+    time.sleep(0.5)
+    session.screenshot("notes.png")
+    session.tap("noteSearch")
+    session.wait(lambda: session.answer("item", "noteSearch")["focus"], "search field focus")
+    session.press("boathouse")
+    session.wait(lambda: not session.answer("item", "noteCard1"), "one matching note")
+    session.tap("editPreview")
+    session.press("-k", "Escape")
+    session.place("notePin")
+    session.open("reminders")
+    session.away()
+    time.sleep(0.5)
+    session.screenshot("reminders.png")
+    oven = session.home / ".local/state/cybexos/shell/reminders/oven.json"
+    due = json.loads(oven.read_text())["due"]
+    session.tap("reminderLater")
+    session.wait(lambda: json.loads(oven.read_text())["due"] // 60 == due // 60 + 5, "five more minutes")
+    session.tap("reminderDone")
+    session.wait(lambda: not oven.exists(), "completing the reminder")
+
+
 def cards(session):
     """What one does with a card: go through them, put one away, answer, snooze, and work on a screenshot."""
     rest = at_rest(session)
@@ -2096,7 +2146,7 @@ def calendar(session):
 
 
 # Each in a session of its own, so they run side by side (main).
-PARTS = {part.__name__: part for part in (front, pages, tiles, ending, notes, states, icons, daylight, keys, fraction, island, beside, weather, calendar, moments, shelf, lines, cards, widgets, spaces, narrow, takeovers, authentication)}
+PARTS = {part.__name__: part for part in (front, pages, tiles, ending, notes, states, icons, daylight, keys, fraction, island, beside, weather, calendar, moments, shelf, lines, screens, cards, widgets, spaces, narrow, takeovers, authentication)}
 
 
 def _worker_limit():
@@ -2146,7 +2196,7 @@ def main(parts=PARTS, session_type=ControlCenter, script=__file__, about=__doc__
         cover = Path(temporary) / "cover.svg"
         shutil.copyfile(ROOT / "tests/fixtures/control-center/cover.svg", cover)
         session = session_type(Path(temporary), cover)
-        if options.part in ("shelf", "weather", "spaces", "narrow", "beside"):
+        if options.part in ("shelf", "weather", "calendar", "screens", "spaces", "narrow", "beside"):
             # The installed wrapper provides Qt's WebP decoder.
             session.env["QT_PLUGIN_PATH"] = os.environ.get("CYBEXOS_QT_PLUGIN_PATH", "")
         if options.part == "weather":
@@ -2175,7 +2225,9 @@ def main(parts=PARTS, session_type=ControlCenter, script=__file__, about=__doc__
                            "0.29 + 0.13 * Math.sin(Date.now() / 55) + 0.09 * Math.sin(Date.now() / 14)"))
         if options.part in ("moments", "cards"):
             (Path(session.env["HOME"]) / "Pictures/Screenshots").mkdir(parents=True, exist_ok=True)
-        if options.part == "cards":
+        if options.part == "screens":
+            screen_samples(session)
+        if options.part in ("cards", "screens"):
             # The real helper, with its timers left out and this shell to tell.
             (session.base / "bin/quickshell-reminder").symlink_to(ROOT / "assets/scripts/quickshell-reminder")
             session.script("systemctl", "")
@@ -2191,7 +2243,7 @@ def main(parts=PARTS, session_type=ControlCenter, script=__file__, about=__doc__
                           ("    PolkitAgent {", "    PolkitFixture {\n        panel: root"),
                           ('Qt.binding(() => Updates.deployment.changeKind || "")', '"update"'),
                           ('Quickshell.env("USER") || ""', '"john"'))
-        if session_type is ControlCenter and options.part not in ("island", "beside", "weather", "calendar", "moments", "shelf", "lines", "cards", "widgets", "spaces", "narrow", "takeovers", "authentication"):
+        if session_type is ControlCenter and options.part not in ("island", "beside", "weather", "calendar", "moments", "shelf", "lines", "screens", "cards", "widgets", "spaces", "narrow", "takeovers", "authentication"):
             # These parts drive the full bar's icons and their anchored panels.
             session.preferences.write_text(json.dumps({"v": 37, "barStyle": "hug"}) + "\n")
         if options.part == "calendar":

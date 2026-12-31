@@ -23,6 +23,7 @@ MonthGrid MonthGrid.qml
 NotePreview NotePreview.qml
 NotesPopover NotesPopover.qml
 OverflowPopover OverflowPopover.qml
+ReminderDial ReminderDial.qml
 ReminderPopover ReminderPopover.qml
 PopoutPanel PopoutPanel.qml
 PopoverHeader PopoverHeader.qml
