@@ -18,7 +18,8 @@ Column {
 
     Text {
         width: parent.width
-        text: I18n.format("Windows on workspace %1", [root.workspace ? root.workspace.label : ""])
+        text: (Island.active ? I18n.format("Workspace %1", [root.workspace ? root.workspace.label : ""])
+            : I18n.format("Windows on workspace %1", [root.workspace ? root.workspace.label : ""]))
             + (root.custom ? " · " + DesktopWorkspaces.layoutLabel(root.current, root.workspace.nativeLayout) : "")
         textFormat: Text.PlainText
         elide: Text.ElideRight

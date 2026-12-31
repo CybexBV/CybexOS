@@ -57,7 +57,7 @@ Rectangle {
             : (root.width - root.inset * 2 - row.spacing * (root.model.length - 1)) / root.model.length
         height: Math.max(Theme.px(30), face.implicitHeight + Theme.px(8))
         radius: Theme.concentricRadius(root.radius, root.inset)
-        color: on ? Theme.accent : mouse.containsMouse ? Theme.chip : "transparent"
+        color: on && Island.styled ? Qt.alpha(Island.ink, 0.16) : on ? Theme.accent : mouse.containsMouse ? Theme.chip : "transparent"
         opacity: root.enabled ? 1 : 0.5
         activeFocusOnTab: on || (!root.anyChosen && index === 0)
         Accessible.role: Accessible.RadioButton
@@ -106,9 +106,9 @@ Rectangle {
                 anchors.verticalCenter: parent.verticalCenter
                 text: segment.modelData.label
                 font.family: Theme.fontMenu
-                font.pixelSize: Theme.typography.control
+                font.pixelSize: Island.active ? Theme.type(13) : Theme.typography.control
                 font.weight: Theme.weightMedium
-                color: segment.on ? Theme.textOnAccent : Theme.textMid
+                color: segment.on ? (Island.styled ? Island.ink : Theme.textOnAccent) : Theme.textMid
                 Accessible.ignored: true
             }
         }

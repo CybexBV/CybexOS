@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import ".."
 import "../../Common"
 import "../../Common/NetworkHelpers.js" as NetworkHelpers
 
@@ -181,287 +182,309 @@ Column {
         }
     }
 
-    // ---- networks --------------------------------------------------------
-    PanelRow {
-        visible: root.wired && root.emptyKind === ""
-        glyph: "lan"
-        label: I18n.tr("Wired connection")
-        note: root.address
-        selected: true
-        pressable: false
+    IslandPanes {
+        id: panes
+        split: Island.active && root.width >= Theme.px(620) && root.emptyKind === "" && WifiState.enabled
+        fraction: 0.47
+        spacing: 0
+        leading: DeviceHeading {
+            visible: panes.split
+            glyph: WifiState.connected ? "wifi" : root.wired ? "lan" : "wifi_off"
+            title: WifiState.connected ? WifiState.name : root.wired ? I18n.tr("Wired connection") : I18n.tr("Not connected")
+            detail: WifiState.connected ? [root.quality, root.address].filter(Boolean).join(" · ") : root.address
+        }
+        trailing: PanelCaption {
+            visible: panes.split
+            text: I18n.tr("Available networks")
+        }
     }
 
     Column {
-        visible: WifiState.enabled && root.emptyKind === ""
+        parent: panes.secondColumn
         width: parent.width
+        spacing: 0
+        // ---- networks --------------------------------------------------------
+        PanelRow {
+            visible: !panes.split && root.wired && root.emptyKind === ""
+            glyph: "lan"
+            label: I18n.tr("Wired connection")
+            note: root.address
+            selected: true
+            pressable: false
+        }
 
-        Repeater {
-            model: root.networkSsids
+        Column {
+            visible: WifiState.enabled && root.emptyKind === ""
+            width: parent.width
 
-            delegate: Column {
-                id: netEntry
+            Repeater {
+                model: root.networkSsids
 
-                // The SSID; everything else is read live from root.networks.
-                required property string modelData
-                readonly property var network:
-                    NetworkHelpers.networkBySsid(root.networks, modelData)
-                readonly property bool current: network.connected === true
-                // This row's join is running (NetworkDetails runs one at a time).
-                readonly property bool connecting: !current
-                    && NetworkDetails.actionKind === "connect"
-                    && NetworkDetails.actionKey === modelData
+                delegate: Column {
+                    id: netEntry
 
-                function activate() {
-                    if (current)
-                        return;
-                    if (unfolded)
-                        root.foldCredentials();
-                    else
-                        root.beginConnect(network);
-                }
-                readonly property bool unfolded:
-                    root.credentialSsid === modelData
-                readonly property string failure:
-                    NetworkDetails.wifiError(modelData)
+                    // The SSID; everything else is read live from root.networks.
+                    required property string modelData
+                    readonly property var network:
+                        NetworkHelpers.networkBySsid(root.networks, modelData)
+                    readonly property bool current: network.connected === true
+                    // This row's join is running (NetworkDetails runs one at a time).
+                    readonly property bool connecting: !current
+                        && NetworkDetails.actionKind === "connect"
+                        && NetworkDetails.actionKey === modelData
 
-                // A fresh field starts from what was already typed.
-                onUnfoldedChanged: {
-                    if (unfolded)
-                        passwordInput.text = root.credentialPassword;
-                }
+                    function activate() {
+                        if (current)
+                            return;
+                        if (unfolded)
+                            root.foldCredentials();
+                        else
+                            root.beginConnect(network);
+                    }
+                    readonly property bool unfolded:
+                        root.credentialSsid === modelData
+                    readonly property string failure:
+                        NetworkDetails.wifiError(modelData)
 
-                width: parent ? parent.width : 0
+                    // A fresh field starts from what was already typed.
+                    onUnfoldedChanged: {
+                        if (unfolded)
+                            passwordInput.text = root.credentialPassword;
+                    }
 
-                PanelRow {
-                    objectName: "network-" + netEntry.modelData
-                    glyph: netEntry.network.signal >= 66 ? "wifi"
-                        : netEntry.network.signal >= 33
-                        ? "network_wifi_2_bar" : "network_wifi_1_bar"
-                    spinning: netEntry.connecting
-                    label: netEntry.network.ssid
-                    // The lock says a password is needed; the security type
-                    // ("WPA2") is not something to choose by.
-                    note: netEntry.current ? root.quality : ""
-                    detail: netEntry.current ? "" : netEntry.connecting ? I18n.tr("Connecting…")
-                        : netEntry.network.known ? I18n.tr("Saved") : ""
-                    selected: netEntry.current
-                    endGlyph: !netEntry.current && !netEntry.connecting && !netEntry.network.known
-                        && (netEntry.network.security || "") !== ""
-                        && (netEntry.network.security || "") !== "--" ? "lock" : ""
-                    accessibleName: netEntry.current
-                        ? I18n.format("Connected to %1", [netEntry.network.ssid])
-                        : netEntry.connecting
-                        ? I18n.format("Connecting to %1…", [netEntry.network.ssid])
-                        : I18n.format("Connect to %1", [netEntry.network.ssid])
-                    onPressed: netEntry.activate()
-                }
+                    width: parent ? parent.width : 0
 
-                // Inline credential entry for a secured network the shell has
-                // no profile for.
-                Rectangle {
-                    visible: netEntry.unfolded
-                    width: parent.width
-                    height: Theme.px(42)
-                    radius: Theme.px(12)
-                    color: Theme.chip
-                    border.width: Theme.focusWidth(passwordInput.activeFocus)
-                    border.color: Theme.focusRing
+                    PanelRow {
+                        objectName: "network-" + netEntry.modelData
+                        glyph: netEntry.network.signal >= 66 ? "wifi"
+                            : netEntry.network.signal >= 33
+                            ? "network_wifi_2_bar" : "network_wifi_1_bar"
+                        spinning: netEntry.connecting
+                        label: netEntry.network.ssid
+                        // The lock says a password is needed; the security type
+                        // ("WPA2") is not something to choose by.
+                        note: netEntry.current ? root.quality : ""
+                        detail: netEntry.current ? "" : netEntry.connecting ? I18n.tr("Connecting…")
+                            : netEntry.network.known ? I18n.tr("Saved") : ""
+                        selected: netEntry.current
+                        endGlyph: !netEntry.current && !netEntry.connecting && !netEntry.network.known
+                            && (netEntry.network.security || "") !== ""
+                            && (netEntry.network.security || "") !== "--" ? "lock" : ""
+                        accessibleName: netEntry.current
+                            ? I18n.format("Connected to %1", [netEntry.network.ssid])
+                            : netEntry.connecting
+                            ? I18n.format("Connecting to %1…", [netEntry.network.ssid])
+                            : I18n.format("Connect to %1", [netEntry.network.ssid])
+                        onPressed: netEntry.activate()
+                    }
 
-                    TextInput {
-                        id: passwordInput
-                        anchors.left: parent.left
-                        anchors.leftMargin: 12
-                        anchors.right: connectLink.left
-                        anchors.rightMargin: 10
-                        anchors.verticalCenter: parent.verticalCenter
-                        font.family: Theme.fontMenu
-                        font.pixelSize: Theme.typography.control
-                        color: Theme.textHi
-                        echoMode: TextInput.Password
-                        clip: true
-                        focus: netEntry.unfolded
-                        onAccepted: root.submitPassword(text)
-                        onTextChanged: {
-                            if (netEntry.unfolded)
-                                root.credentialPassword = text;
-                        }
-                        // A reorder while the entry is open recreates this
-                        // row: carry the typed text and the keyboard across.
-                        Component.onCompleted: {
-                            if (!netEntry.unfolded)
-                                return;
-                            text = root.credentialPassword;
-                            cursorPosition = text.length;
-                            forceActiveFocus();
-                        }
+                    // Inline credential entry for a secured network the shell has
+                    // no profile for.
+                    Rectangle {
+                        visible: netEntry.unfolded
+                        width: parent.width
+                        height: Theme.px(42)
+                        radius: Theme.px(12)
+                        color: Theme.chip
+                        border.width: Theme.focusWidth(passwordInput.activeFocus)
+                        border.color: Theme.focusRing
 
-                        Text {
-                            visible: passwordInput.text === ""
+                        TextInput {
+                            id: passwordInput
+                            anchors.left: parent.left
+                            anchors.leftMargin: 12
+                            anchors.right: connectLink.left
+                            anchors.rightMargin: 10
                             anchors.verticalCenter: parent.verticalCenter
-                            text: I18n.tr("Password")
                             font.family: Theme.fontMenu
                             font.pixelSize: Theme.typography.control
-                            color: Theme.textFaint
+                            color: Theme.textHi
+                            echoMode: TextInput.Password
+                            clip: true
+                            focus: netEntry.unfolded
+                            onAccepted: root.submitPassword(text)
+                            onTextChanged: {
+                                if (netEntry.unfolded)
+                                    root.credentialPassword = text;
+                            }
+                            // A reorder while the entry is open recreates this
+                            // row: carry the typed text and the keyboard across.
+                            Component.onCompleted: {
+                                if (!netEntry.unfolded)
+                                    return;
+                                text = root.credentialPassword;
+                                cursorPosition = text.length;
+                                forceActiveFocus();
+                            }
+
+                            Text {
+                                visible: passwordInput.text === ""
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: I18n.tr("Password")
+                                font.family: Theme.fontMenu
+                                font.pixelSize: Theme.typography.control
+                                color: Theme.textFaint
+                            }
+                        }
+
+                        PanelLink {
+                            id: connectLink
+                            anchors.right: parent.right
+                            anchors.rightMargin: 12
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: I18n.tr("Connect")
+                            onClicked: root.submitPassword(passwordInput.text)
                         }
                     }
 
-                    PanelLink {
-                        id: connectLink
-                        anchors.right: parent.right
-                        anchors.rightMargin: 12
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: I18n.tr("Connect")
-                        onClicked: root.submitPassword(passwordInput.text)
+                    Text {
+                        visible: (netEntry.failure !== "" && !netEntry.current)
+                            || (netEntry.unfolded && root.credentialError !== "")
+                        width: parent.width
+                        topPadding: Theme.px(4)
+                        bottomPadding: Theme.px(6)
+                        text: netEntry.unfolded && root.credentialError !== ""
+                            ? root.credentialError : netEntry.failure
+                        font.family: Theme.fontMenu
+                        font.pixelSize: Theme.typography.secondary
+                        color: Theme.redText
+                        wrapMode: Text.WordWrap
                     }
+                }
+            }
+        }
+
+        // ---- vpn and details ----------------------------------------------------
+        Column {
+            visible: root.emptyKind === ""
+            width: parent.width
+
+            // A VPN switch only for people who have a VPN profile: the one in
+            // use, else the one used last. Every profile, and import, is in
+            // Settings -> Network.
+            Item {
+                id: vpnRow
+
+                readonly property var vpn: NetworkHelpers.preferredVpn(NetworkDetails.vpnProfiles)
+                readonly property string uuid: vpn ? vpn.uuid : ""
+                readonly property string pending: uuid !== "" && NetworkDetails.vpnBusyUuid === uuid
+                    ? NetworkDetails.vpnBusyAction : ""
+                readonly property string failure: uuid !== "" ? NetworkDetails.vpnError(uuid) : ""
+
+                visible: vpn !== null
+                width: parent.width
+                height: Theme.px(44)
+
+                Sym {
+                    id: vpnMark
+                    anchors.left: parent.left
+                    anchors.verticalCenter: parent.verticalCenter
+                    name: "security"
+                    size: Theme.type(18)
+                    color: Theme.textHi
                 }
 
                 Text {
-                    visible: (netEntry.failure !== "" && !netEntry.current)
-                        || (netEntry.unfolded && root.credentialError !== "")
-                    width: parent.width
-                    topPadding: Theme.px(4)
-                    bottomPadding: Theme.px(6)
-                    text: netEntry.unfolded && root.credentialError !== ""
-                        ? root.credentialError : netEntry.failure
+                    id: vpnName
+                    anchors.left: vpnMark.right
+                    anchors.leftMargin: 12
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: Math.min(implicitWidth, parent.width * 0.5)
+                    text: vpnRow.vpn ? vpnRow.vpn.name : ""
+                    font.family: Theme.fontMenu
+                    font.pixelSize: Theme.typography.control
+                    font.weight: Theme.weightMedium
+                    color: Theme.textHi
+                    elide: Text.ElideRight
+                }
+
+                Text {
+                    anchors.left: vpnName.right
+                    anchors.leftMargin: 10
+                    anchors.right: vpnToggle.left
+                    anchors.rightMargin: 10
+                    anchors.verticalCenter: parent.verticalCenter
+                    horizontalAlignment: Text.AlignRight
+                    text: NetworkHelpers.vpnStateText(vpnRow.vpn, vpnRow.pending)
                     font.family: Theme.fontMenu
                     font.pixelSize: Theme.typography.secondary
-                    color: Theme.redText
-                    wrapMode: Text.WordWrap
+                    color: Theme.textMid
+                    elide: Text.ElideRight
+                }
+
+                Toggle {
+                    id: vpnToggle
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    metrics: Theme.switchCompact
+                    checked: vpnRow.pending !== "" ? vpnRow.pending === "connect"
+                        : NetworkHelpers.isVpnActive(vpnRow.vpn)
+                    enabled: NetworkDetails.vpnBusyUuid === ""
+                    accessibleName: I18n.format("VPN %1", [vpnName.text])
+                    onToggled: value => NetworkDetails.runVpnAction({
+                        action: value ? "connect" : "disconnect", uuid: vpnRow.uuid
+                    })
                 }
             }
+
+            Text {
+                visible: vpnRow.visible && vpnRow.failure !== ""
+                width: parent.width
+                text: vpnRow.failure
+                font.family: Theme.fontMenu
+                font.pixelSize: Theme.typography.metadata
+                color: Theme.redText
+                wrapMode: Text.WordWrap
+            }
         }
-    }
 
-    // ---- vpn and details ----------------------------------------------------
-    Column {
-        visible: root.emptyKind === ""
-        width: parent.width
-
-        // A VPN switch only for people who have a VPN profile: the one in
-        // use, else the one used last. Every profile, and import, is in
-        // Settings -> Network.
+        // Tailscale only where it is installed.
         Item {
-            id: vpnRow
-
-            readonly property var vpn: NetworkHelpers.preferredVpn(NetworkDetails.vpnProfiles)
-            readonly property string uuid: vpn ? vpn.uuid : ""
-            readonly property string pending: uuid !== "" && NetworkDetails.vpnBusyUuid === uuid
-                ? NetworkDetails.vpnBusyAction : ""
-            readonly property string failure: uuid !== "" ? NetworkDetails.vpnError(uuid) : ""
-
-            visible: vpn !== null
+            visible: root.emptyKind === "" && !Tailscale.missing
             width: parent.width
             height: Theme.px(44)
 
-            Sym {
-                id: vpnMark
-                anchors.left: parent.left
+            BrandIcon {
+                id: tailscaleMark
                 anchors.verticalCenter: parent.verticalCenter
-                name: "security"
-                size: Theme.type(18)
-                color: Theme.textHi
+                width: Theme.type(18)
+                height: width
+                name: "tailscale"
             }
 
             Text {
-                id: vpnName
-                anchors.left: vpnMark.right
-                anchors.leftMargin: 12
+                anchors.left: tailscaleMark.right
+                anchors.leftMargin: Theme.px(12)
                 anchors.verticalCenter: parent.verticalCenter
-                width: Math.min(implicitWidth, parent.width * 0.5)
-                text: vpnRow.vpn ? vpnRow.vpn.name : ""
+                text: I18n.tr("Tailscale")
                 font.family: Theme.fontMenu
-                font.pixelSize: Theme.typography.control
-                font.weight: Theme.weightMedium
+                font.pixelSize: Theme.typography.primary
                 color: Theme.textHi
-                elide: Text.ElideRight
             }
 
-            Text {
-                anchors.left: vpnName.right
-                anchors.leftMargin: 10
-                anchors.right: vpnToggle.left
-                anchors.rightMargin: 10
-                anchors.verticalCenter: parent.verticalCenter
-                horizontalAlignment: Text.AlignRight
-                text: NetworkHelpers.vpnStateText(vpnRow.vpn, vpnRow.pending)
-                font.family: Theme.fontMenu
-                font.pixelSize: Theme.typography.secondary
-                color: Theme.textMid
-                elide: Text.ElideRight
-            }
-
-            Toggle {
-                id: vpnToggle
+            Row {
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
-                metrics: Theme.switchCompact
-                checked: vpnRow.pending !== "" ? vpnRow.pending === "connect"
-                    : NetworkHelpers.isVpnActive(vpnRow.vpn)
-                enabled: NetworkDetails.vpnBusyUuid === ""
-                accessibleName: I18n.format("VPN %1", [vpnName.text])
-                onToggled: value => NetworkDetails.runVpnAction({
-                    action: value ? "connect" : "disconnect", uuid: vpnRow.uuid
-                })
-            }
-        }
+                spacing: Theme.px(12)
 
-        Text {
-            visible: vpnRow.visible && vpnRow.failure !== ""
-            width: parent.width
-            text: vpnRow.failure
-            font.family: Theme.fontMenu
-            font.pixelSize: Theme.typography.metadata
-            color: Theme.redText
-            wrapMode: Text.WordWrap
-        }
-    }
+                PanelLink {
+                    visible: !Tailscale.connected
+                    anchors.verticalCenter: parent.verticalCenter
+                    quiet: true
+                    text: Tailscale.needsApproval ? I18n.tr("View approval status")
+                        : Tailscale.authPending ? I18n.tr("Continue sign-in")
+                        : Tailscale.needsLogin ? I18n.tr("Sign in to Tailscale") : I18n.tr("Details")
+                    onClicked: Tailscale.showSetup()
+                }
 
-    // Tailscale only where it is installed.
-    Item {
-        visible: root.emptyKind === "" && !Tailscale.missing
-        width: parent.width
-        height: Theme.px(44)
-
-        BrandIcon {
-            id: tailscaleMark
-            anchors.verticalCenter: parent.verticalCenter
-            width: Theme.type(18)
-            height: width
-            name: "tailscale"
-        }
-
-        Text {
-            anchors.left: tailscaleMark.right
-            anchors.leftMargin: Theme.px(12)
-            anchors.verticalCenter: parent.verticalCenter
-            text: I18n.tr("Tailscale")
-            font.family: Theme.fontMenu
-            font.pixelSize: Theme.typography.primary
-            color: Theme.textHi
-        }
-
-        Row {
-            anchors.right: parent.right
-            anchors.verticalCenter: parent.verticalCenter
-            spacing: Theme.px(12)
-
-            PanelLink {
-                visible: !Tailscale.connected
-                anchors.verticalCenter: parent.verticalCenter
-                quiet: true
-                text: Tailscale.needsApproval ? I18n.tr("View approval status")
-                    : Tailscale.authPending ? I18n.tr("Continue sign-in")
-                    : Tailscale.needsLogin ? I18n.tr("Sign in to Tailscale") : I18n.tr("Details")
-                onClicked: Tailscale.showSetup()
-            }
-
-            Toggle {
-                anchors.verticalCenter: parent.verticalCenter
-                metrics: Theme.switchCompact
-                checked: Tailscale.running
-                enabled: !Tailscale.busy
-                accessibleName: I18n.tr("Tailscale")
-                onToggled: value => Tailscale.setRunning(value)
+                Toggle {
+                    anchors.verticalCenter: parent.verticalCenter
+                    metrics: Theme.switchCompact
+                    checked: Tailscale.running
+                    enabled: !Tailscale.busy
+                    accessibleName: I18n.tr("Tailscale")
+                    onToggled: value => Tailscale.setRunning(value)
+                }
             }
         }
     }
@@ -501,7 +524,7 @@ Column {
         }
         PanelLink {
             objectName: "networkDetails"
-            visible: !root.serviceDown
+            visible: !panes.split && !root.serviceDown
             quiet: true
             text: root.detailsOpen ? I18n.tr("Hide details") : I18n.tr("Details")
             onClicked: root.detailsOpen = !root.detailsOpen
@@ -510,7 +533,8 @@ Column {
 
     // ---- details --------------------------------------------------------------
     Column {
-        visible: root.detailsOpen && root.emptyKind === "" && !root.serviceDown
+        parent: panes.split ? panes.firstColumn : root
+        visible: (panes.split || root.detailsOpen) && root.emptyKind === "" && !root.serviceDown
         width: parent.width
         topPadding: Theme.px(16)
         spacing: Theme.px(14)

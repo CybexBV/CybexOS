@@ -8,6 +8,7 @@ Item {
 
     property real value: 0 // 0..1
     property real step: 0.05
+    property color ink: Theme.textHi
     // A level heard right now, drawn along the lit part.
     property real peak: 0
     // A media player can paint a waveform in the same space as the line.
@@ -57,7 +58,7 @@ Item {
         width: root.fillWidth
         height: Theme.px(3)
         radius: height / 2
-        color: root.enabled ? Theme.textHi : Theme.textDisabled
+        color: root.enabled ? root.ink : Theme.textDisabled
 
         Rectangle {
             visible: width > 0
@@ -84,7 +85,7 @@ Item {
         width: root.knob
         height: root.knob
         radius: width / 2
-        color: root.enabled ? Theme.textHi : Theme.textDisabled
+        color: root.enabled ? root.ink : Theme.textDisabled
 
         Rectangle {
             anchors.fill: parent

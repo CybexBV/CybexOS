@@ -4,8 +4,10 @@
 ConnectionHalf ConnectionHalf.qml
 ControlNotice ControlNotice.qml
 ControlReadings ControlReadings.qml
+DeviceHeading DeviceHeading.qml
 DrawerArrival DrawerArrival.qml
 DrawerBluetooth DrawerBluetooth.qml
+DrawerDisplay DrawerDisplay.qml
 DrawerEmptyState DrawerEmptyState.qml
 DrawerIconButton DrawerIconButton.qml
 DrawerNetwork DrawerNetwork.qml
@@ -15,6 +17,7 @@ DrawerPower DrawerPower.qml
 DrawerProcesses DrawerProcesses.qml
 DrawerSound DrawerSound.qml
 singleton DrawerViewState DrawerViewState.qml
+IslandInbox IslandInbox.qml
 LayoutRow LayoutRow.qml
 LevelRow LevelRow.qml
 NowCover NowCover.qml
@@ -30,6 +33,7 @@ PanelRule PanelRule.qml
 PanelSegments PanelSegments.qml
 RoundButton RoundButton.qml
 SessionPage SessionPage.qml
+SignalWaves SignalWaves.qml
 StatusPopover StatusPopover.qml
 TileGrid TileGrid.qml
 ToolGrid ToolGrid.qml

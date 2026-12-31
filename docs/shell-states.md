@@ -93,10 +93,10 @@ A status pill (dot and label) sits beside its action.
 The bar's popovers follow one set of rules (2026-12 review, drawn first in the
 Prompt theme, whose pale accent made every accent fill look like a button):
 
-- **One header:** `Popovers/PopoverHeader.qml`, a glyph and an 18 px title,
+- **One header:** `Popovers/PopoverHeader.qml`, a glyph and a title,
   with an optional quiet detail ("Updated 10:42") and the panel's actions on
   the right.
-- **Two widths:** `Theme.popWidth` for one column, `Theme.daySheetWidth` for
+- **Outside the island**, use `Theme.popWidth` for one column and `Theme.daySheetWidth` for
   two panes. Weather shares the calendar's width. Its header shows the selected
   hour over a landscape. The chart and week stack on narrow screens. The clock
   keeps the current reading when there is room, even while previewing another day.
@@ -275,6 +275,19 @@ under **Settings → Bar & island**
   of the day are there as well. You can also [make a copy in another format
   or put files in a ZIP](#file-actions-on-the-shelf).
 
+The [expanded Island](measurements/island-screens-2026-12-31/README.md)
+keeps its width between pages when space allows. On a narrow display the
+controls stack. In the calendar the banner follows the date you select.
+It gives way to event details and the editor, and stays hidden at high contrast.
+
+- In **Notes**, search looks through titles and text. Click a note to edit it.
+  Pin a note to keep it at the top without changing its edit time.
+- In **Reminders**, the dial shows the next reminder. **+5 min** moves the
+  due time five minutes forward on the clock. **Done** takes it off the list.
+- In **Notifications**, select a message to use its actions or reply.
+  **Mark as read** takes it out of the Unread filter for this session.
+  Opening the bell still clears its counter. Switching messages clears an unsent reply.
+
 Changing the volume or switching workspaces pauses a message. The message
 returns with time left to read it. An inline reply or drag keeps the card
 in place. `MOMENTS` in `Common/IslandHelpers.js` sets the order within each
@@ -291,7 +304,9 @@ It takes `volume`, `brightness`, `headphones`, `output`, `charger`, `message`,
 
 Drop a file onto the island to see its actions. For a file already there,
 click the dots on its tile, right-click it or press Space when it has focus.
-A check marks the selection. Click the file itself or press Enter to open it.
+A check marks the selection. In the wide layout, click a file to preview it,
+then double-click or use the open button. In the compact layout, click to open.
+Enter opens the file in either layout.
 
 - **Pictures** can be converted to JPG, PNG or WebP. **Remove metadata**
   writes a fresh JPG, PNG or WebP without the original tags, including
@@ -503,8 +518,11 @@ real by `tests/control-center.py`.
 - **In the island** it also has what the full bar shows by itself: Search,
   Overview, Ask Cybex, Notes, Reminders and Weather under the tiles
   (`ToolGrid.qml`), and the apps in the tray and personal widgets above the foot.
-  The music, Focus, Stay awake and recording are in the island's header, so they
-  are not repeated here until you choose their tiles yourself.
+  On a wide screen the battery sits beside the connections, volume and
+  brightness sit beside the tiles, and the current track plays or pauses
+  from the foot. The brightness arrow opens Display. The readings open
+  Activity with short histories beside the busiest apps. History samples
+  are collected only while the readings are visible.
 - **Fit:** the picture gives up height before anything scrolls
   (`ControlHelpers.coverHeight`). The head and the foot stay put.
 - **Going deeper:** the arrow of a row opens its page in the same panel. Escape
@@ -523,7 +541,7 @@ real by `tests/control-center.py`.
   the Control Center is open shows a red alert glyph and "Failed" in the name's
   place for four seconds, then the actual state; pressing it again retries.
 - **Readings:** processor, memory, free disk and heat as four numbers, amber or
-  red when one needs attention. A press opens the three busiest apps under them,
+  red when one needs attention. In the compact layout a press opens the three busiest apps under them,
   which holds for the session (`DrawerViewState`); closed, nothing samples them.
   They are named as people know them (".firefox-wrapped" reads "firefox"). The
   end button appears on hover or keyboard focus and opens a confirmation (name

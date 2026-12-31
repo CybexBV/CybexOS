@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Shapes
 import Quickshell.Io
+import ".."
 import "../../Common"
 import "../../Common/BatteryHistoryModel.js" as HistoryModel
 import "../../Common/BatteryViewHelpers.js" as BatteryView
@@ -76,54 +77,149 @@ Column {
             : I18n.tr("This computer runs on mains power.")
     }
 
-    // ---- what is left -----------------------------------------------------------
-    Item {
-        visible: root.emptyKind === ""
-        width: parent.width
-        height: number.implicitHeight - Theme.px(8)
-
-        Text {
-            id: number
-            objectName: "batteryLevel"
-            x: -Theme.px(3)
-            y: -Theme.px(6)
-            text: String(root.level)
-            font.family: Theme.fontMenu
-            font.pixelSize: Theme.type(68)
-            font.weight: Theme.weightBold
-            font.letterSpacing: -3.4
-            font.features: Theme.tabularNumberFeatures
-            lineHeight: 0.92
-            color: root.low ? Theme.amber : Theme.textHi
-            Accessible.name: I18n.format("%1 percent", [root.level])
+    IslandPanes {
+        id: panes
+        split: Island.active && root.width >= Theme.px(620) && root.emptyKind === ""
+        fraction: 0.47
+        spacing: 0
+        trailing: PanelCaption {
+            visible: panes.split
+            text: I18n.tr("Battery level")
         }
+    }
 
-        Column {
-            anchors.left: number.right
-            anchors.leftMargin: Theme.px(18)
-            anchors.right: parent.right
-            anchors.verticalCenter: number.verticalCenter
-            anchors.verticalCenterOffset: Theme.px(3)
+    Column {
+        parent: panes.firstColumn
+        width: parent.width
+        // ---- what is left -----------------------------------------------------------
+        Item {
+            visible: root.emptyKind === ""
+            width: parent.width
+            height: number.implicitHeight - Theme.px(8)
 
             Text {
-                width: parent.width
-                text: root.headline
-                wrapMode: Text.Wrap
+                id: number
+                objectName: "batteryLevel"
+                x: -Theme.px(3)
+                y: -Theme.px(6)
+                text: String(root.level) + (panes.split ? "%" : "")
                 font.family: Theme.fontMenu
-                font.pixelSize: Theme.type(16)
-                font.weight: Theme.weightMedium
+                font.pixelSize: Theme.type(panes.split ? 56 : 68)
+                font.weight: Theme.weightBold
+                font.letterSpacing: -3.4
                 font.features: Theme.tabularNumberFeatures
-                color: Theme.textHi
+                lineHeight: 0.92
+                color: root.low ? Theme.amber : Theme.textHi
+                Accessible.name: I18n.format("%1 percent", [root.level])
             }
 
-            Text {
-                width: parent.width
-                visible: text !== ""
-                text: root.rateText
-                font.family: Theme.fontMenu
-                font.pixelSize: Theme.typography.primary
-                font.features: Theme.tabularNumberFeatures
-                color: Theme.textMid
+            Column {
+                anchors.left: number.right
+                anchors.leftMargin: Theme.px(18)
+                anchors.right: parent.right
+                anchors.verticalCenter: number.verticalCenter
+                anchors.verticalCenterOffset: Theme.px(3)
+
+                Text {
+                    width: parent.width
+                    text: root.headline
+                    wrapMode: Text.Wrap
+                    font.family: Theme.fontMenu
+                    font.pixelSize: Theme.type(16)
+                    font.weight: Theme.weightMedium
+                    font.features: Theme.tabularNumberFeatures
+                    color: Theme.textHi
+                }
+
+                Text {
+                    width: parent.width
+                    visible: text !== ""
+                    text: root.rateText
+                    font.family: Theme.fontMenu
+                    font.pixelSize: Theme.typography.primary
+                    font.features: Theme.tabularNumberFeatures
+                    color: Theme.textMid
+                }
+            }
+        }
+
+        Item {
+            id: compactHistory
+            visible: !panes.split
+            width: parent.width
+            height: visible ? history.height : 0
+        }
+
+        // ---- power profile ---------------------------------------------------
+        Item { width: 1; height: Theme.px(16) }
+
+        PanelSegments {
+            accessibleName: I18n.tr("Power mode")
+            current: PowerProfileState.profile
+            enabled: PowerProfileState.ready
+            model: [
+                { value: PowerProfileState.powerSaverValue, label: I18n.tr("Saver") },
+                { value: PowerProfileState.balancedValue, label: I18n.tr("Balanced") }
+            ].concat(PowerProfileState.hasPerformanceProfile
+                ? [{ value: PowerProfileState.performanceValue, label: I18n.tr("Performance") }] : [])
+            onChosen: value => PowerProfileState.setProfile(value)
+        }
+
+        // ---- battery health --------------------------------------------------
+        Item {
+            visible: Battery.isLaptop && (BatteryHealth.supported || !BatteryHealth.known)
+            width: parent.width
+            height: health.implicitHeight + Theme.px(18)
+
+            Column {
+                id: health
+                anchors.left: parent.left
+                anchors.right: healthToggle.left
+                anchors.rightMargin: Theme.controlSpacing
+                anchors.bottom: parent.bottom
+
+                Text {
+                    width: parent.width
+                    text: I18n.tr("Protect the battery")
+                    font.family: Theme.fontMenu
+                    font.pixelSize: Theme.typography.primary
+                    font.weight: Theme.weightMedium
+                    color: Theme.textHi
+                    elide: Text.ElideRight
+                }
+
+                Text {
+                    width: parent.width
+                    text: {
+                        const parts = [];
+                        if (BatteryHealth.error !== "")
+                            parts.push(BatteryHealth.error);
+                        else
+                            parts.push(BatteryHealth.enabled
+                                ? BatteryHealth.limitText : I18n.tr("Charge to 100%"));
+                        if (root.cycleCountText !== BatteryView.MISSING)
+                            parts.push(I18n.format("%1 cycles", [root.cycleCountText]));
+                        return parts.join(", ");
+                    }
+                    font.family: Theme.fontMenu
+                    font.pixelSize: Theme.typography.primary
+                    color: BatteryHealth.error !== ""
+                        ? Theme.redText : Theme.textMid
+                    elide: Text.ElideRight
+                }
+            }
+
+            Toggle {
+                id: healthToggle
+                anchors.right: parent.right
+                anchors.rightMargin: (trackWidth - width) / 2
+                anchors.verticalCenter: health.verticalCenter
+                metrics: Theme.switchCompact
+                checked: BatteryHealth.enabled
+                enabled: BatteryHealth.known && BatteryHealth.supported
+                    && !BatteryHealth.busy
+                accessibleName: I18n.tr("Protect the battery")
+                onToggled: value => BatteryHealth.setEnabled(value)
             }
         }
     }
@@ -135,6 +231,7 @@ Column {
     // level is estimated between the readings either side. Pointing at an hour
     // gives its charge and what it did, over the line.
     Column {
+        parent: panes.split ? panes.secondColumn : compactHistory
         id: history
 
         readonly property var chart: BatteryHistory.chart
@@ -196,7 +293,7 @@ Column {
 
             readonly property var columns: history.chart.columns
             readonly property real slot: width / Math.max(1, columns.length)
-            readonly property int levelHeight: Theme.px(72)
+            readonly property int levelHeight: Theme.px(panes.split ? 108 : 72)
 
             width: parent.width
             height: levelHeight + axis.height
@@ -299,79 +396,6 @@ Column {
                 hoverEnabled: true
                 acceptedButtons: Qt.NoButton
             }
-        }
-    }
-
-    // ---- power profile ---------------------------------------------------
-    Item { width: 1; height: Theme.px(16) }
-
-    PanelSegments {
-        accessibleName: I18n.tr("Power mode")
-        current: PowerProfileState.profile
-        enabled: PowerProfileState.ready
-        model: [
-            { value: PowerProfileState.powerSaverValue, label: I18n.tr("Saver") },
-            { value: PowerProfileState.balancedValue, label: I18n.tr("Balanced") }
-        ].concat(PowerProfileState.hasPerformanceProfile
-            ? [{ value: PowerProfileState.performanceValue, label: I18n.tr("Performance") }] : [])
-        onChosen: value => PowerProfileState.setProfile(value)
-    }
-
-    // ---- battery health --------------------------------------------------
-    Item {
-        visible: Battery.isLaptop && (BatteryHealth.supported || !BatteryHealth.known)
-        width: parent.width
-        height: health.implicitHeight + Theme.px(18)
-
-        Column {
-            id: health
-            anchors.left: parent.left
-            anchors.right: healthToggle.left
-            anchors.rightMargin: Theme.controlSpacing
-            anchors.bottom: parent.bottom
-
-            Text {
-                width: parent.width
-                text: I18n.tr("Protect the battery")
-                font.family: Theme.fontMenu
-                font.pixelSize: Theme.typography.primary
-                font.weight: Theme.weightMedium
-                color: Theme.textHi
-                elide: Text.ElideRight
-            }
-
-            Text {
-                width: parent.width
-                text: {
-                    const parts = [];
-                    if (BatteryHealth.error !== "")
-                        parts.push(BatteryHealth.error);
-                    else
-                        parts.push(BatteryHealth.enabled
-                            ? BatteryHealth.limitText : I18n.tr("Charge to 100%"));
-                    if (root.cycleCountText !== BatteryView.MISSING)
-                        parts.push(I18n.format("%1 cycles", [root.cycleCountText]));
-                    return parts.join(", ");
-                }
-                font.family: Theme.fontMenu
-                font.pixelSize: Theme.typography.primary
-                color: BatteryHealth.error !== ""
-                    ? Theme.redText : Theme.textMid
-                elide: Text.ElideRight
-            }
-        }
-
-        Toggle {
-            id: healthToggle
-            anchors.right: parent.right
-            anchors.rightMargin: (trackWidth - width) / 2
-            anchors.verticalCenter: health.verticalCenter
-            metrics: Theme.switchCompact
-            checked: BatteryHealth.enabled
-            enabled: BatteryHealth.known && BatteryHealth.supported
-                && !BatteryHealth.busy
-            accessibleName: I18n.tr("Protect the battery")
-            onToggled: value => BatteryHealth.setEnabled(value)
         }
     }
 

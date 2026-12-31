@@ -1,18 +1,47 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Shapes
+import Quickshell
+import Quickshell.Io
+import "../Common/SysInfoHelpers.js" as Units
 import "../Common"
 import "../Common/ShelfHelpers.js" as Helpers
 
 // Files at hand: dropped on the island in one place and dragged out of it in
-// another, with the screenshots of today beside them. A click opens one; the
+// another, with the screenshots of today beside them. On wide screens a click previews one; the
 // handle beside the title takes them all along.
 Surface {
     id: root
 
     padding: Theme.px(20)
     spacing: Theme.px(12)
-    implicitWidth: Math.min(availableWidth || Theme.px(500), Theme.px(500))
+    readonly property bool wide: Island.active && width >= Theme.px(620) && Shelf.count > 0 && availableHeight >= Theme.px(350)
+    implicitWidth: Island.active && availableWidth > 0 ? availableWidth : Math.min(availableWidth || Theme.px(500), Theme.px(500))
+    // A single batch while open, with no change to the stored file list.
+    readonly property var paths: visible && wide ? Shelf.items.map(item => item.path) : []
+    property var metadata: ({})
+    onPathsChanged: Qt.callLater(describe)
+    function describe() {
+        if (inspector.running || !paths.length)
+            return;
+        inspector.batch = JSON.stringify(paths);
+        inspector.command = ["python3", "-B", Quickshell.shellDir + "/scripts/shelf-actions.py", "details"].concat(paths);
+        inspector.running = true;
+    }
+    Process {
+        id: inspector
+        property string batch: ""
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    root.metadata = JSON.parse(text);
+                } catch (error) {
+                    root.metadata = {};
+                }
+            }
+        }
+        onRunningChanged: if (!running && batch !== JSON.stringify(root.paths)) Qt.callLater(root.describe)
+    }
     // Something hangs over it, about to be dropped.
     readonly property bool offered: Shelf.offered
 
@@ -28,7 +57,7 @@ Surface {
             Popouts.close();
     }
 
-    readonly property int columns: 4
+    readonly property int columns: wide ? 1 : 4
     readonly property real tile: Math.floor((width - 2 * padding - (columns - 1) * Theme.px(10)) / columns)
     onVisibleChanged: if (visible) Shelf.check()
     Component.onCompleted: if (visible) Shelf.check()
@@ -37,6 +66,7 @@ Surface {
         id: header
         glyph: "inbox"
         title: I18n.tr("Shelf")
+        detail: !root.wide ? "" : Shelf.count === 1 ? I18n.tr("1 file") : I18n.format("%1 files", [Shelf.count])
         ActionButton {
             objectName: "shelfClear"
             visible: Shelf.count > 0
@@ -127,51 +157,112 @@ Surface {
         }
     }
 
-    Item {
-        visible: Shelf.count > 0
-        width: parent.width
-        height: Math.min(grid.implicitHeight, Theme.px(330), Math.max(1, root.availableHeight
-            - 2 * (root.padding + root.spacing) - header.height - actions.height))
-        Flickable {
-            id: scroll
-            anchors.fill: parent
-            contentHeight: grid.implicitHeight
-            interactive: contentHeight > height
-            boundsBehavior: Flickable.StopAtBounds
-            clip: interactive
-            Connections {
-                target: Shelf
-                function onItemsChanged() { scroll.contentY = 0; }
+    IslandPanes {
+        split: root.wide
+        leading: Column {
+            width: parent.width
+            visible: Shelf.count > 0
+            spacing: Theme.px(10)
+            Text {
+                visible: root.wide
+                width: parent.width
+                text: I18n.tr("Ctrl-click files to put them in one ZIP.")
+                font.family: Theme.fontMenu
+                font.pixelSize: Theme.typography.secondary
+                color: Theme.textMid
+                wrapMode: Text.Wrap
             }
-            Grid {
-                id: grid
-                columns: root.columns
-                spacing: Theme.px(10)
-                Repeater {
-                    model: Shelf.items
-                    delegate: File {}
+            Item {
+                visible: Shelf.count > 0
+                width: parent.width
+                height: root.wide ? Math.max(1, Math.min(Theme.px(310), root.availableHeight - header.height - 2 * root.padding - Theme.px(60))) : Math.min(grid.implicitHeight, Theme.px(330), Math.max(1, root.availableHeight
+                    - 2 * (root.padding + root.spacing) - header.height - actions.height))
+                Flickable {
+                    id: scroll
+                    anchors.fill: parent
+                    contentHeight: grid.implicitHeight
+                    interactive: contentHeight > height
+                    boundsBehavior: Flickable.StopAtBounds
+                    clip: interactive
+                    Connections {
+                        target: Shelf
+                        function onItemsChanged() { scroll.contentY = 0; }
+                    }
+                    Grid {
+                        id: grid
+                        columns: root.columns
+                        spacing: root.wide ? Theme.px(5) : Theme.px(10)
+                        Repeater {
+                            model: Shelf.items
+                            delegate: File {}
+                        }
+                    }
+                }
+                ScrollChrome {
+                    anchors.fill: parent
+                    target: scroll
+                    edgeColor: root.surfaceColor
+                }
+                Rectangle {
+                    anchors.fill: parent
+                    anchors.margins: -Theme.px(6)
+                    visible: root.offered
+                    radius: Theme.px(14)
+                    color: "transparent"
+                    border.width: 2
+                    border.color: Theme.accent
                 }
             }
         }
-        ScrollChrome {
-            anchors.fill: parent
-            target: scroll
-            edgeColor: root.surfaceColor
-        }
-        Rectangle {
-            anchors.fill: parent
-            anchors.margins: -Theme.px(6)
-            visible: root.offered
-            radius: Theme.px(14)
-            color: "transparent"
-            border.width: 2
-            border.color: Theme.accent
-        }
-    }
 
-    IslandShelfActions {
-        id: actions
-        width: parent.width
+        trailing: Column {
+            width: parent.width
+            spacing: Theme.px(10)
+            Rectangle {
+                visible: root.wide
+                width: parent.width
+                height: Math.max(Theme.px(80), Math.min(Theme.px(225),
+                    root.availableHeight - 2 * root.padding - header.height - actions.height - Theme.px(36)))
+                radius: Theme.px(12)
+                color: Theme.tile
+                Image {
+                    id: full
+                    objectName: "shelfDetail"
+                    anchors.fill: parent
+                    anchors.margins: Theme.px(4)
+                    source: root.wide && Helpers.image(actions.path) && !Shelf.folders[actions.path]
+                        ? Helpers.uri(actions.path) : ""
+                    sourceSize: Qt.size(Theme.px(900), Theme.px(500))
+                    fillMode: Image.PreserveAspectFit
+                    asynchronous: true
+                    cache: false
+                    mipmap: true
+                }
+                Sym {
+                    anchors.centerIn: parent
+                    visible: full.status !== Image.Ready
+                    name: Helpers.glyph(actions.path, Shelf.folders[actions.path] === true)
+                    size: Theme.type(54)
+                    color: Island.appAccent
+                }
+                IconButton {
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
+                    anchors.margins: Theme.px(8)
+                    symbol: "open_in_new"
+                    accessibleName: I18n.tr("Open file")
+                    color: Theme.popoutSurface
+                    onTriggered: {
+                        Shelf.open(actions.path);
+                        Popouts.close();
+                    }
+                }
+            }
+            IslandShelfActions {
+                id: actions
+                width: parent.width
+            }
+        }
     }
 
     component File: Rectangle {
@@ -182,8 +273,8 @@ Surface {
         readonly property bool picture: Helpers.image(path) && !Shelf.folders[path]
         readonly property bool chosen: Shelf.selection.includes(path)
         objectName: "shelfFile" + index
-        width: root.tile
-        height: Math.round(width * 0.92)
+        width: root.wide ? scroll.width : root.tile
+        height: root.wide ? Theme.px(58) : Math.round(width * 0.92)
         radius: Theme.px(11)
         color: chosen ? Theme.selectedFill : area.containsMouse ? Theme.hoverFillStrong : Theme.tile
         border.width: Theme.focusWidth(activeFocus) || (chosen ? 1 : Theme.cardEdgeWidth)
@@ -214,9 +305,10 @@ Surface {
         Item {
             id: face
             anchors.left: parent.left
-            anchors.right: parent.right
+            anchors.right: root.wide ? undefined : parent.right
+            width: Theme.px(62)
             anchors.top: parent.top
-            anchors.bottom: words.top
+            anchors.bottom: root.wide ? parent.bottom : words.top
             anchors.margins: Theme.px(6)
             anchors.bottomMargin: Theme.px(3)
             Image {
@@ -245,10 +337,28 @@ Surface {
             anchors.right: parent.right
             anchors.bottom: parent.bottom
             anchors.margins: Theme.px(7)
+            anchors.leftMargin: root.wide ? Theme.px(78) : Theme.px(7)
+            anchors.rightMargin: root.wide ? Theme.px(31) : Theme.px(7)
+            anchors.bottomMargin: root.wide ? (parent.height - height) / 2 + (facts.visible ? Theme.px(10) : 0) : Theme.px(7)
             text: Helpers.name(tile.path)
             textFormat: Text.PlainText
             elide: Text.ElideMiddle
-            horizontalAlignment: Text.AlignHCenter
+            horizontalAlignment: root.wide ? Text.AlignLeft : Text.AlignHCenter
+            font.family: Theme.fontMenu
+            font.pixelSize: root.wide ? Theme.typography.secondary : Theme.typography.metadata
+            color: Theme.textMid
+        }
+        Text {
+            id: facts
+            objectName: "shelfFacts" + tile.index
+            readonly property var info: root.metadata[tile.path]
+            visible: root.wide && text !== ""
+            anchors.left: words.left
+            anchors.right: words.right
+            anchors.top: words.bottom
+            anchors.topMargin: Theme.px(3)
+            text: info?.bytes !== undefined ? [info.dimensions, Units.formatStorageBytes(info.bytes)].filter(Boolean).join(" · ") : ""
+            elide: Text.ElideRight
             font.family: Theme.fontMenu
             font.pixelSize: Theme.typography.metadata
             color: Theme.textMid
@@ -259,8 +369,12 @@ Surface {
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
             acceptedButtons: Qt.LeftButton | Qt.RightButton
+            onDoubleClicked: mouse => {
+                if (root.wide && mouse.button === Qt.LeftButton && !(mouse.modifiers & Qt.ControlModifier))
+                    tile.open();
+            }
             onClicked: mouse => {
-                if (mouse.modifiers & Qt.ControlModifier || mouse.button === Qt.RightButton)
+                if (root.wide || mouse.modifiers & Qt.ControlModifier || mouse.button === Qt.RightButton)
                     Shelf.select(tile.path, !!(mouse.modifiers & Qt.ControlModifier));
                 else
                     tile.open();
@@ -281,7 +395,7 @@ Surface {
         }
         IconButton {
             objectName: "shelfRemove" + tile.index
-            visible: area.containsMouse || hovering.hovered || activeFocus
+            visible: root.wide || area.containsMouse || hovering.hovered || activeFocus
             anchors.right: parent.right
             anchors.top: parent.top
             anchors.margins: Theme.px(3)

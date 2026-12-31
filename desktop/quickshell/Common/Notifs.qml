@@ -590,7 +590,7 @@ Singleton {
         const row = Object.assign({
             key: `n-${arrived}-${++localSerial}`,
             notif: notif ?? null, live: !!notif, arrived: arrived,
-            lastArrived: arrived, occurrences: 1, revision: 0,
+            lastArrived: arrived, occurrences: 1, revision: 0, read: false,
             actions: notif ? notif.actions : []
         }, describe(source));
         if (source.reminder) {

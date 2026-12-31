@@ -53,28 +53,50 @@ Column {
         return true;
     }
 
-    PanelRow {
-        objectName: "session-sleep"
-        glyph: "bedtime"
-        label: I18n.tr("Sleep")
-        onPressed: root.run("sleep")
+    readonly property bool wide: Island.active && width >= Theme.px(680) && !wanted
+    readonly property real tileWidth: (width - choices.spacing * 3) / 4
+
+    component Choice: PanelRow {
+        tile: root.wide
+        width: root.wide ? root.tileWidth : parent.width + reach * 2
+        height: root.wide ? Theme.px(112) : Math.max(Theme.px(40), implicitHeight)
     }
-    PanelRow {
-        objectName: "session-logout"
-        glyph: "logout"
-        label: I18n.tr("Log out")
-        selected: root.asking === "logout"
-        ticked: false
-        onPressed: root.ask("logout")
-    }
-    PanelRow {
-        objectName: "session-reboot"
-        glyph: "restart_alt"
-        label: I18n.tr("Restart")
-        note: root.wanted === "reboot" ? root.updateNote : ""
-        selected: root.asking === "reboot"
-        ticked: false
-        onPressed: root.ask("reboot")
+
+    Grid {
+        id: choices
+        x: root.wide ? 0 : -Theme.px(12)
+        columns: root.wide ? 4 : 1
+        spacing: root.wide ? Theme.px(10) : 0
+        width: parent.width
+        Choice {
+            objectName: "session-sleep"
+            glyph: "bedtime"
+            label: I18n.tr("Sleep")
+            onPressed: root.run("sleep")
+        }
+        Choice {
+            objectName: "session-logout"
+            glyph: "logout"
+            label: I18n.tr("Log out")
+            selected: root.asking === "logout"
+            ticked: false
+            onPressed: root.ask("logout")
+        }
+        Choice {
+            objectName: "session-reboot"
+            glyph: "restart_alt"
+            label: I18n.tr("Restart")
+            note: root.wanted === "reboot" ? root.updateNote : ""
+            selected: root.asking === "reboot"
+            ticked: false
+            onPressed: root.ask("reboot")
+        }
+        Item {
+            id: shutdownSlot
+            visible: root.wide
+            width: root.tileWidth
+            height: Theme.px(112)
+        }
     }
 
     // ---- the question ---------------------------------------------------------
@@ -119,17 +141,25 @@ Column {
 
     Item { width: 1; height: Theme.px(14) }
 
+    Item {
+        id: shutdownRow
+        visible: !root.wide
+        width: parent.width
+        height: Theme.px(50)
+    }
+
     // ---- shut down -------------------------------------------------------------
     Rectangle {
         id: shutdown
+        parent: root.wide ? shutdownSlot : shutdownRow
 
         property bool holding: false
         property real filled: 0
 
         objectName: "session-shutdown"
         width: parent.width
-        height: Theme.px(50)
-        radius: height / 2
+        height: parent.height
+        radius: root.wide ? Theme.px(12) : height / 2
         color: "#8a1127"
         activeFocusOnTab: true
         Accessible.role: Accessible.Button
@@ -201,25 +231,26 @@ Column {
         Rectangle {
             anchors.fill: parent
             anchors.margins: -(Theme.focusRingWidth + 1)
-            radius: height / 2
+            radius: shutdown.radius
             color: "transparent"
             border.width: Theme.focusWidth(shutdown.activeFocus)
             border.color: Theme.focusRing
         }
 
-        Row {
+        Grid {
+            columns: root.wide ? 1 : 2
+            horizontalItemAlignment: Grid.AlignHCenter
+            verticalItemAlignment: Grid.AlignVCenter
             anchors.centerIn: parent
             spacing: Theme.px(9)
 
             Sym {
-                anchors.verticalCenter: parent.verticalCenter
                 name: "power_settings_new"
-                size: Theme.type(18)
+                size: Theme.type(root.wide ? 30 : 18)
                 color: "#ffffff"
             }
 
             Text {
-                anchors.verticalCenter: parent.verticalCenter
                 text: I18n.tr("Hold to shut down")
                 font.family: Theme.fontMenu
                 font.pixelSize: Theme.typography.primary

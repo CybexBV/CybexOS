@@ -119,6 +119,11 @@ def main():
         width: Theme.drawerWidth - Theme.px(40)
         visible: false
     }
+    TestDrawer.SessionPage {
+        id: islandProbe
+        width: Theme.px(780)
+        visible: false
+    }
     function focusNames(item) {
         let names = item.activeFocus ? [String(item)] : [];
         for (const child of item.children || []) names = names.concat(focusNames(child));
@@ -136,11 +141,18 @@ def main():
         target: "wallpaper-test"
         function scale(value: int): void { Settings.set("shellScale", value); }
         function session(): string {
-            const rows = [...drawerProbe.children].filter(row => String(row.objectName).startsWith("session-"));
-            return JSON.stringify(rows.map(row => {
-                const words = [...row.children].filter(child => child.spacing !== undefined && child.implicitHeight > 0);
-                return {name: row.objectName, height: row.height, needs: Math.max(...words.map(child => child.implicitHeight))};
-            }));
+            // The compact list and the Island grid nest the same four controls.
+            function buttons(item) {
+                if (String(item.objectName).startsWith("session-")) {
+                    const words = [...item.children].filter(child => child.spacing !== undefined && child.implicitHeight > 0);
+                    return [{name: item.objectName, height: item.height, needs: Math.max(...words.map(child => child.implicitHeight))}];
+                }
+                const result = [];
+                for (const child of item.children)
+                    result.push(...buttons(child));
+                return result;
+            }
+            return JSON.stringify([drawerProbe, islandProbe].map(page => ({wide: page.wide, rows: buttons(page)})));
         }
         function tab(value: string): void { OnlineWallpapers.view = value; }
         function focusLocal(): void {
@@ -243,9 +255,13 @@ def main():
             wait(lambda: ipc('settings', 'open', 'wallpaper') == '', 'Settings IPC')
             for scale in (100, 125, 150, 200):
                 ipc('wallpaper-test', 'scale', str(scale))
-                rows = json.loads(ipc('wallpaper-test', 'session'))
-                assert len(rows) == 4, rows
-                assert all(0 < row['needs'] <= row['height'] for row in rows), (scale, rows)
+                pages = json.loads(ipc('wallpaper-test', 'session'))
+                assert [page['wide'] for page in pages] == [False, True], (scale, pages)
+                for page in pages:
+                    rows = page['rows']
+                    assert len(rows) == 4, rows
+                    assert {row['name'] for row in rows} == {'session-sleep', 'session-logout', 'session-reboot', 'session-shutdown'}
+                    assert all(0 < row['needs'] <= row['height'] for row in rows), (scale, rows)
             ipc('wallpaper-test', 'scale', '100')
             initial = wait(lambda: state().get('picker') and state(), 'default Wallhaven picker')
             assert initial['wall'] == '' and not initial['paletteReady'] and not initial['paletteBusy'], initial

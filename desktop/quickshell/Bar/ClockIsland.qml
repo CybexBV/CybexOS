@@ -61,7 +61,7 @@ Item {
     readonly property real headInset: blend(0, stacked ? lineHeight : 0)
     readonly property real headHeight: blend(restHeight, stacked ? step : lineHeight)
     readonly property real headerHeight: lineHeight + (stacked ? step + Theme.px(4) : 0)
-    readonly property real panelWidth: Math.min(limit, Math.max(naturalWidth, ready ? pageWidth : 0))
+    readonly property real panelWidth: Math.min(limit, Math.max(naturalWidth, ready ? Math.max(pageWidth, Theme.px(824)) : 0))
     readonly property real panelHeight: headerHeight + (ready ? pageHeight : 0)
     readonly property real progress: unfold.value
     readonly property real centre: width / 2

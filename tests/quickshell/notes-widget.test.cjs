@@ -152,11 +152,13 @@ test("overview rows show titles, fresh relative times, and stable contextual act
 
     assert.match(panel, /text:\s*noteCard\.modelData\.title/);
     assert.doesNotMatch(panel, /id:\s*notePreview|Text\.MarkdownText/,
-        "the overview must not render note-body excerpts");
+        "rows never render Markdown");
     assert.match(panel, /id:\s*noteList[\s\S]*?visible:\s*Notes\.count > 0/,
         "the list must not create a visibility/implicit-height cycle");
-    assert.doesNotMatch(panel, /modelData\.body|ExternalUrl/,
-        "the overview must expose only stored titles");
+    assert.doesNotMatch(panel, /ExternalUrl/);
+    assert.match(panel, /text:\s*root\.split \? noteCard\.modelData\.body\.split\("\\n", 1\)\[0\] : ""\s+textFormat: Text\.PlainText/,
+        "only wide Island rows may show a plain-text first line");
+    assert.equal(panel.match(/modelData\.body/g).length, 1);
     assert.match(panel, /NotesHelpers\.relativeTimeLabel\([\s\S]*?modelData\.updatedAt, root\.relativeNow,\s*\(template, values\) => I18n\.format\(template, values\)\)/,
         "the compact age is translated whole, unit and all");
     assert.match(panel, /id:\s*relativeTimeTimer[\s\S]*?interval:\s*60000[\s\S]*?repeat:\s*true/);

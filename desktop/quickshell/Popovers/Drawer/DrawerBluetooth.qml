@@ -3,6 +3,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Quickshell.Bluetooth
+import ".."
 import "../../Common"
 import "../../Common/BluetoothHelpers.js" as BluetoothHelpers
 
@@ -198,194 +199,221 @@ Column {
         onAction: BluetoothState.setEnabled(true)
     }
 
-    // Fixed sections, and rows diffed by device identity. An array literal of
-    // the live lists was a new model on every BlueZ add, rename or expiry —
-    // continuous while it looks for new ones — and rebuilt every row, which
-    // dropped keyboard focus and any click that straddled the rebuild. Now a
-    // section only gains or loses the rows that changed.
-    Repeater {
-        model: ["connected", "paired", "nearby"]
-        delegate: Column {
-            id: section
-            required property string modelData
-            readonly property var devices: modelData === "connected" ? root.connectedDevices
-                : modelData === "paired" ? root.pairedDevices : root.nearbyDevices
-            width: root.width
-            visible: root.powered
-                && (modelData === "nearby" ? root.showNearby : devices.length > 0)
-            PanelCaption {
-                visible: section.modelData === "nearby"
-                text: I18n.tr("Nearby")
-            }
-            Repeater {
-                model: ScriptModel {
-                    values: section.devices
+    IslandPanes {
+        id: panes
+        split: Island.active && root.width >= Theme.px(620) && root.emptyKind === "" && root.powered
+        fraction: 0.47
+        spacing: 0
+        leading: DeviceHeading {
+            visible: panes.split
+            glyph: "bluetooth"
+            title: I18n.format("%1 connected", [root.connectedDevices.length])
+            detail: root.connectedDevices.map(device => device.deviceName).join(" · ")
+        }
+        trailing: PanelCaption {
+            visible: panes.split && root.connectedDevices.length + root.pairedDevices.length > 0
+            text: I18n.tr("Paired devices")
+        }
+    }
+
+    Column {
+        parent: panes.secondColumn
+        width: parent.width
+        spacing: 0
+        // Fixed sections, and rows diffed by device identity. An array literal of
+        // the live lists was a new model on every BlueZ add, rename or expiry —
+        // continuous while it looks for new ones — and rebuilt every row, which
+        // dropped keyboard focus and any click that straddled the rebuild. Now a
+        // section only gains or loses the rows that changed.
+        Repeater {
+            model: ["connected", "paired", "nearby"]
+            delegate: Column {
+                id: section
+                required property string modelData
+                readonly property var devices: modelData === "connected" ? root.connectedDevices
+                    : modelData === "paired" ? root.pairedDevices : root.nearbyDevices
+                width: parent ? parent.width : 0
+                visible: root.powered
+                    && (modelData === "nearby" ? root.showNearby : devices.length > 0)
+                PanelCaption {
+                    visible: section.modelData === "nearby"
+                    text: I18n.tr("Nearby")
                 }
-                delegate: PanelRow {
-                    id: deviceRow
-                    required property var modelData
-                    readonly property bool busy: root.busyDevice === modelData.dbusPath
-                        || modelData.pairing || modelData.state === BluetoothDeviceState.Connecting
-                        || modelData.state === BluetoothDeviceState.Disconnecting
-                    readonly property string actionLabel: busy ? I18n.tr("Working…")
-                        : modelData.connected ? I18n.tr("Disconnect") : modelData.paired ? I18n.tr("Connect") : I18n.tr("Pair")
-                    readonly property bool lit: deviceHover.hovered || (activeFocus && Theme.focusVisible)
-                    readonly property string deviceName: BluetoothHelpers.deviceLabel(modelData) || modelData.address
-                    glyph: {
-                        const icon = modelData.icon || "";
-                        if (/headset|headphone|audio/.test(icon)) return "headphones";
-                        if (icon.includes("gaming")) return "sports_esports";
-                        if (icon.includes("mouse")) return "mouse";
-                        if (icon.includes("keyboard")) return "keyboard";
-                        if (icon.includes("phone")) return "devices";
-                        return "bluetooth";
+                Repeater {
+                    model: ScriptModel {
+                        values: section.devices
                     }
-                    label: deviceName
-                    note: modelData.connected && modelData.batteryAvailable
-                        ? I18n.format("%1% battery", [Math.round(modelData.battery * 100)]) : ""
-                    // What a press does, said while it is pointed at; the whole row is
-                    // its target.
-                    detail: busy ? I18n.tr("Working…")
-                        : lit || !modelData.paired ? actionLabel : ""
-                    selected: modelData.connected
-                    ticked: modelData.connected && !lit && !busy
-                    spinning: busy
-                    // The whole action as one sentence, so a translation can order it.
-                    accessibleName: busy ? I18n.format("Working on %1…", [deviceName])
-                        : modelData.connected ? I18n.format("Disconnect %1", [deviceName])
-                        : modelData.paired ? I18n.format("Connect %1", [deviceName])
-                        : I18n.format("Pair %1", [deviceName])
-                    enabled: root.ready && root.busyDevice === "" && !busy
-                    onPressed: root.activate(modelData)
+                    delegate: PanelRow {
+                        id: deviceRow
+                        required property var modelData
+                        readonly property bool busy: root.busyDevice === modelData.dbusPath
+                            || modelData.pairing || modelData.state === BluetoothDeviceState.Connecting
+                            || modelData.state === BluetoothDeviceState.Disconnecting
+                        readonly property string actionLabel: busy ? I18n.tr("Working…")
+                            : modelData.connected ? I18n.tr("Disconnect") : modelData.paired ? I18n.tr("Connect") : I18n.tr("Pair")
+                        readonly property bool lit: deviceHover.hovered || (activeFocus && Theme.focusVisible)
+                        readonly property string deviceName: BluetoothHelpers.deviceLabel(modelData) || modelData.address
+                        glyph: {
+                            const icon = modelData.icon || "";
+                            if (/headset|headphone|audio/.test(icon)) return "headphones";
+                            if (icon.includes("gaming")) return "sports_esports";
+                            if (icon.includes("mouse")) return "mouse";
+                            if (icon.includes("keyboard")) return "keyboard";
+                            if (icon.includes("phone")) return "devices";
+                            return "bluetooth";
+                        }
+                        label: deviceName
+                        note: modelData.connected && modelData.batteryAvailable
+                            ? I18n.format("%1% battery", [Math.round(modelData.battery * 100)]) : ""
+                        // What a press does, said while it is pointed at; the whole row is
+                        // its target.
+                        detail: busy ? I18n.tr("Working…")
+                            : lit || !modelData.paired ? actionLabel : ""
+                        selected: modelData.connected
+                        ticked: modelData.connected && !lit && !busy
+                        spinning: busy
+                        // The whole action as one sentence, so a translation can order it.
+                        accessibleName: busy ? I18n.format("Working on %1…", [deviceName])
+                            : modelData.connected ? I18n.format("Disconnect %1", [deviceName])
+                            : modelData.paired ? I18n.format("Connect %1", [deviceName])
+                            : I18n.format("Pair %1", [deviceName])
+                        enabled: root.ready && root.busyDevice === "" && !busy
+                        onPressed: root.activate(modelData)
 
-                    HoverHandler { id: deviceHover }
+                        HoverHandler { id: deviceHover }
+                    }
                 }
-            }
-            Text {
-                visible: section.devices.length === 0
-                topPadding: Theme.px(4)
-                bottomPadding: Theme.px(4)
-                width: parent.width
-                text: root.scanning ? I18n.tr("Searching… Put your device in pairing mode.")
-                    : I18n.tr("No nearby devices found. Try scanning again.")
-                wrapMode: Text.WordWrap
-                font.family: Theme.fontMenu
-                font.pixelSize: Theme.typography.primary
-                color: Theme.textMid
-            }
-        }
-    }
-
-    Text {
-        visible: root.emptyKind === "" && root.powered && root.connectedDevices.length === 0
-            && root.pairedDevices.length === 0 && !root.showNearby
-        topPadding: Theme.px(4)
-        width: parent.width
-        text: I18n.tr("Preparing Bluetooth controls…")
-        wrapMode: Text.WordWrap
-        font.family: Theme.fontMenu
-        font.pixelSize: Theme.typography.secondary
-        color: Theme.textFaint
-    }
-
-    Rectangle {
-        visible: root.prompt !== null || (root.busyDevice !== "" && root.action === "pair")
-        width: parent.width
-        height: pairingContent.implicitHeight + 24
-        radius: Theme.px(12)
-        color: Theme.chip
-        Column {
-            id: pairingContent
-            x: 12
-            y: 12
-            width: parent.width - 24
-            spacing: 10
-            Text {
-                id: promptText
-                width: parent.width
-                text: {
-                    const p = root.prompt;
-                    const name = root.busyName;
-                    if (!p) return I18n.format("Pairing with %1…", [name]);
-                    if (p.kind === "RequestConfirmation")
-                        return I18n.format("Confirm that %1 shows this code: %2", [name, p.code]);
-                    if (p.kind === "DisplayPasskey")
-                        return I18n.format("Enter %1 on %2, then press Enter. (%3 digits entered)", [p.code, name, p.entered]);
-                    if (p.kind === "DisplayPinCode")
-                        return I18n.format("Enter %1 on %2, then press Enter.", [p.code, name]);
-                    if (root.inputPrompt)
-                        return p.kind === "RequestPinCode" ? I18n.format("Enter the PIN for %1.", [name])
-                            : I18n.format("Enter the passkey for %1.", [name]);
-                    if (p.kind === "AuthorizeService")
-                        return I18n.format("Allow %1 to use service %2?", [name, p.service]);
-                    return I18n.format("Allow pairing with %1?", [name]);
-                }
-                wrapMode: Text.WordWrap
-                font.family: Theme.fontMenu
-                font.pixelSize: Theme.typography.secondary
-                color: Theme.textHi
-            }
-            Rectangle {
-                visible: root.inputPrompt
-                width: parent.width
-                height: 36
-                radius: Theme.rowRadius
-                color: Theme.chipHover
-                border.width: Theme.focusWidth(pin.activeFocus)
-                border.color: Theme.focusRing
-                TextInput {
-                    id: pin
-                    anchors.fill: parent
-                    anchors.margins: 8
-                    clip: true
-                    maximumLength: root.prompt && root.prompt.kind === "RequestPasskey" ? 6 : 16
+                Text {
+                    visible: section.devices.length === 0
+                    topPadding: Theme.px(4)
+                    bottomPadding: Theme.px(4)
+                    width: parent.width
+                    text: root.scanning ? I18n.tr("Searching… Put your device in pairing mode.")
+                        : I18n.tr("No nearby devices found. Try scanning again.")
+                    wrapMode: Text.WordWrap
                     font.family: Theme.fontMenu
-                    font.pixelSize: Theme.typography.control
-                    color: Theme.textHi
-                    selectByMouse: true
-                    activeFocusOnTab: true
-                    Accessible.role: Accessible.EditableText
-                    Accessible.name: I18n.tr("Bluetooth PIN or passkey")
-                    onAccepted: root.reply(true)
+                    font.pixelSize: Theme.typography.primary
+                    color: Theme.textMid
                 }
             }
-            Row {
-                spacing: 16
-                PanelLink {
-                    id: acceptLink
-                    visible: root.prompt !== null && !root.displayPrompt
-                    text: root.inputPrompt ? I18n.tr("Submit") : I18n.tr("Confirm")
-                    onClicked: root.reply(true)
+        }
+
+        Text {
+            visible: root.emptyKind === "" && root.powered && root.connectedDevices.length === 0
+                && root.pairedDevices.length === 0 && !root.showNearby
+            topPadding: Theme.px(4)
+            width: parent.width
+            text: I18n.tr("Preparing Bluetooth controls…")
+            wrapMode: Text.WordWrap
+            font.family: Theme.fontMenu
+            font.pixelSize: Theme.typography.secondary
+            color: Theme.textFaint
+        }
+
+        Rectangle {
+            visible: root.prompt !== null || (root.busyDevice !== "" && root.action === "pair")
+            width: parent.width
+            height: pairingContent.implicitHeight + 24
+            radius: Theme.px(12)
+            color: Theme.chip
+            Column {
+                id: pairingContent
+                x: 12
+                y: 12
+                width: parent.width - 24
+                spacing: 10
+                Text {
+                    id: promptText
+                    width: parent.width
+                    text: {
+                        const p = root.prompt;
+                        const name = root.busyName;
+                        if (!p) return I18n.format("Pairing with %1…", [name]);
+                        if (p.kind === "RequestConfirmation")
+                            return I18n.format("Confirm that %1 shows this code: %2", [name, p.code]);
+                        if (p.kind === "DisplayPasskey")
+                            return I18n.format("Enter %1 on %2, then press Enter. (%3 digits entered)", [p.code, name, p.entered]);
+                        if (p.kind === "DisplayPinCode")
+                            return I18n.format("Enter %1 on %2, then press Enter.", [p.code, name]);
+                        if (root.inputPrompt)
+                            return p.kind === "RequestPinCode" ? I18n.format("Enter the PIN for %1.", [name])
+                                : I18n.format("Enter the passkey for %1.", [name]);
+                        if (p.kind === "AuthorizeService")
+                            return I18n.format("Allow %1 to use service %2?", [name, p.service]);
+                        return I18n.format("Allow pairing with %1?", [name]);
+                    }
+                    wrapMode: Text.WordWrap
+                    font.family: Theme.fontMenu
+                    font.pixelSize: Theme.typography.secondary
+                    color: Theme.textHi
                 }
-                PanelLink {
-                    id: cancelLink
-                    text: I18n.tr("Cancel")
-                    onClicked: root.send({ action: "cancel" })
+                Rectangle {
+                    visible: root.inputPrompt
+                    width: parent.width
+                    height: 36
+                    radius: Theme.rowRadius
+                    color: Theme.chipHover
+                    border.width: Theme.focusWidth(pin.activeFocus)
+                    border.color: Theme.focusRing
+                    TextInput {
+                        id: pin
+                        anchors.fill: parent
+                        anchors.margins: 8
+                        clip: true
+                        maximumLength: root.prompt && root.prompt.kind === "RequestPasskey" ? 6 : 16
+                        font.family: Theme.fontMenu
+                        font.pixelSize: Theme.typography.control
+                        color: Theme.textHi
+                        selectByMouse: true
+                        activeFocusOnTab: true
+                        Accessible.role: Accessible.EditableText
+                        Accessible.name: I18n.tr("Bluetooth PIN or passkey")
+                        onAccepted: root.reply(true)
+                    }
+                }
+                Row {
+                    spacing: 16
+                    PanelLink {
+                        id: acceptLink
+                        visible: root.prompt !== null && !root.displayPrompt
+                        text: root.inputPrompt ? I18n.tr("Submit") : I18n.tr("Confirm")
+                        onClicked: root.reply(true)
+                    }
+                    PanelLink {
+                        id: cancelLink
+                        text: I18n.tr("Cancel")
+                        onClicked: root.send({ action: "cancel" })
+                    }
                 }
             }
         }
     }
 
-    Text {
-        visible: root.error !== ""
-        topPadding: Theme.px(8)
+    Column {
+        parent: panes.split ? panes.firstColumn : root
         width: parent.width
-        text: root.error
-        wrapMode: Text.WordWrap
-        font.family: Theme.fontMenu
-        font.pixelSize: Theme.typography.secondary
-        color: Theme.redText
-        Accessible.role: Accessible.AlertMessage
-        Accessible.name: text
-    }
+        spacing: 0
+        Text {
+            visible: root.error !== ""
+            topPadding: Theme.px(8)
+            width: parent.width
+            text: root.error
+            wrapMode: Text.WordWrap
+            font.family: Theme.fontMenu
+            font.pixelSize: Theme.typography.secondary
+            color: Theme.redText
+            Accessible.role: Accessible.AlertMessage
+            Accessible.name: text
+        }
 
-    PanelRule { visible: root.emptyKind === "" && root.powered }
+        PanelRule { visible: root.emptyKind === "" && root.powered }
 
-    PanelLink {
-        objectName: "bluetoothPair"
-        visible: root.emptyKind === "" && root.powered && root.ready && !root.scanBusy
-        text: root.scanning ? I18n.tr("Stop looking") : I18n.tr("Pair something new")
-        onClicked: root.look(!root.scanning)
+        PanelLink {
+            objectName: "bluetoothPair"
+            visible: root.emptyKind === "" && root.powered && root.ready && !root.scanBusy
+            text: root.scanning ? I18n.tr("Stop looking") : I18n.tr("Pair something new")
+            onClicked: root.look(!root.scanning)
+        }
     }
 
     Item {

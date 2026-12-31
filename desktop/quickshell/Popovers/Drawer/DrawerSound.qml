@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import Quickshell.Services.Pipewire
+import ".."
 import "../../Common"
 import "../../Common/AudioHelpers.js" as AudioHelpers
 import "../../Common/Format.js" as Format
@@ -25,7 +26,7 @@ Column {
     readonly property var readyStreams: AudioHelpers.sortPlaybackStreams(
         playbackCandidates.filter(node => node && node.audio), Media.players)
     // What they are called takes the same room in every row.
-    readonly property real nameWidth: Math.round(width * 0.36)
+    readonly property real nameWidth: Math.round(streams.width * 0.36)
 
     width: parent ? parent.width : 0
 
@@ -69,166 +70,185 @@ Column {
         onAction: Settings.showPanel("sound", Popouts.hostScreenName)
     }
 
-    // ---- how loud -----------------------------------------------------------
-    LevelRow {
-        objectName: "soundLevel"
-        visible: root.emptyKind === ""
-        block: Theme.px(9)
-        glyph: Audio.muted || Audio.volume === 0 ? "volume_off" : Audio.volume < 50 ? "volume_down" : "volume_up"
-        glyphAction: Audio.muted ? I18n.tr("Unmute output") : I18n.tr("Mute output")
-        value: Audio.level
-        off: Audio.muted
-        offText: I18n.tr("Off")
-        accessibleName: I18n.tr("Output volume")
-        onMoved: value => {
-            if (Audio.muted)
-                Audio.setMuted(false);
-            Audio.setVolume(value);
-        }
-        onGlyphPressed: Audio.toggleMuted()
-    }
-
-    // ---- what plays it --------------------------------------------------------
-    PanelCaption {
-        visible: outputs.visible
-        topPadding: Theme.px(8)
-        text: I18n.tr("Play on")
-    }
-
-    OutputList {
-        id: outputs
-        visible: root.emptyKind === ""
-    }
-
-    // ---- each app --------------------------------------------------------------
-    PanelCaption {
-        visible: streams.visible
-        text: I18n.tr("Apps")
+    IslandPanes {
+        id: panes
+        split: Island.active && root.width >= Theme.px(620) && root.emptyKind === "" && (root.readyStreams.length > 0 || Audio.sourceReady)
+        fraction: 0.47
+        spacing: 0
     }
 
     Column {
-        id: streams
-        visible: root.emptyKind === "" && root.readyStreams.length > 0
+        parent: panes.firstColumn
         width: parent.width
-
-        // Diffed by node, as OutputList: a stream that comes or goes leaves
-        // the other rows alone, a slider mid-drag included.
-        Repeater {
-            model: ScriptModel {
-                values: root.readyStreams
+        spacing: 0
+        // ---- how loud -----------------------------------------------------------
+        LevelRow {
+            objectName: "soundLevel"
+            caption: I18n.tr("Volume")
+            visible: root.emptyKind === ""
+            block: Theme.px(9)
+            glyph: Audio.muted || Audio.volume === 0 ? "volume_off" : Audio.volume < 50 ? "volume_down" : "volume_up"
+            glyphAction: Audio.muted ? I18n.tr("Unmute output") : I18n.tr("Mute output")
+            value: Audio.level
+            off: Audio.muted
+            offText: I18n.tr("Off")
+            accessibleName: I18n.tr("Output volume")
+            onMoved: value => {
+                if (Audio.muted)
+                    Audio.setMuted(false);
+                Audio.setVolume(value);
             }
+            onGlyphPressed: Audio.toggleMuted()
+        }
 
-            delegate: Item {
-                id: streamRow
+        // ---- what plays it --------------------------------------------------------
+        PanelCaption {
+            visible: outputs.visible
+            topPadding: Theme.px(8)
+            text: I18n.tr("Play on")
+        }
 
-                required property var modelData
-                readonly property var streamAudio: modelData && modelData.audio ? modelData.audio : null
-                readonly property string label: AudioHelpers.streamLabel(modelData, Media.players, root.readyStreams)
-                readonly property string picture: Media.streamIcon(modelData)
+        OutputList {
+            id: outputs
+            visible: root.emptyKind === ""
+        }
+    }
 
-                width: streams.width
-                height: Theme.px(40)
+    Column {
+        parent: panes.secondColumn
+        width: parent.width
+        spacing: 0
+        // ---- each app --------------------------------------------------------------
+        PanelCaption {
+            visible: streams.visible
+            text: I18n.tr("Apps")
+        }
 
-                Item {
-                    id: streamMark
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: Theme.px(20)
-                    height: width
-                    opacity: streamRow.streamAudio && streamRow.streamAudio.muted ? 0.4 : 1
+        Column {
+            id: streams
+            visible: root.emptyKind === "" && root.readyStreams.length > 0
+            width: parent.width
 
-                    Image {
-                        id: streamPicture
-                        anchors.fill: parent
-                        visible: status === Image.Ready
-                        source: streamRow.picture
-                        sourceSize: Qt.size(width * 2, height * 2)
-                        asynchronous: true
+            // Diffed by node, as OutputList: a stream that comes or goes leaves
+            // the other rows alone, a slider mid-drag included.
+            Repeater {
+                model: ScriptModel {
+                    values: root.readyStreams
+                }
+
+                delegate: Item {
+                    id: streamRow
+
+                    required property var modelData
+                    readonly property var streamAudio: modelData && modelData.audio ? modelData.audio : null
+                    readonly property string label: AudioHelpers.streamLabel(modelData, Media.players, root.readyStreams)
+                    readonly property string picture: Media.streamIcon(modelData)
+
+                    width: streams.width
+                    height: Theme.px(40)
+
+                    Item {
+                        id: streamMark
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: Theme.px(20)
+                        height: width
+                        opacity: streamRow.streamAudio && streamRow.streamAudio.muted ? 0.4 : 1
+
+                        Image {
+                            id: streamPicture
+                            anchors.fill: parent
+                            visible: status === Image.Ready
+                            source: streamRow.picture
+                            sourceSize: Qt.size(width * 2, height * 2)
+                            asynchronous: true
+                        }
+
+                        Sym {
+                            anchors.centerIn: parent
+                            visible: !streamPicture.visible
+                            name: "music_note"
+                            size: Theme.type(18)
+                            color: Theme.textHi
+                        }
                     }
 
-                    Sym {
-                        anchors.centerIn: parent
-                        visible: !streamPicture.visible
-                        name: "music_note"
-                        size: Theme.type(18)
+                    Text {
+                        anchors.left: streamMark.right
+                        anchors.leftMargin: Theme.px(10)
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: root.nameWidth
+                        text: streamRow.label
+                        textFormat: Text.PlainText
+                        elide: Text.ElideRight
+                        font.family: Theme.fontMenu
+                        font.pixelSize: Theme.typography.primary
                         color: Theme.textHi
+                        Accessible.ignored: true
                     }
-                }
 
-                Text {
-                    anchors.left: streamMark.right
-                    anchors.leftMargin: Theme.px(10)
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: root.nameWidth
-                    text: streamRow.label
-                    textFormat: Text.PlainText
-                    elide: Text.ElideRight
-                    font.family: Theme.fontMenu
-                    font.pixelSize: Theme.typography.primary
-                    color: Theme.textHi
-                    Accessible.ignored: true
-                }
-
-                LineSlider {
-                    x: Theme.px(30 + 14) + root.nameWidth
-                    width: parent.width - x
-                    anchors.verticalCenter: parent.verticalCenter
-                    value: streamRow.streamAudio ? Format.clamp01(streamRow.streamAudio.volume) : 0
-                    accessibleName: I18n.format("%1 volume", [streamRow.label])
-                    onMoved: v => {
-                        if (streamRow.streamAudio)
-                            streamRow.streamAudio.volume = v;
+                    LineSlider {
+                        x: Theme.px(30 + 14) + root.nameWidth
+                        width: parent.width - x
+                        anchors.verticalCenter: parent.verticalCenter
+                        value: streamRow.streamAudio ? Format.clamp01(streamRow.streamAudio.volume) : 0
+                        accessibleName: I18n.format("%1 volume", [streamRow.label])
+                        onMoved: v => {
+                            if (streamRow.streamAudio)
+                                streamRow.streamAudio.volume = v;
+                        }
                     }
                 }
             }
         }
-    }
 
-    // ---- the microphone ----------------------------------------------------------
-    PanelCaption {
-        visible: microphone.visible
-        text: I18n.tr("Microphone")
-    }
-
-    Item {
-        id: microphone
-        visible: root.emptyKind === "" && Audio.sourceReady
-        width: parent.width
-        height: Theme.px(40)
-
-        RoundButton {
-            id: micMute
-            objectName: "micMute"
-            x: -Theme.px(9)
-            anchors.verticalCenter: parent.verticalCenter
-            width: Theme.px(36)
-            bare: true
-            glyph: Audio.sourceMuted ? "mic_off" : "mic"
-            accessibleName: Audio.sourceMuted ? I18n.tr("Unmute microphone") : I18n.tr("Mute microphone")
-            onClicked: Audio.toggleSourceMuted()
+        // ---- the microphone ----------------------------------------------------------
+        PanelCaption {
+            visible: microphone.visible
+            text: I18n.tr("Microphone")
         }
 
-        Text {
-            x: Theme.px(30)
-            anchors.verticalCenter: parent.verticalCenter
-            width: root.nameWidth
-            text: Audio.sourceMuted ? I18n.tr("Muted") : AudioHelpers.sourceLabel(Audio.source)
-            textFormat: Text.PlainText
-            elide: Text.ElideRight
-            font.family: Theme.fontMenu
-            font.pixelSize: Theme.typography.primary
-            color: Audio.sourceMuted ? Theme.textMid : Theme.textHi
-            Accessible.ignored: true
-        }
+        Item {
+            id: microphone
+            visible: root.emptyKind === "" && Audio.sourceReady
+            width: parent.width
+            height: Theme.px(40)
 
-        LineSlider {
-            x: Theme.px(30 + 14) + root.nameWidth
-            width: parent.width - x
-            anchors.verticalCenter: parent.verticalCenter
-            value: Audio.sourceLevel
-            peak: root.micPeak
-            enabled: !Audio.sourceMuted
-            accessibleName: I18n.format("Microphone level, %1", [AudioHelpers.sourceLabel(Audio.source)])
-            onMoved: v => Audio.setSourceVolume(v)
+            RoundButton {
+                id: micMute
+                objectName: "micMute"
+                x: -Theme.px(9)
+                anchors.verticalCenter: parent.verticalCenter
+                width: Theme.px(36)
+                bare: true
+                glyph: Audio.sourceMuted ? "mic_off" : "mic"
+                accessibleName: Audio.sourceMuted ? I18n.tr("Unmute microphone") : I18n.tr("Mute microphone")
+                onClicked: Audio.toggleSourceMuted()
+            }
+
+            Text {
+                x: Theme.px(30)
+                anchors.verticalCenter: parent.verticalCenter
+                width: root.nameWidth
+                text: Audio.sourceMuted ? I18n.tr("Muted") : AudioHelpers.sourceLabel(Audio.source)
+                textFormat: Text.PlainText
+                elide: Text.ElideRight
+                font.family: Theme.fontMenu
+                font.pixelSize: Theme.typography.primary
+                color: Audio.sourceMuted ? Theme.textMid : Theme.textHi
+                Accessible.ignored: true
+            }
+
+            LineSlider {
+                x: Theme.px(30 + 14) + root.nameWidth
+                width: parent.width - x
+                anchors.verticalCenter: parent.verticalCenter
+                ink: panes.split ? Theme.ok : Theme.accent
+                value: Audio.sourceLevel
+                peak: root.micPeak
+                enabled: !Audio.sourceMuted
+                accessibleName: I18n.format("Microphone level, %1", [AudioHelpers.sourceLabel(Audio.source)])
+                onMoved: v => Audio.setSourceVolume(v)
+            }
         }
     }
 
