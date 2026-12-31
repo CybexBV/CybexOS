@@ -62,7 +62,7 @@ them as one row.
 Other streams rely on these IDs:
 
 - **Shell:** `shell.launcher`, `shell.settings`, `shell.shortcuts`,
-  `shell.control-panel`, `shell.notifications`, `shell.lock`, `shell.exit`,
+  `shell.control-panel`, `shell.notifications`, `shell.island`, `shell.lock`, `shell.exit`,
   `shell.assistant` (feature-gated)
 - **Apps:** `apps.terminal`, `apps.browser`, `apps.files`
 - **Windows:** `windows.close`, `windows.overview`, `windows.toggle-floating`

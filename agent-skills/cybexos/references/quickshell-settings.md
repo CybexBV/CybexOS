@@ -111,6 +111,19 @@ The weather also needs a location (`modOpts.weather`). With the clock and date
 off a small mark stays. A recording, dictation, the camera and the microphone
 always show. The full bar has its own layout (`mods`): neither changes the other.
 
+**Island shortcuts and privacy** controls these settings.
+
+| Key | Choices |
+| --- | --- |
+| `islandPrivacy` | Hide private details while sharing or recording (`auto`, default), `always` or `never`. |
+| `islandEventMinutes` | Countdown in minutes, 15 by default, 0 to turn off, up to 60. Requires clock events. |
+| `islandHoverMs` | Delay in milliseconds, 215 by default, 0 for click only, up to 1500. |
+| `islandJobs` | Show manual task progress, on by default. |
+
+Press Super+Shift+N (`shell.island`) to open the Island or act on a message.
+Ctrl+Tab changes pages. Click the microphone to mute or unmute and right-click
+to see apps using it.
+
 **For a moment** has five switches, on by default. Change only the requested one.
 
 | Key | What it shows |
