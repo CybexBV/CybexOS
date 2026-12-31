@@ -8,6 +8,8 @@ it only returns the presentation fields used by the Quickshell calendar.
 
 from __future__ import annotations
 
+import base64
+import binascii
 from concurrent.futures import ThreadPoolExecutor
 import json
 import os
@@ -15,6 +17,7 @@ import re
 import sys
 import threading
 from typing import Any
+from urllib.parse import unquote
 
 
 MAX_RANGE_SECONDS = 370 * 24 * 60 * 60
@@ -26,6 +29,17 @@ DEFAULT_COLOR = "#62a0ea"
 CALENDAR_PROVIDERS = frozenset(("google", "ms_graph", "owncloud", "exchange", "webdav"))
 CALENDAR_BACKENDS = frozenset(("google", "microsoft365", "ews"))
 COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?$")
+# One of Google's public holiday calendars: "en.dutch#holiday@…" has the Dutch
+# holidays in English, "nl.dutch#holiday@…" the same days in Dutch.
+HOLIDAY_ID_RE = re.compile(
+    r"([a-z]{2,3})(?:[-_][a-z0-9]+)?\.([a-z0-9_-]+)(?:\.official)?"
+    r"#holiday@group\.v\.calendar\.google\.com",
+    re.IGNORECASE,
+)
+# Where calendar services keep the link of an event's video call.
+CONFERENCE_PROPERTIES = frozenset(
+    ("X-GOOGLE-CONFERENCE", "X-MICROSOFT-SKYPETEAMSMEETINGURL", "X-MICROSOFT-ONLINEMEETINGEXTERNALLINK")
+)
 # The whole request, not each call: SourceRegistry/Goa new_sync can block for
 # tens of seconds when their D-Bus services are slow to activate, and every
 # calendar source adds its own connect timeout.  The shell's poll must always
@@ -180,6 +194,26 @@ def parse_range(arguments: list[str]) -> tuple[int, int]:
 def text(value: Any, fallback: str = "", limit: int = 500) -> str:
     cleaned = str(value or fallback).replace("\x00", "").strip()
     return cleaned[:limit]
+
+
+def holiday_calendar(resource_path: str) -> tuple[str, str]:
+    """The language and country in a CalDAV path to a public holiday calendar.
+
+    Google names a subscribed calendar by its id, or by that id in base32hex
+    before "@virtual". Empty strings for every other calendar.
+    """
+    for part in unquote(resource_path).split("/"):
+        name, _, domain = part.partition("@")
+        if domain == "virtual":
+            padded = name.upper() + "=" * (-len(name) % 8)
+            try:
+                part = base64.b32hexdecode(padded).decode("ascii")
+            except (binascii.Error, ValueError):
+                continue
+        match = HOLIDAY_ID_RE.fullmatch(part)
+        if match:
+            return match[1].lower(), match[2].lower()
+    return "", ""
 
 
 def require_icalglib(gi_module: Any) -> None:
@@ -360,6 +394,7 @@ def main(arguments: list[str]) -> int:
                 recurrence_id = ""
 
         url = ""
+        conference = ""
         rrule = ""
         has_rdate = False
         organizer = ""
@@ -379,6 +414,14 @@ def main(arguments: list[str]) -> int:
                     )
                     if getter is not None:
                         url = text(getter(), "", 500)
+
+            x_kind = getattr(prop_kind, "X_PROPERTY", None)
+            if x_kind is not None and get_next is not None:
+                prop = get_first(x_kind)
+                while prop is not None and not conference:
+                    if text(prop.get_x_name()).upper() in CONFERENCE_PROPERTIES:
+                        conference = text(prop.get_x(), "", 500)
+                    prop = get_next(x_kind)
 
             rrule_kind = getattr(prop_kind, "RRULE_PROPERTY", None)
             if rrule_kind is not None:
@@ -437,6 +480,7 @@ def main(arguments: list[str]) -> int:
         return {
             "description": description,
             "url": url,
+            "conference": conference,
             "recurrenceId": recurrence_id,
             "occurrenceId": occurrence_id,
             "recurring": recurring,
@@ -522,6 +566,7 @@ def main(arguments: list[str]) -> int:
                         "location": text(component.get_location(), "", 500),
                         "description": meta["description"],
                         "url": meta["url"],
+                        "conference": meta["conference"],
                         "recurrenceId": meta["recurrenceId"],
                         "occurrenceId": meta["occurrenceId"],
                         "recurring": meta["recurring"],
@@ -575,6 +620,12 @@ def main(arguments: list[str]) -> int:
         if not COLOR_RE.fullmatch(source_color):
             source_color = DEFAULT_COLOR
         is_online = source_is_online(source, extension)
+        webdav = getattr(EDataServer, "SOURCE_EXTENSION_WEBDAV_BACKEND", None)
+        holiday_language, holiday_region = "", ""
+        if webdav is not None and source.has_extension(webdav):
+            holiday_language, holiday_region = holiday_calendar(
+                text(source.get_extension(webdav).get_resource_path())
+            )
         results.add_calendar(
             {
                 "uid": source_uid,
@@ -583,6 +634,8 @@ def main(arguments: list[str]) -> int:
                 "isOnline": is_online,
                 "readonly": True,
                 "isDefault": source_uid == default_calendar_uid,
+                "holidayLanguage": holiday_language,
+                "holidayRegion": holiday_region,
             }
         )
         jobs.append((source, source_uid, source_name, source_color, is_online))
