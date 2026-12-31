@@ -177,11 +177,59 @@ test("compass points and clock times", () => {
     assert.equal(W.clockParts(""), null);
 });
 
+test("the week samples local dates every three hours, even across a skipped hour", () => {
+    const data = answer();
+    const hourly = data.hourly;
+    hourly.apparent_temperature = Array(48).fill(-2.2);
+    hourly.relative_humidity_2m = Array(48).fill(91);
+    hourly.wind_speed_10m = Array(48).fill(12);
+    hourly.wind_direction_10m = Array(48).fill(113);
+    const parsed = W.parse(data);
+    assert.equal(parsed.currentTime, data.current.time);
+    assert.equal(parsed.hours[0].feels, 6);
+    assert.equal(parsed.hours[1].feels, -2);
+    assert.equal(parsed.hours[1].windDir, "SE");
+    const tomorrow = parsed.byDate["2026-12-18"];
+    assert.deepEqual(tomorrow.map(h => h.hour), [0, 3, 6, 9, 12, 15, 18, 21]);
+    assert.equal(tomorrow[4].humidity, 91);
+    assert.equal(tomorrow[4].wind, 12);
+    assert.equal(tomorrow[4].now, false);
+    hourly.time.splice(26, 1);
+    assert.deepEqual(W.parse(data).byDate["2026-12-18"].map(h => h.hour), tomorrow.map(h => h.hour));
+    delete data.hourly;
+    assert.deepEqual(W.parse(data).byDate, {});
+});
+
+test("the summary needs a sustained drop and never treats missing data as dry", () => {
+    const hours = chances => chances.map((rain, i) => ({ hour: (22 + i) % 24, rain, time: pad((22 + i) % 24) + ":00" }));
+    assert.equal(W.easing(hours([90, 40, 29, 15])), "00:00");
+    assert.equal(W.easing(hours([90, 29, 15, 50])), "23:00");
+    for (const p of [[90, 30, 25], [90, 20, null], [86, 20, 70], [0, 1, 0], [null, 0, 0], []])
+        assert.equal(W.easing(hours(p)), null);
+    const gap = hours([90, 10, 10, 10]);
+    gap.splice(2, 1);
+    assert.equal(W.easing(gap), null);
+});
+
+test("weather readings have one minus and one degree sign, with a real zero", () => {
+    assert.equal(W.degrees(-2), "−2°");
+    assert.equal(W.degrees(-0), "0°");
+    assert.equal(W.degrees(12), "12°");
+    assert.equal(W.degrees(null), "—");
+    const day = { sunrise: "08:44", sunset: "16:26" };
+    assert.equal(W.landscape(51, false, "2026-12-31T07:30", day), "twilight");
+    assert.equal(W.landscape(0, true, "16:00", day), "sunrise");
+    assert.equal(W.landscape(0, true, "13:00", day), "sunny");
+    assert.equal(W.landscape(3, false, "22:00", null), "night");
+    assert.equal(W.landscape(3, true, "12:00", day), "overcast");
+});
+
 test("Weather.qml asks for the hours and the week in the place's time", () => {
     const weather = read("Common/Weather.qml");
     assert.match(weather, /import "WeatherHelpers\.js" as WeatherHelpers/);
     assert.match(weather,
         /"&hourly=temperature_2m,weather_code,precipitation_probability,is_day"/);
+    assert.match(weather, /",apparent_temperature,relative_humidity_2m,wind_speed_10m,wind_direction_10m"/);
     assert.match(weather,
         /"&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset"/);
     assert.match(weather, /"&timezone=auto&forecast_days=7"/);

@@ -56,7 +56,7 @@ BarModule {
             anchors.verticalCenter: parent.verticalCenter
             // Weather.temp is 0 with nothing loaded, and "0°" is a reading. A
             // dash is not.
-            text: Weather.ready ? Weather.temp + "°" : "—"
+            text: Weather.temperature
             font.family: Theme.fontMenu
             font.pixelSize: Theme.typography.bar
             font.weight: Theme.weightMedium
