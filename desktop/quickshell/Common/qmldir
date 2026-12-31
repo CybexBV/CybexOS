@@ -36,6 +36,7 @@ singleton Osd Osd.qml
 OsdLevel OsdLevel.qml
 singleton Island Island.qml
 singleton IslandAgenda IslandAgenda.qml
+singleton InboxSession InboxSession.qml
 singleton IslandDrop IslandDrop.qml
 singleton IslandEvents IslandEvents.qml
 singleton IslandItems IslandItems.qml

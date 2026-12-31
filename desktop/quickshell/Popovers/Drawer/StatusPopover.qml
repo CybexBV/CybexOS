@@ -22,7 +22,7 @@ Surface {
     spacing: 0
     readonly property real preferred: Island.active && availableWidth > 0 ? availableWidth : Theme.px(380)
     implicitWidth: availableWidth > 0 ? Math.min(preferred, availableWidth) : preferred
-    implicitHeight: headRoom + headGap + viewport.height + padding * 2 + arrivalRoom
+    implicitHeight: headRoom + headGap + viewport.height + padding * 2 + arrivalRoom + inboxTools.height
 
     // The battery's number says what the panel is about; the rest have a name.
     readonly property bool named: page !== "power" || !Battery.isLaptop || Island.active
@@ -30,7 +30,7 @@ Surface {
     readonly property real headRoom: named ? head.height : 0
     readonly property real arrivalRoom: arrival.showing ? arrival.height + Theme.px(12) : 0
     readonly property real bodyLimit: availableHeight > 0
-        ? Math.max(1, availableHeight - padding * 2 - headRoom - headGap - arrivalRoom) : Infinity
+        ? Math.max(1, availableHeight - padding * 2 - headRoom - headGap - arrivalRoom - inboxTools.height) : Infinity
 
     // Held here, or Qt 6.12's garbage collector may drop its properties
     // (tests/quickshell/scroll-held-objects.test.cjs).
@@ -105,6 +105,26 @@ Surface {
     }
 
     Item { visible: root.named; width: 1; height: root.headGap }
+
+    Row {
+        id: inboxTools
+        width: parent.width
+        height: visible ? Theme.px(36) : 0
+        visible: root.page === "notifications" && Island.active && (Notifs.unreadMessages.length > 0 || InboxSession.canUndo)
+        spacing: Theme.px(20)
+        PanelLink {
+            objectName: "inboxReadAll"
+            visible: Notifs.unreadMessages.length > 0
+            text: I18n.tr("Mark all as read")
+            onClicked: InboxSession.markAll()
+        }
+        PanelLink {
+            objectName: "inboxUndo"
+            visible: InboxSession.canUndo
+            text: I18n.tr("Undo dismiss")
+            onClicked: InboxSession.undo()
+        }
+    }
 
     // What arrives while the panel covers the corner toasts use.
     Item {

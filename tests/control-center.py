@@ -1632,7 +1632,7 @@ def screens(session):
     session.wait(lambda: not oven.exists(), "completing the reminder")
 
     session.open("control")
-    session.ask("control-center", "note", "Calendar", "Pick up oliebollen", "Bakery on Main Street")
+    session.ask("control-center", "question", "Calendar", "Pick up oliebollen", "Bakery on Main Street")
     session.ask("control-center", "note", "Backup", "Backup complete", "All files are safe.")
     session.ask("control-center", "question", "Messages", "Mila de Vries", "Shall we meet by the bridge at eight?")
     session.open("notifications")
@@ -1646,14 +1646,26 @@ def screens(session):
     session.tap("inboxRow1")
     session.wait(lambda: not session.answer("item", "replyField"), "a sender without replies")
     session.tap("inboxRow0")
-    assert session.place("replyField")["text"] == "", "changing recipient leaves the previous draft behind"
+    assert session.place("replyField")["text"] == "A draft", "returning to the same message restores its draft"
+    session.tap("inboxRow2")
+    session.wait(lambda: session.place("replyField")["text"] == "", "a different sender gets no draft")
+    session.tap("inboxRow0")
+    assert session.place("replyField")["text"] == "A draft", "separate drafts by message"
+    session.until("opening keeps the count", missed=3)
     session.tap("inboxMark")
+    session.until("reading updates the bell", missed=2)
     box = session.place("inboxFilter")
     session.pointer.move(round(box["x"] + box["width"] * 0.75), round(box["y"] + box["height"] / 2))
     session.pointer.button(True)
     session.pointer.button(False)
     session.wait(lambda: not session.answer("item", "inboxRow2"), "only two unread notifications")
     session.tap("inboxRow1")
+    session.tap("inboxDismiss")
+    session.until("dismiss one", missed=1)
+    session.tap("inboxUndo")
+    session.until("undo restores the unread message", missed=2)
+    session.tap("inboxReadAll")
+    session.until("all read", missed=0)
     session.tap("notificationsClear")
     session.until("all notifications dismissed", notes=0)
 

@@ -5,15 +5,14 @@ import "../../Common"
 import "../../Common/NotifPolicy.js" as Policy
 import ".."
 
-// The bell count is cleared on opening the list. Reading a specific message
-// is a separate choice, kept with that entry until it leaves the session.
+// The bell and the Unread filter follow the same explicit read state.
 IslandPanes {
     id: root
     fraction: 0.43
     property bool unreadOnly: false
     property string chosen: ""
     property var groups: ({})
-    readonly property var unread: Notifs.entries.filter(item => !item.read)
+    readonly property var unread: Notifs.unreadMessages
     readonly property var fold: Policy.historyFold(unreadOnly ? unread : Notifs.entries, groups, NotificationUrgency.Critical)
     readonly property var rows: fold.entries.filter(item => !fold.fold[item.key].hidden)
     readonly property var selection: rows.find(item => item.key === chosen) ?? rows[0] ?? null
@@ -123,12 +122,12 @@ IslandPanes {
                     closeAlways: true, close: Theme.iconMedium, closeColor: Theme.textMid, pill: Theme.fontCaption
                 })
                 onActivated: Notifs.activate(entry)
-                onCloseRequested: Notifs.dismiss(entry)
+                onCloseRequested: InboxSession.dismiss([entry])
             }
         }
         ActionButton {
             objectName: "inboxMark"
-            visible: !!root.selection
+            visible: !!root.selection && !root.selection.reminder
             anchors.bottom: parent.bottom
             glyph: "check"
             flat: true
@@ -141,8 +140,9 @@ IslandPanes {
             anchors.bottom: parent.bottom
             anchors.right: parent.right
             flat: true
+            objectName: "inboxDismiss"
             label: I18n.tr("Dismiss")
-            onTriggered: Notifs.dismiss(root.selection)
+            onTriggered: InboxSession.dismiss([root.selection])
         }
     }
 }

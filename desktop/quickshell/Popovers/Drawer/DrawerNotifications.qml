@@ -215,8 +215,11 @@ Column {
         const refocus = row.card ? row.card.holdsFocus : false;
         const index = shownCards().indexOf(row.card);
         const members = (row.folded ? row.fold.members : [row.modelData]).slice();
-        for (const entry of members)
-            Notifs.dismiss(entry);
+        if (Island.active)
+            InboxSession.dismiss(members);
+        else
+            for (const entry of members)
+                Notifs.dismiss(entry);
         if (refocus)
             Qt.callLater(() => root.focusCardAt(index));
     }

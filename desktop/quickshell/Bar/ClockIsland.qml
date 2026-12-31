@@ -166,6 +166,7 @@ Item {
             : assistant.kind === "assistant-ready" ? 63 : 50, words("assistant"));
         item("shelf", "shelf", IslandItems.newShot ? 57 : 45, IslandItems.notes.shelf, count);
         item("notifications", "bell", 55, IslandItems.notes.notifications, count);
+        add(InboxSession.canUndo, "undo", -1, -3, 99, I18n.tr("Undo"), { keep: true });
         item("updates", "update", told("update") ? 65 : 30, "");
         item("weather", "weather", 0, IslandItems.notes.weather);
         item("vol", "volume", 60, IslandItems.notes.vol, count);
@@ -746,6 +747,16 @@ Item {
                     }
                 }
             }
+        }
+        Action {
+            objectName: "islandUndo"
+            slot: 0
+            key: "undo"
+            glyph: "undo"
+            note: I18n.tr("Undo")
+            noteColor: Island.barInk
+            label: I18n.tr("Undo dismiss")
+            onTriggered: InboxSession.undo()
         }
         Action {
             id: bell

@@ -10,7 +10,7 @@ import "../Common/IslandHelpers.js" as Helpers
 // A card waits for the pointer, and a critical one and a reminder for an
 // answer. The wheel goes through the others that wait. When its time is up, or
 // it is swiped to the edge of the screen, it folds into the clock, where the
-// bell counts it until the list is opened; swiped aside, it is gone.
+// bell counts it until read. Swiping aside offers a brief Undo.
 Item {
     id: root
 
@@ -403,7 +403,7 @@ Item {
                     return;
                 if (Math.abs(card.slide) >= card.width * 0.32 && root.notice) {
                     if (root.notice.entry)
-                        Notifs.dismiss(root.notice.entry);
+                        InboxSession.dismiss([root.notice.entry]);
                     else
                         Shelf.putAway();
                 }
@@ -484,7 +484,7 @@ Item {
                     else if (!entry.reminder)
                         Popouts.openPanel("notifications", "center", undefined, root.screenName);
                 }
-                onCloseRequested: Notifs.dismiss(root.message)
+                onCloseRequested: InboxSession.dismiss([root.message])
             }
         }
 

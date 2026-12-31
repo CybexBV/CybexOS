@@ -120,10 +120,6 @@ Singleton {
     property string arrivalKey: ""
     readonly property var arrival: arrivalKey !== ""
         ? entries.find(entry => entry.key === arrivalKey) || null : null
-    // Arrivals nobody has looked at yet, newest first: until the list under
-    // the bell is opened, or one is acted on, dismissed or withdrawn. The
-    // island counts them beside the clock, without the ones on screen now.
-    property var missedKeys: []
 
     // ---- reminders ---------------------------------------------------------
     // One whose time has come (Reminders.qml) is a card like any other, with
@@ -147,19 +143,19 @@ Singleton {
         handled(entry.key);
         reminderAnswered(entry.reminder, minutes);
     }
-    readonly property var missed: Policy.presentKeys(entries, missedKeys)
-        .filter(key => !toasts.some(entry => entry.key === key))
+    readonly property var unreadMessages: entries.filter(entry => entry.read === false && !entry.reminder)
+    readonly property var missed: unreadMessages.filter(entry => !toasts.some(row => row.key === entry.key))
+        .map(entry => entry.key)
     // "+n more" on each output's toast stack ({ screenName: count }).
     property var overflow: []
     readonly property var toastOverflow: Policy.overflowCounts(overflow, entries, toasts)
 
     onDrawerTabChanged: {
-        // Showing the tab is reading it; closing the drawer ends the strip,
+        // The tab consumes the arrival strip; closing the drawer ends it,
         // which never comes back as a toast.
         if (drawerTab === "notifications") {
             unreadKeys = [];
             pinnedKeys = [];
-            missedKeys = [];
         }
         if (drawerTab === "" || drawerTab === "notifications") {
             arrivalKey = "";
@@ -236,8 +232,8 @@ Singleton {
     // Acted on, looked at or withdrawn: nothing is left to tell about it.
     function handled(key) {
         unpin(key);
-        if (missedKeys.indexOf(key) >= 0)
-            missedKeys = missedKeys.filter(item => item !== key);
+        if (entries.some(item => item.key === key && item.read === false))
+            updateEntry(key, { read: true });
     }
 
     // Kept off an output's stack by its bounds: counted for "+n more".
@@ -410,7 +406,7 @@ Singleton {
     // Out of the way and not read: it is counted under the bell again, also
     // when the pointer lay on it for long enough to read it.
     function putAway(entry) {
-        missedKeys = Policy.markKey(missedKeys, entry.key);
+        updateEntry(entry.key, { read: false });
         hideToast(entry, true);
     }
 
@@ -435,6 +431,8 @@ Singleton {
         if (!current || !current.live || !current.notif || !current.notif.hasInlineReply)
             return;
         handled(current.key);
+        if (typeof InboxSession !== "undefined")
+            InboxSession.remember(current, "");
         current.notif.sendInlineReply(message);
         hideToast(current, false);
     }
@@ -593,6 +591,7 @@ Singleton {
             lastArrived: arrived, occurrences: 1, revision: 0, read: false,
             actions: notif ? notif.actions : []
         }, describe(source));
+        row.read = row.urgency === NotificationUrgency.Low || !!(notif && (notif.lastGeneration || notif.transient));
         if (source.reminder) {
             row.reminder = String(source.reminder);
             row.sourceKey = "reminder:" + row.reminder;
@@ -621,9 +620,6 @@ Singleton {
         if (!muted)
             rings++;
         const existing = toasts.some(item => item.key === entry.key);
-        // What a sender itself calls unimportant isn't worth a count.
-        if (entry.urgency !== NotificationUrgency.Low && !(notif && (notif.lastGeneration || notif.transient)))
-            missedKeys = Policy.markKey(missedKeys, entry.key);
         // Suppressed arrivals enter history only. Expiry never queues replay.
         if (muted || (notif && notif.lastGeneration)) {
             hideToast(entry, false);
@@ -830,7 +826,7 @@ Singleton {
                 const current = root.entries.find(item => item.key === entry.key);
                 if (!open || !current || current.notif !== notif)
                     return;
-                const changes = Object.assign({ actions: notif.actions,
+                const changes = Object.assign({ actions: notif.actions, read: notif.urgency === NotificationUrgency.Low || notif.transient,
                     revision: (current.revision || 0) + 1, lastArrived: Date.now() },
                     root.describe(root.remoteSource(notif)));
                 root.updateEntry(entry.key, changes);
@@ -846,6 +842,8 @@ Singleton {
                 open = false;
                 for (const name of root.replaceableSignals)
                     notif[name].disconnect(changed);
+                if (typeof InboxSession !== "undefined")
+                    InboxSession.withdraw(notif);
                 const current = root.entries.find(item => item.key === entry.key);
                 if (current && current.notif === notif) {
                     root.updateEntry(entry.key, { live: false, notif: null, actions: [] });
@@ -862,6 +860,8 @@ Singleton {
     }
 
     function clearAll() {
+        if (typeof InboxSession !== "undefined")
+            InboxSession.commit();
         historyGeneration++;
         historyLoaded = false;
         historyPending = true;
@@ -875,7 +875,6 @@ Singleton {
         toasts = toasts.filter(entry => entry.reminder);
         unreadKeys = [];
         pinnedKeys = [];
-        missedKeys = [];
         arrivalKey = "";
         overflow = [];
         for (const entry of list) {
@@ -1029,7 +1028,7 @@ Singleton {
                     key: `history-${historyGeneration}-${index}`, live: false, notif: null,
                     actions: [], codes: [], links: [], image: "", appIcon: "", brandIcon: "",
                     summary: "", body: "",
-                    restored: true, revision: 0, expireTimeout: -1
+                    restored: true, read: true, revision: 0, expireTimeout: -1
                 });
                 clean.summary = clean.displaySummary;
                 clean.body = clean.displayBody;

@@ -696,11 +696,20 @@ Rectangle {
                     TextInput {
                         id: replyInput
                         objectName: "replyField"
-                        Component.onCompleted: if (card.replying) forceActiveFocus()
+                        readonly property string recipient: InboxSession.draftId(card.entry)
+                        onRecipientChanged: text = InboxSession.draft(card.entry)
+                        onTextEdited: InboxSession.remember(card.entry, text)
+                        Component.onCompleted: {
+                            text = InboxSession.draft(card.entry);
+                            if (card.replying)
+                                forceActiveFocus();
+                        }
                         Keys.onEscapePressed: event => {
                             event.accepted = card.replying;
-                            if (card.replying)
+                            if (card.replying) {
+                                InboxSession.remember(card.entry, "");
                                 card.replyLeft();
+                            }
                         }
                         anchors.left: parent.left
                         anchors.leftMargin: Theme.scaled(10)
