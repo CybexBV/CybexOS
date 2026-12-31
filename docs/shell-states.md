@@ -97,8 +97,10 @@ Prompt theme, whose pale accent made every accent fill look like a button):
   with an optional quiet detail ("Updated 10:42") and the panel's actions on
   the right.
 - **Two widths:** `Theme.popWidth` for one column, `Theme.daySheetWidth` for
-  two panes. The weather opens at the calendar's size, so moving between the
-  two centre popovers doesn't change the panel's size.
+  two panes. Weather shares the calendar's width. Its header shows the selected
+  hour over a landscape. The chart and week stack on narrow screens. The clock
+  keeps the current reading when there is room, even while previewing another day.
+  Click the place name to search for a different city.
 - **Two button styles:** `ActionButton { primary: true }` for the one action
   a panel exists for (accent fill, `textOnAccent`, 14 px either side, an
   optional glyph before the label), and the chip fill alone for everything
