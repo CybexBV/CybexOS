@@ -157,6 +157,9 @@ test("a picked player stays the shell's player until another one starts playing"
     // The others: everything else with a track, playing first.
     const radio = player("Radio", "radio", { dbusName: "radio", isPlaying: true, trackTitle: "News" });
     assert.deepEqual(H.otherPlayers([proxy, spotify, brave, mpv, radio], spotify), [radio, brave]);
+    const browser = { ...brave, isPlaying: true, trackTitle: "" };
+    assert.deepEqual(H.otherPlayers([spotify, browser, mpv], spotify), [browser]);
+    assert.equal(H.selectedPlayer([spotify, browser], H.playerKey(browser)), browser);
     assert.deepEqual(H.otherPlayers([], null), []);
 });
 

@@ -40,6 +40,9 @@ Singleton {
 
     function rememberPlayer() {
         currentKey = StatusHelpers.playerKey(player);
+        // A closed player must not reclaim the panel if its bus name is reused.
+        if (pinnedKey && pinnedKey !== currentKey)
+            pinnedKey = "";
     }
     readonly property var others: StatusHelpers.otherPlayers(players, player)
 
@@ -131,7 +134,8 @@ Singleton {
         : mprisVolume ? Format.clamp01(player.volume) : 0
     readonly property bool muted: streamAudio ? streamAudio.muted
         : mprisVolume && player.volume <= 0
-    property real mprisRestoreVolume: 0.5
+    // Mute and restore belong to the same player even across source changes.
+    readonly property var restoreVolumes: new WeakMap()
 
     function setVolume(fraction) {
         const value = Format.clamp01(fraction);
@@ -162,10 +166,10 @@ Singleton {
             }
         } else if (mprisVolume) {
             if (player.volume > 0) {
-                mprisRestoreVolume = player.volume;
+                restoreVolumes.set(player, player.volume);
                 player.volume = 0;
             } else {
-                player.volume = mprisRestoreVolume > 0 ? mprisRestoreVolume : 0.5;
+                player.volume = restoreVolumes.get(player) || 0.5;
             }
         }
     }
