@@ -261,3 +261,14 @@ test("list actions toggle all selected lines without stacking prefixes", () => {
     assert.equal(atCursor.text, "- item");
     assert.equal(atCursor.cursorPosition, 4);
 });
+
+test("pinning and filtering notes preserve text, modification times and file versions", () => {
+    const notes = [note("two", "Meet by the lake", 2, 4), note("one", "Dinner", 1, 2, "By the lake")];
+    const pinned = H.togglePin(notes, "one");
+    assert.equal(H.matchingNotes(pinned, " LAKE ").map(n => n.id).join(), "one,two");
+    assert.equal(H.matchingNotes(pinned, "meet")[0].id, "two");
+    assert.equal(JSON.parse(H.serializeState(pinned)).v, 3);
+    const fresh = H.parseState(H.serializeState(pinned)).records;
+    assert.equal(H.serializeState(H.togglePin(fresh, "one")), H.serializeState(notes));
+    assert.equal(notes[1].pinned, undefined);
+});

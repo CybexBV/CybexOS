@@ -13,8 +13,13 @@ Surface {
     focus: visible
     padding: Theme.surfacePadding
     spacing: 0
-    implicitWidth: availableWidth > 0
+    implicitWidth: Island.active && availableWidth > 0 ? availableWidth : availableWidth > 0
         ? Math.min(Theme.popWidth, availableWidth) : Theme.popWidth
+
+    readonly property bool split: Island.active && width >= Theme.px(660) && Notes.count > 0
+    property string selectedId: ""
+    readonly property var matches: split ? NotesHelpers.matchingNotes(Notes.records, search.text) : []
+    readonly property var selected: matches.find(note => note.id === selectedId) ?? matches[0] ?? null
 
     property bool editing: false
     property string editingId: ""
@@ -53,7 +58,7 @@ Surface {
 
     function focusInitial() {
         Qt.callLater(() => {
-            if (root.visible && !root.editing)
+            if (root.visible && !root.editing && !search.activeFocus)
                 (root.empty ? writeButton : addButton).forceActiveFocus();
         });
     }
@@ -131,6 +136,7 @@ Surface {
             return;
         }
         finishEditing(false);
+        selectedId = note.id;
         editingId = note.id;
         setEditorText(note.body);
         setEditorTitle(note.title);
@@ -151,6 +157,7 @@ Surface {
         persistTimer.stop();
         persistEditor();
         const id = editingId;
+        selectedId = id;
         const body = noteEdit.text;
         const autoGenerateTitle = NotesHelpers.shouldAutoGenerateTitle(
             titleEdit.text, Settings.modOpts.notes.titleProvider);
@@ -186,6 +193,10 @@ Surface {
     }
 
     function deleteCard(id) {
+        if (editing && editingId === id) {
+            deleteEditing();
+            return;
+        }
         Notes.remove(id);
         Notes.flush();
         relativeNow = Date.now();
@@ -382,10 +393,24 @@ Surface {
         }
     }
 
+    IslandPanes {
+        id: panes
+        split: root.split
+        fraction: 0.38
+        trailing: NotePreview {
+            visible: root.split && !root.editing
+            width: parent.width
+            height: root.editorContentHeight
+            note: root.selected
+            onEdit: root.beginEdit(note)
+            onRemove: root.deleteCard(note.id)
+        }
+    }
+
     FocusScope {
         id: overviewView
-
-        visible: !root.editing
+        parent: panes.firstColumn
+        visible: !root.editing || root.split
         width: parent.width
         height: visible ? overviewColumn.implicitHeight : 0
 
@@ -397,7 +422,7 @@ Surface {
             PopoverHeader {
                 id: overviewHeader
                 glyph: "sticky_note_2"
-                glyphColor: Theme.accentText
+                glyphColor: root.split ? Theme.amber : Theme.accentText
                 title: I18n.tr("Notes")
 
                 ActionButton {
@@ -485,6 +510,46 @@ Surface {
                 }
             }
 
+            Rectangle {
+                visible: root.split
+                color: Theme.tile
+                radius: Theme.chipRadius
+                width: parent.width
+                height: Theme.inlineActionHeight
+                border.color: Theme.focusRing
+                border.width: Theme.focusWidth(search.activeFocus)
+                TapHandler { onTapped: search.forceActiveFocus() }
+                Sym {
+                    x: Theme.px(10)
+                    anchors.verticalCenter: parent.verticalCenter
+                    name: "search"
+                    color: Theme.textMid
+                    size: Theme.iconMedium
+                }
+                TextInput {
+                    id: search
+                    objectName: "noteSearch"
+                    focus: root.split && !root.editing
+                    anchors.fill: parent
+                    anchors.leftMargin: Theme.px(36)
+                    anchors.rightMargin: Theme.px(8)
+                    verticalAlignment: TextInput.AlignVCenter
+                    color: Theme.textHi
+                    font.family: Theme.fontMenu
+                    font.pixelSize: Theme.typography.primary
+                    clip: true
+                    Accessible.name: I18n.tr("Search notes")
+                    onAccepted: root.beginEdit(root.selected)
+                    Text {
+                        visible: !search.text
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: I18n.tr("Search notes")
+                        font: search.font
+                        color: Theme.textMid
+                    }
+                }
+            }
+
             ListView {
                 id: noteList
 
@@ -493,7 +558,7 @@ Surface {
                 readonly property real rowStride: Theme.scaled(44) + spacing
                 readonly property real fullContentHeight: Notes.count > 0
                     ? Notes.count * Theme.scaled(44) + Math.max(0, Notes.count - 1) * spacing : 0
-                height: visible ? Math.min(fullContentHeight,
+                height: root.split ? Math.max(1, root.editorContentHeight - y) : visible ? Math.min(fullContentHeight,
                     Math.max(1, root.heightEnvelope - root.padding * 2
                         - overviewHeader.height - overviewColumn.spacing
                         - (overviewStatus.visible
@@ -505,7 +570,7 @@ Surface {
                 cacheBuffer: Theme.scaled(220)
                 // Emptied while the list is hidden behind the editor, so
                 // a body commit does not rebuild every card unseen.
-                model: root.editing ? [] : Notes.records
+                model: root.split ? root.matches : root.editing ? [] : Notes.records
 
                 delegate: Rectangle {
                     id: noteCard
@@ -529,9 +594,11 @@ Surface {
                         root.modifiedDescription(modelData.updatedAt)
 
                     width: ListView.view ? ListView.view.width : 0
-                    height: Theme.scaled(44)
+                    height: Theme.scaled(root.split ? 62 : 44)
+                    objectName: "noteCard" + index
+                    readonly property bool chosen: root.split && modelData.id === (root.editing ? root.editingId : root.selected?.id)
                             radius: Theme.rowRadius
-                            color: noteHover.hovered || activeFocus
+                            color: chosen ? Qt.alpha(Theme.amber, 0.13) : noteHover.hovered || activeFocus
                                 || cardActions.activeFocus
                                     ? Theme.hoverFillStrong : "transparent"
                             border.width: Theme.focusWidth(activeFocus)
@@ -589,6 +656,29 @@ Surface {
                                 }
                             }
 
+                            Sym {
+                                visible: root.split && noteCard.modelData.pinned === true
+                                name: "pin"
+                                color: Theme.amber
+                                size: Theme.type(14)
+                                x: Theme.px(10)
+                                anchors.verticalCenter: parent.verticalCenter
+                                anchors.verticalCenterOffset: -Theme.px(10)
+                            }
+                            Text {
+                                visible: root.split
+                                anchors.left: parent.left
+                                anchors.right: cardSide.left
+                                anchors.leftMargin: 11
+                                anchors.verticalCenter: parent.verticalCenter
+                                anchors.verticalCenterOffset: Theme.px(11)
+                                text: root.split ? noteCard.modelData.body.split("\n", 1)[0] : ""
+                                textFormat: Text.PlainText
+                                elide: Text.ElideRight
+                                font.family: Theme.fontMenu
+                                font.pixelSize: Theme.typography.metadata
+                                color: Theme.textMid
+                            }
                             Item {
                                 id: cardSide
                                 anchors.right: parent.right
@@ -648,10 +738,12 @@ Surface {
                             Text {
                                 anchors.left: parent.left
                                 anchors.right: cardSide.left
-                                anchors.leftMargin: 11
+                                anchors.leftMargin: root.split && noteCard.modelData.pinned ? Theme.px(31) : 11
                                 anchors.rightMargin: 10
                                 anchors.verticalCenter: parent.verticalCenter
+                                anchors.verticalCenterOffset: root.split ? -Theme.px(10) : 0
                                 text: noteCard.modelData.title
+                                textFormat: Text.PlainText
                                 maximumLineCount: 1
                                 elide: Text.ElideRight
                                 font.family: Theme.fontMenu
@@ -671,6 +763,7 @@ Surface {
 
     FocusScope {
         id: editorView
+        parent: panes.secondColumn
 
         visible: root.editing
         width: parent.width

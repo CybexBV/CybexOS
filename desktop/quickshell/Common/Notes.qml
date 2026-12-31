@@ -143,6 +143,14 @@ Singleton {
         return true;
     }
 
+    function togglePin(id) {
+        if (!canMutate() || !record(id))
+            return;
+        records = NotesHelpers.togglePin(records, id);
+        markDirty();
+        flush();
+    }
+
     function remove(id) {
         if (!canMutate())
             return false;

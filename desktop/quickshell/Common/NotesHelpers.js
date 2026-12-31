@@ -3,8 +3,8 @@
 // transformations can be verified without constructing the shell.
 
 var VERSION = 2;
-// Cybex OS 1.0.96 let a note have a `color` and be `pinned`. Nothing shows
-// them now, but they stay with their note, and the file keeps its version.
+// Cybex OS 1.0.96 let a note have a `color` and be `pinned`. Use that
+// file format for pins and keep existing colours through every edit.
 var STYLED_VERSION = 3;
 var LEGACY_VERSION = 1;
 var MAX_TITLE_LENGTH = 50;
@@ -386,6 +386,28 @@ function titleRequestCurrent(records, request, provider, model, effort) {
         && record.body === request.body;
 }
 
+// Pinning changes how a list is presented, never the note's age.
+function togglePin(records, id) {
+    return records.map(function(record) {
+        if (record.id !== id)
+            return record;
+        var copy = copyRecord(record);
+        if (copy.pinned)
+            delete copy.pinned;
+        else
+            copy.pinned = true;
+        return copy;
+    });
+}
+
+function matchingNotes(records, query) {
+    var needle = query.trim().toLocaleLowerCase();
+    return records.filter(function(note) {
+        return !needle || note.title.toLocaleLowerCase().includes(needle)
+            || note.body.toLocaleLowerCase().includes(needle);
+    }).sort(function(a, b) { return Number(!!b.pinned) - Number(!!a.pinned) || compareRecords(a, b); });
+}
+
 function removeRecord(records, id) {
     var list = (Array.isArray(records) || records instanceof Array) ? records : [];
     var deleted = findRecord(list, id);
@@ -596,6 +618,8 @@ var exported = {
     applyGeneratedTitle: applyGeneratedTitle,
     captureTitleRequest: captureTitleRequest,
     titleRequestCurrent: titleRequestCurrent,
+    togglePin: togglePin,
+    matchingNotes: matchingNotes,
     removeRecord: removeRecord,
     restoreDeleted: restoreDeleted,
     commitDraft: commitDraft,

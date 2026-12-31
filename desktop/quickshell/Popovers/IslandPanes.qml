@@ -8,6 +8,8 @@ Item {
     property real fraction: 0.39
     property real gap: Theme.px(40)
     property real spacing: Theme.px(12)
+    readonly property alias firstColumn: left
+    readonly property alias secondColumn: right
     property alias leading: left.data
     property alias trailing: right.data
 

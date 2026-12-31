@@ -20,6 +20,7 @@ LinkText LinkText.qml
 MediaPopover MediaPopover.qml
 MediaTimeline MediaTimeline.qml
 MonthGrid MonthGrid.qml
+NotePreview NotePreview.qml
 NotesPopover NotesPopover.qml
 OverflowPopover OverflowPopover.qml
 ReminderPopover ReminderPopover.qml

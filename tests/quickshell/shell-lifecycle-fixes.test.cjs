@@ -72,7 +72,7 @@ test("launcher commands run detached, with the text passed as an argument", () =
 
 test("the notes list is not rebuilt behind the editor and edits are debounced", () => {
     const panel = read("Popovers/NotesPopover.qml");
-    assert.match(panel, /model:\s*root\.editing \? \[\] : Notes\.records/);
+    assert.match(panel, /model:\s*root\.split \? root\.matches : root\.editing \? \[\] : Notes\.records/);
     assert.match(panel, /onTextChanged:\s*\{\s*if \(!noteEdit\.syncing\)\s*persistTimer\.restart\(\);/);
     const finish = panel.slice(panel.indexOf("function finishEditing("),
         panel.indexOf("function deleteEditing("));
