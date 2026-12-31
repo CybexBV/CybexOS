@@ -25,3 +25,16 @@ it open when the pointer leaves.
 | Before | After |
 | --- | --- |
 | ![Weather disappears in both previews](hover-before.webp) | ![The rain icon and 6° stay next to the clock](hover-after.webp) |
+
+## Choosing a city
+
+The [previous prompt](city-before.webp) sent you to Settings. In the Island,
+click the cloud and start typing. The field has focus as soon as it opens.
+
+![Weather opens with an empty city field](city-setup.png)
+
+Click a result or use the arrow keys and Enter. Only a choice saves the
+location. Escape leaves it unset. These captures use the headless shell
+and two test results for Erica.
+
+![Erica in Drenthe and Erica in Victoria shown with their countries](city-results.png)
