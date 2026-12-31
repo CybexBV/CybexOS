@@ -11,10 +11,13 @@ Surface {
     focus: visible
     // Keep the controls used from outside the scroll view alive across collections.
     readonly property var held: [timeline, changePlace]
-    padding: Weather.locationSet ? 0 : Theme.scaled(18)
+    padding: 0
     spacing: 0
+    // Both the city prompt and the forecast fill the Island's usable width.
+    // The full bar has a separate, compact surface for a first search.
     readonly property real preferredWidth: Weather.locationSet ? Theme.daySheetWidth : Theme.popWidth
-    implicitWidth: availableWidth > 0 ? Math.min(preferredWidth, availableWidth) : preferredWidth
+    implicitWidth: availableWidth <= 0 ? preferredWidth : Settings.barStyle === "island"
+        ? availableWidth : Math.min(preferredWidth, availableWidth)
     readonly property real gutter: Theme.px(21)
     readonly property bool narrow: width < Theme.type(650)
     readonly property bool small: width < Theme.type(475)
@@ -146,6 +149,7 @@ Surface {
     }
 
     onVisibleChanged: if (!visible) picker.active = false
+    onEnabledChanged: if (!enabled) picker.active = false
     // Maps Open-Meteo WMO codes to the atmospheric sky shader's six regimes:
     // 0 clear, 1 clouds, 2 fog, 3 rain, 4 snow, 5 thunderstorm.
     readonly property real weatherSkyKind: {
@@ -572,36 +576,15 @@ Surface {
         }
     }
 
-    Column {
+    Loader {
         id: locationPrompt
         visible: !Weather.locationSet
+        active: !Weather.locationSet
+        focus: active
         width: parent.width
-        spacing: Theme.scaled(12)
-
-        Accessible.role: Accessible.Grouping
-        Accessible.name: I18n.tr("Weather needs a location")
-
-        PopoverHeader {
-            glyph: "place"
-            title: I18n.tr("Weather")
-        }
-
-        Text {
-            width: parent.width
-            text: I18n.tr("Add your location to see the weather here.")
-            wrapMode: Text.Wrap
-            font.family: Theme.fontMenu
-            font.pixelSize: Theme.typography.primary
-            color: Theme.textMid
-        }
-
-        ActionButton {
-            primary: true
-            label: I18n.tr("Set location")
-            onTriggered: {
-                Settings.openWidgetSettings("weather");
-                Settings.showPanel("bar", Popouts.hostScreenName);
-            }
+        sourceComponent: WeatherPlacePicker {
+            setup: true
+            availableHeight: root.availableHeight
         }
     }
 }

@@ -50,7 +50,7 @@ Item {
     // Reserve the weather mark even when the recording timer needs its slot.
     // On a narrow output the weather stays on the clock's row.
     readonly property real weatherMark: Theme.type(18) + Theme.px(10)
-    readonly property real rightRoom: 7 * step + 2 * rule + (Weather.locationSet ? weatherMark + Theme.px(4) : 0)
+    readonly property real rightRoom: 7 * step + 2 * rule + weatherMark + Theme.px(4)
     readonly property real naturalWidth: clockRoom + 2 * (pad + Math.max(placesRoom + 3 * step, rightRoom))
     readonly property bool stacked: naturalWidth > limit
     // Too narrow for that, the controls at the edges go on a row of their own.
@@ -457,7 +457,9 @@ Item {
             host: root.host
             width: clockSpring.value
             height: root.blend(root.restHeight, root.lineHeight)
-            anchors.horizontalCenter: parent.horizontalCenter
+            // Use the same fractional centre as the neighbouring hit targets.
+            // Rounding just the clock can put its hover area over the cloud.
+            x: root.centre - width / 2
             y: root.bottomEdge ? parent.height - height : 0
             expanded: root.open
             pinned: root.pinned
@@ -846,7 +848,7 @@ Item {
                 - (root.stacked ? 0 : (Recorder.active ? 7 : 6) * pitch + 2 * root.rule)
             readonly property real withNumber: root.weatherMark + Theme.px(5) + Math.ceil(metrics.advanceWidth(note))
             readonly property bool showNumber: Weather.ready && withNumber <= room
-            offered: Weather.locationSet
+            offered: true
             selected: root.host.popoutOpen("weather")
             selectionInk: tone
             y: clock.y
@@ -858,7 +860,8 @@ Item {
             glyph: IslandItems.glyphs.weather
             tone: IslandItems.tones.weather
             note: IslandItems.notes.weather
-            label: Weather.offline ? I18n.tr("Weather · offline")
+            label: !Weather.locationSet ? I18n.tr("Weather · enter your city")
+                : Weather.offline ? I18n.tr("Weather · offline")
                 : [Weather.condition, Weather.place].filter(Boolean).join(" · ")
             onTriggered: selected ? root.pinOrDismiss() : root.page("weather")
 

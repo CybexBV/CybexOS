@@ -21,7 +21,6 @@ Singleton {
 
     // Nothing to show on this computer, or not yet.
     readonly property var missing: ({
-        weather: !Weather.locationSet || !Weather.ready && !Weather.offline,
         batt: !Battery.isLaptop,
         assistant: !Settings.assistantConfigured,
         bt: !BluetoothState.adapter
@@ -63,7 +62,8 @@ Singleton {
         shelf: "inbox",
         notifications: missed > 0 ? "notifications_active" : "notifications",
         updates: Updates.page === "restart" ? "refresh" : "deployed_code_update",
-        weather: Weather.symbol(Weather.code, Weather.isDay),
+        weather: Weather.ready || Weather.locationSet && Weather.offline
+            ? Weather.symbol(Weather.code, Weather.isDay) : "cloud",
         vol: Audio.muted || Audio.volume === 0 ? "volume_off" : Audio.volume < 50 ? "volume_down" : "volume_up",
         wifi: networkGlyph,
         bt: BluetoothState.enabled ? "bluetooth" : "bluetooth_disabled",
@@ -74,7 +74,7 @@ Singleton {
     readonly property var notes: ({
         notifications: missed > 0 ? String(missed) : "",
         shelf: newShot ? "" : String(Shelf.placed),
-        weather: Weather.temperature,
+        weather: Weather.locationSet && (Weather.ready || Weather.offline) ? Weather.temperature : "",
         vol: Settings.modOpts.vol.showPct ? Audio.volume + "%" : "",
         batt: Settings.modOpts.batt.showPct || batteryLow ? level + "%" : ""
     })
@@ -84,7 +84,8 @@ Singleton {
     readonly property var tones: ({
         notifications: missed > 0 ? Island.barInk : plain,
         updates: Island.barInk,
-        weather: Weather.offline ? Theme.barTextDisabled : Weather.barGlyphColor(Weather.code, Weather.isDay),
+        weather: !Weather.locationSet ? Theme.barWxRain
+            : Weather.offline ? Theme.barTextDisabled : Weather.barGlyphColor(Weather.code, Weather.isDay),
         wifi: offline ? Theme.barAmber : plain,
         bt: BluetoothState.connected ? plain : Theme.barTextDisabled,
         batt: batteryTone

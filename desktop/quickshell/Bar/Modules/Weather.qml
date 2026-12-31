@@ -30,7 +30,7 @@ BarModule {
         // The condition palette remains the resting identity; interaction
         // joins the shared high-foreground hover state.
         idleColor: Weather.barGlyphColor(Weather.code, Weather.isDay)
-        tooltip: !Weather.locationSet ? I18n.tr("Weather · set a location in Settings")
+        tooltip: !Weather.locationSet ? I18n.tr("Weather · enter your city")
             : Weather.offline ? I18n.tr("Weather · offline") : I18n.tr("Weather")
 
         Sym {
