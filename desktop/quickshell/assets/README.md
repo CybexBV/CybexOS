@@ -13,6 +13,10 @@ The shell chooses icons by semantic role:
 - Small animated primitives may be drawn in QML when an icon-font shape does
   not animate or align correctly.
 
+`weather/` contains five original illustrations drawn for the Island
+weather mockup. The shell selects a local WebP by conditions and daylight.
+The weather shader adds motion when effects are enabled.
+
 `nerd-icons/` names the Nerd Font icons the Control Center button can use;
 see [nerd-icons/README.md](nerd-icons/README.md) for the pinned list and its
 regeneration.

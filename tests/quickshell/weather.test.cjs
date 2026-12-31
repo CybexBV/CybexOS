@@ -177,11 +177,59 @@ test("compass points and clock times", () => {
     assert.equal(W.clockParts(""), null);
 });
 
+test("the week samples local dates every three hours, even across a skipped hour", () => {
+    const data = answer();
+    const hourly = data.hourly;
+    hourly.apparent_temperature = Array(48).fill(-2.2);
+    hourly.relative_humidity_2m = Array(48).fill(91);
+    hourly.wind_speed_10m = Array(48).fill(12);
+    hourly.wind_direction_10m = Array(48).fill(113);
+    const parsed = W.parse(data);
+    assert.equal(parsed.currentTime, data.current.time);
+    assert.equal(parsed.hours[0].feels, 6);
+    assert.equal(parsed.hours[1].feels, -2);
+    assert.equal(parsed.hours[1].windDir, "SE");
+    const tomorrow = parsed.byDate["2026-12-18"];
+    assert.deepEqual(tomorrow.map(h => h.hour), [0, 3, 6, 9, 12, 15, 18, 21]);
+    assert.equal(tomorrow[4].humidity, 91);
+    assert.equal(tomorrow[4].wind, 12);
+    assert.equal(tomorrow[4].now, false);
+    hourly.time.splice(26, 1);
+    assert.deepEqual(W.parse(data).byDate["2026-12-18"].map(h => h.hour), tomorrow.map(h => h.hour));
+    delete data.hourly;
+    assert.deepEqual(W.parse(data).byDate, {});
+});
+
+test("the summary needs a sustained drop and never treats missing data as dry", () => {
+    const hours = chances => chances.map((rain, i) => ({ hour: (22 + i) % 24, rain, time: pad((22 + i) % 24) + ":00" }));
+    assert.equal(W.easing(hours([90, 40, 29, 15])), "00:00");
+    assert.equal(W.easing(hours([90, 29, 15, 50])), "23:00");
+    for (const p of [[90, 30, 25], [90, 20, null], [86, 20, 70], [0, 1, 0], [null, 0, 0], []])
+        assert.equal(W.easing(hours(p)), null);
+    const gap = hours([90, 10, 10, 10]);
+    gap.splice(2, 1);
+    assert.equal(W.easing(gap), null);
+});
+
+test("weather readings have one minus and one degree sign, with a real zero", () => {
+    assert.equal(W.degrees(-2), "−2°");
+    assert.equal(W.degrees(-0), "0°");
+    assert.equal(W.degrees(12), "12°");
+    assert.equal(W.degrees(null), "—");
+    const day = { sunrise: "08:44", sunset: "16:26" };
+    assert.equal(W.landscape(51, false, "2026-12-31T07:30", day), "twilight");
+    assert.equal(W.landscape(0, true, "16:00", day), "sunrise");
+    assert.equal(W.landscape(0, true, "13:00", day), "sunny");
+    assert.equal(W.landscape(3, false, "22:00", null), "night");
+    assert.equal(W.landscape(3, true, "12:00", day), "overcast");
+});
+
 test("Weather.qml asks for the hours and the week in the place's time", () => {
     const weather = read("Common/Weather.qml");
     assert.match(weather, /import "WeatherHelpers\.js" as WeatherHelpers/);
     assert.match(weather,
         /"&hourly=temperature_2m,weather_code,precipitation_probability,is_day"/);
+    assert.match(weather, /",apparent_temperature,relative_humidity_2m,wind_speed_10m,wind_direction_10m"/);
     assert.match(weather,
         /"&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset"/);
     assert.match(weather, /"&timezone=auto&forecast_days=7"/);
@@ -196,44 +244,43 @@ test("Weather.qml asks for the hours and the week in the place's time", () => {
     assert.match(weather, /function describe\(code\) \{[\s\S]{0,80}return "Clear sky";/);
 });
 
-test("the weather popover takes the calendar's size and the design's two panes", () => {
+test("the chart breaks at absent chances and doesn't overshoot a peak or flatten a degree", () => {
+    const rain = W.chartPoints([100, 50, 0, 60, null, 30].map(rain => ({ rain })), false);
+    assert.equal(rain[0].y, 0);
+    assert.equal(rain[1].y, 0.5);
+    assert.equal(rain[2].y, 1);
+    assert.equal(rain[2].slope, 0);
+    assert.equal(rain[4], null);
+    assert.equal(rain[5].start, 5);
+    assert.equal(rain[5].slope, 0);
+    const cold = W.chartPoints([-2, -2, -2].map(temp => ({ temp })), true);
+    assert.ok(cold.every(p => p.y === 0.5 && p.slope === 0));
+    const mild = W.chartPoints([5, 6].map(temp => ({ temp })), true);
+    assert.equal(mild[0].y - mild[1].y, 0.25);
+});
+
+test("the weather page keeps a local selection, shares the calendar width and stacks on narrow screens", () => {
     const sheet = read("Popovers/WeatherPopover.qml");
-    const day = read("Popovers/DaySheetPopover.qml");
-
-    // Two panes at the Day sheet's width, its pane floor and divider
-    // geometry; one column at the popover width with no location.
+    const hours = read("Popovers/WeatherHours.qml");
+    const week = read("Popovers/WeatherWeek.qml");
+    const button = read("Popovers/WeatherButton.qml");
     assert.match(sheet, /readonly property real preferredWidth: Weather\.locationSet \? Theme\.daySheetWidth : Theme\.popWidth/);
-    assert.match(sheet, /readonly property real leftWidth: Math\.min\(Theme\.scaled\(266\), Math\.round\(innerWidth \* 0\.43\)\)/);
-    assert.match(day, /readonly property real leftWidth: Math\.min\(Theme\.scaled\(266\),\s*Math\.round\(innerWidth \* 0\.43\)\)/,
-        "the two panels split their panes alike");
-    assert.match(sheet, /paneHeight: Math\.max\(Theme\.daySheetPaneHeight,\s*nowPane\.naturalHeight/,
-        "the weather pane has the shared height floor");
-    assert.match(day, /Math\.max\(Theme\.daySheetPaneHeight, leftColumn\.implicitHeight\)/,
-        "the Day sheet has the shared height floor");
-    assert.match(sheet, /Rectangle \{\s*width: 1\s*height: root\.paneHeight\s*color: Theme\.stroke/);
-
-    // One header, a large reading with the degree drawn against the
-    // number's ink, six tiles and a secondary "Change place".
-    assert.match(sheet, /PopoverHeader \{\s*glyph: "place"\s*title: Weather\.place !== "" \? Weather\.place : "Weather"\s*detail: root\.freshness/);
+    assert.match(sheet, /width: root\.narrow \|\| !weekList.visible \? parent.width/);
+    assert.match(sheet, /interactive: contentHeight > height/);
     assert.match(sheet, /"Offline · updated %1"/);
-    assert.match(sheet, /font\.pixelSize: Theme\.typography\.clock/);
-    assert.match(sheet, /TextMetrics \{\s*id: numberInk[\s\S]*?TextMetrics \{\s*id: degreeInk/);
-    for (const glyph of ["temperature", "droplet", "wind", "umbrella", "sunrise", "sunset"])
-        assert.match(sheet, new RegExp(`DetailTile \\{[^}]*glyph: "${glyph}"`), glyph);
-    assert.match(sheet, /ActionButton \{\s*id: changePlace[\s\S]{0,200}?glyph: "place"\s*label: "Change place"[\s\S]{0,80}?onTriggered: root\.setLocation\(\)/);
-    assert.doesNotMatch(sheet, /ActionButton \{\s*id: changePlace[\s\S]{0,200}?primary: true/,
-        "Change place is a secondary action");
-
-    // Hours and days read out loud, at the thresholds the design shows.
-    assert.match(sheet, /model: hoursTile\.empty[\s\S]*?Accessible\.name: \(now \? "Now"/);
-    assert.match(sheet, /model: root\.week[\s\S]*?Accessible\.name: I18n\.formatDate\(date, "dddd"\)/);
+    assert.match(sheet, /Forecast\.degrees\(root\.reading\.temp\)/);
+    assert.match(sheet, /label: "Change place"[\s\S]{0,250}?onClicked: root\.setLocation\(\)/);
+    assert.match(sheet, /id: locationPrompt[\s\S]{0,300}?PopoverHeader \{[\s\S]{0,800}?ActionButton \{\s*primary: true\s*label: "Set location"/);
+    for (const glyph of ["wind", "droplet", "sunrise", "sunset"])
+        assert.ok(sheet.includes('glyph: "' + glyph + '"'));
+    assert.match(button, /Accessible\.name: label/);
+    assert.match(button, /Accessible\.selected: selected/);
+    assert.match(hours, /label: time .*Weather\.describe/);
+    assert.match(week, /label: I18n\.formatDate.*"dddd"\)/);
+    assert.match(week, /Forecast\.weekRange\(week, Weather\.temp\)/);
+    assert.match(sheet, /Weather\.byDate\[chosenDate\]/);
     assert.equal(W.HOUR_RAIN_SHOWN_AT, 30);
     assert.equal(W.DAY_RAIN_SHOWN_AT, 20);
     assert.equal(W.RAIN_SUMMARY_AT, 40);
-
-    // The no-location prompt sits under the header with the primary button.
-    assert.match(sheet, /id: locationPrompt[\s\S]{0,300}?PopoverHeader \{[\s\S]{0,800}?ActionButton \{\s*primary: true\s*label: "Set location"/);
-
-    // Every time shown is the forecast's own; nothing ticks while it is open.
-    assert.doesNotMatch(sheet, /SystemClock|WallClock/);
+    assert.doesNotMatch(sheet + week + hours, /SystemClock|WallClock|Weather\.refresh/);
 });

@@ -74,7 +74,7 @@ Singleton {
     readonly property var notes: ({
         notifications: missed > 0 ? String(missed) : "",
         shelf: newShot ? "" : String(Shelf.placed),
-        weather: Weather.ready ? Weather.temp + "°" : "—",
+        weather: Weather.temperature,
         vol: Settings.modOpts.vol.showPct ? Audio.volume + "%" : "",
         batt: Settings.modOpts.batt.showPct || batteryLow ? level + "%" : ""
     })

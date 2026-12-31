@@ -546,8 +546,7 @@ Item {
             host: root.host
             // Its place in the open header, one-based: below zero left of the
             // clock and counted from it, above zero right of it and counted
-            // from the clock on. Zero is reserved for marks that only live
-            // beside the closed clock.
+            // from the clock on. Zero has no fixed slot in the open header.
             required property int slot
             // What it is in the plan for the closed clock, if it is there.
             property string key: ""
@@ -573,7 +572,9 @@ Item {
             // Keep the controls in two groups at the page edges. Leave
             // room beside the clock for updates and an active recording.
             readonly property real edge: root.panelWidth / 2 - root.pad
-            readonly property real end: slot === 0 ? resting
+            property real pageCentre: resting
+            property real pageWidth: kept.width
+            readonly property real end: slot === 0 ? pageCentre
                 : root.stacked ? root.placesRoom - root.rowWidth / 2 + (slot + (slot < 0 ? 3.5 : 2.5)) * pitch
                 : slot < 0 ? root.placesRoom - edge + (slot + 3.5) * pitch
                 : edge - (6.5 - slot) * pitch - (slot < 6 ? root.rule : 0) - (slot < 3 ? root.rule : 0)
@@ -584,7 +585,7 @@ Item {
             x: root.centre + root.blend(rest.value, end) - width / 2
             y: root.bottomEdge ? root.height - root.headInset - height : root.headInset
             width: root.blend(persist ? kept.width : pitch, timerSlot && Recorder.active && !root.stacked ? root.recordWidth
-                : slot === 0 ? kept.width : pitch)
+                : slot === 0 ? pageWidth : pitch)
             height: root.headHeight
             bottomEdge: root.bottomEdge
             noteShown: kept.text ? 1 - Math.min(1, root.progress * 1.6) : 0
@@ -835,12 +836,24 @@ Item {
             objectName: "islandWeather"
             slot: 0
             key: "weather"
+            // Keep the live temperature beside the time while browsing a
+            // forecast. Yield the space to the recording timer or the shelf.
+            readonly property real openWidth: Theme.px(38) + Math.ceil(metrics.advanceWidth(note))
+            readonly property real start: root.clockRoom / 2 + Theme.px(4)
+            offered: selected && !root.stacked && start + openWidth
+                <= edge - (Recorder.active ? 7 : 6) * pitch - 2 * root.rule
+            selected: root.host.popoutOpen("weather")
+            selectionInk: tone
+            pageCentre: offered ? start + openWidth / 2 : resting
+            pageWidth: offered ? openWidth : kept.width
+            tooltipEnabled: !selected
+            noteShown: offered ? 1 : kept.text ? 1 - Math.min(1, root.progress * 1.6) : 0
             glyph: IslandItems.glyphs.weather
             tone: IslandItems.tones.weather
             note: IslandItems.notes.weather
             label: Weather.offline ? I18n.tr("Weather · offline")
                 : [Weather.condition, Weather.place].filter(Boolean).join(" · ")
-            onTriggered: root.page("weather")
+            onTriggered: selected ? root.pinOrDismiss() : root.page("weather")
         }
         Action {
             objectName: "islandVolume"

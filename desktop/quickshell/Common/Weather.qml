@@ -90,6 +90,11 @@ Singleton {
     // `rain` is null when the answer has no chance for that hour. Empty for
     // an answer without an hourly block.
     property var hours: []
+    // Sampled from the same reply as the next eight hours. Opening a day
+    // never contacts the provider or changes the live reading on the bar.
+    property var byDate: ({})
+    property string currentTime: ""
+    readonly property string temperature: ready ? WeatherHelpers.degrees(temp) : "—"
     // Today plus six days: [{ day, date, code, lo, hi, rain, sunrise, sunset }].
     // `day` is the short weekday name, `date` the place's "2026-12-17",
     // `sunrise`/`sunset` "08:46" in the place's time ("" when missing) and
@@ -103,6 +108,7 @@ Singleton {
         + "?latitude=" + latitude + "&longitude=" + longitude
         + "&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m,wind_direction_10m,is_day"
         + "&hourly=temperature_2m,weather_code,precipitation_probability,is_day"
+        + ",apparent_temperature,relative_humidity_2m,wind_speed_10m,wind_direction_10m"
         + "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset"
         + "&timezone=auto&forecast_days=7"
         + (imperial ? "&temperature_unit=fahrenheit&wind_speed_unit=mph" : "")
@@ -154,11 +160,18 @@ Singleton {
             refresh();
     }
 
-    // Coordinates cleared back to the default: the old sky belongs to a
-    // place that is no longer configured, so it goes rather than lingers.
+    // Keep an offline reading only for the same coordinates and units.
+    onUrlChanged: {
+        if (fetchedUrl && fetchedUrl !== url)
+            clearForecast();
+    }
+
     onLocationSetChanged: {
-        if (locationSet)
-            return;
+        if (!locationSet)
+            clearForecast();
+    }
+
+    function clearForecast() {
         if (fetchProc.running) {
             fetchProc.staleRuns++;
             fetchProc.running = false;
@@ -172,6 +185,8 @@ Singleton {
         condition = "";
         hours = [];
         days = [];
+        byDate = {};
+        currentTime = "";
     }
 
     // The sky in words, in the session's language.
@@ -293,6 +308,8 @@ Singleton {
             code = forecast.code;
             isDay = forecast.isDay;
             condition = describe(forecast.code);
+            currentTime = forecast.currentTime;
+            byDate = forecast.byDate;
             hours = forecast.hours;
             // Noon, so the weekday is the place's date in any machine zone.
             days = forecast.days.map(day => Object.assign({
