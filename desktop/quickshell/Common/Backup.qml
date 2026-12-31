@@ -22,7 +22,10 @@ Singleton {
     property string statusError: ""
     readonly property bool configured: status.configured
     readonly property bool running: status.running
-    // The Backups tab is on screen; status is polled only then.
+    // A manually started backup can outlive the Backups tab.
+    property string previousAttempt: ""
+    property bool sawProgress: false
+    readonly property bool following: IslandJobs.follows("backup")
     property bool watched: false
     // A short helper command is in flight: setup, a key, a switch, a list.
     readonly property bool busy: actionRequest.running
@@ -119,6 +122,11 @@ Singleton {
             return;
         error = "";
         unitRequest.operation = name;
+        if (name === "now" && !running && !starting) {
+            previousAttempt = status.lastAttempt;
+            sawProgress = false;
+            IslandJobs.start("backup", I18n.tr("Backup"));
+        }
         unitRequest.command = command;
         unitRequest.running = true;
         starting = true;
@@ -192,12 +200,28 @@ Singleton {
         timeoutMs: 10000
         onCompleted: (code, body, failure) => {
             root.statusError = code === 0 ? "" : BackupHelpers.errorText(code, body, failure);
-            if (code !== 0)
+            if (code !== 0) {
+                IslandJobs.finish("backup", false);
                 return;
+            }
             const next = BackupHelpers.parseStatus(body);
+            if (!next.valid)
+                IslandJobs.finish("backup", false);
             if (next.running)
                 root.starting = false;
             root.status = next;
+            if (root.following && next.valid && !unitRequest.running) {
+                if (next.running) {
+                    root.sawProgress = true;
+                    IslandJobs.progress("backup", next.progress?.percent || -1,
+                        BackupHelpers.progressLabel(next.progress));
+                } else if (root.sawProgress || next.lastAttempt !== root.previousAttempt) {
+                    root.starting = false;
+                    IslandJobs.finish("backup", next.lastResult === "ok");
+                } else if (!root.starting) {
+                    IslandJobs.finish("backup", false);
+                }
+            }
         }
     }
 
@@ -214,6 +238,8 @@ Singleton {
             if (code !== 0) {
                 root.starting = false;
                 root.error = BackupHelpers.errorText(code, body, failure);
+                if (unitRequest.operation === "now")
+                    IslandJobs.finish("backup", false);
             }
             Qt.callLater(root.refresh);
         }
@@ -242,10 +268,10 @@ Singleton {
     }
 
     // Quick while something runs, slow otherwise, and not at all while the
-    // page is closed: the timer and the helper keep their own state.
+    // page is closed unless the Island follows a manual backup.
     Timer {
-        interval: root.running || root.starting ? 1000 : 15000
-        running: root.watched
+        interval: root.running || root.starting || root.following ? 1000 : 15000
+        running: root.watched || root.following
         repeat: true
         triggeredOnStart: true
         onTriggered: root.refresh()

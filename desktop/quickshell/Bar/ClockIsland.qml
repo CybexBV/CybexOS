@@ -162,6 +162,7 @@ Item {
         item("media", "media", 15, "");
         item("reminders", "reminder", 70, reminderNote);
         add(!!IslandAgenda.meeting, "upcoming", -1, -2, 91, IslandAgenda.note);
+        add(!!IslandJobs.lead, "jobs", -1, -1, IslandJobs.lead?.failed ? 98 : 82, IslandJobs.note);
         item("assistant", "assistant", !assistant ? 0 : assistant.kind === "assistant-wait" ? 95
             : assistant.kind === "assistant-ready" ? 63 : 50, words("assistant"));
         item("shelf", "shelf", IslandItems.newShot ? 57 : 45, IslandItems.notes.shelf, count);
@@ -871,6 +872,22 @@ Item {
             note: root.reminderNote
             label: Reminders.tooltip
             onTriggered: root.page("reminders")
+        }
+        Action {
+            id: jobs
+            objectName: "islandJobs"
+            slot: 0
+            key: "jobs"
+            readonly property var task: IslandJobs.lead
+            glyph: task?.failed ? "warning" : task?.done ? "check" : task?.key === "backup" ? "database" : "download"
+            ring: !task || task.failed || task.done ? -1 : task.fraction < 0 ? 0.3 : task.fraction
+            busyRing: !!task && task.fraction < 0 && !task.failed
+            tone: task?.failed ? Theme.barRedText : Island.barInk
+            note: IslandJobs.note
+            noteColor: tone
+            label: task ? task.title + " · " + task.detail : ""
+            onPointed: over => root.pointAt(jobs, "activity", over)
+            onTriggered: root.page("activity")
         }
         Action {
             id: upcoming

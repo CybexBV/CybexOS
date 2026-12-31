@@ -175,5 +175,5 @@ test("the Backups tab is personal files only, with setup inline", () => {
     assert.doesNotMatch(service, /clipboardText|execDetached\(\["wl-copy"/,
         "the recovery key never reaches clipboard history or argv");
     assert.doesNotMatch(service, /FileView|writeAdapter|setText\(/, "the shell never stores the key");
-    assert.match(service, /running: root\.watched/, "status is polled only while the page is shown");
+    assert.match(service, /running: root\.watched \|\| root\.following/, "only a manual backup can hold the poll after closing");
 });

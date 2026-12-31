@@ -31,6 +31,11 @@ Surface {
             add(!!IslandAgenda.url, "videocam", I18n.tr("Join"), "", () => IslandAgenda.join());
             add(true, "close", I18n.tr("Dismiss countdown"), "", () => IslandAgenda.dismiss());
         }
+        for (const task of IslandJobs.tasks) {
+            add(true, task.failed ? "warning" : task.done ? "check" : "download", task.title, task.detail,
+                () => root.openJob(task.key), I18n.tr("Open"));
+            add(task.failed, "close", I18n.tr("Dismiss"), task.title, () => IslandJobs.remove(task.key));
+        }
         const live = bar ? bar.liveActivity : null;
         add(Privacy.sharing || Privacy.masking, "security", Privacy.sharing ? I18n.tr("Sharing your screen")
             : I18n.tr("Private details hidden"), I18n.tr("Privacy settings"),
@@ -58,6 +63,17 @@ Surface {
         add(SysInfo.nightLightEffective, "sunset", I18n.tr("Night light"), "", () => SysInfo.toggleNightLight(), I18n.tr("Turn off"));
         add(GameMode.active, "sports_esports", I18n.tr("Game mode"), "", () => GameMode.turnOff(), I18n.tr("Turn off"));
         return list;
+    }
+    function openJob(key) {
+        if (key === "shelf") {
+            page("shelf");
+            return;
+        }
+        Popouts.close();
+        if (key === "backup")
+            Settings.showPanel("backup", bar.outputName, "", "backups");
+        else
+            Software.show();
     }
     function page(name) {
         Popouts.openPanel(name, "center", undefined, bar.outputName);

@@ -35,6 +35,7 @@ Item {
     property color tone: "transparent"
     // How much of its time is left, drawn around the mark; -1 for none.
     property real ring: -1
+    property bool busyRing: false
     // The mark's middle, from that of the button: words push it aside.
     readonly property real markOffset: (face.width - row.width) / 2
     // A picture instead of the glyph, such as a cover.
@@ -110,6 +111,13 @@ Item {
                 active: root.ring >= 0
                 sourceComponent: Shape {
                     id: dial
+                    RotationAnimator on rotation {
+                        running: root.busyRing && root.visible && !Theme.reducedMotion
+                        from: 0
+                        to: 360
+                        duration: 1400
+                        loops: Animation.Infinite
+                    }
                     readonly property real radius: width / 2 - Theme.px(1)
                     preferredRendererType: Shape.CurveRenderer
                     property real part: Math.max(0.02, root.ring)
