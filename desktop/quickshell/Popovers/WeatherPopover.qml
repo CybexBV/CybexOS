@@ -9,6 +9,8 @@ Surface {
     id: root
 
     focus: visible
+    // Keep the controls used from outside the scroll view alive across collections.
+    readonly property var held: [timeline, changePlace]
     padding: Weather.locationSet ? 0 : Theme.scaled(18)
     spacing: 0
     readonly property real preferredWidth: Weather.locationSet ? Theme.daySheetWidth : Theme.popWidth

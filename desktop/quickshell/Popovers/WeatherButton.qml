@@ -15,6 +15,7 @@ Controls.AbstractButton {
     padding: 0
     hoverEnabled: true
     activeFocusOnTab: enabled && visible
+    Accessible.role: Accessible.Button
     Accessible.name: label
     Accessible.selected: selected
     Keys.onReturnPressed: click()
