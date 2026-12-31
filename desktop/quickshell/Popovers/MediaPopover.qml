@@ -3,11 +3,9 @@ import QtQuick
 import QtQuick.Effects
 import Quickshell.Services.Mpris
 import "../Common"
-import "../Common/Format.js" as Format
 
 // The media panel: which app is playing and a way to it, the cover and the
-// track, a seek bar, the usual centred transport, this player's own volume,
-// and every other player underneath.
+// track, a seek bar, playback controls and this player's own volume.
 //
 // It shows Media.player, the same player as the bar chip. Picking one of the
 // other players pins it for both until another player starts playing.
@@ -24,20 +22,30 @@ Surface {
     readonly property var player: Media.player
     readonly property var others: Media.others
     readonly property bool playing: Media.playing
-    readonly property real len: Media.length
-    readonly property bool seekable: player !== null && player.canSeek && len > 0
-    // No length and no seeking is what a live stream looks like over MPRIS.
-    readonly property bool live: player !== null && len <= 0 && !player.canSeek
     readonly property bool hasArt: player !== null && player.trackArtUrl !== ""
     property string announcement: ""
 
     readonly property bool inIsland: Island.active
-    readonly property int heroSize: inIsland ? Theme.px(112) : 104
+    readonly property bool stacked: inIsland && width < Theme.px(610)
+    readonly property bool separateVolume: !inIsland || width < Theme.px(420)
+    readonly property int heroSize: !inIsland ? 104 : stacked ? Math.round(width * 0.25) : Theme.px(184)
+    readonly property bool multiple: others.length > 0
+    property bool sourcesOpen: false
+    onMultipleChanged: sourcesOpen = false
+
+    function handleEscape(): bool {
+        if (!sourcesOpen)
+            return false;
+        sourcesOpen = false;
+        sourceButton.forceActiveFocus();
+        return true;
+    }
+
     readonly property color highlight: inIsland ? Island.playerInk : Theme.textHi
     readonly property color playFill: inIsland ? Qt.tint(Theme.textHi, Qt.alpha(highlight, 0.45)) : Theme.textHi
-    readonly property int gutter: inIsland ? Theme.px(24) : Theme.panelPadding
+    readonly property int gutter: !inIsland ? Theme.panelPadding : stacked ? Theme.px(16) : Theme.px(10)
     implicitWidth: Math.min(availableWidth > 0 ? availableWidth : Infinity,
-        inIsland ? Theme.px(554) : Theme.popWidth)
+        inIsland ? Theme.px(730) : Theme.popWidth)
     readonly property int headerHeight: 44
     readonly property int washHeight: headerHeight + heroSize + 46
     // How much of the artwork survives the scrim at the top of the panel. A
@@ -57,7 +65,8 @@ Surface {
     // Space or Enter presses the focused one.
     Keys.onPressed: event => {
         if (event.key === Qt.Key_Escape) {
-            Popouts.close();
+            if (!handleEscape())
+                Popouts.close();
         } else if (!root.player) {
             return;
         } else if (event.key === Qt.Key_Space) {
@@ -78,6 +87,11 @@ Surface {
             return;
         }
         event.accepted = true;
+    }
+
+    function showPlayer() {
+        if (Media.show(player))
+            Popouts.close();
     }
 
     function announceMedia() {
@@ -102,15 +116,20 @@ Surface {
         });
     }
 
-    onVisibleChanged: focusInitial()
+    onVisibleChanged: {
+        if (!visible)
+            sourcesOpen = false;
+        focusInitial();
+    }
     onPlayerChanged: {
+        sourcesOpen = false;
         announceMedia();
         focusInitial();
     }
     onPlayingChanged: announceMedia()
 
     readonly property string trackKey: player
-        ? player.trackTitle + "\n" + player.trackArtist + "\n" + player.identity : ""
+        ? player.trackTitle + "\n" + player.trackArtist + "\n" + player.dbusName : ""
     onTrackKeyChanged: {
         announceMedia();
         if (visible && !Theme.reducedMotion && trackKey !== "")
@@ -162,19 +181,17 @@ Surface {
         }
     }
 
-    // A round control. `filled` is play, the panel's one filled button; the
-    // modifiers light in the accent with a dot under them while on; `shown`
-    // false keeps a slot for a modifier the player does not have, so the
-    // transport stays centred.
+    // Play is the only filled button. Active modifiers have a dot below them.
     component TransportButton: Rectangle {
         id: button
 
         property string glyph
-        // Play and pause are drawn solid (PlayGlyph); the rest are outlines.
+        // The Island also uses the filled triangle for the two skip controls.
         property bool playGlyph: false
         property bool playGlyphPlaying: false
-        property int diameter: 42
-        property int glyphSize: Theme.iconLarge
+        readonly property bool skip: root.inIsland && (glyph === "skip_previous" || glyph === "skip_next")
+        property int diameter: root.inIsland ? Theme.px(40) : 42
+        property int glyphSize: root.inIsland ? Theme.type(24) : Theme.iconLarge
         property bool filled: false
         property bool active: false
         property bool toggle: false
@@ -250,12 +267,12 @@ Surface {
         }
 
         readonly property color inkColor: button.filled ? Qt.rgba(root.surfaceColor.r, root.surfaceColor.g, root.surfaceColor.b, 1)
-            : button.active ? Theme.accentText
+            : button.active ? root.highlight
             : button.hovered ? Theme.textHi : Theme.icon
 
         Sym {
             anchors.centerIn: parent
-            visible: !button.playGlyph
+            visible: !button.playGlyph && !button.skip
             name: button.glyph
             size: button.glyphSize
             color: button.inkColor
@@ -263,7 +280,18 @@ Surface {
 
         PlayGlyph {
             anchors.centerIn: parent
-            visible: button.playGlyph
+            visible: button.playGlyph || button.skip
+            rotation: button.glyph === "skip_previous" ? 180 : 0
+            anchors.horizontalCenterOffset: !button.skip ? 0 : rotation ? 2 : -2
+            Rectangle {
+                visible: button.skip
+                anchors.left: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                height: parent.height * 0.8
+                width: Theme.px(3)
+                radius: width / 2
+                color: button.inkColor
+            }
             playing: button.playGlyphPlaying
             size: Math.round(button.glyphSize * 0.75)
             color: button.inkColor
@@ -277,7 +305,7 @@ Surface {
             width: 4
             height: 4
             radius: 2
-            color: Theme.accentText
+            color: root.highlight
         }
 
         MouseArea {
@@ -299,6 +327,7 @@ Surface {
 
         property string glyph
         property color tone: Theme.icon
+        property int glyphSize: Theme.iconMedium
         property string accessibleName: ""
         signal triggered
 
@@ -329,8 +358,9 @@ Surface {
 
         Sym {
             anchors.centerIn: parent
+            visible: iconButton.glyph !== ""
             name: iconButton.glyph
-            size: Theme.iconMedium
+            size: iconButton.glyphSize
             color: iconButton.hovered ? Theme.textHi : iconButton.tone
         }
 
@@ -461,16 +491,14 @@ Surface {
 
     // ---- header: the app, its state, and a way to it ------------------------
     Item {
-        id: appHeader
         width: parent.width
-        height: root.inIsland ? Theme.px(12) : root.headerHeight
-        visible: root.player !== null
+        height: root.headerHeight
+        visible: !root.inIsland && root.player !== null
 
         Row {
             id: appInfo
-            x: root.inIsland ? trackDetails.x : root.gutter
-            y: root.inIsland ? appHeader.height + trackDetails.y - height - Theme.px(7)
-                : (parent.height - height) / 2
+            x: root.gutter
+            y: (parent.height - height) / 2
             spacing: 8
 
             MediaArt {
@@ -487,11 +515,12 @@ Surface {
             Text {
                 anchors.verticalCenter: parent.verticalCenter
                 width: Math.min(implicitWidth, Math.max(0,
-                    (root.inIsland ? trackDetails.width : root.width - root.gutter * 2) - stateLabel.width - 80))
+                    root.width - root.gutter * 2 - stateLabel.width - 80))
                 text: root.player ? root.player.identity : ""
+                textFormat: Text.PlainText
                 elide: Text.ElideRight
                 font.family: Theme.fontMenu
-                font.pixelSize: root.inIsland ? Theme.typography.secondary : Theme.typography.primary
+                font.pixelSize: Theme.typography.primary
                 font.weight: Theme.weightSemibold
                 color: Theme.textHi
             }
@@ -499,7 +528,6 @@ Surface {
             LevelBars {
                 anchors.verticalCenter: parent.verticalCenter
                 active: root.playing
-                tone: root.inIsland ? root.highlight : Theme.accentText
             }
 
             Text {
@@ -521,39 +549,46 @@ Surface {
             visible: root.player !== null && Media.canShow(root.player)
             glyph: "open_in_new"
             accessibleName: I18n.format("Show %1", [root.player ? root.player.identity : ""])
-            onTriggered: {
-                if (Media.show(root.player))
-                    Popouts.close();
-            }
+            onTriggered: root.showPlayer()
         }
     }
 
-    // ---- cover and track ------------------------------------------------------
+    // On wide islands the cover spans all three rows. The narrow layout
+    // puts the timeline and controls below it. A floating panel keeps its
+    // own header above the cover and volume row below the transport.
     Item {
+        id: deck
+        readonly property bool wide: root.inIsland && !root.stacked
+        readonly property real inset: root.inIsland ? Theme.px(14) : 0
+        readonly property real topHeight: !root.inIsland ? root.heroSize : Math.max(root.heroSize,
+            trackDetails.height + (wide ? seek.height + transport.height + Theme.px(12) : 0))
+        readonly property real controlsX: wide ? trackDetails.x : root.gutter
+        readonly property real room: Math.max(0, width - controlsX - root.gutter)
         width: parent.width
-        height: root.inIsland ? Math.max(root.heroSize, trackDetails.height + trackDetails.sourceHeight) : root.heroSize
+        height: transport.y + transport.height
+            + (root.separateVolume && Media.volumeAvailable ? volumeBar.height : 0)
+            + (root.inIsland ? Theme.px(26) : 10)
         visible: root.player !== null
 
         MediaArt {
             id: hero
+            objectName: "mediaCover"
             x: root.gutter
-            anchors.verticalCenter: parent.verticalCenter
+            y: deck.inset + (deck.topHeight - height) / 2
             width: root.heroSize
             height: root.heroSize
-            radius: Theme.cardRadius + 3
+            radius: root.inIsland ? Theme.px(16) : Theme.cardRadius + 3
             player: root.player
             markColor: Theme.textDim
         }
 
         Item {
             id: trackDetails
-            readonly property real sourceHeight: root.inIsland ? appInfo.height + Theme.px(7) : 0
             anchors.left: hero.right
-            anchors.leftMargin: root.inIsland ? Theme.px(22) : 14
+            anchors.leftMargin: !root.inIsland ? 14 : Theme.px(root.stacked ? 16 : 28)
             anchors.right: parent.right
             anchors.rightMargin: root.gutter
-            anchors.verticalCenter: hero.verticalCenter
-            anchors.verticalCenterOffset: sourceHeight / 2
+            y: deck.inset + (deck.wide ? 0 : (deck.topHeight - height) / 2)
             height: trackColumn.implicitHeight
 
             Column {
@@ -571,35 +606,136 @@ Surface {
                     text: root.player && root.player.trackTitle !== ""
                         ? root.player.trackTitle : I18n.tr("Unknown track")
                     font.family: Theme.fontMenu
-                    font.pixelSize: root.inIsland ? Theme.type(24) : Theme.typography.title
+                    font.pixelSize: !root.inIsland ? Theme.typography.title : Theme.type(root.stacked ? 21 : 29)
                     font.weight: Theme.weightBold
-                    font.letterSpacing: -0.3
+                    font.letterSpacing: root.inIsland ? -0.8 : -0.3
                     color: Theme.textHi
                     wrapMode: Text.Wrap
                     maximumLineCount: 2
                     elide: Text.ElideRight
-                    lineHeight: 1.15
+                    lineHeight: root.inIsland ? 1 : 1.15
                 }
 
-                Text {
+                Item {
                     width: parent.width
-                    topPadding: 2
-                    visible: text !== ""
-                    textFormat: Text.PlainText
-                    text: !root.player ? "" : root.inIsland
-                        ? [root.player.trackArtist, root.player.trackAlbum].filter(Boolean).join("  ·  ")
-                        : root.player.trackArtist
-                    font.family: Theme.fontMenu
-                    font.pixelSize: Theme.typography.primary
-                    font.weight: Theme.weightSemibold
-                    color: Theme.textMid
-                    elide: Text.ElideRight
+                    height: Math.max(artist.implicitHeight + 2, root.inIsland ? sourceButton.height : 0)
+                    visible: root.inIsland || artist.text !== ""
+
+                    Text {
+                        id: artist
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: !root.inIsland ? parent.width : Math.min(implicitWidth,
+                            Math.max(0, parent.width - sourceButton.width - launch.width - Theme.px(22)))
+                        textFormat: Text.PlainText
+                        text: root.player ? root.player.trackArtist : ""
+                        font.family: Theme.fontMenu
+                        font.pixelSize: root.inIsland ? Theme.type(16) : Theme.typography.primary
+                        font.weight: root.inIsland ? Theme.weightMedium : Theme.weightSemibold
+                        color: Theme.textMid
+                        elide: Text.ElideRight
+                    }
+
+                    Rectangle {
+                        visible: root.inIsland && artist.width > 0
+                        anchors.left: artist.right
+                        anchors.leftMargin: Theme.px(9)
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: Theme.px(3)
+                        height: width
+                        radius: width / 2
+                        color: Theme.textDim
+                    }
+
+                    // With several sources the name opens the list and the
+                    // arrow still brings the selected app to the front.
+                    IconButton {
+                        id: sourceButton
+                        objectName: "mediaSource"
+                        readonly property bool raiseable: Media.canShow(root.player)
+                        readonly property bool interactive: root.multiple || raiseable
+                        readonly property real extra: root.multiple ? Theme.px(20) : 0
+                        visible: root.inIsland
+                        enabled: interactive
+                        activeFocusOnTab: interactive
+                        anchors.left: artist.right
+                        anchors.leftMargin: artist.width > 0 ? Theme.px(16) : -Theme.px(5)
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: Math.min(sourceLabel.implicitWidth + Theme.px(33) + extra,
+                            Math.max(Theme.px(54), parent.width * 0.72 - launch.width))
+                        height: Theme.px(30)
+                        Accessible.role: interactive ? Accessible.Button : Accessible.StaticText
+                        Accessible.expandable: root.multiple
+                        Accessible.expanded: root.sourcesOpen
+                        Accessible.name: root.multiple ? sourceLabel.text + " · " + I18n.tr("Other players")
+                            : raiseable ? launch.accessibleName : sourceLabel.text
+                        onTriggered: {
+                            if (root.multiple) {
+                                root.sourcesOpen = !root.sourcesOpen;
+                                if (root.sourcesOpen)
+                                    Qt.callLater(() => otherRows.itemAt(0)?.forceActiveFocus());
+                            } else if (raiseable) {
+                                root.showPlayer();
+                            }
+                        }
+
+                        MediaArt {
+                            id: mark
+                            x: Theme.px(5)
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: Theme.px(17)
+                            height: width
+                            tile: false
+                            markOnly: true
+                            player: root.player
+                            markColor: Theme.textMid
+                        }
+
+                        Text {
+                            id: sourceLabel
+                            anchors.left: mark.right
+                            anchors.leftMargin: Theme.px(5)
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: Math.max(0, sourceButton.width - Theme.px(33) - sourceButton.extra)
+                            text: root.player ? root.player.identity || I18n.tr("Media") : ""
+                            textFormat: Text.PlainText
+                            elide: Text.ElideRight
+                            font.family: Theme.fontMenu
+                            font.pixelSize: Theme.type(14)
+                            font.weight: Theme.weightMedium
+                            color: sourceButton.hovered ? Theme.textHi : Theme.textMid
+                        }
+
+                        Sym {
+                            anchors.right: parent.right
+                            anchors.rightMargin: Theme.px(4)
+                            anchors.verticalCenter: parent.verticalCenter
+                            visible: root.multiple
+                            name: root.sourcesOpen ? "expand_less" : "expand_more"
+                            size: Theme.type(16)
+                            color: root.highlight
+                        }
+                    }
+
+                    IconButton {
+                        id: launch
+                        visible: root.inIsland && sourceButton.raiseable
+                        anchors.left: sourceButton.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: sourceButton.raiseable ? Theme.px(26) : 0
+                        height: sourceButton.height
+                        glyph: "open_in_new"
+                        glyphSize: Theme.type(15)
+                        tone: Theme.textMid
+                        accessibleName: showButton.accessibleName
+                        onTriggered: root.showPlayer()
+                    }
                 }
 
                 Text {
                     width: parent.width
                     visible: !root.inIsland && text !== ""
                     text: root.player ? root.player.trackAlbum : ""
+                    textFormat: Text.PlainText
                     font.family: Theme.fontMenu
                     font.pixelSize: Theme.typography.secondary
                     font.weight: Theme.weightMedium
@@ -630,284 +766,157 @@ Surface {
                 }
             }
         }
-    }
 
-    // ---- seek -------------------------------------------------------------------
-    // Thicker under the pointer, with the time the pointer is over. A drag
-    // previews and seeks once, on release. The end time switches to the time
-    // remaining and stays that way for the session.
-    Item {
-        id: seek
-        objectName: "mediaSeek"
-
-        readonly property bool hovered: seekMouse.containsMouse || seekMouse.pressed
-        property real preview: -1
-        readonly property real shownPosition: preview >= 0 ? preview : Media.position
-        readonly property real ratio: root.len > 0 ? Format.clamp01(shownPosition / root.len) : 0
-
-        function timeAt(x) {
-            return Format.clamp01(x / seekTrack.width) * root.len;
+        MediaTimeline {
+            id: seek
+            objectName: "mediaSeek"
+            inIsland: root.inIsland
+            highlight: root.highlight
+            trackKey: root.trackKey
+            x: deck.controlsX
+            width: deck.room
+            y: deck.wide ? trackDetails.y + trackDetails.height
+                + (deck.topHeight - trackDetails.height - height - transport.height) / 2
+                : deck.inset + deck.topHeight + (root.stacked ? Theme.px(10) : 0)
         }
 
-        width: parent.width - root.gutter * 2
-        x: root.gutter
-        height: 52
-        visible: root.player !== null
-        Accessible.role: Accessible.Slider
-        Accessible.name: I18n.tr("Seek")
-        Accessible.description: Format.mmss(Media.position)
-        Accessible.onIncreaseAction: Media.seekBy(10)
-        Accessible.onDecreaseAction: Media.seekBy(-10)
+        Item {
+            id: transport
+            x: deck.controlsX
+            width: deck.room
+            height: root.inIsland ? playButton.height : 68
+            y: deck.wide ? deck.inset + deck.topHeight - height
+                : seek.y + seek.height + (root.stacked ? Theme.px(8) : 0)
 
-        Rectangle {
-            id: seekTrack
-            y: 24 - height / 2
-            width: parent.width
-            height: seek.hovered && root.seekable ? 6 : 4
-            radius: height / 2
-            color: Qt.rgba(Theme.textHi.r, Theme.textHi.g, Theme.textHi.b, 0.14)
-
-            Behavior on height {
-                NumberAnimation { duration: Theme.reducedMotion ? 0 : Theme.quick }
-            }
-
-            Rectangle {
-                width: root.live ? parent.width : parent.width * seek.ratio
-                height: parent.height
-                radius: parent.radius
-                color: root.seekable ? root.highlight : Theme.textFaint
-            }
-
-            Rectangle {
-                visible: root.seekable
-                x: parent.width * seek.ratio - width / 2
+            Row {
                 anchors.verticalCenter: parent.verticalCenter
-                width: 12
-                height: 12
-                radius: 6
-                color: Theme.textHi
-                scale: seek.hovered ? 1 : 0
+                x: root.separateVolume ? (parent.width - width) / 2 : -Theme.px(9)
+                spacing: !root.inIsland ? 12 : Theme.px(root.stacked ? 4 : 9)
 
-                Behavior on scale {
-                    NumberAnimation { duration: Theme.reducedMotion ? 0 : Theme.quick }
+                TransportButton {
+                    anchors.verticalCenter: parent.verticalCenter
+                    glyph: "shuffle"
+                    diameter: root.inIsland ? Theme.px(40) : 34
+                    glyphSize: root.inIsland ? Theme.type(20) : Theme.iconMedium
+                    toggle: true
+                    shown: root.player !== null && root.player.shuffleSupported
+                    active: root.player !== null && root.player.shuffle
+                    available: root.player !== null && root.player.canControl
+                    accessibleName: I18n.tr("Shuffle")
+                    accessibleDescription: active ? I18n.tr("On") : I18n.tr("Off")
+                    onTriggered: root.player.shuffle = !root.player.shuffle
+                }
+
+                TransportButton {
+                    anchors.verticalCenter: parent.verticalCenter
+                    glyph: "skip_previous"
+                    available: root.player !== null && root.player.canGoPrevious
+                    accessibleName: I18n.tr("Previous track")
+                    onTriggered: root.player.previous()
+                }
+
+                TransportButton {
+                    id: playButton
+                    objectName: "mediaPlay"
+                    anchors.verticalCenter: parent.verticalCenter
+                    playGlyph: true
+                    playGlyphPlaying: root.playing
+                    diameter: root.inIsland ? Math.max(44, Theme.px(54)) : 54
+                    glyphSize: root.inIsland ? Theme.type(30) : Theme.iconHero
+                    filled: true
+                    available: root.player !== null && root.player.canTogglePlaying
+                    accessibleName: root.playing ? I18n.tr("Pause") : I18n.tr("Play")
+                    onTriggered: root.player.togglePlaying()
+                }
+
+                TransportButton {
+                    anchors.verticalCenter: parent.verticalCenter
+                    glyph: "skip_next"
+                    available: root.player !== null && root.player.canGoNext
+                    accessibleName: I18n.tr("Next track")
+                    onTriggered: root.player.next()
+                }
+
+                TransportButton {
+                    anchors.verticalCenter: parent.verticalCenter
+                    // Repeat has two on-states, so one track takes its own mark.
+                    glyph: root.player && root.player.loopState === MprisLoopState.Track
+                        ? "repeat_one" : "repeat"
+                    diameter: root.inIsland ? Theme.px(40) : 34
+                    glyphSize: root.inIsland ? Theme.type(20) : Theme.iconMedium
+                    toggle: true
+                    shown: root.player !== null && root.player.loopSupported
+                    active: root.player !== null && root.player.loopState !== MprisLoopState.None
+                    available: root.player !== null && root.player.canControl
+                    accessibleName: I18n.tr("Repeat")
+                    accessibleDescription: !root.player
+                        || root.player.loopState === MprisLoopState.None ? I18n.tr("Off")
+                        : root.player.loopState === MprisLoopState.Track ? I18n.tr("One track") : I18n.tr("Playlist")
+                    onTriggered: {
+                        const s = root.player.loopState;
+                        root.player.loopState = s === MprisLoopState.None ? MprisLoopState.Playlist
+                            : s === MprisLoopState.Playlist ? MprisLoopState.Track
+                            : MprisLoopState.None;
+                    }
                 }
             }
         }
 
-        // The time under the pointer.
-        Rectangle {
-            visible: seekMouse.containsMouse && root.seekable
-            x: Math.max(0, Math.min(seek.width - width, seekMouse.mouseX - width / 2))
-            y: seekTrack.y - height - 4
-            width: hoverTime.implicitWidth + 12
-            height: hoverTime.implicitHeight + 6
-            radius: 5
-            color: Theme.menuBg
-            border.width: 1
-            border.color: Theme.hairline
+        Item {
+            id: volumeBar
+            visible: Media.volumeAvailable
+            width: !root.inIsland ? parent.width : root.separateVolume ? parent.width * 0.66
+                : Math.min(Theme.px(146), deck.room * 0.31)
+            height: root.separateVolume ? 40 : transport.height
+            x: root.separateVolume ? (parent.width - width) / 2 : parent.width - root.gutter - width
+            y: transport.y + (root.separateVolume ? transport.height : 0)
+
+            HoverHandler { id: volumeHover }
+
+            IconButton {
+                id: muteButton
+                objectName: "mediaMute"
+                x: root.inIsland ? 0 : Theme.panelPadding - 6
+                anchors.verticalCenter: parent.verticalCenter
+                glyph: Media.muted || Media.volume <= 0 ? "volume_off"
+                    : Media.volume < 0.5 ? "volume_down" : "volume_up"
+                tone: Media.muted ? Theme.redText : Theme.icon
+                accessibleName: Media.muted ? I18n.tr("Unmute") : I18n.tr("Mute")
+                onTriggered: Media.toggleMuted()
+            }
+
+            HSlider {
+                id: volumeSlider
+                objectName: "mediaVolume"
+                anchors.left: muteButton.right
+                anchors.leftMargin: 6
+                anchors.right: root.inIsland ? parent.right : volumeText.left
+                anchors.rightMargin: root.inIsland ? 0 : 10
+                anchors.verticalCenter: parent.verticalCenter
+                height: 30
+                value: Media.muted ? 0 : Media.volume
+                dimmed: !root.inIsland && Media.muted
+                accessibleName: I18n.format("%1 volume", [root.player ? root.player.identity : ""])
+                onMoved: v => Media.setVolume(v)
+            }
 
             Text {
-                id: hoverTime
-                anchors.centerIn: parent
-                text: Format.mmss(seek.timeAt(seekMouse.mouseX))
+                id: volumeText
+                visible: !root.inIsland || volumeHover.hovered || volumeSlider.activeFocus
+                anchors.right: parent.right
+                anchors.rightMargin: root.inIsland ? 0 : Theme.panelPadding
+                anchors.verticalCenter: parent.verticalCenter
+                anchors.verticalCenterOffset: root.inIsland ? -Theme.px(23) : 0
+                width: Math.max(36, implicitWidth)
+                horizontalAlignment: Text.AlignRight
+                text: Media.muted ? I18n.tr("Muted") : Math.round(Media.volume * 100) + "%"
                 font.family: Theme.fontNumeric
                 font.pixelSize: Theme.typography.metadata
-                font.weight: Theme.weightSemibold
+                font.weight: Theme.weightMedium
                 font.features: Theme.tabularNumberFeatures
-                color: Theme.textHi
+                color: Media.muted ? Theme.redText : Theme.textDim
             }
         }
-
-        MouseArea {
-            id: seekMouse
-            x: 0
-            y: seekTrack.y - 8
-            width: parent.width
-            height: seekTrack.height + 16
-            hoverEnabled: true
-            enabled: root.seekable
-            cursorShape: Qt.PointingHandCursor
-            onPressed: mouse => seek.preview = seek.timeAt(mouse.x)
-            onPositionChanged: mouse => {
-                if (pressed)
-                    seek.preview = seek.timeAt(mouse.x);
-            }
-            onReleased: mouse => {
-                Media.seek(seek.timeAt(mouse.x));
-                seek.preview = -1;
-            }
-            onCanceled: seek.preview = -1
-        }
-
-        Text {
-            anchors.left: parent.left
-            y: 34
-            text: root.live ? I18n.tr("Live") : Format.mmss(seek.shownPosition)
-            font.family: Theme.fontNumeric
-            font.pixelSize: Theme.typography.metadata
-            font.weight: root.live ? Theme.weightBold : Theme.weightMedium
-            font.features: Theme.tabularNumberFeatures
-            font.capitalization: root.live ? Font.AllUppercase : Font.MixedCase
-            color: root.live ? Theme.redText : Theme.textMid
-        }
-
-        Text {
-            id: endTime
-            anchors.right: parent.right
-            y: 34
-            visible: root.len > 0
-            text: Media.showRemaining ? "-" + Format.mmss(root.len - seek.shownPosition)
-                : Format.mmss(root.len)
-            font.family: Theme.fontNumeric
-            font.pixelSize: Theme.typography.metadata
-            font.weight: Theme.weightMedium
-            font.features: Theme.tabularNumberFeatures
-            color: endMouse.containsMouse ? Theme.textHi : Theme.textDim
-            Accessible.role: Accessible.Button
-            Accessible.name: Media.showRemaining ? I18n.tr("Show track length") : I18n.tr("Show time remaining")
-            Accessible.onPressAction: Media.showRemaining = !Media.showRemaining
-
-            MouseArea {
-                id: endMouse
-                anchors.fill: parent
-                anchors.margins: -6
-                hoverEnabled: true
-                cursorShape: Qt.PointingHandCursor
-                onClicked: Media.showRemaining = !Media.showRemaining
-            }
-        }
-    }
-
-    // ---- transport --------------------------------------------------------------
-    Item {
-        width: parent.width
-        height: 68
-        visible: root.player !== null
-
-        Row {
-            anchors.centerIn: parent
-            spacing: 12
-
-            TransportButton {
-                anchors.verticalCenter: parent.verticalCenter
-                glyph: "shuffle"
-                diameter: 34
-                glyphSize: Theme.iconMedium
-                toggle: true
-                shown: root.player !== null && root.player.shuffleSupported
-                active: root.player !== null && root.player.shuffle
-                available: root.player !== null && root.player.canControl
-                accessibleName: I18n.tr("Shuffle")
-                accessibleDescription: active ? I18n.tr("On") : I18n.tr("Off")
-                onTriggered: root.player.shuffle = !root.player.shuffle
-            }
-
-            TransportButton {
-                anchors.verticalCenter: parent.verticalCenter
-                glyph: "skip_previous"
-                available: root.player !== null && root.player.canGoPrevious
-                accessibleName: I18n.tr("Previous track")
-                onTriggered: root.player.previous()
-            }
-
-            TransportButton {
-                id: playButton
-                objectName: "mediaPlay"
-                anchors.verticalCenter: parent.verticalCenter
-                playGlyph: !root.inIsland
-                glyph: root.playing ? "pause" : "play_arrow"
-                playGlyphPlaying: root.playing
-                diameter: root.inIsland ? Math.max(44, Theme.px(48)) : 54
-                glyphSize: root.inIsland ? Theme.type(27) : Theme.iconHero
-                filled: true
-                available: root.player !== null && root.player.canTogglePlaying
-                accessibleName: root.playing ? I18n.tr("Pause") : I18n.tr("Play")
-                onTriggered: root.player.togglePlaying()
-            }
-
-            TransportButton {
-                anchors.verticalCenter: parent.verticalCenter
-                glyph: "skip_next"
-                available: root.player !== null && root.player.canGoNext
-                accessibleName: I18n.tr("Next track")
-                onTriggered: root.player.next()
-            }
-
-            TransportButton {
-                anchors.verticalCenter: parent.verticalCenter
-                // Repeat has two on-states, so one track takes its own mark.
-                glyph: root.player && root.player.loopState === MprisLoopState.Track
-                    ? "repeat_one" : "repeat"
-                diameter: 34
-                glyphSize: Theme.iconMedium
-                toggle: true
-                shown: root.player !== null && root.player.loopSupported
-                active: root.player !== null && root.player.loopState !== MprisLoopState.None
-                available: root.player !== null && root.player.canControl
-                accessibleName: I18n.tr("Repeat")
-                accessibleDescription: !root.player
-                    || root.player.loopState === MprisLoopState.None ? I18n.tr("Off")
-                    : root.player.loopState === MprisLoopState.Track ? I18n.tr("One track") : I18n.tr("Playlist")
-                onTriggered: {
-                    const s = root.player.loopState;
-                    root.player.loopState = s === MprisLoopState.None ? MprisLoopState.Playlist
-                        : s === MprisLoopState.Playlist ? MprisLoopState.Track
-                        : MprisLoopState.None;
-                }
-            }
-        }
-    }
-
-    // ---- this player's volume ---------------------------------------------------
-    Item {
-        width: parent.width
-        height: 40
-        visible: root.player !== null && Media.volumeAvailable
-
-        IconButton {
-            id: muteButton
-            x: Theme.panelPadding - 6
-            anchors.verticalCenter: parent.verticalCenter
-            glyph: Media.muted || Media.volume <= 0 ? "volume_off"
-                : Media.volume < 0.5 ? "volume_down" : "volume_up"
-            tone: Media.muted ? Theme.redText : Theme.icon
-            accessibleName: Media.muted ? I18n.tr("Unmute") : I18n.tr("Mute")
-            onTriggered: Media.toggleMuted()
-        }
-
-        HSlider {
-            anchors.left: muteButton.right
-            anchors.leftMargin: 6
-            anchors.right: volumeText.left
-            anchors.rightMargin: 10
-            anchors.verticalCenter: parent.verticalCenter
-            height: 30
-            value: Media.muted ? 0 : Media.volume
-            dimmed: Media.muted
-            accessibleName: I18n.format("%1 volume", [root.player ? root.player.identity : ""])
-            onMoved: v => Media.setVolume(v)
-        }
-
-        Text {
-            id: volumeText
-            anchors.right: parent.right
-            anchors.rightMargin: Theme.panelPadding
-            anchors.verticalCenter: parent.verticalCenter
-            width: 36
-            horizontalAlignment: Text.AlignRight
-            text: Media.muted ? I18n.tr("Muted") : Math.round(Media.volume * 100) + "%"
-            font.family: Theme.fontNumeric
-            font.pixelSize: Theme.typography.metadata
-            font.weight: Theme.weightMedium
-            font.features: Theme.tabularNumberFeatures
-            color: Media.muted ? Theme.redText : Theme.textDim
-        }
-    }
-
-    Item {
-        width: parent.width
-        height: 10
-        visible: root.player !== null
     }
 
     // ---- other players -----------------------------------------------------------
@@ -915,7 +924,7 @@ Surface {
     // it is.
     Column {
         width: parent.width
-        visible: root.player !== null && root.others.length > 0
+        visible: root.player !== null && root.multiple && (!root.inIsland || root.sourcesOpen)
         bottomPadding: 8
 
         Rectangle {
@@ -925,6 +934,7 @@ Surface {
         }
 
         Text {
+            id: othersHeading
             x: Theme.panelPadding
             topPadding: 12
             bottomPadding: 6
@@ -937,118 +947,159 @@ Surface {
             color: Theme.textFaint
         }
 
-        Repeater {
-            model: root.others
+        Item {
+            width: parent.width
+            height: Math.min(otherList.contentHeight, otherList.rowHeight * 4,
+                Math.max(otherList.rowHeight, root.availableHeight - deck.height
+                    - (root.inIsland ? 0 : root.headerHeight) - othersHeading.height - 12))
 
-            Rectangle {
-                id: otherRow
+            Flickable {
+                id: otherList
+                readonly property int rowHeight: Math.max(48, Theme.px(48))
+                anchors.fill: parent
+                contentWidth: width
+                contentHeight: otherRows.count * rowHeight
+                boundsBehavior: Flickable.StopAtBounds
+                clip: true
+                interactive: contentHeight > height
+                onVisibleChanged: contentY = 0
 
-                required property var modelData
-                readonly property bool otherPlaying: modelData !== null && modelData.isPlaying
-
-                x: 8
-                width: parent.width - 16
-                height: 48
-                radius: Theme.rowRadius
-                color: rowMouse.containsMouse || activeFocus ? Theme.chip : "transparent"
-                border.width: Theme.focusWidth(activeFocus)
-                border.color: Theme.focusRing
-                activeFocusOnTab: true
-                Accessible.role: Accessible.Button
-                Accessible.name: I18n.format("Show %1", [modelData ? modelData.identity : ""])
-                Accessible.description: modelData ? modelData.trackTitle : ""
-                Accessible.onPressAction: Media.pin(otherRow.modelData)
-
-                Keys.onPressed: event => {
-                    if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-                        Media.pin(otherRow.modelData);
-                        event.accepted = true;
-                    } else if (event.key === Qt.Key_Space) {
-                        if (otherRow.modelData.canTogglePlaying)
-                            otherRow.modelData.togglePlaying();
-                        event.accepted = true;
-                    }
+                function reveal(top) {
+                    if (top < contentY)
+                        contentY = top;
+                    else if (top + rowHeight > contentY + height)
+                        contentY = top + rowHeight - height;
                 }
 
-                Behavior on color {
-                    ColorAnimation { duration: Theme.chipFadeDuration }
-                }
+                Repeater {
+                    id: otherRows
+                    model: root.inIsland && !root.sourcesOpen ? [] : root.others
 
-                MouseArea {
-                    id: rowMouse
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: Media.pin(otherRow.modelData)
-                }
+                    Rectangle {
+                        id: otherRow
+                        objectName: "mediaOther-" + (modelData ? modelData.dbusName : "")
 
-                MediaArt {
-                    id: otherArt
-                    x: 6
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: 32
-                    height: 32
-                    radius: 6
-                    player: otherRow.modelData
-                    dimmed: !otherRow.otherPlaying
-                }
+                        required property int index
+                        required property var modelData
+                        readonly property bool otherPlaying: modelData !== null && modelData.isPlaying
 
-                Column {
-                    anchors.left: otherArt.right
-                    anchors.leftMargin: 10
-                    anchors.right: otherToggle.left
-                    anchors.rightMargin: 8
-                    anchors.verticalCenter: parent.verticalCenter
-                    spacing: 2
+                        x: 8
+                        y: index * height
+                        width: otherList.width - 16
+                        height: otherList.rowHeight
+                        onActiveFocusChanged: if (activeFocus) otherList.reveal(y)
+                        radius: Theme.rowRadius
+                        color: rowMouse.containsMouse || activeFocus ? Theme.chip : "transparent"
+                        border.width: Theme.focusWidth(activeFocus)
+                        border.color: Theme.focusRing
+                        activeFocusOnTab: true
+                        Accessible.role: Accessible.Button
+                        Accessible.name: I18n.format("Show %1", [modelData ? modelData.identity : ""])
+                        Accessible.description: modelData ? modelData.trackTitle : ""
+                        Accessible.onPressAction: Media.pin(otherRow.modelData)
 
-                    Text {
-                        width: parent.width
-                        text: otherRow.modelData ? otherRow.modelData.trackTitle : ""
-                        elide: Text.ElideRight
-                        font.family: Theme.fontMenu
-                        font.pixelSize: Theme.typography.secondary
-                        font.weight: Theme.weightSemibold
-                        color: Theme.textHi
-                    }
-
-                    Row {
-                        width: parent.width
-                        spacing: 6
-
-                        LevelBars {
-                            anchors.verticalCenter: parent.verticalCenter
-                            active: otherRow.otherPlaying
+                        Keys.onPressed: event => {
+                            if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+                                Media.pin(otherRow.modelData);
+                                event.accepted = true;
+                            } else if (event.key === Qt.Key_Space) {
+                                if (otherRow.modelData.canTogglePlaying)
+                                    otherRow.modelData.togglePlaying();
+                                event.accepted = true;
+                            }
                         }
 
-                        Text {
+                        Behavior on color {
+                            ColorAnimation { duration: Theme.chipFadeDuration }
+                        }
+
+                        MouseArea {
+                            id: rowMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: Media.pin(otherRow.modelData)
+                        }
+
+                        MediaArt {
+                            id: otherArt
+                            x: 6
                             anchors.verticalCenter: parent.verticalCenter
-                            width: parent.width - (otherRow.otherPlaying ? 16 : 0)
-                            text: (otherRow.modelData ? otherRow.modelData.identity : "") + " · "
-                                + (otherRow.otherPlaying ? I18n.tr("Playing") : I18n.tr("Paused"))
-                            elide: Text.ElideRight
-                            font.family: Theme.fontMenu
-                            font.pixelSize: Theme.typography.metadata
-                            font.weight: Theme.weightMedium
-                            color: Theme.textDim
+                            width: 32
+                            height: 32
+                            radius: 6
+                            player: otherRow.modelData
+                            dimmed: !otherRow.otherPlaying
+                        }
+
+                        Column {
+                            anchors.left: otherArt.right
+                            anchors.leftMargin: 10
+                            anchors.right: otherToggle.left
+                            anchors.rightMargin: 8
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: 2
+
+                            Text {
+                                width: parent.width
+                                text: otherRow.modelData ? otherRow.modelData.trackTitle || I18n.tr("Unknown track") : ""
+                                textFormat: Text.PlainText
+                                elide: Text.ElideRight
+                                font.family: Theme.fontMenu
+                                font.pixelSize: Theme.typography.secondary
+                                font.weight: Theme.weightSemibold
+                                color: Theme.textHi
+                            }
+
+                            Row {
+                                width: parent.width
+                                spacing: 6
+
+                                LevelBars {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    active: otherRow.otherPlaying
+                                }
+
+                                Text {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: parent.width - (otherRow.otherPlaying ? 16 : 0)
+                                    textFormat: Text.PlainText
+                                    text: (otherRow.modelData ? otherRow.modelData.identity : "") + " · "
+                                        + (otherRow.otherPlaying ? I18n.tr("Playing") : I18n.tr("Paused"))
+                                    elide: Text.ElideRight
+                                    font.family: Theme.fontMenu
+                                    font.pixelSize: Theme.typography.metadata
+                                    font.weight: Theme.weightMedium
+                                    color: Theme.textDim
+                                }
+                            }
+                        }
+
+                        TransportButton {
+                            id: otherToggle
+                            onActiveFocusChanged: if (activeFocus) otherList.reveal(otherRow.y)
+                            anchors.right: parent.right
+                            anchors.rightMargin: 4
+                            anchors.verticalCenter: parent.verticalCenter
+                            playGlyph: true
+                            playGlyphPlaying: otherRow.otherPlaying
+                            diameter: 32
+                            glyphSize: Theme.iconMedium
+                            available: otherRow.modelData !== null && otherRow.modelData.canTogglePlaying
+                            accessibleName: otherRow.otherPlaying
+                                ? I18n.format("Pause %1", [otherRow.modelData ? otherRow.modelData.identity : ""])
+                                : I18n.format("Play %1", [otherRow.modelData ? otherRow.modelData.identity : ""])
+                            onTriggered: otherRow.modelData.togglePlaying()
                         }
                     }
                 }
+            }
 
-                TransportButton {
-                    id: otherToggle
-                    anchors.right: parent.right
-                    anchors.rightMargin: 4
-                    anchors.verticalCenter: parent.verticalCenter
-                    playGlyph: true
-                    playGlyphPlaying: otherRow.otherPlaying
-                    diameter: 32
-                    glyphSize: Theme.iconMedium
-                    available: otherRow.modelData !== null && otherRow.modelData.canTogglePlaying
-                    accessibleName: otherRow.otherPlaying
-                        ? I18n.format("Pause %1", [otherRow.modelData ? otherRow.modelData.identity : ""])
-                        : I18n.format("Play %1", [otherRow.modelData ? otherRow.modelData.identity : ""])
-                    onTriggered: otherRow.modelData.togglePlaying()
-                }
+            ScrollChrome {
+                anchors.fill: parent
+                target: otherList
+                fadeSize: Theme.px(10)
+                thumbColor: root.highlight
             }
         }
     }

@@ -278,10 +278,11 @@ function selectedPlayer(players, pinnedKey, currentKey) {
     return activePlayer(listed);
 }
 
-// Every other player that has something to show, playing ones first.
+// A browser can start playing before it supplies a title. Keep it
+// selectable while it plays, even if its page never publishes metadata.
 function otherPlayers(players, current) {
     var others = listedPlayers(players).filter(function (player) {
-        return player !== current && textValue(player.trackTitle) !== "";
+        return player !== current && (player.isPlaying || textValue(player.trackTitle) !== "");
     });
     return others.filter(function (player) { return player.isPlaying; })
         .concat(others.filter(function (player) { return !player.isPlaying; }));

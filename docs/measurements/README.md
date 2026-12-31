@@ -70,3 +70,4 @@ not the current tree: files they name may have moved or been removed since.
 | 2026-12-30 | [Your own choice of what stays in the island](island-items-2026-12-30/README.md) |
 | 2026-12-31 | [Weather in the Island](island-weather-2026-12-31/README.md) |
 | 2026-12-31 | [The calendar in the Island](island-calendar-2026-12-31/README.md) |
+| 2026-12-31 | [The Island player and source picker](island-player-2026-12-31/README.md) |

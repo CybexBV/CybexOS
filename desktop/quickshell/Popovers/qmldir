@@ -16,6 +16,7 @@ IslandShelf IslandShelf.qml
 IslandShelfActions IslandShelfActions.qml
 LinkText LinkText.qml
 MediaPopover MediaPopover.qml
+MediaTimeline MediaTimeline.qml
 MonthGrid MonthGrid.qml
 NotesPopover NotesPopover.qml
 OverflowPopover OverflowPopover.qml

@@ -41,28 +41,41 @@ menu before the clock, the workspaces or the right cluster give anything up.
 
 ## The panel
 
-From top to bottom:
+In the Island, hover over the clock while music plays. Click to keep the
+player open. The cover sits beside the title, artist and app. The timeline
+and playback controls move below the cover on a narrow screen. On the full
+bar, click the media chip to open a floating panel with the app in its header.
 
-- **Header:** the player's name and whether it is playing, and a button
-  that shows the player's window.
-- **Track:** the cover, the title (two lines), the artist and the album. The
-  cover's colours wash the top of the panel.
-- **Seek bar:** it thickens under the pointer and shows the time there. A
-  drag seeks once, on release. Click the end time to show the time remaining
-  instead (for the session). A player with no length that cannot seek shows
-  **Live**.
-- **Transport:** shuffle, previous, play/pause, next and repeat, centred.
-  Shuffle and repeat show a dot while on, and repeat-one has its own mark.
-  They are hidden for players that do not support them.
-- **Volume:** this player's own volume, with a mute button.
-- **Other players:** every other player with a track, playing ones first.
-  Click a row to bring that player to the top. Its button plays or pauses it
-  where it is.
+### Change the player
 
-Keys: **Space** plays or pauses, **←/→** seek 10 s, **Shift+←/→** skip,
-**↑/↓** change the volume, **Tab** moves between controls, and **Esc** closes
-the panel. A focused control keeps its own keys: a slider takes the arrows,
-and Space on a row plays that row's player.
+When more than one app has media, click the app name beside the artist to
+show **Other players**. Choose a row to control that app. Switching leaves
+both apps playing. The small play or pause button on a row controls just
+that app. The floating panel always lists the other players at the bottom.
+
+For example, if Spotify and Chrome are both playing, click **Spotify** and
+choose **Google Chrome**. Adjusting the volume now changes Chrome. To return
+to Spotify, click **Google Chrome** and choose **Spotify**. The arrow beside
+the app name brings its window forward.
+
+[See the player and source picker](measurements/island-player-2026-12-31/README.md).
+
+### Playback
+
+- Point at the timeline to preview a time. Drag to seek when you let go.
+  The coloured part shows progress. The wave shape is decorative. Players
+  report time and length over MPRIS, without the track's audio samples.
+  Click the end time to toggle the remaining time. Streams without a
+  length or seeking show **Live**.
+- Shuffle and repeat show a dot while on. Repeat-one has its own mark.
+  Players that lack these controls omit them.
+- Point at the Island volume slider for the percentage. Click the speaker
+  to mute or unmute the selected app.
+
+**Space** plays or pauses, **←/→** seek 10 seconds, **Shift+←/→** skip,
+**↑/↓** change volume and **Tab** moves between controls. A focused slider
+takes the arrows. On a player row, **Enter** selects it and **Space** plays
+or pauses it. **Esc** closes the picker first, then the panel.
 
 ## Which player
 
@@ -70,7 +83,7 @@ The chip, the panel, the Control Center's picture and the Omarchy media
 service all show `Media.player`:
 
 1. A player picked in the panel stays until another player *starts*
-   playing. Players that were already playing do not take over.
+   playing or the selected app closes. Apps already playing keep their place.
 2. Otherwise, the player already shown stays while it plays. Starting a
    second one from the list does not swap them.
 3. Otherwise, the first playing player, then the first paused one, then the
@@ -90,7 +103,7 @@ streams are always there.
 
 ## Showing the player's window
 
-Hyprland does not focus a window for an MPRIS `Raise` by default. The header
+Hyprland does not focus a window for an MPRIS `Raise` by default. The arrow
 button therefore activates the player's window from the dock's window list
 first, and calls `Raise` only when it finds none. A YouTube web app only
 matches its own window, never just any window of its browser. The button is

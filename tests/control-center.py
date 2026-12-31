@@ -145,8 +145,7 @@ STAND_INS = {
     function ensure(): void {}
     function setProfile(value) { profile = value; }""",
 }
-PLAYER = """QtObject {
-        id: fakePlayer
+PLAYER = """component TestPlayer: QtObject {
         property string trackTitle: "Slow Harbour"
         property string trackArtist: "Nordlys"
         property string trackAlbum: "Coast"
@@ -168,7 +167,7 @@ PLAYER = """QtObject {
         property int playbackState: isPlaying ? 1 : 2
         property bool lengthSupported: true
         property bool positionSupported: true
-        property bool volumeSupported: false
+        property bool volumeSupported: true
         property real length: 233
         property real position: 84
         property real volume: 1
@@ -177,6 +176,22 @@ PLAYER = """QtObject {
         function next() {}
         function previous() {}
     }
+    TestPlayer { id: fakePlayer }
+    TestPlayer {
+        id: browser
+        identity: "Google Chrome"
+        desktopEntry: "google-chrome"
+        dbusName: "org.mpris.MediaPlayer2.chromium.instance42"
+        trackTitle: "Live at the observatory"
+        trackArtist: "Night radio"
+        trackArtUrl: ""
+        shuffleSupported: false
+        loopSupported: false
+        canSeek: false
+        length: 0
+        volume: 0.6
+    }
+    property bool browserOpen: false
     property bool someoneSings: true
 """
 NETWORKS = """({ all: [["Studio", 82, true, "WPA2"], ["Studio Guest", 74, false, ""], ["KPN-4F21", 48, false, "WPA2"],
@@ -276,6 +291,8 @@ LOOK = """
                 phase: Dictation.phase, voice: Island.dictationScreen,
                 settled: !!host.island && host.island.settled, flashing: !!host.island && host.island.flashing,
                 awakeEffective: SysInfo.idleInhibitEffective, surface: [host.width, host.height],
+                source: Media.player ? Media.player.identity : "", playerVolume: Media.volume,
+                sourcesOpen: panel && panel.sourcesOpen === true,
                 depth: host.island ? host.island.drawnHeight : 0, position: Media.position,
                 hitWidth: host.island ? host.island.hitRegion.width : 0,
                 hitHeight: host.island ? host.island.hitRegion.height : 0,
@@ -314,6 +331,7 @@ LOOK = """
             Dictation.liveText = words;
         }
         function sing(on: bool): void { Media.someoneSings = on; }
+        function browser(on: bool): void { Media.browserOpen = on; }
         function set(key: string, value: string): void { Settings.set(key, JSON.parse(value)); }
         function drop(batch: string): int { return Shelf.put(JSON.parse(batch).urls); }
         function resetStyle(): void { Settings.resetKeys(["barStyle", "gap", "barRadius"]); }
@@ -366,8 +384,9 @@ class ControlCenter(overlay.Session):
             (common / f"{name}.qml").write_text(SINGLETON % body)
         self.patch(common / "Media.qml",
                    ("    readonly property var players: Mpris.players.values\n",
-                    PLAYER.replace("COVER", str(cover)) + "    readonly property var players: someoneSings ? [fakePlayer] : []\n"),
-                   ("    property string pinnedKey", "    property list<QtObject> kept: [fakePlayer]\n    property string pinnedKey"))
+                    PLAYER.replace("COVER", str(cover)) + "    readonly property var players: !someoneSings ? []"
+                    " : browserOpen ? [fakePlayer, browser] : [fakePlayer]\n"),
+                   ("    property string pinnedKey", "    property list<QtObject> kept: [fakePlayer, browser]\n    property string pinnedKey"))
         text = (common / "NetworkDetails.qml").read_text()
         text, count = re.subn(r"(readonly property var groupedNetworks:)[^\n]*\n(?:        [^\n]*\n)*", lambda m: f"{m[1]} {NETWORKS}\n", text)
         assert count == 1
@@ -821,6 +840,41 @@ def island(session):
     away()
     time.sleep(0.45)
     shown("media", pinned=True)
+    # Two sources are playing. Picking one must not stop either, and
+    # volume, play and seek must all follow the selection.
+    cover = session.place("mediaCover")
+    seek = session.place("mediaSeek")
+    volume = session.place("mediaVolume")
+    play = session.place("mediaPlay")
+    assert cover["x"] + cover["width"] < seek["x"] and cover["width"] >= 160, (cover, seek)
+    assert abs(volume["y"] + volume["height"] / 2 - play["y"] - play["height"] / 2) <= 1, (volume, play)
+    session.ask("control-center", "browser", "true")
+    shown("media", source="Spotify", sourcesOpen=False)
+    session.click("mediaSource")
+    shown("media", sourcesOpen=True)
+    session.screenshot("player-sources.png")
+    session.click("mediaOther-org.mpris.MediaPlayer2.chromium.instance42")
+    shown("media", sourcesOpen=False, source="Google Chrome", playing=True, playerVolume=0.6)
+    session.click("mediaVolume", x=0.3)
+    shown("media", playerVolume=lambda v: v is not None and 0.25 < v < 0.35)
+    session.click("mediaMute")
+    shown("media", playerVolume=0)
+    session.click("mediaSource")
+    session.click("mediaOther-org.mpris.MediaPlayer2.spotify")
+    shown("media", sourcesOpen=False, source="Spotify", playing=True, playerVolume=1)
+    session.click("mediaMute")
+    shown("media", playerVolume=0)
+    session.click("mediaMute")
+    shown("media", playerVolume=1)
+    session.click("mediaSource")
+    session.click("mediaOther-org.mpris.MediaPlayer2.chromium.instance42")
+    shown("media", source="Google Chrome", playing=True, playerVolume=0)
+    session.click("mediaMute")
+    shown("media", playerVolume=lambda v: v is not None and 0.25 < v < 0.35)
+    session.click("mediaPlay")
+    shown("media", source="Google Chrome", playing=False)
+    session.ask("control-center", "browser", "false")
+    shown("media", source="Spotify", playing=True, sourcesOpen=False)
     session.click("mediaSeek", 0.75)
     session.until("seek", position=lambda value: value and value > 150)
     session.click("mediaPlay")
