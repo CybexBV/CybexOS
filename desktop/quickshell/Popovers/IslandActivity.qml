@@ -21,6 +21,16 @@ Surface {
             if (on)
                 list.push({ glyph: glyph, label: label, note: note ?? "", run: run ?? null, detail: detail ?? "" });
         };
+        const meeting = IslandAgenda.meeting;
+        if (meeting) {
+            const start = Qt.formatDateTime(new Date(meeting.startMs), Settings.timeFormat);
+            const end = Qt.formatDateTime(new Date(meeting.endMs), Settings.timeFormat);
+            const location = Privacy.masking || !meeting.location ? "" : " · " + meeting.location;
+            add(true, "event", IslandAgenda.title, start + " – " + end + location,
+                () => root.page("calendar"), IslandAgenda.when);
+            add(!!IslandAgenda.url, "videocam", I18n.tr("Join"), "", () => IslandAgenda.join());
+            add(true, "close", I18n.tr("Dismiss countdown"), "", () => IslandAgenda.dismiss());
+        }
         const live = bar ? bar.liveActivity : null;
         add(Privacy.sharing || Privacy.masking, "security", Privacy.sharing ? I18n.tr("Sharing your screen")
             : I18n.tr("Private details hidden"), I18n.tr("Privacy settings"),

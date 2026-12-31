@@ -35,7 +35,7 @@ Item {
     property point settled: Qt.point(0, 0)
     property real wheelSum: 0
 
-    signal peek()
+    signal peek(string panel)
     signal activate()
     signal settings()
     signal visit(string panel)
@@ -195,7 +195,7 @@ Item {
     // Only the clock arms dwell. Aiming past the clock at a tab restarts
     // the wait. Once dismissed it cannot reopen under a resting pointer.
     function arm(x, y) {
-        if (expanded || blocked || busy || line.on || mouse.pressed)
+        if (!Settings.islandHoverMs || expanded || blocked || busy || line.on || mouse.pressed)
             return;
         settled = Qt.point(x, y);
         dwell.restart();
@@ -206,10 +206,14 @@ Item {
     }
     Timer {
         id: dwell
-        interval: 215
-        onTriggered: if (pointer.over && !mouse.pressed && !root.blocked && !root.busy && !line.on
+        interval: Settings.islandHoverMs
+        onTriggered: if (Settings.islandHoverMs && pointer.over && !mouse.pressed && !root.blocked && !root.busy && !line.on
             && !Popouts.open)
-            root.peek()
+            root.peek(root.destination(mouse.mouseX))
+    }
+    function destination(x) {
+        const date = dateOn && !activity && (!timeOn || x >= Math.max(width / 2 + 1, dateLabel.x));
+        return date || !Media.playing ? "calendar" : "media";
     }
     function turn(wheel) {
         dismiss();
@@ -251,6 +255,8 @@ Item {
                 root.settings();
             } else if (line.on && line.panel !== "") {
                 root.visit(line.panel);
+            } else if (!root.expanded) {
+                root.visit(root.destination(event.x));
             } else {
                 root.activate();
             }

@@ -161,6 +161,7 @@ Item {
         const count = { small: true };
         item("media", "media", 15, "");
         item("reminders", "reminder", 70, reminderNote);
+        add(!!IslandAgenda.meeting, "upcoming", -1, -2, 91, IslandAgenda.note);
         item("assistant", "assistant", !assistant ? 0 : assistant.kind === "assistant-wait" ? 95
             : assistant.kind === "assistant-ready" ? 63 : 50, words("assistant"));
         item("shelf", "shelf", IslandItems.newShot ? 57 : 45, IslandItems.notes.shelf, count);
@@ -254,9 +255,32 @@ Item {
         peeking = false;
         Popouts.openPanel(name, "center", undefined, host.outputName);
     }
-    function visit(hover) {
+    function visit(hover, name) {
         peeking = hover;
-        Popouts.openPanel(Media.playing ? "media" : "calendar", "center", undefined, host.outputName);
+        Popouts.openPanel(name || (Media.playing ? "media" : "calendar"), "center", undefined, host.outputName);
+    }
+    // Only resting marks arm previews. An expanded header never switches
+    // pages merely because a control moved underneath the pointer.
+    function pointAt(button, name, over) {
+        if (!over) {
+            if (preview.button === button)
+                preview.stop();
+            return;
+        }
+        if (!open && Settings.islandHoverMs && !actionWidth) {
+            preview.button = button;
+            preview.panel = name;
+            preview.restart();
+        }
+    }
+    Timer {
+        id: preview
+        property IslandButton button: null
+        property string panel: ""
+        interval: Settings.islandHoverMs
+        onTriggered: if (Settings.islandHoverMs && button?.over && button.enabled && button.visible
+                && !Popouts.open && !root.actionWidth && !root.capture.length)
+            root.visit(true, panel)
     }
     function pinOrDismiss() {
         if (!open)
@@ -467,7 +491,7 @@ Item {
             opacity: (1 - roll.value) * (1 - coverCard.value)
             visible: opacity > 0
             transform: Translate { y: -roll.value * root.restHeight * 0.5 }
-            onPeek: if (!root.capture.length) root.visit(true)
+            onPeek: panel => { if (!root.capture.length) root.visit(true, panel); }
             onActivate: root.pinOrDismiss()
             onVisit: panel => root.page(panel)
             onSettings: {
@@ -838,6 +862,24 @@ Item {
             onTriggered: root.page("reminders")
         }
         Action {
+            id: upcoming
+            objectName: "islandUpcoming"
+            slot: 0
+            key: "upcoming"
+            glyph: IslandAgenda.url ? "videocam" : "event"
+            tone: Island.barInk
+            note: IslandAgenda.note
+            noteColor: Island.barInk
+            label: IslandAgenda.note
+            onPointed: over => root.pointAt(upcoming, "activity", over)
+            onTriggered: root.page("activity")
+        }
+        Action {
+            id: weatherButton
+            onPointed: over => {
+                if (Weather.locationSet)
+                    root.pointAt(weatherButton, "weather", over);
+            }
             objectName: "islandWeather"
             slot: 0
             key: "weather"

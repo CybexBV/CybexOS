@@ -216,6 +216,23 @@ function group(toasts, entry) {
     return toasts.filter(function (item) { return item.sourceKey === entry.sourceKey; });
 }
 
+// Only the specific occurrence dismissed by the user stays hidden.
+// Keep Join within reach for five minutes after the scheduled start.
+function nextEvent(events, now, minutes, dismissed) {
+    if (!(minutes > 0))
+        return null;
+    var eligible = events.filter(function (event) {
+        return !event.allDay && event.startMs <= now + minutes * 60000
+            && event.startMs > now - 300000 && event.endMs > now
+            && !dismissed.includes(eventKey(event));
+    });
+    return eligible.sort(function (a, b) { return a.startMs - b.startMs; })[0] || null;
+}
+
+function eventKey(event) {
+    return JSON.stringify([event.calendarUid, event.uid || event.id || event.summary, event.startMs]);
+}
+
 // Screen captures are video sources too. Ordinary webcams are private
 // inputs, but they do not mean the desktop itself is on display.
 function screenSource(name, metadata) {
@@ -281,6 +298,6 @@ function coverTone(pixels) {
 }
 
 if (typeof module !== "undefined" && module.exports)
-    module.exports = { screenSource: screenSource, MOMENTS: MOMENTS, LEAST_SHOWN: LEAST_SHOWN, moment: moment, rank: rank, stays: stays,
+    module.exports = { nextEvent: nextEvent, eventKey: eventKey, screenSource: screenSource, MOMENTS: MOMENTS, LEAST_SHOWN: LEAST_SHOWN, moment: moment, rank: rank, stays: stays,
         lasts: lasts, winner: winner, sides: sides, rest: rest, shape: shape, nextNotice: nextNotice, beside: beside, pile: pile,
         group: group, playsSound: playsSound, soundLine: soundLine, queued: queued, coverTone: coverTone };
