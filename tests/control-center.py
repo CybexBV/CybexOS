@@ -1607,6 +1607,25 @@ def screens(session):
     session.tap("reminderDone")
     session.wait(lambda: not oven.exists(), "completing the reminder")
 
+    session.open("control")
+    session.ask("control-center", "note", "Calendar", "Pick up oliebollen", "Bakery on Main Street")
+    session.ask("control-center", "note", "Backup", "Backup complete", "All files are safe.")
+    session.ask("control-center", "question", "Messages", "Mila de Vries", "Shall we meet by the bridge at eight?")
+    session.open("notifications")
+    session.place("inboxRow2")
+    session.away()
+    time.sleep(0.5)
+    session.screenshot("notifications.png")
+    session.tap("inboxMark")
+    box = session.place("inboxFilter")
+    session.pointer.move(round(box["x"] + box["width"] * 0.75), round(box["y"] + box["height"] / 2))
+    session.pointer.button(True)
+    session.pointer.button(False)
+    session.wait(lambda: not session.answer("item", "inboxRow2"), "only two unread notifications")
+    session.tap("inboxRow1")
+    session.tap("notificationsClear")
+    session.until("all notifications dismissed", notes=0)
+
 
 def cards(session):
     """What one does with a card: go through them, put one away, answer, snooze, and work on a screenshot."""

@@ -16,6 +16,7 @@ DrawerPower DrawerPower.qml
 DrawerProcesses DrawerProcesses.qml
 DrawerSound DrawerSound.qml
 singleton DrawerViewState DrawerViewState.qml
+IslandInbox IslandInbox.qml
 LayoutRow LayoutRow.qml
 LevelRow LevelRow.qml
 NowCover NowCover.qml

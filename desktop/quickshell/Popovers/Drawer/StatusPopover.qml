@@ -16,6 +16,7 @@ Surface {
 
     // The page of the panel name being presented.
     property string page: "sound"
+    readonly property bool inbox: page === "notifications" && Island.active && width >= Theme.px(650)
 
     padding: Theme.px(20)
     spacing: 0
@@ -75,12 +76,29 @@ Surface {
 
         PageSwitch { id: pageSwitch; page: root.page }
 
+        Text {
+            visible: root.inbox
+            anchors.verticalCenter: parent.verticalCenter
+            text: I18n.tr("Focus")
+            color: Theme.textLow
+            font.family: Theme.fontMenu
+            font.pixelSize: Theme.typography.primary
+        }
+        Toggle {
+            visible: root.inbox
+            anchors.verticalCenter: parent.verticalCenter
+            metrics: Theme.switchCompact
+            checked: Notifs.dnd
+            accessibleName: I18n.tr("Focus: silences notifications")
+            onToggled: value => Notifs.setDnd(value)
+        }
+
         PanelLink {
             objectName: "notificationsClear"
             visible: root.page === "notifications" && Notifs.count > 0
             anchors.verticalCenter: parent.verticalCenter
             quiet: true
-            text: I18n.tr("Clear")
+            text: root.inbox ? I18n.tr("Clear all") : I18n.tr("Clear")
             accessibleName: I18n.tr("Clear all")
             onClicked: Notifs.clearAll()
         }
@@ -123,7 +141,7 @@ Surface {
                 id: view
                 x: viewport.reach
                 width: flick.width - 2 * x
-                sourceComponent: root.page === "network" ? networkPage : root.page === "bluetooth" ? bluetoothPage
+                sourceComponent: root.inbox ? inboxPage : root.page === "network" ? networkPage : root.page === "bluetooth" ? bluetoothPage
                     : root.page === "power" ? powerPage : root.page === "notifications" ? notificationsPage : soundPage
             }
         }
@@ -139,5 +157,6 @@ Surface {
     Component { id: networkPage; DrawerNetwork {} }
     Component { id: bluetoothPage; DrawerBluetooth {} }
     Component { id: powerPage; DrawerPower {} }
+    Component { id: inboxPage; IslandInbox {} }
     Component { id: notificationsPage; DrawerNotifications {} }
 }

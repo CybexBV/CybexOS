@@ -14,6 +14,7 @@ Rectangle {
     property string note: ""
     // A word at its end.
     property string detail: ""
+    property color selectedColor: Theme.chip
     property bool selected: false
     property bool ticked: selected
     // A mark at the end that says something ("lock").
@@ -31,7 +32,7 @@ Rectangle {
     width: (parent ? parent.width : 0) + reach * 2
     height: Math.max(Theme.px(40), names.implicitHeight + Theme.px(note === "" ? 18 : 16))
     radius: Theme.px(12)
-    color: selected ? Theme.chip : mouse.containsMouse ? Theme.hairlineSoft : "transparent"
+    color: selected ? selectedColor : mouse.containsMouse ? Theme.hairlineSoft : "transparent"
     border.width: Theme.focusWidth(activeFocus)
     border.color: Theme.focusRing
     activeFocusOnTab: pressable
