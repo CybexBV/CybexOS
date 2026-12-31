@@ -213,7 +213,7 @@ Singleton {
             if (root.following && next.valid && !unitRequest.running) {
                 if (next.running) {
                     root.sawProgress = true;
-                    IslandJobs.progress("backup", next.progress?.percent || -1,
+                    IslandJobs.progress("backup", next.progress?.percent ?? -1,
                         BackupHelpers.progressLabel(next.progress));
                 } else if (root.sawProgress || next.lastAttempt !== root.previousAttempt) {
                     root.starting = false;

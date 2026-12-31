@@ -55,12 +55,12 @@ PanelWindow {
     // so a click beside it still reaches the grab (LauncherWindow.qml).
     WlrLayershell.keyboardFocus: !root.visible || NetworkOverlayState.authenticationActive ? WlrKeyboardFocus.None
         : root.typing && !root.typingReady ? WlrKeyboardFocus.Exclusive
-        : !root.island || root.bar.popoutActive || root.bar.islandTyping ? WlrKeyboardFocus.OnDemand
+        : !root.island || root.bar.popoutActive || root.bar.islandTyping || root.bar.islandKeyboard ? WlrKeyboardFocus.OnDemand
         : WlrKeyboardFocus.None
     WlrLayershell.namespace: "qs-bar-popout"
 
     readonly property bool keyboardActive: root.contentItem.Window.active
-    readonly property bool typing: bar.islandTyping || (live && bar.popoutOpen("weather") && !Weather.locationSet)
+    readonly property bool typing: bar.islandTyping || bar.islandKeyboard || (live && bar.popoutOpen("weather") && !Weather.locationSet)
     property bool typingReady: false
     onKeyboardActiveChanged: if (keyboardActive && typing) typingReady = true
     onTypingChanged: typingReady = typing && keyboardActive
@@ -75,6 +75,7 @@ PanelWindow {
             // Deactivating the old output during an intentional handoff is
             // not an outside click. The newly live host takes over the grab.
             root.bar.islandTyping = false;
+            root.bar.islandKeyboard = false;
             if (root.live)
                 Popouts.close();
         }

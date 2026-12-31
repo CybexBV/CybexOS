@@ -141,13 +141,21 @@ Item {
         font.features: Theme.tabularNumberFeatures
     }
     readonly property real noteLimit: Theme.px(120)
+    readonly property real eventLimit: Theme.px(180)
+    readonly property string eventCaption: {
+        if (!IslandAgenda.meeting)
+            return "";
+        const suffix = " · " + IslandAgenda.when;
+        return metrics.elidedText(IslandAgenda.title, Qt.ElideRight,
+            Math.max(0, eventLimit - metrics.advanceWidth(suffix) - 2)) + suffix;
+    }
     readonly property var sides: Helpers.sides(Settings.islandItems)
     readonly property var marks: {
         const list = [];
         const add = (on, key, side, order, priority, text, more) => {
             if (on)
                 list.push(Object.assign({ key: key, side: side, order: order, priority: priority,
-                    text: text ? Math.min(noteLimit, Math.ceil(metrics.advanceWidth(Helpers.shape(text)))) : 0 }, more));
+                    text: text ? Math.min(key === "upcoming" ? eventLimit : noteLimit, Math.ceil(metrics.advanceWidth(Helpers.shape(text)))) : 0 }, more));
         };
         // One from the person's list. What asks for attention still goes
         // before one that is only there to be seen.
@@ -161,7 +169,7 @@ Item {
         const count = { small: true };
         item("media", "media", 15, "");
         item("reminders", "reminder", 70, reminderNote);
-        add(!!IslandAgenda.meeting, "upcoming", -1, -2, 91, IslandAgenda.note);
+        add(!!IslandAgenda.meeting, "upcoming", -1, -2, 91, eventCaption);
         add(!!IslandJobs.lead, "jobs", -1, -1, IslandJobs.lead?.failed ? 98 : 82, IslandJobs.note);
         item("assistant", "assistant", !assistant ? 0 : assistant.kind === "assistant-wait" ? 95
             : assistant.kind === "assistant-ready" ? 63 : 50, words("assistant"));
@@ -231,6 +239,49 @@ Item {
         value: privacy.width > 0 || tray.active || clock.lineOn || root.moment !== null
     }
 
+    Connections {
+        target: Island
+        function onKeyboardRequested(output) {
+            if (output !== root.host.outputName)
+                return;
+            if (tray.focusMessage())
+                return;
+            if (root.open && root.pinned && root.host.islandKeyboard) {
+                Popouts.close();
+                return;
+            }
+            if (!root.open)
+                root.visit(false);
+            root.peeking = false;
+            root.host.islandKeyboard = true;
+            clock.forceActiveFocus(Qt.ShortcutFocusReason);
+        }
+    }
+
+    function cycle(direction) {
+        const names = ["media", "calendar", "weather", "shelf", "notifications", "control",
+            "notes", "reminders", "activity"];
+        const index = names.indexOf(Popouts.currentName);
+        page(names[(index + direction + names.length) % names.length]);
+        clock.forceActiveFocus(Qt.ShortcutFocusReason);
+    }
+    Shortcut {
+        enabled: root.pinned
+        sequence: "Ctrl+Tab"
+        onActivated: root.cycle(1)
+    }
+    Shortcut {
+        enabled: root.pinned
+        sequence: "Ctrl+Shift+Tab"
+        onActivated: root.cycle(-1)
+    }
+    Keys.onPressed: event => {
+        if (root.open && clock.activeFocus && [Qt.Key_Left, Qt.Key_Right].includes(event.key)) {
+            root.cycle(event.key === Qt.Key_Left ? -1 : 1);
+            event.accepted = true;
+        }
+    }
+
     // The card handles Escape inside its own pages. Header actions and the
     // clock live above that focus scope and need the same way out.
     Keys.onEscapePressed: event => {
@@ -296,6 +347,7 @@ Item {
     onOpenChanged: {
         leave.stop();
         if (!open) {
+            host.islandKeyboard = false;
             peeking = false;
             clock.dismiss();
         }
@@ -896,7 +948,8 @@ Item {
             key: "upcoming"
             glyph: IslandAgenda.url ? "videocam" : "event"
             tone: Island.barInk
-            note: IslandAgenda.note
+            noteLimit: root.eventLimit
+            note: root.eventCaption
             noteColor: Island.barInk
             label: IslandAgenda.note
             onPointed: over => root.pointAt(upcoming, "activity", over)
@@ -1130,7 +1183,7 @@ Item {
 
             Spring { id: flight; value: 1; to: 1; near: 0.004; length: Theme.calm }
 
-            visible: card !== null && landing !== null && flight.moving
+            visible: !Privacy.masking && card !== null && landing !== null && flight.moving
             opacity: Math.min(1, (1 - part) * 4)
             scale: 1 + (small / Math.max(1, Math.max(width, height)) - 1) * Math.min(1, part)
             x: from.x + (to.x - from.x) * part - width / 2

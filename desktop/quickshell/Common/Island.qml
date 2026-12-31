@@ -95,6 +95,15 @@ Singleton {
         return Settings.islandEvents && inView(screenName);
     }
 
+    signal keyboardRequested(string output)
+    function keyboard() {
+        const name = Screens.focused?.name ?? Quickshell.screens[0]?.name ?? "";
+        if (!active)
+            Popouts.toggle("notifications", undefined, undefined, name);
+        else if (!authenticating(name))
+            keyboardRequested(name);
+    }
+
     // Plays one of the things that can happen, without the key, the device or
     // the sender: `cybexos-runtime ipc island play headphones`. For trying out
     // the island and for tests; nothing on the machine changes.

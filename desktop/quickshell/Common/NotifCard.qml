@@ -682,6 +682,7 @@ Rectangle {
                 readonly property bool available: (card.keyboardEnabled || card.replying) && card.takesReply
                 active: available
                 visible: active
+                focus: active && card.replying
                 width: parent.width
                 height: active ? (card.inIsland ? Theme.px(42) : Theme.scaled(32)) : 0
 
@@ -702,7 +703,13 @@ Rectangle {
                         Component.onCompleted: {
                             text = InboxSession.draft(card.entry);
                             if (card.replying)
-                                forceActiveFocus();
+                                Qt.callLater(focusReply);
+                        }
+                        // Let the Loader finish adopting the field before
+                        // handing the shortcut's keyboard focus to it.
+                        function focusReply() {
+                            if (card.replying && visible)
+                                forceActiveFocus(Qt.ShortcutFocusReason);
                         }
                         Keys.onEscapePressed: event => {
                             event.accepted = card.replying;

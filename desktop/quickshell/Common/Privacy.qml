@@ -69,7 +69,8 @@ Singleton {
     readonly property bool muted: inputs.length > 0 ? inputs.every(node => node.audio?.muted) : Audio.sourceMuted
     function toggleMute() {
         const value = !muted;
-        const sources = inputs.slice();
+        const changed = silenced.filter(node => node?.audio?.muted);
+        const sources = !value && changed.length ? changed : inputs.slice();
         if (!sources.length)
             Audio.toggleSourceMuted();
         silenced = value ? sources.filter(node => !node.audio.muted) : [];

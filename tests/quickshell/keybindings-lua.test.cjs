@@ -79,6 +79,12 @@ test('defaults preserve the baseline with the reviewed dictation changes, includ
                     options: {...row.options, description: 'Shell: Log out'}}];
             if (renamed[row.options.description])
                 row = {...row, options: {...row.options, description: renamed[row.options.description]}};
+            if (row.options.description === 'Shell: Notifications')
+                return [{...row, dispatcher: {name: 'global', args: [globalShortcuts[row.options.description]]}}, {
+                    keys: 'SUPER + SHIFT + N',
+                    dispatcher: {name: 'global', args: ['quickshell:islandToggle']},
+                    options: {description: 'Shell: Dynamic Island'}
+                }];
             if (globalShortcuts[row.options.description])
                 return [{...row, dispatcher: {name: 'global', args: [globalShortcuts[row.options.description]]}}];
             if (row.options.description === 'Windows: Move focus')
@@ -251,7 +257,7 @@ test('all custom launch types are data; only command entries deliberately reach 
 });
 test('required public IDs exist and mouse/hardware actions are not editable', () => {
     const {state} = run(`require('bindings'); require('keybinding_preferences')`, 'assistant=true');
-    for (const id of ['shell.launcher','shell.settings','shell.shortcuts','shell.control-panel','shell.notifications','shell.lock','shell.exit','shell.assistant',
+    for (const id of ['shell.launcher','shell.settings','shell.shortcuts','shell.control-panel','shell.notifications','shell.island','shell.lock','shell.exit','shell.assistant',
         'apps.terminal','apps.browser','apps.files','windows.close','windows.overview','windows.toggle-floating','webapps.slack','webapps.whatsapp','webapps.youtube','webapps.google-photos','webapps.x','clipboard.history','capture.region', 'windows.zoom-in','windows.zoom-out',
         ...Array.from({length:10},(_,i)=>'workspaces.switch.'+(i+1)),...Array.from({length:10},(_,i)=>'workspaces.move.'+(i+1)),...Array.from({length:10},(_,i)=>'workspaces.send.'+(i+1)),
         ...['left','right','up','down'].map(way=>'windows.swap.'+way)])

@@ -71,6 +71,13 @@ ShellRoot {
 
     GlobalShortcut {
         appid: "quickshell"
+        name: "islandToggle"
+        description: I18n.tr("Dynamic Island")
+        onPressed: Island.keyboard()
+    }
+
+    GlobalShortcut {
+        appid: "quickshell"
         name: "controlPanelToggle"
         description: I18n.tr("Control Center")
         onPressed: Popouts.toggle("control", undefined, undefined, Screens.focused ? Screens.focused.name : "")
@@ -442,6 +449,7 @@ ShellRoot {
     // key, the device or the sender it takes (Common/Island.qml).
     IpcHandler {
         target: "island"
+        function keyboard(): void { Island.keyboard(); }
 
         function play(what: string): string {
             return Island.play(what);

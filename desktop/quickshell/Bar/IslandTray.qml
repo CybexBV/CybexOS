@@ -52,7 +52,7 @@ Item {
     // The message on it, as it is now: a sender can change it in place.
     property var message: null
     // Nothing is taken away from under the pointer, or while it is worked on.
-    readonly property bool working: swipe.active || lift.active || replying
+    readonly property bool working: swipe.active || lift.active || replying || choosing
         || notice !== null && notice.kind === "screenshot" && (Shelf.answer === "reading" || Shelf.dragging)
     readonly property bool held: paused || over.hovered || working
     Binding {
@@ -194,6 +194,50 @@ Item {
         }
     }
 
+    // A card takes focus only after the explicit shortcut. Hold it in
+    // place and bind keys to this message, never to its replacement.
+    property string picked: ""
+    readonly property bool choosing: picked !== "" && host.islandKeyboard && picked === notice?.key
+    function releaseKeys() {
+        if (picked !== "") {
+            picked = "";
+            host.islandKeyboard = false;
+        }
+    }
+    function focusMessage() {
+        if (choosing) {
+            releaseKeys();
+            return true;
+        }
+        if (replying)
+            return true;
+        if (!active || !notice?.entry || notice.entry.reminder || notice.key !== shown?.key)
+            return false;
+        picked = notice.key;
+        host.islandKeyboard = true;
+        root.forceActiveFocus(Qt.ShortcutFocusReason);
+        return true;
+    }
+    Keys.onPressed: event => {
+        if (!choosing || event.modifiers !== Qt.NoModifier)
+            return;
+        const entry = notice.entry;
+        if (event.key === Qt.Key_Escape) {
+            releaseKeys();
+        } else if (event.key === Qt.Key_Delete || event.key === Qt.Key_D) {
+            releaseKeys();
+            InboxSession.dismiss([entry]);
+        } else if (event.key === Qt.Key_R && !Privacy.masking && entry.live && entry.notif?.hasInlineReply) {
+            startReply();
+        } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+            releaseKeys();
+            Popouts.openPanel("notifications", "center", undefined, screenName);
+        } else {
+            return;
+        }
+        event.accepted = true;
+    }
+
     // ---- an answer --------------------------------------------------------
     property string answering: ""
     readonly property bool replying: answering !== "" && notice !== null && notice.key === answering && host.islandTyping
@@ -205,6 +249,7 @@ Item {
     function startReply() {
         answering = notice.key;
         host.islandTyping = true;
+        releaseKeys();
     }
     function endReply() {
         if (answering === "")
@@ -248,6 +293,8 @@ Item {
     // From one card to the next the words fade and move on a little; the room
     // itself follows their height.
     onNoticeChanged: {
+        if (picked && picked !== notice?.key)
+            releaseKeys();
         if (!notice || notice.key !== answering)
             endReply();
         keepMessage();
@@ -364,7 +411,8 @@ Item {
         property real drift: 0
         readonly property bool message: root.shown !== null && root.shown.entry !== null
         width: root.cardWidth
-        height: message ? (messageFace.item ? (messageFace.item as NotifCard).contentHeight : 0)
+        readonly property real keyHeight: root.choosing ? Theme.px(26) : 0
+        height: message ? (messageFace.item ? (messageFace.item as NotifCard).contentHeight + keyHeight : 0)
             : shotFace.item ? (shotFace.item as IslandShot).contentHeight : 0
         anchors.horizontalCenter: parent.horizontalCenter
         y: root.bottomEdge ? parent.height - height - (root.crowd ? rest.height : root.margin) : root.above
@@ -442,6 +490,7 @@ Item {
         Loader {
             id: messageFace
             anchors.fill: parent
+            anchors.bottomMargin: card.keyHeight
             active: card.message && root.message !== null
             sourceComponent: NotifCard {
                 objectName: "islandNotice"
@@ -486,6 +535,20 @@ Item {
                 }
                 onCloseRequested: InboxSession.dismiss([root.message])
             }
+        }
+
+        Text {
+            objectName: "islandCardKeys"
+            visible: root.choosing
+            anchors.bottom: parent.bottom
+            width: parent.width
+            height: card.keyHeight
+            horizontalAlignment: Text.AlignHCenter
+            color: Island.ink
+            font.family: Theme.fontMenu
+            font.pixelSize: Theme.fontCaption
+            text: !Privacy.masking && root.notice?.entry?.live && root.notice.entry.notif?.hasInlineReply
+                ? I18n.tr("R  Reply    D  Dismiss    Esc  Back") : I18n.tr("D  Dismiss    Esc  Back")
         }
 
         // How long it still stays.

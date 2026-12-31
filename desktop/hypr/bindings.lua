@@ -64,6 +64,8 @@ bind(mainMod .. " + comma", hl.dsp.global("quickshell:settingsToggle"),
 -- Shell surfaces the menubar also opens by click.
 bind(mainMod .. " + N", hl.dsp.global("quickshell:notificationsToggle"),
   { description = "Shell: Notifications" }, "shell.notifications")
+bind(mainMod .. " + SHIFT + N", hl.dsp.global("quickshell:islandToggle"),
+  { description = "Shell: Dynamic Island" }, "shell.island")
 bind(mainMod .. " + A", hl.dsp.global("quickshell:controlPanelToggle"),
   { description = "Shell: Control Center" }, "shell.control-panel")
 bind(mainMod .. " + K", hl.dsp.global("quickshell:shortcutsToggle"),
