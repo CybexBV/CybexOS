@@ -174,7 +174,10 @@ When the clock returns, its usual controls are available again.
   right-click for Settings.
 - The header starts with your workspaces, five at most: the ones in use and
   then the first empty ones. Click one to go there, or scroll for the rest.
-  Next to them are music and the calendar. Right of the clock are the shelf and
+  Next to them are music and the calendar. With a location set, the weather
+  stays beside the clock on every page. Click it to open the forecast from
+  a hover preview. If space is tight, the icon stays and the temperature
+  folds away. Farther right are the shelf and
   notifications, then Stay awake, Focus and recording, then Control Center
   ([pictures](measurements/island-control-center-2026-12-30/README.md)).
   Active indicators stay beside the clock. Click the update icon to open

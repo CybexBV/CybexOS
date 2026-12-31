@@ -231,7 +231,7 @@ LOOK = """
             const at = found.mapToItem(null, 0, 0);
             const offset = host.island ? (host.bar.screen.width - host.width) / 2 : 0;
             return JSON.stringify({ x: at.x + offset, y: at.y + (host.bottomBar ? host.bar.screen.height - host.height : 0), width: found.width, height: found.height, focus: found.activeFocus,
-                text: found.text === undefined ? "" : String(found.text), note: found.note || "" });
+                text: found.text === undefined ? "" : String(found.text), note: found.note || "", noteShown: found.noteShown });
         }
         // The squares of a blocked bar: where each is, how large, and which are lit.
         function blocks(name: string): string {
@@ -931,8 +931,37 @@ def weather(session):
                   "sunrise": [d + "T08:44" for d in dates], "sunset": [d + "T16:26" for d in dates]},
     }
     session.ask("control-center", "weatherReport", json.dumps(report))
-    session.tap("islandWeather")
-    session.until("weather open", open=True, shown="weather", settled=True)
+
+    def beside_clock():
+        clock = session.place("islandClock")
+        weather = session.place("islandWeather")
+        shelf = session.place("islandShelf")
+        assert clock["x"] + clock["width"] <= weather["x"] + 0.5, (clock, weather)
+        assert abs(clock["y"] - weather["y"]) <= 0.5, (clock, weather)
+        if shelf["y"] < weather["y"] + weather["height"] - 0.5:
+            assert weather["x"] + weather["width"] <= shelf["x"] + 0.5, (weather, shelf)
+        assert weather["note"] == "6°", weather
+        return weather["noteShown"]
+
+    session.over("islandClock")
+    session.until("preview the player", open=True, shown="media", pinned=False, settled=True)
+    assert beside_clock() == 1
+    session.screenshot("weather-player.png")
+    session.away()
+    session.until("close the player", open=False, settled=True)
+    session.ask("control-center", "sing", "false")
+    session.over("islandClock")
+    session.until("preview the calendar", open=True, shown="calendar", pinned=False, settled=True)
+    assert beside_clock() == 1
+    session.screenshot("weather-calendar.png")
+    session.ask("control-center", "record", "true")
+    session.until("recording timer", settled=True)
+    beside_clock()
+    session.screenshot("weather-recording.png")
+    session.ask("control-center", "record", "false")
+    session.click("islandWeather")
+    session.until("forecast pinned from a hover", open=True, shown="weather", pinned=True, settled=True)
+    assert beside_clock() == 1
     home = session.place("weatherReading")
     session.travel(home["x"], home["y"])
     session.still()
