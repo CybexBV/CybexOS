@@ -317,27 +317,16 @@ Item {
         peeking = hover;
         Popouts.openPanel(name || (Media.playing ? "media" : "calendar"), "center", undefined, host.outputName);
     }
-    // A folded Island waits for a deliberate hover. Once open, its three
-    // view buttons switch immediately and keep the current pin state.
+    // Only the folded Island waits for the configured hover delay.
     function pointAt(button, name, over) {
         if (!over) {
             if (preview.button === button)
                 preview.stop();
             return;
         }
-        if (open) {
-            // Let the header finish moving under the pointer first.
-            if (progress === 1 && !unfold.moving && Settings.islandHoverMs && !button.selected
-                    && !blockHoverSwitch && !press.active && !Shelf.dragging && !drop.containsDrag
-                    && ["media", "calendar", "weather"].includes(name)) {
-                weatherPreview = name === "weather";
-                visit(peeking, name);
-            }
-            return;
-        }
         // An icon can slide back under the pointer as the page folds.
         // Only a new visit to the resting row may start another preview.
-        if (!unfold.moving && Settings.islandHoverMs && !actionWidth) {
+        if (!open && !unfold.moving && Settings.islandHoverMs && !actionWidth) {
             preview.button = button;
             preview.panel = name;
             preview.restart();
@@ -364,6 +353,7 @@ Item {
     onOpenChanged: {
         leave.stop();
         preview.stop();
+        crossingGuard.stop();
         if (!open) {
             host.islandKeyboard = false;
             weatherPreview = false;
@@ -408,11 +398,45 @@ Item {
         onTriggered: if (root.open && root.peeking && root.vacated)
             Popouts.close()
     }
+    // Follow actual movement across the open header. A button can come to
+    // rest under a stationary pointer when the Island unfolds.
+    function followHeader() {
+        if (!open || unfold.moving || progress !== 1 || !Settings.islandHoverMs
+                || blockHoverSwitch || press.active || Shelf.dragging || drop.containsDrag)
+            return;
+        const name = musicButton.over ? "media" : calendarButton.over ? "calendar"
+            : weatherButton.over ? "weather" : "";
+        if (name && !host.popoutOpen(name)) {
+            weatherPreview = name === "weather";
+            visit(peeking, name);
+        }
+    }
+    Timer {
+        id: crossingGuard
+        interval: Theme.quick
+        onTriggered: root.followHeader()
+    }
     HoverHandler {
         id: hover
         blocking: false
         onHoveredChanged: root.host.islandHovered = hovered
-        onPointChanged: root.host.tooltipPointerPosition = point.position
+        onPointChanged: {
+            const last = root.host.tooltipPointerPosition;
+            const dx = point.position.x - last.x;
+            const dy = (point.position.y - last.y) * (root.bottomEdge ? -1 : 1);
+            root.host.tooltipPointerPosition = point.position;
+            if (!root.open || (!dx && !dy))
+                return;
+            crossingGuard.stop();
+            if ((root.bottomEdge ? root.height - point.position.y : point.position.y) > root.headRows)
+                return;
+            // Moving into the page can briefly cross a button. Only
+            // that path waits to see if the pointer stops on the button.
+            if (dy > Math.abs(dx))
+                crossingGuard.restart();
+            else
+                Qt.callLater(root.followHeader);
+        }
     }
     PointHandler {
         id: press
@@ -775,7 +799,6 @@ Item {
         Action {
             id: calendarButton
             objectName: "islandCalendar"
-            onPointed: over => root.pointAt(calendarButton, "calendar", over)
             slot: -2
             glyph: "event"
             label: I18n.tr("Calendar")
@@ -987,7 +1010,7 @@ Item {
         Action {
             id: weatherButton
             onPointed: over => {
-                if (root.open || Weather.locationSet)
+                if (Weather.locationSet)
                     root.pointAt(weatherButton, "weather", over);
             }
             objectName: "islandWeather"
