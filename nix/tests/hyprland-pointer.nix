@@ -677,6 +677,21 @@ in pkgs.testers.runNixOSTest {
     assert click_reaches_probe(BESIDE), probe_log()
     machine.log("pointer-shake: passed")
 
+    # A registered global shortcut may still dismiss the panel before
+    # its first frame if the outside-click grab gets the keyboard first.
+    folded = screen("island-folded")
+    machine.send_key("meta_l-shift-n")
+    time.sleep(1)
+    expanded = screen("island-keyboard")
+    middle = folded.width // 2
+    changed = difference(folded, expanded, (middle - 320, 80, middle + 320, 380))
+    assert changed and changed[2] - changed[0] > 300 and changed[3] - changed[1] > 80, changed
+    assert not keys_reach_probe(), "Island shortcut left the keyboard with the app"
+    machine.send_key("esc")
+    time.sleep(0.5)
+    assert keys_reach_probe(), "Escape did not return the keyboard to the app"
+    machine.log("island-keyboard: passed")
+
     # Put away, it takes nothing: keys and a click where it would open reach
     # the window.
     hidden: dict[str, Any] = {"keysReachWindow": keys_reach_probe(),
