@@ -45,10 +45,34 @@ Singleton {
     signal mutationSucceeded(string action, string uid, string calendarUid)
     signal mutationFailed(string message)
 
-    // The Day sheet is the only surface that shows events, so it is the only
-    // reason to poll: each open view holds a claim and asks for a fresh
-    // window on arrival. With none open, the data waits for the next one.
+    // One claim for the next event, shared by every display. Keep the
+    // startup delay and the existing idle, resume and midnight rules.
     property int watchers: 0
+    readonly property bool followToday: enabled && Island.active && Settings.islandEventMinutes > 0
+    property var todayEvents: []
+    Claim {
+        active: root.followToday && warmUp.done
+        onClaimed: {
+            root.watchers++;
+            if (!root.loading && (!root.ready || !root.requestIsDefault
+                    || Date.now() - root.updatedAt >= root.pollIntervalSecs * 1000))
+                root.refreshDefault();
+        }
+        onReleased: root.release()
+    }
+    onFollowTodayChanged: {
+        if (followToday)
+            cacheToday();
+        else
+            todayEvents = [];
+    }
+    // Browsing another month must not replace the clock's upcoming meetings.
+    function cacheToday() {
+        const now = Date.now();
+        if (followToday && rangeStartMs <= now && rangeEndMs >= now + 3600000)
+            todayEvents = events;
+    }
+    onUpdatedAtChanged: cacheToday()
 
     function acquire() {
         watchers++;
@@ -58,6 +82,8 @@ Singleton {
 
     function release() {
         watchers = Math.max(0, watchers - 1);
+        if (followToday && watchers === 1 && !requestIsDefault)
+            refreshDefault();
     }
 
     readonly property string partialWarning: sourceErrors.length === 0 ? ""
@@ -424,17 +450,15 @@ Singleton {
             refreshDefault();
     }
 
-    // Not needed for the first frame: the bar shows no events, and opening a
-    // calendar surface fetches its own window. Kept off the startup burst;
-    // this one read is only so the first Day sheet opens with events drawn.
+    // Keep the first calendar read out of the startup burst.
     Timer {
         id: warmUp
         property bool done: false
         interval: 12000
         onTriggered: {
-            done = true;
             if (root.enabled && !root.ready && !root.loading)
                 root.refreshDefault();
+            done = true;
         }
     }
 

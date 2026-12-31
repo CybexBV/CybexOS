@@ -173,6 +173,51 @@ Column {
         spacing: Theme.settingsGroupSpacing
     }
 
+    SettingsGroup {
+        width: parent.width
+        visible: page.island
+        title: I18n.tr("Island shortcuts and privacy")
+
+        PickerRow {
+            width: parent.width
+            label: I18n.tr("Hide private details")
+            settingKey: "islandPrivacy"
+            hint: I18n.tr("Auto hides messages, screenshots and calendar details while sharing or recording.")
+            model: [
+                { value: "auto", label: I18n.tr("Auto") },
+                { value: "always", label: I18n.tr("Always") },
+                { value: "never", label: I18n.tr("Never") }
+            ]
+        }
+        PickerRow {
+            width: parent.width
+            label: I18n.tr("Open on hover")
+            settingKey: "islandHoverMs"
+            hint: I18n.tr("Point at the date for your calendar or the time for the player while music plays.")
+            model: [
+                { value: 0, label: I18n.tr("Click only") },
+                { value: 215, label: I18n.tr("Quick") },
+                { value: 450, label: I18n.tr("Medium") },
+                { value: 800, label: I18n.tr("Slow") }
+            ]
+        }
+        PickerRow {
+            width: parent.width
+            label: I18n.tr("Next event")
+            settingKey: "islandEventMinutes"
+            hint: I18n.tr("Show a countdown before a timed event. Requires calendar events.")
+            model: [0, 5, 10, 15, 30, 60].map(minutes => ({
+                value: minutes, label: minutes ? I18n.format("%1 min", [minutes]) : I18n.tr("Off")
+            }))
+        }
+        SwitchRow {
+            width: parent.width
+            label: I18n.tr("Show task progress")
+            settingKey: "islandJobs"
+            description: I18n.tr("Follow backups, app installs and file conversions you start")
+        }
+    }
+
     // What takes the island for a moment. Kept while another style is chosen,
     // like the floating bar's gap.
     SettingsGroup {

@@ -207,3 +207,25 @@ test("the player and track line use the strongest cover colour, ignoring transpa
     assert.deepEqual(plain(I.coverTone([50, 50, 50, 255])), [50, 50, 50]);
     assert.deepEqual(plain(I.coverTone([255, 0, 0, 0, 18, 19, 20, 255, 192, 52, 130, 255])), [192, 52, 130]);
 });
+
+test("portal capture and ordinary video sources have different privacy signals", () => {
+    assert.equal(I.screenSource("xdph-stream-42", {}), true);
+    assert.equal(I.screenSource("video", {"application.name": "xdg-desktop-portal-hyprland"}), true);
+    assert.equal(I.screenSource("capture", {"media.role": "Screen"}), true);
+    assert.equal(I.screenSource("v4l2_input.pci", {"media.role": "Camera"}), false);
+    assert.equal(I.screenSource("OBS Virtual Camera"), false);
+});
+
+test("the countdown respects the warning, dismissal, recurrence and late join window", () => {
+    const minute = 60000, now = 90 * minute;
+    const event = {uid: "a", startMs: now + 8 * minute, endMs: now + 30 * minute};
+    const later = {...event, startMs: now + 14 * minute};
+    const list = [later, {...event, allDay: true, startMs: now}, event];
+    assert.equal(I.nextEvent(list, now, 0, []), null);
+    assert.equal(I.nextEvent(list, now, 5, []), null);
+    assert.equal(I.nextEvent(list, now, 15, []), event);
+    assert.equal(I.nextEvent(list, now, 15, [I.eventKey(event)]), later);
+    assert.equal(I.nextEvent(list, now + 12 * minute, 15, []), event);
+    assert.equal(I.nextEvent(list, now + 13 * minute, 15, []), later);
+    assert.equal(I.nextEvent(list, now + 30 * minute, 15, []), null);
+});

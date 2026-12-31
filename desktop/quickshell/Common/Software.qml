@@ -523,6 +523,7 @@ Singleton {
             return;
         }
         flowItems = queue.slice();
+        IslandJobs.start("software", I18n.tr("Software"));
         queue = [];
         requestId = "";
         requestStatus = ({});
@@ -569,7 +570,25 @@ Singleton {
         if (finished)
             refresh();
     }
+    function reportInstall() {
+        if (!IslandJobs.follows("software"))
+            return;
+        if (phase === "done" || phase === "failed")
+            IslandJobs.finish("software", phase === "done");
+        else if (phase === "idle") {
+            if (flowError)
+                IslandJobs.finish("software", false);
+            else
+                IslandJobs.remove("software");
+        } else {
+            const step = phase === "ready" ? I18n.tr("Ready to install")
+                : phase === "installing" ? I18n.tr("Installing…") : I18n.tr("Preparing…");
+            IslandJobs.progress("software", phase === "preparing" ? preparation.fraction : -1, step);
+        }
+    }
+    onPreparationChanged: Qt.callLater(root.reportInstall)
     onPhaseChanged: {
+        Qt.callLater(root.reportInstall);
         // The change is live: the installed state and desired list moved.
         if (phase === "done")
             refresh();
@@ -749,7 +768,10 @@ Singleton {
         flathubStartId = ids.length === 1 ? ids[0] : "";
         flathubStartAction = action;
         flathubStarter.installIds = ids;
-        return flathubStarter.run(["cybex", "software", "flathub", action, "--names", JSON.stringify(names || {})].concat(ids));
+        const started = flathubStarter.run(["cybex", "software", "flathub", action, "--names", JSON.stringify(names || {})].concat(ids));
+        if (started && action !== "update")
+            IslandJobs.start("flathub", ids.length === 1 ? names?.[ids[0]] || ids[0] : I18n.tr("Flathub apps"));
+        return started;
     }
     function installFlathub(id, name) {
         if (Helpers.flathubId(id))
@@ -786,6 +808,8 @@ Singleton {
             const task = value.task || null;
             // This session's update finished: those apps are current now.
             if (task && task.id === root.lastFlathubTask && !Helpers.flathubRunning(task)) {
+                if (task.action !== "update")
+                    IslandJobs.finish("flathub", task.state === "done");
                 root.lastFlathubTask = "";
                 const ids = Helpers.list(task.ids);
                 if (task.action === "update" && task.state === "done") {
@@ -815,6 +839,7 @@ Singleton {
         }
         onFailed: message => {
             root.flathubStartError = message;
+            IslandJobs.finish("flathub", false);
             if (root.flathubStartAction === "install")
                 root.cancelFlathubChoices(flathubStarter.installIds);
             root.refreshFlathub();

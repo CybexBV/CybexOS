@@ -154,6 +154,12 @@ opens that item's options. Without the clock and the date a small mark stays,
 so there is always something to point at. A recording, dictation, the camera
 and the microphone always show.
 
+Under **Island shortcuts and privacy**, choose when to hide private details
+(**Auto**, **Always** or **Never**). Auto covers screen sharing and recording.
+Change how long to hover, or choose **Click only**. **Next event** counts
+down from 15 minutes by default. Choose **Off** to stop it. **Show task
+progress** follows jobs you start. See the [Island examples](measurements/island-everyday-2026-12-31/README.md).
+
 **For a moment** says what may take the island for a few seconds:
 notifications, volume and brightness, Spotify track changes, devices that
 connect, and new screenshots. To show dictated words under the voice meter, turn on **Live text** under

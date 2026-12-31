@@ -35,7 +35,7 @@ Item {
     readonly property real restRoom: Math.min(clock.restWidth, clockRoom)
     // The meter and device lines include their own padding. They keep the
     // clock's gestures, and its original width only over an open page.
-    readonly property real clockWidth: !open && clock.lineOn ? Math.min(clock.lineWidth, limit) : open ? clockRoom : restRoom
+    readonly property real clockWidth: !open && clock.lineOn ? Math.min(clock.lineWidth, closedLimit) : open ? clockRoom : restRoom
     readonly property real restHeight: Theme.barHeight
     readonly property real lineHeight: Math.max(restHeight, Theme.px(48))
     readonly property real limit: Math.max(1, width - 2 * Theme.px(16))
@@ -60,7 +60,10 @@ Item {
     readonly property real headReveal: Math.max(0, Math.min(1, (progress - 0.45) / 0.55))
     readonly property real headInset: blend(0, stacked ? lineHeight : 0)
     readonly property real headHeight: blend(restHeight, stacked ? step : lineHeight)
-    readonly property real headerHeight: lineHeight + (stacked ? step + Theme.px(4) : 0)
+    readonly property real headRows: lineHeight + (stacked ? step + Theme.px(4) : 0)
+    readonly property real headerHeight: headRows + (root.open && privacy.width > 0 ? restHeight : 0)
+    readonly property alias privateRegion: privacy
+    readonly property real closedLimit: Math.max(1, limit - 2 * (privacy.width + (privacy.width ? Theme.px(5) : 0)))
     readonly property real panelWidth: Math.min(limit, Math.max(naturalWidth, ready ? Math.max(pageWidth, Theme.px(824)) : 0))
     readonly property real panelHeight: headerHeight + (ready ? pageHeight : 0)
     readonly property real progress: unfold.value
@@ -129,7 +132,6 @@ Item {
         ? I18n.format("%1 min", [Math.max(1, Math.ceil(SysInfo.idleInhibitRemainingSecs / 60))]) : ""
     readonly property string reminderNote: Reminders.close ? I18n.format("%1 min", [Reminders.minutesLeft]) : ""
     // Their lengths, so that a second going by lays nothing out again.
-    readonly property string recordShape: Helpers.shape(recordNote)
 
     FontMetrics {
         id: metrics
@@ -139,13 +141,21 @@ Item {
         font.features: Theme.tabularNumberFeatures
     }
     readonly property real noteLimit: Theme.px(120)
+    readonly property real eventLimit: Theme.px(180)
+    readonly property string eventCaption: {
+        if (!IslandAgenda.meeting)
+            return "";
+        const suffix = " · " + IslandAgenda.when;
+        return metrics.elidedText(IslandAgenda.title, Qt.ElideRight,
+            Math.max(0, eventLimit - metrics.advanceWidth(suffix) - 2)) + suffix;
+    }
     readonly property var sides: Helpers.sides(Settings.islandItems)
     readonly property var marks: {
         const list = [];
         const add = (on, key, side, order, priority, text, more) => {
             if (on)
                 list.push(Object.assign({ key: key, side: side, order: order, priority: priority,
-                    text: text ? Math.min(noteLimit, Math.ceil(metrics.advanceWidth(Helpers.shape(text)))) : 0 }, more));
+                    text: text ? Math.min(key === "upcoming" ? eventLimit : noteLimit, Math.ceil(metrics.advanceWidth(Helpers.shape(text)))) : 0 }, more));
         };
         // One from the person's list. What asks for attention still goes
         // before one that is only there to be seen.
@@ -159,10 +169,13 @@ Item {
         const count = { small: true };
         item("media", "media", 15, "");
         item("reminders", "reminder", 70, reminderNote);
+        add(!!IslandAgenda.meeting, "upcoming", -1, -2, 91, eventCaption);
+        add(!!IslandJobs.lead, "jobs", -1, -1, IslandJobs.lead?.failed ? 98 : 82, IslandJobs.note);
         item("assistant", "assistant", !assistant ? 0 : assistant.kind === "assistant-wait" ? 95
             : assistant.kind === "assistant-ready" ? 63 : 50, words("assistant"));
         item("shelf", "shelf", IslandItems.newShot ? 57 : 45, IslandItems.notes.shelf, count);
         item("notifications", "bell", 55, IslandItems.notes.notifications, count);
+        add(InboxSession.canUndo, "undo", -1, -3, 99, I18n.tr("Undo"), { keep: true });
         item("updates", "update", told("update") ? 65 : 30, "");
         item("weather", "weather", 0, IslandItems.notes.weather);
         item("vol", "volume", 60, IslandItems.notes.vol, count);
@@ -179,13 +192,10 @@ Item {
         }
         // Who listens, looks or records always shows, at the far ends.
         add(told("dictation") !== null, "voice", -1, 1000, 90, words("dictation"));
-        add(Recorder.active, "record", 1, 1000, 100, recordShape);
-        add(Privacy.watching, "camera", 1, 1001, 81, "");
-        add(Privacy.listening, "listening", 1, 1002, 80, "");
         return list;
     }
     readonly property var plan: Helpers.rest(marks, { step: step, gap: Theme.px(5),
-        room: Math.max(0, limit / 2 - side - pad), texts: 2, most: 3 })
+        room: Math.max(0, closedLimit / 2 - side - pad), texts: 2, most: 3 })
     // A whole row replaces both the time and its marks. The page header
     // and its hit targets never move out from under the pointer.
     readonly property bool changingTrack: IslandEvents.showingTrack && IslandEvents.trackScreen === host.outputName
@@ -202,7 +212,7 @@ Item {
     // region. A long label or a mark on just one side cannot move it.
     readonly property bool cardOnly: !open && tray.active
     readonly property bool lineOnly: !open && clock.lineOn && !cardOnly && !moment
-    readonly property real actionWidth: cardOnly ? tray.wantedWidth : moment ? Math.min(limit, moment.implicitWidth)
+    readonly property real actionWidth: cardOnly ? tray.wantedWidth : moment ? Math.min(closedLimit, moment.implicitWidth)
         : lineOnly ? clockWidth : 0
     readonly property real restLeft: actionWidth ? actionWidth / 2 : side + pad + plan.left
     readonly property real restRight: actionWidth ? actionWidth / 2 : side + pad + plan.right
@@ -226,7 +236,50 @@ Item {
     Binding {
         target: root.host
         property: "islandBusy"
-        value: tray.active || clock.lineOn || root.moment !== null
+        value: privacy.width > 0 || tray.active || clock.lineOn || root.moment !== null
+    }
+
+    Connections {
+        target: Island
+        function onKeyboardRequested(output) {
+            if (output !== root.host.outputName)
+                return;
+            if (tray.focusMessage())
+                return;
+            if (root.open && root.pinned && root.host.islandKeyboard) {
+                Popouts.close();
+                return;
+            }
+            if (!root.open)
+                root.visit(false);
+            root.peeking = false;
+            root.host.islandKeyboard = true;
+            clock.forceActiveFocus(Qt.ShortcutFocusReason);
+        }
+    }
+
+    function cycle(direction) {
+        const names = ["media", "calendar", "weather", "shelf", "notifications", "control",
+            "notes", "reminders", "activity"];
+        const index = names.indexOf(Popouts.currentName);
+        page(names[(index + direction + names.length) % names.length]);
+        clock.forceActiveFocus(Qt.ShortcutFocusReason);
+    }
+    Shortcut {
+        enabled: root.pinned
+        sequence: "Ctrl+Tab"
+        onActivated: root.cycle(1)
+    }
+    Shortcut {
+        enabled: root.pinned
+        sequence: "Ctrl+Shift+Tab"
+        onActivated: root.cycle(-1)
+    }
+    Keys.onPressed: event => {
+        if (root.open && clock.activeFocus && [Qt.Key_Left, Qt.Key_Right].includes(event.key)) {
+            root.cycle(event.key === Qt.Key_Left ? -1 : 1);
+            event.accepted = true;
+        }
     }
 
     // The card handles Escape inside its own pages. Header actions and the
@@ -255,9 +308,34 @@ Item {
         peeking = false;
         Popouts.openPanel(name, "center", undefined, host.outputName);
     }
-    function visit(hover) {
+    function visit(hover, name) {
         peeking = hover;
-        Popouts.openPanel(Media.playing ? "media" : "calendar", "center", undefined, host.outputName);
+        Popouts.openPanel(name || (Media.playing ? "media" : "calendar"), "center", undefined, host.outputName);
+    }
+    // Only resting marks arm previews. An expanded header never switches
+    // pages merely because a control moved underneath the pointer.
+    function pointAt(button, name, over) {
+        if (!over) {
+            if (preview.button === button)
+                preview.stop();
+            return;
+        }
+        // An icon can slide back under the pointer as the page folds.
+        // Only a new visit to the resting row may start another preview.
+        if (!open && !unfold.moving && Settings.islandHoverMs && !actionWidth) {
+            preview.button = button;
+            preview.panel = name;
+            preview.restart();
+        }
+    }
+    Timer {
+        id: preview
+        property IslandButton button: null
+        property string panel: ""
+        interval: Settings.islandHoverMs
+        onTriggered: if (Settings.islandHoverMs && button?.over && button.enabled && button.visible
+                && !Popouts.open && !root.actionWidth && !root.capture.length)
+            root.visit(true, panel)
     }
     function pinOrDismiss() {
         if (!open)
@@ -270,7 +348,9 @@ Item {
 
     onOpenChanged: {
         leave.stop();
+        preview.stop();
         if (!open) {
+            host.islandKeyboard = false;
             peeking = false;
             clock.dismiss();
         }
@@ -440,7 +520,7 @@ Item {
             host: root.host
             paused: Island.authenticating(root.host.outputName)
                 || !root.open && !working && (clock.lineOn || root.moment !== null)
-            limit: root.limit
+            limit: root.open ? root.limit : root.closedLimit
             drawn: traySpring.value
             bottomEdge: root.bottomEdge
             width: Math.min(root.drawnLeft, root.drawnRight) * 2
@@ -468,7 +548,7 @@ Item {
             opacity: (1 - roll.value) * (1 - coverCard.value)
             visible: opacity > 0
             transform: Translate { y: -roll.value * root.restHeight * 0.5 }
-            onPeek: if (!root.capture.length) root.visit(true)
+            onPeek: panel => { if (!root.capture.length) root.visit(true, panel); }
             onActivate: root.pinOrDismiss()
             onVisit: panel => root.page(panel)
             onSettings: {
@@ -701,7 +781,7 @@ Item {
             slot: 1
             key: "shelf"
             glyph: "inbox"
-            readonly property bool pictured: IslandItems.newShot
+            readonly property bool pictured: IslandItems.newShot && !Privacy.masking
             art: pictured && !root.open ? shot : null
             note: IslandItems.notes.shelf
             dot: root.open && Shelf.count > 0
@@ -723,6 +803,16 @@ Item {
                     }
                 }
             }
+        }
+        Action {
+            objectName: "islandUndo"
+            slot: 0
+            key: "undo"
+            glyph: "undo"
+            note: I18n.tr("Undo")
+            noteColor: Island.barInk
+            label: I18n.tr("Undo dismiss")
+            onTriggered: InboxSession.undo()
         }
         Action {
             id: bell
@@ -780,7 +870,7 @@ Item {
             }
         }
         Action {
-            objectName: "islandRecord"
+            objectName: root.open || !Recorder.active ? "islandRecord" : "islandRecordHeader"
             slot: 5
             key: "record"
             timerSlot: true
@@ -839,6 +929,42 @@ Item {
             onTriggered: root.page("reminders")
         }
         Action {
+            id: jobs
+            objectName: "islandJobs"
+            slot: 0
+            key: "jobs"
+            readonly property var task: IslandJobs.lead
+            readonly property bool backup: task?.key === "backup"
+            glyph: task?.failed ? "warning" : task?.done ? "check" : backup ? "database" : "download"
+            ring: !task || task.failed || task.done ? -1 : task.fraction < 0 ? 0.3 : task.fraction
+            busyRing: !!task && task.fraction < 0 && !task.failed
+            tone: task?.failed ? Theme.barRedText : Island.barInk
+            note: IslandJobs.note
+            noteColor: tone
+            label: task ? task.title + " · " + task.detail : ""
+            onPointed: over => root.pointAt(jobs, "activity", over)
+            onTriggered: root.page("activity")
+        }
+        Action {
+            id: upcoming
+            objectName: "islandUpcoming"
+            slot: 0
+            key: "upcoming"
+            glyph: IslandAgenda.url ? "videocam" : "event"
+            tone: Island.barInk
+            noteLimit: root.eventLimit
+            note: root.eventCaption
+            noteColor: Island.barInk
+            label: IslandAgenda.note
+            onPointed: over => root.pointAt(upcoming, "activity", over)
+            onTriggered: root.page("activity")
+        }
+        Action {
+            id: weatherButton
+            onPointed: over => {
+                if (Weather.locationSet)
+                    root.pointAt(weatherButton, "weather", over);
+            }
             objectName: "islandWeather"
             slot: 0
             key: "weather"
@@ -920,23 +1046,81 @@ Item {
                 : I18n.format("Battery %1% · %2", [IslandItems.level, Battery.statusText])
             onTriggered: root.page("battery")
         }
-        Action {
-            objectName: "islandCamera"
-            slot: 0
-            key: "camera"
-            glyph: "videocam"
-            tone: Theme.barAmber
-            label: I18n.format("%1 is using the camera", [Privacy.watchers.join(", ")])
-            onTriggered: root.page("activity")
-        }
-        Action {
-            objectName: "islandListening"
-            slot: 0
-            key: "listening"
-            glyph: "mic"
-            tone: Theme.barAmber
-            label: I18n.format("%1 is using the microphone", [Privacy.listeners.join(", ")])
-            onTriggered: root.page("activity")
+        // Separate from the folding plan and the temporary card. On an open
+        // page these controls occupy their own row inside the header.
+        Rectangle {
+            id: privacy
+            readonly property int icons: Number(Privacy.sharing || Settings.islandPrivacy === "always")
+                + Number(Privacy.watching) + Number(Privacy.listening || Privacy.muted)
+            readonly property real timerWidth: root.open || !Recorder.active ? 0 : root.recordNote ? root.recordWidth : root.step
+            width: icons || timerWidth ? icons * root.step + timerWidth + root.pad : 0
+            height: root.restHeight
+            visible: width > 0
+            x: root.open ? root.centre - width / 2
+                : Math.min(root.width - width, root.centre + root.drawnRight + Theme.px(5))
+            readonly property real inset: root.open ? root.headRows : 0
+            y: root.bottomEdge ? parent.height - inset - height : inset
+            color: root.open ? "transparent" : Theme.barBg
+            radius: Theme.px(14)
+            z: 5
+            Row {
+                id: privacyRow
+                anchors.centerIn: parent
+                IslandButton {
+                    objectName: "islandSharing"
+                    host: root.host
+                    visible: Privacy.sharing || Settings.islandPrivacy === "always"
+                    width: root.step
+                    height: root.restHeight
+                    glyph: Privacy.sharing ? "monitor" : "security"
+                    tone: Theme.barAmber
+                    label: Privacy.sharing ? I18n.tr("Sharing your screen") : I18n.tr("Private details hidden")
+                    onTriggered: root.page("activity")
+                }
+                IslandButton {
+                    objectName: "islandCamera"
+                    host: root.host
+                    visible: Privacy.watching
+                    width: root.step
+                    height: root.restHeight
+                    glyph: "videocam"
+                    tone: Theme.barAmber
+                    label: I18n.format("%1 is using the camera", [Privacy.watchers.join(", ")])
+                    onTriggered: root.page("activity")
+                }
+                IslandButton {
+                    objectName: "islandListening"
+                    host: root.host
+                    visible: Privacy.listening || Privacy.muted
+                    width: root.step
+                    height: root.restHeight
+                    glyph: Privacy.muted ? "mic_off" : "mic"
+                    tone: Privacy.muted ? Theme.barRedText : Theme.barAmber
+                    label: (Privacy.muted ? I18n.tr("Unmute microphone") : I18n.tr("Mute microphone"))
+                        + (Privacy.listeners.length ? " · " + Privacy.listeners.join(", ") : "")
+                    allowRightClick: true
+                    onTriggered: button => {
+                        if (button === Qt.RightButton)
+                            root.page("activity");
+                        else
+                            Privacy.toggleMute();
+                    }
+                }
+                IslandButton {
+                    objectName: root.open ? "islandRecordClosed" : "islandRecord"
+                    host: root.host
+                    visible: !root.open && Recorder.active
+                    width: root.recordNote ? root.recordWidth : root.step
+                    height: root.restHeight
+                    glyph: "radio_button_checked"
+                    recording: true
+                    note: root.recordNote
+                    noteShown: 1
+                    noteColor: Theme.barRedText
+                    label: I18n.tr("Stop recording")
+                    onTriggered: Recorder.toggle()
+                }
+            }
         }
         Action {
             slot: 0
@@ -986,7 +1170,7 @@ Item {
             function fly(card, mark) {
                 const shot = card.entry === null;
                 const target = shot ? shelf : bell;
-                if (Theme.reducedMotion || root.host.hidden || root.open)
+                if (Privacy.masking || Theme.reducedMotion || root.host.hidden || root.open)
                     return;
                 from = mark.mapToItem(stage, mark.width / 2, mark.height / 2);
                 width = mark.width;
@@ -1003,7 +1187,7 @@ Item {
 
             Spring { id: flight; value: 1; to: 1; near: 0.004; length: Theme.calm }
 
-            visible: card !== null && landing !== null && flight.moving
+            visible: !Privacy.masking && card !== null && landing !== null && flight.moving
             opacity: Math.min(1, (1 - part) * 4)
             scale: 1 + (small / Math.max(1, Math.max(width, height)) - 1) * Math.min(1, part)
             x: from.x + (to.x - from.x) * part - width / 2

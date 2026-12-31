@@ -259,7 +259,7 @@ test("toasts never take keyboard focus and point at the drawer's tab", () => {
     assert.match(toasts, /I18n\.format\("\+%1 more", \[root\.overflowCount\]\)/);
     assert.match(toasts, /Popouts\.openPanel\("notifications", undefined, undefined, root\.screenName\)/);
     assert.doesNotMatch(toasts.slice(toasts.indexOf("id: moreChip")), /activeFocusOnTab|forceActiveFocus/);
-    assert.match(toasts, /onActivated:\s*Notifs\.activate\(slot\.modelData\)/);
+    assert.match(toasts, /onActivated:\s*if \(!Privacy\.masking\) Notifs\.activate\(slot\.modelData\)/);
     // Expiry pauses while the pointer is on the deck (that hover is `expanded`).
     assert.match(toasts, /readonly property bool expanded:\s*expandedByUser \|\| deckHover\.hovered/);
 });

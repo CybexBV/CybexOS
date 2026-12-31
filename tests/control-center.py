@@ -303,7 +303,7 @@ LOOK = """
                 night: SysInfo.nightLight, awake: SysInfo.idleInhibitMode, playing: Media.playing, busiest: DrawerViewState.busiest,
                 notes: Notifs.count, toasts: Notifs.toasts.length, dark: Theme.dark, settings: Settings.panelOpen === true,
                 level: Popouts.levelsInView, key: Osd.active, kind: Osd.kind, carrying: Shelf.dragging,
-                typing: host.bar.islandTyping, replied: host.replied, missed: Notifs.missed.length, sound: Audio.sinkAudio.volume,
+                micOff: Audio.sourceMuted, typing: host.bar.islandTyping, replied: host.replied, missed: Notifs.missed.length, sound: Audio.sinkAudio.volume,
                 still: Math.abs(cardH.value - renderedH) < 0.5 && Math.abs(cardX.value - renderedX) < 0.5 && openProgress > 0.99 });
         }
         function workspace(number: int): void {
@@ -329,6 +329,17 @@ LOOK = """
             Settings.setModuleOption("indicators", "dictationLiveText", live);
             Dictation.phase = phase;
             Dictation.liveText = words;
+        }
+        function exercise(what: string): void {
+            if (what === "share" || what === "stop") {
+                Privacy.demo = what === "share";
+            } else if (what === "agenda") {
+                const now = WallClock.date.getTime();
+                Calendar.todayEvents = [{uid: "one", summary: "Call with Sam", location: "Office",
+                    startMs: now + 240000, endMs: now + 1800000, conference: "https://meet.google.com/abc-defg-hij"}];
+            } else if (what === "start") {
+                Backup.backupNow();
+            }
         }
         function sing(on: bool): void { Media.someoneSings = on; }
         function browser(on: bool): void { Media.browserOpen = on; }
@@ -960,6 +971,103 @@ def at_rest(session):
     session.until("the island at rest", island=True, open=False, playing=True, settled=True)
     time.sleep(1)
     return session.look()["depth"]
+
+
+def everyday(session):
+    """Drive the Island with keys and simulate its background signals."""
+    at_rest(session)
+    session.away()
+    session.ask("island", "keyboard")
+    session.until("keyboard entry", pinned=True, shown="media", settled=True)
+    session.press("-M", "ctrl", "-k", "Tab", "-m", "ctrl")
+    session.until("keyboard page change", pinned=True, shown="calendar", settled=True)
+    session.press("-k", "Escape")
+    session.until("close keyboard page", open=False, settled=True)
+
+    def exercise(what):
+        session.ask("control-center", "exercise", what)
+
+    # Drive the actual manual backup owner while Settings stays closed.
+    status = session.base / "backup.json"
+    session.script("systemd-run", "import sys\nassert 'cybexos-backup' in sys.argv and 'now' in sys.argv\n")
+    session.script("cybexos-backup", f"import sys\nassert sys.argv[1:] == ['status', '--json']\nprint(open({str(status)!r}).read())\n")
+
+    def backup(result):
+        temporary = status.with_suffix(".tmp")
+        temporary.write_text(json.dumps({"configured": True, "running": result == "running",
+                                         "progress": {"percent": 0.62}, "lastResult": result}))
+        temporary.replace(status)
+        if result == "running":
+            exercise("start")
+        label = {"running": "62%", "ok": "Done", "failed": "Failed"}[result]
+        session.wait(lambda: label in session.place("islandJobs")["note"], f"backup shows {label}")
+
+    session.ask("control-center", "set", "islandHoverMs", "0")
+    exercise("agenda")
+    backup("running")
+    session.until("the clock with a countdown", settled=True)
+    assert session.place("islandJobs")["note"] == "62%"
+    assert "Sam" in session.place("islandUpcoming")["note"]
+    session.over("islandUpcoming")
+    time.sleep(0.5)
+    assert not session.look()["open"]
+    session.away()
+    session.screenshot("countdown.png")
+    session.ask("control-center", "set", "islandHoverMs", "215")
+    session.over("islandUpcoming")
+    session.until("peek at event", shown="activity", pinned=False, settled=True)
+    session.over("activityItem0")
+    session.still()
+    session.screenshot("activities.png")
+    session.click("activityItem2")
+    session.away()
+    if session.look()["pinned"]:
+        session.press("-k", "Escape")
+    session.until("closed after event dismissal", open=False, settled=True)
+    assert not session.answer("item", "islandUpcoming")
+    backup("failed")
+    backup("running")
+    backup("ok")
+    session.wait(lambda: not session.answer("item", "islandJobs"), "success to go away")
+    exercise("share")
+    session.until("capture indicators", settled=True)
+    session.tap("islandListening")
+    session.until("one click mutes", micOff=True)
+    session.tap("islandListening")
+    session.until("one click unmutes", micOff=False)
+    session.away()
+    session.ask("control-center", "question", "Signal", "Sam", "A private message")
+    session.until("a masked message", toasts=1, settled=True)
+    for mark in ("islandCamera", "islandListening", "islandSharing"):
+        session.place(mark)
+    assert not session.answer("item", "notifAction-reply")
+    session.screenshot("sharing.png")
+    exercise("stop")
+    session.place("notifAction-reply")
+    session.ask("island", "keyboard")
+    session.place("islandCardKeys")
+    session.until("choose a card action", settled=True)
+    session.screenshot("keyboard.png")
+    # Keep one virtual keyboard attached for the key and text. Sway can
+    # deactivate an on-demand window when wtype disconnects.
+    session.press("-k", "r", "-s", "350", "Yes")
+    session.until("reply by keyboard", typing=True)
+    assert session.place("replyField")["text"] == "Yes"
+    exercise("share")
+    session.until("hide an open draft", typing=False)
+    assert not session.answer("item", "replyField")
+    exercise("stop")
+    session.ask("island", "keyboard")
+    session.place("islandCardKeys")
+    session.press("-k", "r", "-s", "350", " indeed", "-k", "Return")
+    session.until("reply sent", typing=False, replied="Yes indeed", toasts=0, settled=True)
+    session.ask("control-center", "question", "Signal", "Sam", "Another message")
+    session.until("next card", toasts=1, settled=True)
+    session.ask("island", "keyboard")
+    session.place("islandCardKeys")
+    session.press("-k", "d")
+    session.until("dismiss by keyboard", toasts=0, settled=True)
+    session.place("islandUndo")
 
 
 def weather(session):
@@ -1632,7 +1740,7 @@ def screens(session):
     session.wait(lambda: not oven.exists(), "completing the reminder")
 
     session.open("control")
-    session.ask("control-center", "note", "Calendar", "Pick up oliebollen", "Bakery on Main Street")
+    session.ask("control-center", "question", "Calendar", "Pick up oliebollen", "Bakery on Main Street")
     session.ask("control-center", "note", "Backup", "Backup complete", "All files are safe.")
     session.ask("control-center", "question", "Messages", "Mila de Vries", "Shall we meet by the bridge at eight?")
     session.open("notifications")
@@ -1646,14 +1754,26 @@ def screens(session):
     session.tap("inboxRow1")
     session.wait(lambda: not session.answer("item", "replyField"), "a sender without replies")
     session.tap("inboxRow0")
-    assert session.place("replyField")["text"] == "", "changing recipient leaves the previous draft behind"
+    assert session.place("replyField")["text"] == "A draft", "returning to the same message restores its draft"
+    session.tap("inboxRow2")
+    session.wait(lambda: session.place("replyField")["text"] == "", "a different sender gets no draft")
+    session.tap("inboxRow0")
+    assert session.place("replyField")["text"] == "A draft", "separate drafts by message"
+    session.until("opening keeps the count", missed=3)
     session.tap("inboxMark")
+    session.until("reading updates the bell", missed=2)
     box = session.place("inboxFilter")
     session.pointer.move(round(box["x"] + box["width"] * 0.75), round(box["y"] + box["height"] / 2))
     session.pointer.button(True)
     session.pointer.button(False)
     session.wait(lambda: not session.answer("item", "inboxRow2"), "only two unread notifications")
     session.tap("inboxRow1")
+    session.tap("inboxDismiss")
+    session.until("dismiss one", missed=1)
+    session.tap("inboxUndo")
+    session.until("undo restores the unread message", missed=2)
+    session.tap("inboxReadAll")
+    session.until("all read", missed=0)
     session.tap("notificationsClear")
     session.until("all notifications dismissed", notes=0)
 
@@ -2196,7 +2316,7 @@ def calendar(session):
 
 
 # Each in a session of its own, so they run side by side (main).
-PARTS = {part.__name__: part for part in (front, pages, tiles, ending, notes, states, icons, daylight, keys, fraction, island, beside, weather, calendar, moments, shelf, lines, details, screens, cards, widgets, spaces, narrow, takeovers, authentication)}
+PARTS = {part.__name__: part for part in (front, pages, tiles, ending, notes, states, icons, daylight, keys, fraction, island, everyday, beside, weather, calendar, moments, shelf, lines, details, screens, cards, widgets, spaces, narrow, takeovers, authentication)}
 
 
 def _worker_limit():
@@ -2246,7 +2366,7 @@ def main(parts=PARTS, session_type=ControlCenter, script=__file__, about=__doc__
         cover = Path(temporary) / "cover.svg"
         shutil.copyfile(ROOT / "tests/fixtures/control-center/cover.svg", cover)
         session = session_type(Path(temporary), cover)
-        if options.part in ("shelf", "weather", "calendar", "screens", "spaces", "narrow", "beside"):
+        if options.part in ("shelf", "weather", "calendar", "everyday", "screens", "spaces", "narrow", "beside"):
             # The installed wrapper provides Qt's WebP decoder.
             session.env["QT_PLUGIN_PATH"] = os.environ.get("CYBEXOS_QT_PLUGIN_PATH", "")
         if options.part == "weather":
@@ -2293,9 +2413,15 @@ def main(parts=PARTS, session_type=ControlCenter, script=__file__, about=__doc__
                           ("    PolkitAgent {", "    PolkitFixture {\n        panel: root"),
                           ('Qt.binding(() => Updates.deployment.changeKind || "")', '"update"'),
                           ('Quickshell.env("USER") || ""', '"john"'))
-        if session_type is ControlCenter and options.part not in ("island", "beside", "weather", "calendar", "moments", "shelf", "lines", "details", "screens", "cards", "widgets", "spaces", "narrow", "takeovers", "authentication"):
+        if session_type is ControlCenter and options.part not in ("island", "everyday", "beside", "weather", "calendar", "moments", "shelf", "lines", "details", "screens", "cards", "widgets", "spaces", "narrow", "takeovers", "authentication"):
             # These parts drive the full bar's icons and their anchored panels.
             session.preferences.write_text(json.dumps({"v": 37, "barStyle": "hug"}) + "\n")
+        if options.part == "everyday":
+            session.patch(session.shell / "Common/Calendar.qml", ("        fetchProc.running = true;", "        loading = false;"))
+            session.patch(session.shell / "Common/Privacy.qml",
+                          ("readonly property bool sharing: video.some", "property bool demo: false\n    readonly property bool sharing: demo || video.some"),
+                          ("readonly property bool watching: watchers", "readonly property bool watching: demo || watchers"),
+                          ("readonly property bool listening: listeners", "readonly property bool listening: demo || listeners"))
         if options.part == "calendar":
             fixed_calendar(session)
             # What the shell would start, here only written down.

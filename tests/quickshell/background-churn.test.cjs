@@ -148,7 +148,7 @@ test("the Storage page's maintenance status refreshes fast only while an operati
         "opening the page refreshes at once rather than after the first slow tick");
 });
 
-test("the calendar polls only for an open Day sheet, and never while idle", () => {
+test("the calendar polls only for a sheet or the Island countdown, and never while idle", () => {
     const calendar = read("Common/Calendar.qml");
     const sheet = read("Popovers/DaySheetPopover.qml");
     assert.match(calendar,
@@ -163,7 +163,9 @@ test("the calendar polls only for an open Day sheet, and never while idle", () =
         /Claim \{\s*active: root\.visible\s*onClaimed: \{[^}]*Calendar\.acquire\(\);[^}]*\}\s*onReleased: \{[^}]*Calendar\.release\(\);/);
     assert.doesNotMatch(sheet, /Component\.onCompleted:[\s\S]{0,80}refreshDefault/,
         "a latched sheet would never refresh again; the claim follows visibility");
-    // Nothing else reads events: the menubar clock and reminders do not.
+    assert.match(calendar, /followToday: enabled && Island.active && Settings.islandEventMinutes > 0/);
+    assert.match(calendar, /active: root.followToday && warmUp.done/);
+    // The full bar and reminders still do not ask for events.
     for (const file of ["Bar/Modules/Clock.qml", "Common/Reminders.qml", "Common/Notifs.qml"])
         assert.doesNotMatch(read(file), /Calendar\.(events|upcoming|eventsForDay)/, file);
 });

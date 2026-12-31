@@ -66,8 +66,10 @@ PanelWindow {
     property bool islandBusy: false
     // Someone writes an answer in it: it has the keyboard until they are done.
     property bool islandTyping: false
+    property bool islandKeyboard: false
     readonly property bool tooltipPointerInside: islandMode ? islandHovered : barHover.hovered
     onIslandModeChanged: {
+        islandKeyboard = false;
         if (popoutActive)
             Popouts.close();
         islandHovered = false;

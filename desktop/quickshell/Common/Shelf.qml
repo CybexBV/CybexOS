@@ -109,11 +109,13 @@ Singleton {
         saved = problem = "";
         cancelling = false;
         working = label;
+        IslandJobs.start("shelf", label);
         job.command = ["python3", "-B", Quickshell.shellDir + "/scripts/shelf-actions.py", action].concat(selection);
         job.running = true;
     }
     function cancel() {
         cancelling = true;
+        IslandJobs.remove("shelf");
         job.running = false;
     }
     CommandRequest {
@@ -127,7 +129,9 @@ Singleton {
                 root.keep(Helpers.add(root.items, [result.path], "drop", Date.now()));
                 root.choose([result.path]);
                 root.saved = result.path;
+                IslandJobs.finish("shelf", true);
             } else if (!root.cancelling) {
+                IslandJobs.finish("shelf", false);
                 root.problem = result && result.error || "file";
                 root.check();
             }
@@ -221,6 +225,8 @@ Singleton {
             return;
         }
         keep(Helpers.add(items, found, "shot", Date.now()));
+        if (Privacy.masking)
+            return;
         fresh = found[0];
         moment.restart();
         present(found[0]);
@@ -235,6 +241,13 @@ Singleton {
     // "" | "reading" | "copied" | "none" | "failed" | "kept"
     property string answer: ""
 
+    Connections {
+        target: Privacy
+        function onMaskingChanged() {
+            if (Privacy.masking)
+                root.fresh = root.card = "";
+        }
+    }
     function present(path) {
         answer = "";
         cardScreen = Screens.focused ? Screens.focused.name : "";

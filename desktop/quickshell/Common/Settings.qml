@@ -96,6 +96,10 @@ Singleton {
     property bool islandNotices: defaults.islandNotices
     property bool islandLevels: defaults.islandLevels
     property bool islandShots: defaults.islandShots
+    property string islandPrivacy: defaults.islandPrivacy
+    property int islandHoverMs: defaults.islandHoverMs
+    property int islandEventMinutes: defaults.islandEventMinutes
+    property bool islandJobs: defaults.islandJobs
     property bool islandEvents: defaults.islandEvents
     property bool islandTracks: defaults.islandTracks
     property bool clock24: defaults.clock24
@@ -395,7 +399,7 @@ Singleton {
         // page, which also owns the bar's background color. The dock has
         // its own place on Workspaces & dock.
         bar: ["position", "barStyle", "gap", "barHeight", "barRadius", "autoHide",
-            "exclusive", "islandItems", "islandNotices", "islandLevels", "islandShots", "islandEvents", "islandTracks", "barColorMode", "barCustomHue", "barCustomSaturation",
+            "exclusive", "islandItems", "islandNotices", "islandPrivacy", "islandHoverMs", "islandEventMinutes", "islandJobs", "islandLevels", "islandShots", "islandEvents", "islandTracks", "barColorMode", "barCustomHue", "barCustomSaturation",
             "barCustomLightness", "mods", "modOpts"],
         // The dock moved to Workspaces & dock with its switches (2026-10).
         workspaces: ["dock", "dockAutoHide", "dockPinned"],

@@ -174,10 +174,15 @@ centred, even when one side of the clock was wider than the other.
 
 When the clock returns, its usual controls are available again.
 
-- Rest the pointer on the clock for 215 ms to see the player while music is
-  playing or the full calendar otherwise. That choice lasts for the visit.
-  Pausing a song keeps the player on screen. They are the same player and
-  calendar as in the full bar.
+- Point at the date for the calendar. The time opens the player while music
+  plays and the calendar otherwise. Point at the weather for the forecast
+  once you have chosen a city. The default delay is 215 ms. Change it or
+  choose **Click only** under **Settings → Bar & island**.
+- Press **Super+Shift+N** to open the Island. Use **Ctrl+Tab** and
+  **Ctrl+Shift+Tab** to change pages, or Left and Right on the clock.
+  Tab to a control and press Enter. On a message card the same shortcut
+  holds the card. Press **R** to reply when offered, **D** to dismiss,
+  Enter for the inbox or Escape to go back.
 - Click the clock to keep the panel open. Click again, press Escape or
   click outside it to close. A hover alone releases after 290 ms away.
   Middle-click the clock to play or pause, scroll to switch workspaces and
@@ -242,6 +247,19 @@ What happens now shows in the island too. Each part has its own choice
 under **Settings → Bar & island**
 ([pictures](measurements/island-live-2026-12-29/README.md)).
 
+- [Upcoming events and tasks](measurements/island-everyday-2026-12-31/README.md)
+  stay in view when you close their pages. The next timed event appears
+  15 minutes ahead. Open its details to dismiss this countdown or join
+  from five minutes before the start. The countdown goes away five minutes
+  after the start or when the event ends, whichever comes first.
+  A ring follows manual backups, software changes and Shelf conversions
+  or archives. Click for details. Success clears after a few seconds.
+  Dismiss a failure after you have seen it.
+- Screen sharing, camera, microphone and recording indicators keep their
+  own space during other actions. Click the microphone to mute or unmute.
+  Right-click to see which apps are listening. By default, sharing or
+  recording hides message contents, screenshot previews and private pages.
+  Change this under **Island shortcuts and privacy**.
 - **Beside the clock** sits what you keep there and what comes up when
   needed: an update, a reminder in its last hour with a ring that empties,
   Ask Cybex, a low battery, unread notifications, and who uses the camera or
@@ -252,9 +270,10 @@ under **Settings → Bar & island**
 - **Notifications** fill the island, one at a time and each for two
   seconds at least (`IslandHelpers.nextNotice`). The pointer holds one, and a
   critical one stays until it is handled. The wheel goes through the others
-  that wait. Swiped aside it is gone; swiped to the edge of the screen, or
-  when its time is up, its picture folds into the bell, which counts it until
-  the list is opened. **Reply** writes an answer right there, when the sender
+  that wait. Swipe aside to dismiss and choose **Undo** within eight seconds
+  to bring it back. Swipe towards the screen edge to put the card away.
+  The bell counts unread messages after their banners close.
+  **Reply** writes an answer right there, when the sender
   takes one. A page that is open never gives way to an ordinary one.
 - **Reminders** stay until **Done** or a **Snooze**, also through Focus, quiet
   hours and a restart: the helper keeps the record until then
@@ -286,7 +305,8 @@ It gives way to event details and the editor, and stays hidden at high contrast.
   due time five minutes forward on the clock. **Done** takes it off the list.
 - In **Notifications**, select a message to use its actions or reply.
   **Mark as read** takes it out of the Unread filter for this session.
-  Opening the bell still clears its counter. Switching messages clears an unsent reply.
+  **Mark all as read** clears the count. Switching messages keeps each draft
+  in memory until you send it, cancel it or its sender replaces the message.
 
 Changing the volume or switching workspaces pauses a message. The message
 returns with time left to read it. An inline reply or drag keeps the card

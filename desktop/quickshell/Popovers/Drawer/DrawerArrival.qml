@@ -60,6 +60,15 @@ Item {
                 // showing, once it is handled.
                 property var shown: null
                 readonly property var entry: root.banner || shown || ({})
+                readonly property var preview: Privacy.preview(entry)
+                function dismissBanner() {
+                    if (!root.banner)
+                        return;
+                    if (Island.active)
+                        InboxSession.dismiss([bannerCard.entry]);
+                    else
+                        Notifs.dismiss(bannerCard.entry);
+                }
 
                 width: bannerReveal.width
                 height: bannerRow.implicitHeight + Theme.controlSpacing * 2
@@ -69,7 +78,7 @@ Item {
                 border.color: Theme.redBorder
                 Accessible.role: Accessible.AlertMessage
                 Accessible.name: I18n.format("Critical notification from %1: %2",
-                    [entry.displayAppName || "", entry.displaySummary || ""])
+                    [preview.displayAppName || "", preview.displaySummary || ""])
 
                 Connections {
                     target: root
@@ -103,7 +112,7 @@ Item {
                         monogramSize: Theme.typography.secondary
                         framed: true
                         urgent: true
-                        entry: bannerCard.entry
+                        entry: bannerCard.preview
                     }
 
                     Column {
@@ -114,9 +123,9 @@ Item {
 
                         Text {
                             width: parent.width
-                            text: (bannerCard.entry.displayAppName || "")
-                                + (bannerCard.entry.displaySummary
-                                    ? " · " + bannerCard.entry.displaySummary : "")
+                            text: (bannerCard.preview.displayAppName || "")
+                                + (bannerCard.preview.displaySummary
+                                    ? " · " + bannerCard.preview.displaySummary : "")
                             textFormat: Text.PlainText
                             elide: Text.ElideRight
                             font.family: Theme.fontMenu
@@ -128,7 +137,7 @@ Item {
                         Text {
                             visible: text !== ""
                             width: parent.width
-                            text: bannerCard.entry.displayBody || ""
+                            text: bannerCard.preview.displayBody || ""
                             textFormat: Text.PlainText
                             wrapMode: Text.Wrap
                             maximumLineCount: 2
@@ -159,14 +168,14 @@ Item {
                         border.width: Theme.focusWidth(activeFocus)
                         border.color: Theme.focusRing
                         Accessible.role: Accessible.Button
-                        Accessible.name: bannerCard.entry.displayAppName
-                            ? I18n.format("Dismiss notification from %1", [bannerCard.entry.displayAppName])
+                        Accessible.name: bannerCard.preview.displayAppName
+                            ? I18n.format("Dismiss notification from %1", [bannerCard.preview.displayAppName])
                             : I18n.tr("Dismiss notification from this app")
-                        Accessible.onPressAction: Notifs.dismiss(bannerCard.entry)
+                        Accessible.onPressAction: bannerCard.dismissBanner()
                         Keys.onPressed: event => {
                             if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter
                                     || event.key === Qt.Key_Space || event.key === Qt.Key_Delete) {
-                                Notifs.dismiss(bannerCard.entry);
+                                bannerCard.dismissBanner();
                                 event.accepted = true;
                             }
                         }
@@ -186,7 +195,7 @@ Item {
                             anchors.margins: Math.min(0, (bannerDismiss.width - Theme.inlineActionHeight) / 2)
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
-                            onClicked: Notifs.dismiss(bannerCard.entry)
+                            onClicked: bannerCard.dismissBanner()
                         }
                     }
                 }
@@ -203,7 +212,7 @@ Item {
                 id: strip
 
                 property var shown: null
-                readonly property var entry: root.arrival || shown || ({})
+                readonly property var entry: Privacy.preview(root.arrival || shown || ({}))
 
                 width: stripReveal.width
                 height: Math.max(Theme.px(40), stripText.implicitHeight + Theme.controlSpacing * 2)

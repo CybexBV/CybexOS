@@ -569,12 +569,12 @@ Scope {
                             NotifCard {
                                 id: card
                                 property real swipeX: 0
-                                entry: slot.modelData
+                                entry: Privacy.preview(slot.modelData)
                                 style: root.cardStyle
                                 nowMs: root.now
                                 padH: root.padH
                                 padV: root.padV
-                                showIcon: Settings.notifIcons
+                                showIcon: Settings.notifIcons && !Privacy.masking
                                 iconExtent: Theme.scaled(34)
                                 iconSize: Theme.scaled(24, Theme.typeScale)
                                 framedIcon: true
@@ -593,8 +593,8 @@ Scope {
                                 border.width: Math.max(1, Theme.surfaceBorderWidth)
                                 border.color: slot.critical ? Theme.redBorder
                                     : Theme.surfaceBorderWidth > 0 ? Theme.surfaceBorderColor : Theme.stroke
-                                onActivated: Notifs.activate(slot.modelData)
-                                onCloseRequested: Notifs.dismiss(slot.modelData)
+                                onActivated: if (!Privacy.masking) Notifs.activate(slot.modelData)
+                                onCloseRequested: Island.active ? InboxSession.dismiss([slot.modelData]) : Notifs.dismiss(slot.modelData)
 
                                 Behavior on swipeX {
                                     enabled: !swipeDrag.active && !Theme.reducedMotion
@@ -618,7 +618,7 @@ Scope {
                                             if (Math.abs(card.swipeX) >= card.width * 0.32) {
                                                 deck.kept = false;
                                                 deck.push = card.swipeX < 0 ? -1 : 1;
-                                                Notifs.dismiss(slot.modelData);
+                                                Island.active ? InboxSession.dismiss([slot.modelData]) : Notifs.dismiss(slot.modelData);
                                             } else {
                                                 card.swipeX = 0;
                                             }

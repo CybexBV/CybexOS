@@ -4,8 +4,8 @@ import QtQuick.Controls as Controls
 import QtQuick.Shapes
 import "../Common"
 
-// One hit target per action for its entire life. Only the clock can open
-// on hover, so an active indicator is safe to point at for as long as needed.
+// One hit target per action for its entire life. The Island chooses which
+// resting controls can open a preview after the pointer settles.
 Item {
     id: root
 
@@ -35,6 +35,7 @@ Item {
     property color tone: "transparent"
     // How much of its time is left, drawn around the mark; -1 for none.
     property real ring: -1
+    property bool busyRing: false
     // The mark's middle, from that of the button: words push it aside.
     readonly property real markOffset: (face.width - row.width) / 2
     // A picture instead of the glyph, such as a cover.
@@ -43,6 +44,9 @@ Item {
     // Something new is behind it.
     property bool dot: false
     property bool bottomEdge: false
+    property bool allowRightClick: false
+    signal pointed(bool over)
+    onOverChanged: pointed(over)
     signal triggered(int button)
     signal turned(real steps)
 
@@ -107,6 +111,13 @@ Item {
                 active: root.ring >= 0
                 sourceComponent: Shape {
                     id: dial
+                    RotationAnimator on rotation {
+                        running: root.busyRing && root.visible && !Theme.reducedMotion
+                        from: 0
+                        to: 360
+                        duration: Theme.turn
+                        loops: Animation.Infinite
+                    }
                     readonly property real radius: width / 2 - Theme.px(1)
                     preferredRendererType: Shape.CurveRenderer
                     property real part: Math.max(0.02, root.ring)
@@ -207,7 +218,7 @@ Item {
         anchors.fill: parent
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
-        acceptedButtons: Qt.LeftButton | Qt.MiddleButton
+        acceptedButtons: Qt.LeftButton | Qt.MiddleButton | (root.allowRightClick ? Qt.RightButton : 0)
         onClicked: event => {
             root.forceActiveFocus();
             root.triggered(event.button);

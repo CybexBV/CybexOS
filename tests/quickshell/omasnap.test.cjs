@@ -25,6 +25,7 @@ function fixture(t) {
         fs.writeFileSync(path.join(bin, name), `#!${bash}\n${body}\n`, { mode: 0o755 });
     // Every stub records its name and arguments, one argument per line.
     const recorder = name => stub(name, `{ echo "== ${name}"; printf '%s\\n' "$@"; } >> "$TEST_LOG/calls"`);
+    stub("cybexos-runtime", "echo false");
     // notify-send prints the action the person chose: $CHOICE.
     stub("notify-send", `{ echo "== notify-send"; printf '%s\\n' "$@"; } >> "$TEST_LOG/calls"
 printf '%s' "\${CHOICE:-}"`);
@@ -33,6 +34,9 @@ printf '%s' "\${CHOICE:-}"`);
         .replace("@bash@", bash).replaceAll("@notify-send@", path.join(bin, "notify-send")), { mode: 0o755 });
     return {
         recorder,
+        masking() {
+            stub("cybexos-runtime", '[[ "$*" == "ipc island masking" ]] && echo true');
+        },
         settings(value) {
             fs.mkdirSync(path.join(base, ".config/cybexos"), { recursive: true });
             fs.writeFileSync(path.join(base, ".config/cybexos/shell.json"), value);
@@ -88,6 +92,7 @@ test("the island is the preview where it is the menu bar", t => {
         ['{"barStyle":"island"}', ["fullscreen"], ["fullscreen", ...both]],
         ['{"barStyle":"island"}', ["region", "--editor", "overlay"], ["smart", "--editor", "overlay"]],
         ['{"barStyle":"island","islandShots":false}', ["region"], ["smart"]],
+        ['{"barStyle":"island","islandShots":false,"islandPrivacy":"always"}', ["region"], ["smart", ...both]],
         ['{"v":37,"barStyle":"floating"}', ["region"], ["smart"]],
         // Saved before the island replaced every style, and not saved since.
         ['{"v":36,"barStyle":"floating"}', ["region"], ["smart", ...both]],
@@ -103,6 +108,16 @@ test("the island is the preview where it is the menu bar", t => {
         assert.equal(result.status, 0, result.stderr);
         assert.deepEqual(f.calls(), [["omasnap", ...expected]], `${settings} screenshot ${args.join(" ")}`);
     }
+});
+
+test("during a share a corner preview cannot give away a new screenshot", t => {
+    const f = fixture(t);
+    f.recorder("omasnap");
+    f.masking();
+    f.settings('{"barStyle":"island","islandShots":false}');
+    const result = f.run(path.join(root, "assets/scripts/screenshot"), ["window"]);
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(f.calls(), [["omasnap", "windows", "--copy", "--save"]]);
 });
 
 test("an unknown screenshot mode is refused without opening Omasnap", t => {
