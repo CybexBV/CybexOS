@@ -9,6 +9,7 @@ Surface {
     id: root
 
     focus: visible
+    blockHoverSwitch: picker.active || (locationPrompt.item?.hasQuery ?? false)
     // Keep the controls used from outside the scroll view alive across collections.
     readonly property var held: [timeline, changePlace]
     padding: 0

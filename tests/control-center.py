@@ -1087,6 +1087,9 @@ def weather(session):
     session.screenshot("weather-setup.png")
     assert session.place("weatherSearch")["focus"]
     session.press("A")
+    expect("weatherSearch", "A")
+    session.over("islandCalendar")
+    assert session.look()["name"] == "weather", "a passing pointer dismissed the first city search"
     session.press("-k", "Escape")
     session.until("cancel setup", open=False, settled=True, settings=False)
     assert session.answer("weatherLocation") == []
@@ -1148,6 +1151,16 @@ def weather(session):
     session.until("preview the player", open=True, shown="media", pinned=False, settled=True)
     assert beside_clock() == 1
     session.screenshot("weather-player.png")
+
+    # The opening delay only applies to the folded Island. A header hover
+    # requests its page immediately, even if the page still needs to load.
+    session.ask("control-center", "set", "islandHoverMs", "800")
+    for button, page in (("Calendar", "calendar"), ("Weather", "weather"), ("Music", "media")):
+        session.over("island" + button)
+        assert session.look()["name"] == page, f"header did not request {page} on entry"
+        session.until("preview " + page, open=True, shown=page, pinned=False, settled=True)
+        session.screenshot("hover-" + page + ".png")
+    session.ask("control-center", "set", "islandHoverMs", "215")
     session.away()
     session.until("close the player", open=False, settled=True)
     session.ask("control-center", "sing", "false")
@@ -1204,6 +1217,8 @@ def weather(session):
     session.place("weatherSearch")
     session.press("Assen")
     expect("weatherSearch", "Assen")
+    session.over("islandCalendar")
+    assert session.look()["name"] == "weather", "a passing pointer dismissed a city search"
     session.place("weatherMatch0")
     session.screenshot("weather-search.png")
     session.press("-k", "Down", "-k", "Return")
@@ -1245,6 +1260,13 @@ def beside(session):
     session.screenshot("playing-date.png")
     session.click("islandCalendar")
     session.until("calendar still available", shown="calendar", pinned=True, playing=True, settled=True)
+    session.over("islandWeather")
+    session.until("city prompt from pinned calendar", shown="weather", pinned=True, settled=True)
+    session.place("weatherSearch")
+    session.click("islandWeather")
+    session.until("click after hover keeps weather open", open=True, shown="weather", pinned=True, settled=True)
+    session.over("islandCalendar")
+    session.until("back to pinned calendar", shown="calendar", pinned=True, settled=True)
     session.away()
     session.ask("popouts", "close")
     session.until("calendar closed", open=False, settled=True)
@@ -1266,6 +1288,10 @@ def beside(session):
     session.tap("islandMusic")
     session.away()
     session.until("click keeps music open", open=True, shown="media", pinned=True, settled=True)
+    session.over("islandCalendar")
+    time.sleep(0.35)
+    assert session.look()["name"] == "media", "click-only switched pages on hover"
+    session.away()
     session.ask("popouts", "close")
     session.until("player closed", open=False, settled=True)
     session.tap("islandDate")
@@ -2338,6 +2364,8 @@ def calendar(session):
     reads("calendarDayName", "Today")
     session.click("calendarNewEvent")
     session.place("calendarEditorLoader")
+    session.over("islandWeather")
+    assert session.look()["name"] == "calendar", "a passing pointer dismissed an event draft"
     session.away()
     session.still()
     session.screenshot("new-event.png")

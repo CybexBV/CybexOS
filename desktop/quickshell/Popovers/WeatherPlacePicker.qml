@@ -11,6 +11,7 @@ FocusScope {
 
     signal dismissed()
     property bool setup: false
+    readonly property bool hasQuery: search.text.length > 0
     property real availableHeight: 0
     readonly property real inset: setup ? Theme.px(22) : Theme.px(12)
     readonly property bool compact: width < Theme.type(540)

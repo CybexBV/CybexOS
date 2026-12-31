@@ -14,6 +14,7 @@ Surface {
     id: root
 
     focus: visible
+    blockHoverSwitch: editing || deleteConfirming
     readonly property bool inIsland: Island.active
     padding: inIsland ? Theme.px(20) : Theme.scaled(18)
     spacing: Theme.scaled(10)

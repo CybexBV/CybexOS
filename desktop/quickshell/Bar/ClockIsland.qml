@@ -25,6 +25,8 @@ Item {
     readonly property bool open: host.popoutActive
     readonly property bool pinned: open && !peeking
     property bool peeking: false
+    property bool blockHoverSwitch: false
+    property bool weatherPreview: false
     property var capture: []
 
     readonly property real pad: Theme.px(10)
@@ -307,6 +309,7 @@ Item {
         return Math.min(1, Math.max(0, 1 + room / pad));
     }
     function page(name) {
+        weatherPreview = false;
         peeking = false;
         Popouts.openPanel(name, "center", undefined, host.outputName);
     }
@@ -314,17 +317,27 @@ Item {
         peeking = hover;
         Popouts.openPanel(name || (Media.playing ? "media" : "calendar"), "center", undefined, host.outputName);
     }
-    // Only resting marks arm previews. An expanded header never switches
-    // pages merely because a control moved underneath the pointer.
+    // A folded Island waits for a deliberate hover. Once open, its three
+    // view buttons switch immediately and keep the current pin state.
     function pointAt(button, name, over) {
         if (!over) {
             if (preview.button === button)
                 preview.stop();
             return;
         }
+        if (open) {
+            // Let the header finish moving under the pointer first.
+            if (progress === 1 && !unfold.moving && Settings.islandHoverMs && !button.selected
+                    && !blockHoverSwitch && !press.active && !Shelf.dragging && !drop.containsDrag
+                    && ["media", "calendar", "weather"].includes(name)) {
+                weatherPreview = name === "weather";
+                visit(peeking, name);
+            }
+            return;
+        }
         // An icon can slide back under the pointer as the page folds.
         // Only a new visit to the resting row may start another preview.
-        if (!open && !unfold.moving && Settings.islandHoverMs && !actionWidth) {
+        if (!unfold.moving && Settings.islandHoverMs && !actionWidth) {
             preview.button = button;
             preview.panel = name;
             preview.restart();
@@ -353,6 +366,7 @@ Item {
         preview.stop();
         if (!open) {
             host.islandKeyboard = false;
+            weatherPreview = false;
             peeking = false;
             clock.dismiss();
         }
@@ -512,7 +526,10 @@ Item {
             visible: opacity > 0
             TapHandler {
                 // Commit when interacting with a page, especially an editor.
-                onTapped: root.peeking = false
+                onTapped: {
+                    root.weatherPreview = false;
+                    root.peeking = false;
+                }
             }
         }
 
@@ -732,6 +749,7 @@ Item {
             art: Media.hasTrack ? cover : null
             label: I18n.tr("Music")
             selected: root.host.popoutOpen("media")
+            tooltipEnabled: !selected
             onTriggered: button => {
                 if (button === Qt.MiddleButton && Media.player && Media.player.canTogglePlaying)
                     Media.player.togglePlaying();
@@ -755,11 +773,14 @@ Item {
             }
         }
         Action {
+            id: calendarButton
             objectName: "islandCalendar"
+            onPointed: over => root.pointAt(calendarButton, "calendar", over)
             slot: -2
             glyph: "event"
             label: I18n.tr("Calendar")
             selected: root.host.popoutOpen("calendar")
+            tooltipEnabled: !selected
             onTriggered: root.page("calendar")
         }
         Action {
@@ -966,7 +987,7 @@ Item {
         Action {
             id: weatherButton
             onPointed: over => {
-                if (Weather.locationSet)
+                if (root.open || Weather.locationSet)
                     root.pointAt(weatherButton, "weather", over);
             }
             objectName: "islandWeather"
@@ -993,7 +1014,9 @@ Item {
             label: !Weather.locationSet ? I18n.tr("Weather · enter your city")
                 : Weather.offline ? I18n.tr("Weather · offline")
                 : [Weather.condition, Weather.place].filter(Boolean).join(" · ")
-            onTriggered: selected ? root.pinOrDismiss() : root.page("weather")
+            // The first click after a hover commits the forecast, even when
+            // the previous page was pinned.
+            onTriggered: selected && !root.weatherPreview ? root.pinOrDismiss() : root.page("weather")
 
             // "When open" doesn't keep a forecast running beside the closed clock.
             Claim {

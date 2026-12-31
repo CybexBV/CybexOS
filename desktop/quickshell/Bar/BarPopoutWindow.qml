@@ -60,7 +60,8 @@ PanelWindow {
     WlrLayershell.namespace: "qs-bar-popout"
 
     readonly property bool keyboardActive: root.contentItem.Window.active
-    readonly property bool typing: bar.islandTyping || bar.islandKeyboard || (live && bar.popoutOpen("weather") && !Weather.locationSet)
+    readonly property bool typing: bar.islandTyping || bar.islandKeyboard
+        || (live && bar.popoutOpen("weather") && !Weather.locationSet && !island?.weatherPreview)
     property bool typingReady: false
     onKeyboardActiveChanged: if (keyboardActive && typing) typingReady = true
     onTypingChanged: typingReady = typing && keyboardActive
@@ -93,6 +94,7 @@ PanelWindow {
             pageWidth: popout.targetW
             pageHeight: popout.targetH
             ready: popout.presented
+            blockHoverSwitch: popout.activePanel?.blockHoverSwitch ?? false
         }
     }
 
