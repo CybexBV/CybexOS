@@ -46,7 +46,7 @@ Item {
         text: root.title
         elide: Text.ElideRight
         font.family: Theme.fontMenu
-        font.pixelSize: Theme.typography.heading
+        font.pixelSize: Island.active && root.width >= Theme.px(580) ? Theme.type(24) : Theme.typography.heading
         font.weight: Theme.weightBold
         color: Theme.textHi
         Accessible.role: Accessible.Heading

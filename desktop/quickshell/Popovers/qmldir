@@ -13,6 +13,7 @@ DaySheetPopover DaySheetPopover.qml
 HDivider HDivider.qml
 IconButton IconButton.qml
 IslandActivity IslandActivity.qml
+IslandPanes IslandPanes.qml
 IslandShelf IslandShelf.qml
 IslandShelfActions IslandShelfActions.qml
 LinkText LinkText.qml
