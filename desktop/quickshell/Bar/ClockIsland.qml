@@ -40,16 +40,20 @@ Item {
     readonly property real lineHeight: Math.max(restHeight, Theme.px(48))
     readonly property real limit: Math.max(1, width - 2 * Theme.px(16))
     // The open header. Left of the clock: the workspaces, then music, the
-    // calendar and room for an update. Right of it: the shelf and the bell,
+    // calendar and room for an update. Right of it: weather, the shelf and bell,
     // what it switches with room for a recording's time, and Control Center.
     // `rule` is the room around a divider. The clock stays in the middle, so
     // both sides are as wide as the wider one.
     readonly property real rule: Theme.px(16)
     readonly property int placesShown: limit < Theme.px(480) ? 3 : 5
     readonly property real placesRoom: placesShown * WorkspaceMotion.CELL_WIDTH + 6 + rule
-    readonly property real naturalWidth: clockRoom + 2 * (pad + Math.max(placesRoom + 3 * step, 7 * step + 2 * rule))
+    // Reserve the weather mark even when the recording timer needs its slot.
+    // On a narrow output the weather stays on the clock's row.
+    readonly property real weatherMark: Theme.type(18) + Theme.px(10)
+    readonly property real rightRoom: 7 * step + 2 * rule + (Weather.locationSet ? weatherMark + Theme.px(4) : 0)
+    readonly property real naturalWidth: clockRoom + 2 * (pad + Math.max(placesRoom + 3 * step, rightRoom))
     readonly property bool stacked: naturalWidth > limit
-    // Too narrow for that, everything but the clock goes on a row of its own.
+    // Too narrow for that, the controls at the edges go on a row of their own.
     readonly property real pitch: stacked ? Math.min(step, (limit - 2 * pad - placesRoom) / 9) : step
     readonly property real rowWidth: placesRoom + 9 * pitch
     // How far the header has come up; its items wait for the growing sides.
@@ -836,24 +840,34 @@ Item {
             objectName: "islandWeather"
             slot: 0
             key: "weather"
-            // Keep the live temperature beside the time while browsing a
-            // forecast. Yield the space to the recording timer or the shelf.
-            readonly property real openWidth: Theme.px(38) + Math.ceil(metrics.advanceWidth(note))
-            readonly property real start: root.clockRoom / 2 + Theme.px(4)
-            offered: selected && !root.stacked && start + openWidth
-                <= edge - (Recorder.active ? 7 : 6) * pitch - 2 * root.rule
+            // The same button opens the forecast from any page, including a
+            // hover preview. Give up just the number if the shelf moves in.
+            readonly property real room: edge - root.clockRoom / 2
+                - (root.stacked ? 0 : (Recorder.active ? 7 : 6) * pitch + 2 * root.rule)
+            readonly property real withNumber: root.weatherMark + Theme.px(5) + Math.ceil(metrics.advanceWidth(note))
+            readonly property bool showNumber: Weather.ready && withNumber <= room
+            offered: Weather.locationSet
             selected: root.host.popoutOpen("weather")
             selectionInk: tone
-            pageCentre: offered ? start + openWidth / 2 : resting
-            pageWidth: offered ? openWidth : kept.width
+            y: clock.y
+            height: clock.height
+            pageWidth: showNumber ? withNumber : root.weatherMark
+            pageCentre: root.clockRoom / 2 + pageWidth / 2 + Math.min(Theme.px(4), (room - pageWidth) / 2)
             tooltipEnabled: !selected
-            noteShown: offered ? 1 : kept.text ? 1 - Math.min(1, root.progress * 1.6) : 0
+            noteShown: root.blend(kept.text ? 1 : 0, showNumber ? 1 : 0)
             glyph: IslandItems.glyphs.weather
             tone: IslandItems.tones.weather
             note: IslandItems.notes.weather
             label: Weather.offline ? I18n.tr("Weather · offline")
                 : [Weather.condition, Weather.place].filter(Boolean).join(" · ")
             onTriggered: selected ? root.pinOrDismiss() : root.page("weather")
+
+            // "When open" doesn't keep a forecast running beside the closed clock.
+            Claim {
+                active: root.open && Weather.locationSet && !Weather.widgetOn
+                onClaimed: Weather.acquire()
+                onReleased: Weather.release()
+            }
         }
         Action {
             objectName: "islandVolume"
