@@ -855,8 +855,8 @@ Item {
                     width: Math.max(1, implicitWidth)
                     height: Math.max(1, implicitHeight)
                     opacity: 0
-                    visible: !card.sensitive(host.slotAName) && host.slotVisible(0, opacity)
-                    enabled: host.frontSlot === 0 && Popouts.open
+                    visible: host.slotVisible(0, opacity) && !card.sensitive(host.slotAName)
+                    enabled: host.frontSlot === 0 && Popouts.open && !card.sensitive(host.slotAName)
                     focus: enabled
                     z: host.frontSlot === 0 ? 2 : 1
                     onLoaded: host.slotLoaded(0)
@@ -894,8 +894,8 @@ Item {
                     width: Math.max(1, implicitWidth)
                     height: Math.max(1, implicitHeight)
                     opacity: 0
-                    visible: !card.sensitive(host.slotBName) && host.slotVisible(1, opacity)
-                    enabled: host.frontSlot === 1 && Popouts.open
+                    visible: host.slotVisible(1, opacity) && !card.sensitive(host.slotBName)
+                    enabled: host.frontSlot === 1 && Popouts.open && !card.sensitive(host.slotBName)
                     focus: enabled
                     z: host.frontSlot === 1 ? 2 : 1
                     onLoaded: host.slotLoaded(1)

@@ -15,6 +15,11 @@ description without a group is listed under Other. Several bindings with the
 same description show as alternatives, and numbered bindings such as
 `Switch to workspace 1` to `10` are shown as one row.
 
+`Super+Shift+N` opens the [Dynamic Island](shell-states.md#island).
+Switch pages with `Ctrl+Tab` or `Ctrl+Shift+Tab`. If a message is showing,
+the shortcut holds it in place. Press `R` to reply when available, `D` to
+dismiss it, Enter to open Notifications or Escape to release the card.
+
 `Super+I` (**Shell: Assistant**) opens Ask Cybex, the Cybex OS Assistant: tap
 it to type a question, or hold it, speak, and release to send. While a
 question runs, a tap opens the panel with its progress and a field to ask

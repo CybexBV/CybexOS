@@ -115,7 +115,7 @@ Item {
                         running: root.busyRing && root.visible && !Theme.reducedMotion
                         from: 0
                         to: 360
-                        duration: 1400
+                        duration: Theme.turn
                         loops: Animation.Infinite
                     }
                     readonly property real radius: width / 2 - Theme.px(1)

@@ -546,7 +546,7 @@ Item {
             horizontalAlignment: Text.AlignHCenter
             color: Island.ink
             font.family: Theme.fontMenu
-            font.pixelSize: Theme.fontCaption
+            font.pixelSize: Theme.typography.metadata
             text: !Privacy.masking && root.notice?.entry?.live && root.notice.entry.notif?.hasInlineReply
                 ? I18n.tr("R  Reply    D  Dismiss    Esc  Back") : I18n.tr("D  Dismiss    Esc  Back")
         }

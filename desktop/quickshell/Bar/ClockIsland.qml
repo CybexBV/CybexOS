@@ -931,7 +931,8 @@ Item {
             slot: 0
             key: "jobs"
             readonly property var task: IslandJobs.lead
-            glyph: task?.failed ? "warning" : task?.done ? "check" : task?.key === "backup" ? "database" : "download"
+            readonly property bool backup: task?.key === "backup"
+            glyph: task?.failed ? "warning" : task?.done ? "check" : backup ? "database" : "download"
             ring: !task || task.failed || task.done ? -1 : task.fraction < 0 ? 0.3 : task.fraction
             busyRing: !!task && task.fraction < 0 && !task.failed
             tone: task?.failed ? Theme.barRedText : Island.barInk
