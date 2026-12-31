@@ -250,10 +250,12 @@ Item {
                 Popouts.close();
                 return;
             }
+            // Request keyboard focus before opening. Otherwise Hyprland
+            // can dismiss the new panel before its first frame.
+            root.host.islandKeyboard = true;
             if (!root.open)
                 root.visit(false);
             root.peeking = false;
-            root.host.islandKeyboard = true;
             clock.forceActiveFocus(Qt.ShortcutFocusReason);
         }
     }

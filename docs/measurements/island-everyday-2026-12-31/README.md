@@ -28,3 +28,14 @@ Island. The inbox uses the same layout and display settings in both captures.
 
 Run the `screens` and `everyday` parts of `tests/control-center.py` with
 `--screenshots` to reproduce the new views.
+
+## Opening the Island with the keyboard
+
+The two captures show the Island just before and after the keyboard action
+in a private session with sample music. The Hyprland virtual machine test
+sends Super+Shift+N through the keyboard, checks that the panel stays visible
+and verifies that Escape returns input to the app.
+
+![Before the shortcut the clock is folded](folded.webp)
+
+![After the shortcut the player stays open](expanded.webp)

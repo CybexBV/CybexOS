@@ -66,8 +66,11 @@ PanelWindow {
     onTypingChanged: typingReady = typing && keyboardActive
 
     HyprlandFocusGrab {
-        active: !NetworkOverlayState.authenticationActive && !root.covered && (root.typingReady
-            || root.live && Popouts.open && (!root.island || root.island.pinned && !Shelf.dragging))
+        // Let layer-shell focus the keyboard surface before installing
+        // the outside-click grab, just as the launcher does.
+        active: !NetworkOverlayState.authenticationActive && !root.covered
+            && (root.typing ? root.typingReady
+                : root.live && Popouts.open && (!root.island || root.island.pinned && !Shelf.dragging))
         windows: [root.bar, root]
         onCleared: {
             if (NetworkOverlayState.authenticationActive || root.covered)
