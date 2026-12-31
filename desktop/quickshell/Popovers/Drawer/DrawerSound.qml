@@ -72,6 +72,7 @@ Column {
     // ---- how loud -----------------------------------------------------------
     LevelRow {
         objectName: "soundLevel"
+        caption: I18n.tr("Volume")
         visible: root.emptyKind === ""
         block: Theme.px(9)
         glyph: Audio.muted || Audio.volume === 0 ? "volume_off" : Audio.volume < 50 ? "volume_down" : "volume_up"

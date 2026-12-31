@@ -1868,8 +1868,15 @@ def spaces(session):
         header("islandUpdate")
         # It stepped aside for that page, and is back in the middle the next time.
         session.open()
-        row = session.place("windowLayout")
+        row = session.place("controlGroups")
         assert abs(row["x"] + row["width"] / 2 - session.pointer.width / 2) <= 1, (page, row)
+        layout = session.place("windowLayout")
+        tile = session.place("tile-dark")
+        if wide:
+            assert layout["x"] + layout["width"] < tile["x"], (layout, tile)
+        else:
+            assert abs(layout["x"] + layout["width"] / 2 - session.pointer.width / 2) <= 1, layout
+            assert layout["y"] + layout["height"] < tile["y"], (layout, tile)
     log.with_suffix(".quit").touch()
     session.open()
     session.wait(lambda: not session.answer("item", "controlTray"), "the line to go with the last app", timeout=10)

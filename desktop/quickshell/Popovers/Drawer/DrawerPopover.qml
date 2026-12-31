@@ -30,6 +30,8 @@ Surface {
     property Bar.Bar bar: null
     readonly property bool island: Settings.barStyle === "island"
     // What the full bar has on it, and the island has nowhere else.
+    readonly property bool wide: island && width >= Theme.px(670)
+    readonly property bool powerAbove: wide && Settings.drawerOverview.tiles === true
     readonly property bool trayLine: island && bar !== null && bar.trayInUse
     readonly property bool widgetLines: island && bar !== null
         && ["left", "center", "right"].some(section => bar.pluginsFor(section).populated)
@@ -44,7 +46,8 @@ Surface {
 
     padding: 0
     spacing: 0
-    implicitWidth: availableWidth > 0 ? Math.min(Theme.drawerWidth, availableWidth) : Theme.drawerWidth
+    implicitWidth: island && availableWidth > 0 ? availableWidth
+        : availableWidth > 0 ? Math.min(Theme.drawerWidth, availableWidth) : Theme.drawerWidth
     implicitHeight: page === "main" ? main.height : sub.height
 
     onPageChanged: Popouts.controlPage = page
@@ -259,7 +262,13 @@ Surface {
                         Item {
                             visible: Settings.drawerOverview.tiles === true
                             width: parent.width
-                            height: links.height
+                            height: links.height + (root.wide ? Theme.px(29) : 0)
+
+                            Loader {
+                                anchors.fill: parent
+                                active: root.wide && Island.styled
+                                sourceComponent: SignalWaves {}
+                            }
 
                             Row {
                                 id: links
@@ -271,7 +280,7 @@ Surface {
                                     objectName: "linkNetwork"
                                     // Without a Wi-Fi adapter it is the cable's.
                                     readonly property bool wiredOnly: WifiState.device === null && EthernetState.connected
-                                    width: Math.round(links.width / 2)
+                                    width: Math.round(links.width / (root.wide ? 3 : 2))
                                     height: links.tallest
                                     inset: root.inset
                                     glyph: wiredOnly ? "lan" : WifiState.enabled ? "wifi" : "wifi_off"
@@ -293,7 +302,7 @@ Surface {
                                     objectName: "linkBluetooth"
                                     readonly property var connected: (BluetoothState.devices || [])
                                         .filter(item => item && item.connected)
-                                    width: links.width - wifi.width
+                                    width: root.wide ? wifi.width : links.width - wifi.width
                                     height: links.tallest
                                     inset: Theme.px(16)
                                     glyph: BluetoothState.enabled ? "bluetooth" : "bluetooth_disabled"
@@ -308,15 +317,42 @@ Surface {
                                     onToggled: BluetoothState.toggle()
                                     onOpened: root.show("bluetooth")
                                 }
+
+                                ConnectionHalf {
+                                    visible: root.wide
+                                    objectName: "linkPower"
+                                    width: links.width - wifi.width - bluetooth.width
+                                    height: links.tallest
+                                    ink: Battery.isLaptop && power.level <= Settings.modOpts.batt.warnAt
+                                        && !Battery.pluggedIn ? Theme.amber : Theme.ok
+                                    actionOnly: true
+                                    glyph: Battery.isLaptop ? ControlHelpers.batteryGlyph(power.level, Battery.charging) : "bolt"
+                                    title: Battery.isLaptop ? I18n.tr("Battery") : power.lead
+                                    detail: Battery.isLaptop ? power.lead : power.rest
+                                    suffix: !Battery.isLaptop ? "" : Battery.pluggedIn && !Battery.charging
+                                        ? I18n.tr("Plugged in") : power.rest
+                                    on: true
+                                    onOpened: root.show("power")
+                                }
                             }
 
                             Rectangle {
-                                x: wifi.width
+                                visible: root.wide
+                                x: wifi.width + bluetooth.width
+                                y: Theme.px(13)
                                 width: 1
-                                height: parent.height
+                                height: links.height - y * 2
                                 color: Theme.hairlineSoft
                             }
                             Rectangle {
+                                x: wifi.width
+                                width: 1
+                                y: root.wide ? Theme.px(13) : 0
+                                height: links.height - y * 2
+                                color: Theme.hairlineSoft
+                            }
+                            Rectangle {
+                                visible: !root.wide
                                 anchors.bottom: parent.bottom
                                 width: parent.width
                                 height: 1
@@ -327,70 +363,94 @@ Surface {
                         Column {
                             x: root.inset
                             width: parent.width - 2 * x
-                            topPadding: Theme.px(12)
+                            topPadding: root.wide ? Theme.px(4) : Theme.px(12)
 
-                            // ---- how loud and how bright --------------------
-                            LevelRow {
-                                objectName: "levelVolume"
-                                visible: Settings.drawerOverview.sliders === true && Audio.ready
-                                glyph: Audio.muted || Audio.volume === 0 ? "volume_off"
-                                    : Audio.volume < 50 ? "volume_down" : "volume_up"
-                                glyphAction: Audio.muted ? I18n.tr("Unmute output") : I18n.tr("Mute output")
-                                value: Audio.level
-                                off: Audio.muted
-                                offText: I18n.tr("Off")
-                                accessibleName: I18n.tr("Output volume")
-                                moreName: I18n.tr("Outputs, apps and microphone")
-                                onMoved: value => {
-                                    if (Audio.muted)
-                                        Audio.setMuted(false);
-                                    Audio.setVolume(value);
+                            Item {
+                                id: controls
+                                objectName: "controlGroups"
+                                width: parent.width
+                                readonly property bool split: root.wide && tiles.visible && levels.implicitHeight > 0
+                                readonly property real gap: Theme.px(20)
+                                height: split ? Math.max(levels.implicitHeight, tiles.implicitHeight)
+                                    : levels.implicitHeight + (tiles.visible ? tiles.implicitHeight + Theme.px(13) : 0)
+
+                                Column {
+                                    id: levels
+                                    width: controls.split ? Math.round(parent.width * 0.48) - controls.gap : parent.width
+                                    y: (controls.split ? (controls.height - implicitHeight) / 2 : 0)
+                                    // ---- how loud and how bright --------------------
+                                    LevelRow {
+                                        objectName: "levelVolume"
+                                        caption: I18n.tr("Volume")
+                                        visible: Settings.drawerOverview.sliders === true && Audio.ready
+                                        glyph: Audio.muted || Audio.volume === 0 ? "volume_off"
+                                            : Audio.volume < 50 ? "volume_down" : "volume_up"
+                                        glyphAction: Audio.muted ? I18n.tr("Unmute output") : I18n.tr("Mute output")
+                                        value: Audio.level
+                                        off: Audio.muted
+                                        offText: I18n.tr("Off")
+                                        accessibleName: I18n.tr("Output volume")
+                                        moreName: I18n.tr("Outputs, apps and microphone")
+                                        onMoved: value => {
+                                            if (Audio.muted)
+                                                Audio.setMuted(false);
+                                            Audio.setVolume(value);
+                                        }
+                                        onGlyphPressed: Audio.toggleMuted()
+                                        onMorePressed: root.show("sound")
+                                    }
+
+                                    // Nothing to play on: the reason, and its page.
+                                    PanelRow {
+                                        objectName: "levelNoSound"
+                                        visible: Settings.drawerOverview.sliders === true && !Audio.ready
+                                        glyph: "volume_off"
+                                        label: I18n.tr("No output device")
+                                        endGlyph: "chevron_right"
+                                        onPressed: root.show("sound")
+                                    }
+
+                                    // Out of the way until a display answers: -1 is "not
+                                    // read yet" as well as "nothing to adjust" (SysInfo).
+                                    LevelRow {
+                                        objectName: "levelBrightness"
+                                        caption: I18n.tr("Brightness")
+                                        ink: Theme.amber
+                                        visible: Settings.drawerOverview.sliders === true && SysInfo.brightness >= 0
+                                        glyph: "light_mode"
+                                        value: Math.max(0, SysInfo.brightness) / 100
+                                        least: 0.01
+                                        accessibleName: I18n.tr("Screen brightness")
+                                        moreName: I18n.tr("Display settings")
+                                        onMoved: value => SysInfo.setBrightness(value * 100)
+                                        onMorePressed: root.island ? root.show("display") : Settings.showPanel("displays", Popouts.hostScreenName)
+                                    }
+
+                                    Item {
+                                        visible: layoutRow.visible
+                                        width: 1
+                                        height: Theme.px(6)
+                                    }
+
+                                    LayoutRow { id: layoutRow }
+
                                 }
-                                onGlyphPressed: Audio.toggleMuted()
-                                onMorePressed: root.show("sound")
-                            }
 
-                            // Nothing to play on: the reason, and its page.
-                            PanelRow {
-                                objectName: "levelNoSound"
-                                visible: Settings.drawerOverview.sliders === true && !Audio.ready
-                                glyph: "volume_off"
-                                label: I18n.tr("No output device")
-                                endGlyph: "chevron_right"
-                                onPressed: root.show("sound")
-                            }
+                                Rectangle {
+                                    visible: controls.split
+                                    x: levels.width + controls.gap
+                                    width: 1
+                                    height: parent.height
+                                    color: Theme.hairlineSoft
+                                }
 
-                            // Out of the way until a display answers: -1 is "not
-                            // read yet" as well as "nothing to adjust" (SysInfo).
-                            LevelRow {
-                                objectName: "levelBrightness"
-                                visible: Settings.drawerOverview.sliders === true && SysInfo.brightness >= 0
-                                glyph: "light_mode"
-                                value: Math.max(0, SysInfo.brightness) / 100
-                                least: 0.01
-                                accessibleName: I18n.tr("Screen brightness")
-                                moreName: I18n.tr("Display settings")
-                                onMoved: value => SysInfo.setBrightness(value * 100)
-                                onMorePressed: Settings.showPanel("displays", Popouts.hostScreenName)
-                            }
-
-                            Item {
-                                visible: layoutRow.visible
-                                width: 1
-                                height: Theme.px(6)
-                            }
-
-                            LayoutRow { id: layoutRow }
-
-                            Item {
-                                visible: Settings.drawerOverview.tiles === true && tiles.ids.length > 0
-                                width: 1
-                                height: Theme.px(layoutRow.visible ? 13 : 8)
-                            }
-
-                            TileGrid {
-                                id: tiles
-                                visible: Settings.drawerOverview.tiles === true && ids.length > 0
+                                TileGrid {
+                                    id: tiles
+                                    visible: Settings.drawerOverview.tiles === true && ids.length > 0
+                                    x: controls.split ? levels.width + 2 * controls.gap : 0
+                                    y: controls.split ? (parent.height - implicitHeight) / 2 : levels.implicitHeight + Theme.px(13)
+                                    width: parent.width - x
+                                }
                             }
 
                             Item {
@@ -402,6 +462,10 @@ Surface {
                             ToolGrid { visible: root.island }
 
                             // ---- how the computer is doing ------------------
+                            PanelRule {
+                                visible: root.wide && Settings.drawerOverview.processes === true
+                                gap: Theme.px(5)
+                            }
                             ControlReadings {
                                 objectName: "controlReadings"
                                 visible: Settings.drawerOverview.processes === true
@@ -484,7 +548,7 @@ Surface {
                 id: foot
                 y: main.height - height
                 width: parent.width
-                height: Theme.px(66)
+                height: Theme.px(root.wide ? 56 : 66)
 
                 Rectangle {
                     width: parent.width
@@ -495,6 +559,7 @@ Surface {
                 Rectangle {
                     id: power
                     objectName: "footPower"
+                    visible: !root.powerAbove
 
                     readonly property int level: Math.round(Battery.percent)
                     readonly property var line: ControlHelpers.batteryLine({ charging: Battery.charging,
@@ -580,6 +645,40 @@ Surface {
                     }
                 }
 
+                Item {
+                    visible: root.powerAbove && Settings.drawerOverview.media === true && Media.hasTrack
+                    x: root.inset
+                    width: session.x - x - Theme.px(12)
+                    height: parent.height
+
+                    PanelRow {
+                        id: track
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: Math.min(parent.width - pause.width, titleMeasure.advanceWidth + Theme.px(60))
+                        TextMetrics {
+                            id: titleMeasure
+                            text: track.label
+                            font.family: Theme.fontMenu
+                            font.pixelSize: Theme.type(13)
+                        }
+                        glyph: Media.glyph
+                        label: Media.player ? [Media.player.trackTitle, Media.player.trackArtist].filter(Boolean).join(" · ") : ""
+                        compact: true
+                        onPressed: Popouts.openPanel("media")
+                    }
+                    RoundButton {
+                        id: pause
+                        objectName: "controlPlay"
+                        anchors.left: track.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        enabled: !!Media.player && Media.player.canTogglePlaying
+                        bare: true
+                        glyph: Media.playing ? "pause" : "play_arrow"
+                        accessibleName: Media.playing ? I18n.tr("Pause") : I18n.tr("Play")
+                        onClicked: if (Media.player) Media.player.togglePlaying()
+                    }
+                }
+
                 Row {
                     id: session
                     anchors.right: parent.right
@@ -658,12 +757,12 @@ Surface {
                         readonly property var titles: ({
                             sound: I18n.tr("Sound"), network: I18n.tr("Wi-Fi"), bluetooth: I18n.tr("Bluetooth"),
                             power: Battery.isLaptop ? I18n.tr("Battery") : I18n.tr("Power mode"),
-                            session: I18n.tr("Power")
+                            display: I18n.tr("Display"), session: I18n.tr("Power")
                         })
                         x: root.inset
                         width: pageFlick.width - 2 * x
                         active: sub.visible && root.visible
-                        sourceComponent: shown === "network" ? networkPage : shown === "bluetooth" ? bluetoothPage
+                        sourceComponent: shown === "display" ? displayPage : shown === "network" ? networkPage : shown === "bluetooth" ? bluetoothPage
                             : shown === "power" ? powerPage : shown === "session" ? sessionPage : soundPage
 
                         Binding on shown {
@@ -714,6 +813,7 @@ Surface {
         }
     }
 
+    Component { id: displayPage; DrawerDisplay {} }
     Component { id: soundPage; DrawerSound {} }
     Component { id: networkPage; DrawerNetwork {} }
     Component { id: bluetoothPage; DrawerBluetooth {} }

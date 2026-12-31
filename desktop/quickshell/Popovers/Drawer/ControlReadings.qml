@@ -23,9 +23,25 @@ Item {
             severity: SysInfo.cpuTempKnown ? ControlHelpers.severity(SysInfo.cpuTemp, 90, 97) : 0 }
     ]
     signal pressed()
+    readonly property bool charts: Island.active && width >= Theme.px(620)
+    // Only keep readings observed while visible. There is no background sampler.
+    property var samples: [[], [], [], []]
+    Timer {
+        interval: 1500
+        running: root.visible && root.charts
+        repeat: true
+        triggeredOnStart: true
+        onTriggered: {
+            const values = [SysInfo.cpuUsageKnown ? SysInfo.cpuUsage : null,
+                SysInfo.memKnown ? SysInfo.memUsage : null,
+                SysInfo.rootFsKnown ? 100 - SysInfo.rootFsUsage : null,
+                SysInfo.cpuTempKnown ? SysInfo.cpuTemp : null];
+            root.samples = values.map((value, i) => value === null ? [] : root.samples[i].slice(-19).concat(value));
+        }
+    }
 
     width: parent ? parent.width : 0
-    height: row.implicitHeight + Theme.px(14)
+    height: row.implicitHeight + Theme.px(charts ? 20 : 14)
     activeFocusOnTab: visible
     Accessible.role: Accessible.Button
     Accessible.name: open ? I18n.tr("Hide the busiest apps") : I18n.tr("Show the busiest apps")
@@ -47,7 +63,7 @@ Item {
         Repeater {
             model: 4
 
-            delegate: Column {
+            delegate: Item {
                 id: cell
                 required property int index
                 readonly property var reading: root.shown[index]
@@ -56,8 +72,63 @@ Item {
                 width: row.width / 4
                 opacity: reading.value === "" ? 0 : 1
 
+                height: number.height + label.height + Theme.px(3)
+                readonly property real inset: root.charts && index > 0 ? Theme.px(14) : 0
+                Rectangle {
+                    visible: root.charts && cell.index > 0
+                    width: 1
+                    height: parent.height
+                    color: Theme.hairlineSoft
+                }
+                Canvas {
+                    readonly property var dataPoints: root.samples[cell.index]
+                    readonly property color ink: [Island.ink, Theme.dark ? "#ccb3ff" : "#6a4fb5", Theme.ok, Theme.amber][cell.index]
+                    visible: root.charts && width > Theme.px(28)
+                    anchors.verticalCenter: parent.verticalCenter
+                    x: Math.max(label.contentWidth, number.contentWidth) + cell.inset + Theme.px(12)
+                    width: Math.max(0, parent.width - x - Theme.px(14))
+                    height: Theme.px(28)
+                    onDataPointsChanged: requestPaint()
+                    onInkChanged: requestPaint()
+                    onWidthChanged: requestPaint()
+                    onPaint: {
+                        const ctx = getContext("2d");
+                        ctx.reset();
+                        const n = dataPoints.length;
+                        if (!n)
+                            return;
+                        ctx.fillStyle = ink;
+                        if (cell.index === 2 || n < 2) {
+                            for (let i = 0; i < 15; ++i) {
+                                ctx.globalAlpha = i < Math.round(15 * dataPoints[n - 1] / 100) ? 1 : 0.18;
+                                ctx.fillRect(width * i / 15, height * 0.25, width / 24, height / 2);
+                            }
+                            return;
+                        }
+                        const min = Math.max(0, Math.min(...dataPoints) - 3);
+                        const span = Math.max(12, Math.max(...dataPoints) - min + 3);
+                        ctx.strokeStyle = ink;
+                        ctx.lineWidth = Theme.px(1.5);
+                        ctx.beginPath();
+                        for (let j = 0; j < n; ++j) {
+                            const y = height * (1 - (dataPoints[j] - min) / span);
+                            if (j === 0)
+                                ctx.moveTo(0, y);
+                            else
+                                ctx.lineTo(j * width / (n - 1), y);
+                        }
+                        ctx.stroke();
+                        ctx.lineTo(width, height);
+                        ctx.lineTo(0, height);
+                        ctx.globalAlpha = 0.14;
+                        ctx.fill();
+                    }
+                }
                 Text {
-                    width: parent.width
+                    id: number
+                    x: cell.inset
+                    y: root.charts ? label.height + Theme.px(3) : 0
+                    width: parent.width - x
                     text: cell.reading.value
                     textFormat: Text.PlainText
                     elide: Text.ElideRight
@@ -71,7 +142,10 @@ Item {
                 }
 
                 Text {
-                    width: parent.width
+                    id: label
+                    x: cell.inset
+                    y: root.charts ? 0 : number.height
+                    width: parent.width - x
                     text: cell.reading.label
                     elide: Text.ElideRight
                     font.family: Theme.fontMenu

@@ -19,7 +19,7 @@ Surface {
 
     padding: Theme.px(20)
     spacing: 0
-    readonly property real preferred: Theme.px(380)
+    readonly property real preferred: Island.active && availableWidth > 0 ? availableWidth : Theme.px(380)
     implicitWidth: availableWidth > 0 ? Math.min(preferred, availableWidth) : preferred
     implicitHeight: headRoom + headGap + viewport.height + padding * 2 + arrivalRoom
 

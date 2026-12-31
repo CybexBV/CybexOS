@@ -28,7 +28,7 @@ Grid {
 
     x: -reach
     width: (parent ? parent.width : 0) + reach * 2
-    columns: widest * 3 + columnSpacing * 2 <= width ? 3 : 2
+    columns: width >= Theme.px(720) && widest <= width / 6 + Theme.px(20) ? 6 : widest * 3 + columnSpacing * 2 <= width ? 3 : 2
     columnSpacing: Theme.px(2)
 
     FontMetrics {
@@ -46,7 +46,8 @@ Grid {
             objectName: "tool" + index
             x: 0
             width: Math.floor((root.width - root.columnSpacing * (root.columns - 1)) / root.columns)
-            reach: root.reach
+            reach: root.columns === 6 ? Theme.px(5) : root.reach
+            compact: root.columns === 6
             glyph: modelData.glyph
             label: modelData.label
             onPressed: modelData.open()

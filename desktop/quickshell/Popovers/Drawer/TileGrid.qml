@@ -101,7 +101,7 @@ Grid {
 
     // A name that needs two lines makes every tile as tall.
     function measure() {
-        let tallest = Theme.px(74);
+        let tallest = Theme.px(Island.active ? 84 : 74);
         for (let i = 0; i < tiles.count; i++) {
             const item = tileAt(i);
             if (item)
@@ -123,7 +123,7 @@ Grid {
             required property string modelData
             readonly property var kind: ControlTiles.tile(modelData)
             readonly property bool on: root.isOn(modelData)
-            readonly property color ink: on ? Theme.textOnAccent : Theme.textHi
+            readonly property color ink: on ? Island.onAccent : Theme.textHi
 
             // ---- a switch backed by a process ----
             readonly property bool requested: modelData === "night" ? SysInfo.nightLight
@@ -174,7 +174,7 @@ Grid {
             width: root.cellWidth
             height: root.cellHeight
             radius: Theme.px(16)
-            color: on ? Theme.accent : root.wash(mouse.containsMouse ? 0.105 : 0.055)
+            color: on ? Island.appAccent : root.wash(mouse.containsMouse ? 0.105 : 0.055)
             scale: mouse.pressed && !Theme.reducedMotion ? 0.97 : 1
             activeFocusOnTab: true
             Accessible.role: kind.tool ? Accessible.Button : Accessible.CheckBox
@@ -209,10 +209,10 @@ Grid {
 
             Sym {
                 id: mark
-                x: Theme.px(11)
-                y: Theme.px(11)
+                x: Island.active ? (parent.width - width) / 2 : Theme.px(11)
+                y: Island.active ? (tile.height - words.implicitHeight - height - Theme.px(9)) / 2 : Theme.px(11)
                 name: tile.failing ? "error" : tile.pending ? "progress_activity" : tile.kind.glyph
-                size: Theme.type(20)
+                size: Theme.type(Island.active ? 23 : 20)
                 color: tile.failing ? Theme.redText : tile.ink
 
                 RotationAnimator on rotation {
@@ -227,10 +227,11 @@ Grid {
 
             Text {
                 id: words
-                x: Theme.px(11)
-                width: parent.width - Theme.px(17)
+                x: Island.active ? Theme.px(2) : Theme.px(11)
+                width: parent.width - Theme.px(Island.active ? 4 : 17)
+                horizontalAlignment: Island.active ? Text.AlignHCenter : Text.AlignLeft
                 anchors.bottom: parent.bottom
-                anchors.bottomMargin: Theme.px(9)
+                anchors.bottomMargin: Island.active ? mark.y : Theme.px(9)
                 text: tile.failing ? I18n.tr("Failed") : tile.modelData === "record" && tile.on
                     ? Recorder.elapsedLabel : I18n.tr(tile.kind.label)
                 textFormat: Text.PlainText
@@ -239,7 +240,7 @@ Grid {
                 elide: Text.ElideRight
                 lineHeight: 1
                 font.family: Theme.fontMenu
-                font.pixelSize: Theme.type(12.5)
+                font.pixelSize: Theme.type(Island.active ? 12 : 12.5)
                 font.weight: Theme.weightMedium
                 font.features: Theme.tabularNumberFeatures
                 color: tile.failing ? Theme.redText : tile.ink

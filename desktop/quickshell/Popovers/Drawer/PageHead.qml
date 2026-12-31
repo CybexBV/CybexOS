@@ -44,7 +44,7 @@ Item {
         textFormat: Text.PlainText
         elide: Text.ElideRight
         font.family: Theme.fontMenu
-        font.pixelSize: Theme.type(19)
+        font.pixelSize: Theme.type(Island.active ? 24 : 19)
         font.weight: Theme.weightBold
         font.letterSpacing: -0.2
         color: Theme.textHi

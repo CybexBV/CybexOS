@@ -10,7 +10,10 @@ Item {
     property string glyph: ""
     property string title: ""
     property string detail: ""
+    property string suffix: ""
     property bool on: false
+    property color ink: Island.ink
+    property bool actionOnly: false
     property bool switchable: true
     property real inset: Theme.px(20)
     signal toggled()
@@ -25,10 +28,14 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         glyph: root.glyph
         on: root.on
-        checkable: true
+        checkable: !root.actionOnly
+        glyphSize: Theme.type(Island.active ? 23 : 18)
+        rest: Island.styled && on ? Qt.alpha(root.ink, 0.15) : on ? Theme.accent : Theme.chip
+        lit: Island.styled && on ? Qt.alpha(root.ink, 0.25) : on ? Theme.accent : Theme.chipHover
+        ink: !enabled ? Theme.textDisabled : Island.styled && on ? root.ink : on ? Theme.textOnAccent : Theme.textHi
         enabled: root.switchable
         accessibleName: root.title
-        onClicked: root.toggled()
+        onClicked: root.actionOnly ? root.opened() : root.toggled()
     }
 
     Rectangle {
@@ -47,7 +54,7 @@ Item {
         activeFocusOnTab: true
         Accessible.role: Accessible.Button
         Accessible.name: root.title
-        Accessible.description: root.detail
+        Accessible.description: [root.detail, root.suffix].filter(Boolean).join(", ")
         Accessible.onPressAction: root.opened()
 
         Keys.onPressed: event => {
@@ -68,22 +75,40 @@ Item {
                 text: root.title
                 elide: Text.ElideRight
                 font.family: Theme.fontMenu
-                font.pixelSize: Theme.typography.primary
+                font.pixelSize: Island.active ? Theme.typography.secondary : Theme.typography.primary
                 font.weight: Theme.weightMedium
-                color: Theme.textHi
+                color: Island.active ? Theme.textMid : Theme.textHi
                 Accessible.ignored: true
             }
 
-            Text {
+            Item {
                 width: parent.width
-                visible: text !== ""
-                text: root.detail
-                textFormat: Text.PlainText
-                elide: Text.ElideRight
-                font.family: Theme.fontMenu
-                font.pixelSize: Theme.typography.primary
-                color: Theme.textMid
-                Accessible.ignored: true
+                visible: root.detail !== ""
+                height: primary.implicitHeight
+                Text {
+                    id: primary
+                    width: Math.min(implicitWidth, parent.width)
+                    text: root.detail
+                    textFormat: Text.PlainText
+                    elide: Text.ElideRight
+                    font.family: Theme.fontMenu
+                    font.pixelSize: Island.active ? Theme.type(root.width > Theme.px(220) ? 19 : 15) : Theme.typography.primary
+                    font.weight: Island.active ? Theme.weightBold : Theme.weightRegular
+                    color: Island.active ? Theme.textHi : Theme.textMid
+                    Accessible.ignored: true
+                }
+                Text {
+                    x: primary.width + Theme.px(8)
+                    width: Math.max(0, parent.width - x)
+                    anchors.baseline: primary.baseline
+                    text: root.suffix
+                    textFormat: Text.PlainText
+                    font.family: Theme.fontMenu
+                    font.pixelSize: Theme.typography.metadata
+                    elide: Text.ElideRight
+                    color: Theme.textMid
+                    Accessible.ignored: true
+                }
             }
         }
 

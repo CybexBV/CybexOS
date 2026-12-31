@@ -6,6 +6,7 @@ ControlNotice ControlNotice.qml
 ControlReadings ControlReadings.qml
 DrawerArrival DrawerArrival.qml
 DrawerBluetooth DrawerBluetooth.qml
+DrawerDisplay DrawerDisplay.qml
 DrawerEmptyState DrawerEmptyState.qml
 DrawerIconButton DrawerIconButton.qml
 DrawerNetwork DrawerNetwork.qml
@@ -30,6 +31,7 @@ PanelRule PanelRule.qml
 PanelSegments PanelSegments.qml
 RoundButton RoundButton.qml
 SessionPage SessionPage.qml
+SignalWaves SignalWaves.qml
 StatusPopover StatusPopover.qml
 TileGrid TileGrid.qml
 ToolGrid ToolGrid.qml

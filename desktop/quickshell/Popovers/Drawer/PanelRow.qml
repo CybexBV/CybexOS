@@ -24,6 +24,7 @@ Rectangle {
     default property alias extras: extraRow.data
     signal pressed()
 
+    property bool compact: false
     property real reach: Theme.px(12)
 
     x: -reach
@@ -80,7 +81,7 @@ Rectangle {
     Column {
         id: names
         anchors.left: mark.visible ? mark.right : mark.left
-        anchors.leftMargin: mark.visible ? Theme.px(12) : 0
+        anchors.leftMargin: mark.visible ? Theme.px(root.compact ? 7 : 12) : 0
         anchors.right: detailText.left
         anchors.rightMargin: Theme.controlSpacing
         anchors.verticalCenter: parent.verticalCenter
@@ -91,7 +92,7 @@ Rectangle {
             textFormat: Text.PlainText
             elide: Text.ElideRight
             font.family: Theme.fontMenu
-            font.pixelSize: Theme.typography.primary
+            font.pixelSize: root.compact ? Theme.type(13) : Theme.typography.primary
             font.weight: root.selected ? Theme.weightMedium : Theme.weightRegular
             color: Theme.textHi
             Accessible.ignored: true
