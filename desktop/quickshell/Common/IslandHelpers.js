@@ -216,6 +216,16 @@ function group(toasts, entry) {
     return toasts.filter(function (item) { return item.sourceKey === entry.sourceKey; });
 }
 
+// Screen captures are video sources too. Ordinary webcams are private
+// inputs, but they do not mean the desktop itself is on display.
+function screenSource(name, metadata) {
+    var props = metadata || {};
+    return /^(Screen|Screencast)$/i.test(props["media.role"] || "")
+        || [name, props["application.name"], props["node.name"], props["media.name"]].some(function (value) {
+            return /xdg-desktop-portal|^xdp[hwr]?(?:[-_ ]|$)|^screen(?:cast| share| capture)/i.test(value || "");
+        });
+}
+
 // ---- the lines ------------------------------------------------------------
 
 // What BlueZ calls a device that plays sound: "audio-headset", "audio-card".
@@ -271,6 +281,6 @@ function coverTone(pixels) {
 }
 
 if (typeof module !== "undefined" && module.exports)
-    module.exports = { MOMENTS: MOMENTS, LEAST_SHOWN: LEAST_SHOWN, moment: moment, rank: rank, stays: stays,
+    module.exports = { screenSource: screenSource, MOMENTS: MOMENTS, LEAST_SHOWN: LEAST_SHOWN, moment: moment, rank: rank, stays: stays,
         lasts: lasts, winner: winner, sides: sides, rest: rest, shape: shape, nextNotice: nextNotice, beside: beside, pile: pile,
         group: group, playsSound: playsSound, soundLine: soundLine, queued: queued, coverTone: coverTone };

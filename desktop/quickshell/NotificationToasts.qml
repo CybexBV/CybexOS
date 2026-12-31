@@ -569,12 +569,12 @@ Scope {
                             NotifCard {
                                 id: card
                                 property real swipeX: 0
-                                entry: slot.modelData
+                                entry: Privacy.preview(slot.modelData)
                                 style: root.cardStyle
                                 nowMs: root.now
                                 padH: root.padH
                                 padV: root.padV
-                                showIcon: Settings.notifIcons
+                                showIcon: Settings.notifIcons && !Privacy.masking
                                 iconExtent: Theme.scaled(34)
                                 iconSize: Theme.scaled(24, Theme.typeScale)
                                 framedIcon: true

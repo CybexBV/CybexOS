@@ -38,7 +38,7 @@ Item {
     readonly property var toasts: Island.showsNotices(screenName)
         ? Notifs.toasts.filter(entry => entry.screenName === screenName) : []
     // A page that is open stays where it is; the screenshot waits for it.
-    readonly property string shot: Shelf.cardScreen === screenName && Island.showsShots(screenName)
+    readonly property string shot: !Privacy.masking && Shelf.cardScreen === screenName && Island.showsShots(screenName)
         && !host.popoutActive ? Shelf.card : ""
     readonly property var cards: (shot !== "" ? [{ key: "shot:" + shot, sourceKey: "shot", kind: "screenshot",
         path: shot, entry: null }] : []).concat(toasts.map(entry => ({ key: entry.key, sourceKey: entry.sourceKey,
@@ -198,6 +198,10 @@ Item {
     property string answering: ""
     readonly property bool replying: answering !== "" && notice !== null && notice.key === answering && host.islandTyping
 
+    Connections {
+        target: Privacy
+        function onMaskingChanged() { if (Privacy.masking) root.endReply(); }
+    }
     function startReply() {
         answering = notice.key;
         host.islandTyping = true;
@@ -427,7 +431,7 @@ Item {
         Loader {
             id: shotFace
             anchors.fill: parent
-            active: root.shown !== null && !card.message
+            active: !Privacy.masking && root.shown !== null && !card.message
             sourceComponent: IslandShot {
                 objectName: "islandShotCard"
                 host: root.host
@@ -442,7 +446,7 @@ Item {
             sourceComponent: NotifCard {
                 objectName: "islandNotice"
                 inIsland: true
-                entry: root.message
+                entry: Privacy.preview(root.message)
                 nowMs: WallClock.date.getTime()
                 style: ({
                     face: Theme.fontMenu,
@@ -461,7 +465,7 @@ Item {
                 })
                 padH: Theme.px(12)
                 padV: Theme.px(15)
-                showIcon: Settings.notifIcons
+                showIcon: Settings.notifIcons && !Privacy.masking
                 iconExtent: Theme.scaled(34)
                 iconSize: Theme.scaled(24, Theme.typeScale)
                 framedIcon: true
@@ -480,7 +484,7 @@ Item {
                     else if (!entry.reminder)
                         Popouts.openPanel("notifications", "center", undefined, root.screenName);
                 }
-                onCloseRequested: Notifs.dismiss(entry)
+                onCloseRequested: Notifs.dismiss(root.message)
             }
         }
 

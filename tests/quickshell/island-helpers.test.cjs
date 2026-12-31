@@ -207,3 +207,11 @@ test("the player and track line use the strongest cover colour, ignoring transpa
     assert.deepEqual(plain(I.coverTone([50, 50, 50, 255])), [50, 50, 50]);
     assert.deepEqual(plain(I.coverTone([255, 0, 0, 0, 18, 19, 20, 255, 192, 52, 130, 255])), [192, 52, 130]);
 });
+
+test("portal capture and ordinary video sources have different privacy signals", () => {
+    assert.equal(I.screenSource("xdph-stream-42", {}), true);
+    assert.equal(I.screenSource("video", {"application.name": "xdg-desktop-portal-hyprland"}), true);
+    assert.equal(I.screenSource("capture", {"media.role": "Screen"}), true);
+    assert.equal(I.screenSource("v4l2_input.pci", {"media.role": "Camera"}), false);
+    assert.equal(I.screenSource("OBS Virtual Camera"), false);
+});

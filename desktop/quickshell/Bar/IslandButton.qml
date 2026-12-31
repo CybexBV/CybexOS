@@ -43,6 +43,9 @@ Item {
     // Something new is behind it.
     property bool dot: false
     property bool bottomEdge: false
+    property bool allowRightClick: false
+    signal pointed(bool over)
+    onOverChanged: pointed(over)
     signal triggered(int button)
     signal turned(real steps)
 
@@ -207,7 +210,7 @@ Item {
         anchors.fill: parent
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
-        acceptedButtons: Qt.LeftButton | Qt.MiddleButton
+        acceptedButtons: Qt.LeftButton | Qt.MiddleButton | (root.allowRightClick ? Qt.RightButton : 0)
         onClicked: event => {
             root.forceActiveFocus();
             root.triggered(event.button);

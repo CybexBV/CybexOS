@@ -4,6 +4,7 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Services.Pipewire
 import "AudioHelpers.js" as AudioHelpers
+import "IslandHelpers.js" as Helpers
 
 // Which apps are listening or watching right now, for the marks beside the
 // island's clock. The microphone is read from the sound server's own links: an
@@ -15,20 +16,66 @@ Singleton {
 
     readonly property bool wanted: Island.active
 
+    // A portal publishes one video source for each shared screen/window.
+    // Watching the graph also covers existing streams after a shell reload.
+    readonly property var video: wanted ? Pipewire.nodes.values.filter(node =>
+        node.type === PwNodeType.VideoSource) : []
+    PwObjectTracker { objects: root.video }
+    readonly property bool sharing: video.some(node => node && Helpers.screenSource(node.name, node.properties))
+    readonly property bool masking: wanted && (Settings.islandPrivacy === "always"
+        || Settings.islandPrivacy === "auto" && (sharing || Recorder.active))
+
+    // Redact the view only. Keep the sender and actions out of the preview.
+    function preview(entry) {
+        if (!entry || !masking)
+            return entry;
+        return { key: entry.key, arrived: entry.arrived, urgency: entry.urgency,
+            displaySummary: entry.reminder ? I18n.tr("Reminder") : I18n.tr("New message"),
+            displayAppName: "", displayBody: "", actions: [], codes: [], live: false, reminder: entry.reminder };
+    }
+
     // A link's state is only known once it is bound, and binding answers at
     // once; as in Media.qml, what is bound follows a turn later.
     readonly property var routes: wanted ? AudioHelpers.values(Pipewire.linkGroups ? Pipewire.linkGroups.values : [])
         .filter(link => link.source && link.target && !link.source.isStream && !link.source.isSink && link.target.isStream) : []
     property var tracked: []
     onRoutesChanged: Qt.callLater(() => root.tracked = root.routes.slice())
-    PwObjectTracker { objects: root.tracked.concat(root.tracked.map(link => link.target).filter(node => node)) }
+    PwObjectTracker { objects: root.tracked.concat(root.tracked.map(link => link?.target),
+        root.tracked.map(link => link?.source), root.silenced).filter(node => node) }
 
     // The shell's own meters are not an app that listens, and dictation has a
     // mark of its own.
-    readonly property var listeners: names(tracked.filter(link => link && link.target
+    readonly property var listeners: names(tracked.filter(link => link && link.target && link.source?.audio
         && link.state === PwLinkState.Active && !AudioHelpers.isQuickshellCapture(link.target))
         .map(link => AudioHelpers.friendlyStreamLabel(AudioHelpers.rawStreamLabel(link.target))))
     readonly property bool listening: listeners.length > 0 && !Dictation.sessionActive && !Assistant.listening
+
+    // A call can use a different input from the default selected in Sound.
+    // Remember inputs muted here even if their links are suspended.
+    property var silenced: []
+    readonly property var inputs: {
+        const nodes = [];
+        for (const link of tracked) {
+            if (link?.source?.audio && link.target && link.state === PwLinkState.Active
+                    && !AudioHelpers.isQuickshellCapture(link.target) && !nodes.includes(link.source))
+                nodes.push(link.source);
+        }
+        for (const source of silenced) {
+            if (source?.audio?.muted && !nodes.includes(source))
+                nodes.push(source);
+        }
+        return nodes.length ? nodes : Audio.sourceReady && Audio.source ? [Audio.source] : [];
+    }
+    readonly property bool muted: inputs.length > 0 ? inputs.every(node => node.audio?.muted) : Audio.sourceMuted
+    function toggleMute() {
+        const value = !muted;
+        const sources = inputs.slice();
+        if (!sources.length)
+            Audio.toggleSourceMuted();
+        silenced = value ? sources.filter(node => !node.audio.muted) : [];
+        for (const node of sources)
+            node.audio.muted = value;
+    }
 
     property var watchers: []
     readonly property bool watching: watchers.length > 0

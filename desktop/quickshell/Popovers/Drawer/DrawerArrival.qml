@@ -59,7 +59,7 @@ Item {
                 // Held through the exit animation: the entry the banner was
                 // showing, once it is handled.
                 property var shown: null
-                readonly property var entry: root.banner || shown || ({})
+                readonly property var entry: Privacy.preview(root.banner || shown || ({}))
 
                 width: bannerReveal.width
                 height: bannerRow.implicitHeight + Theme.controlSpacing * 2
@@ -203,7 +203,7 @@ Item {
                 id: strip
 
                 property var shown: null
-                readonly property var entry: root.arrival || shown || ({})
+                readonly property var entry: Privacy.preview(root.arrival || shown || ({}))
 
                 width: stripReveal.width
                 height: Math.max(Theme.px(40), stripText.implicitHeight + Theme.controlSpacing * 2)

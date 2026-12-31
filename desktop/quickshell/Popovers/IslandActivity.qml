@@ -22,8 +22,13 @@ Surface {
                 list.push({ glyph: glyph, label: label, note: note ?? "", run: run ?? null, detail: detail ?? "" });
         };
         const live = bar ? bar.liveActivity : null;
+        add(Privacy.sharing || Privacy.masking, "security", Privacy.sharing ? I18n.tr("Sharing your screen")
+            : I18n.tr("Private details hidden"), I18n.tr("Privacy settings"),
+            () => Settings.showPanel("bar", bar.outputName, "islandPrivacy"));
         add(Privacy.watching, "videocam", I18n.tr("Camera in use"), Privacy.watchers.join(", "));
-        add(Privacy.listening, "mic", I18n.tr("Microphone in use"), Privacy.listeners.join(", "));
+        add(Privacy.listening || Privacy.muted, Privacy.muted ? "mic_off" : "mic",
+            Privacy.muted ? I18n.tr("Muted") : I18n.tr("Microphone in use"), Privacy.listeners.join(", "),
+            () => Privacy.toggleMute(), Privacy.muted ? I18n.tr("Unmute microphone") : I18n.tr("Mute microphone"));
         for (const item of live ? live.activities : []) {
             if (item.kind !== "awake")
                 add(true, item.glyph ?? "assistant", item.label, item.tooltip, () => live.open(item, root));

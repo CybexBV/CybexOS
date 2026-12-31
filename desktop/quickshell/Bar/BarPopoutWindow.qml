@@ -40,6 +40,7 @@ PanelWindow {
 
     mask: Region {
         Region { item: popout.cardMaskItem }
+        Region { item: root.island ? root.island.privateRegion : null }
         Region { item: popout.overflowMaskItem }
     }
     // Do not set HyprlandWindow.visibleMask here. In Quickshell 0.2.1 the

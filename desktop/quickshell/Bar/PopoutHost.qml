@@ -789,6 +789,33 @@ Item {
             }
         }
 
+        function sensitive(name: string): bool {
+            return Privacy.masking && ["calendar", "notifications", "shelf", "notes", "reminders"].includes(name);
+        }
+        Column {
+            anchors.centerIn: parent
+            visible: card.sensitive(Popouts.currentName)
+            spacing: Theme.px(12)
+            Sym {
+                anchors.horizontalCenter: parent.horizontalCenter
+                name: "security"
+                size: Theme.type(32)
+                color: Island.ink
+            }
+            Text {
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: I18n.tr("Private details hidden")
+                font.family: Theme.fontMenu
+                font.pixelSize: Theme.typography.primary
+                color: Theme.textHi
+            }
+            ActionButton {
+                anchors.horizontalCenter: parent.horizontalCenter
+                label: I18n.tr("Privacy settings")
+                onTriggered: Settings.showPanel("bar", host.bar.outputName, "islandPrivacy")
+            }
+        }
+
         // The content still clips to the native extent while panels morph, but
         // it is no longer clipped to the shorter background card. A declared
         // overflow can therefore paint into the transparent tail below it.
@@ -828,7 +855,7 @@ Item {
                     width: Math.max(1, implicitWidth)
                     height: Math.max(1, implicitHeight)
                     opacity: 0
-                    visible: host.slotVisible(0, opacity)
+                    visible: !card.sensitive(host.slotAName) && host.slotVisible(0, opacity)
                     enabled: host.frontSlot === 0 && Popouts.open
                     focus: enabled
                     z: host.frontSlot === 0 ? 2 : 1
@@ -867,7 +894,7 @@ Item {
                     width: Math.max(1, implicitWidth)
                     height: Math.max(1, implicitHeight)
                     opacity: 0
-                    visible: host.slotVisible(1, opacity)
+                    visible: !card.sensitive(host.slotBName) && host.slotVisible(1, opacity)
                     enabled: host.frontSlot === 1 && Popouts.open
                     focus: enabled
                     z: host.frontSlot === 1 ? 2 : 1
